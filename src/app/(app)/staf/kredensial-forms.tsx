@@ -10,6 +10,7 @@ import { type CredentialActionState, decideCredentialAction, endCredentialAction
 import { KIND_LABEL, KIND_PROFESSIONS, PROFESSION_LABEL } from "./kredensial-labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FormDatePicker } from "../../../components/ui/form-date";
 
 function Message({ state }: { state: CredentialActionState }) {
   if (state.error) return <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>;
@@ -83,11 +84,11 @@ export function RecordCredentialSheet({ staffId, branches, replaceable, ctx }: {
           )}
           <label className={field}>
             <span className="font-semibold">Berlaku sejak</span>
-            <input className={input} name="valid_from" type="date" required />
+            <FormDatePicker name="valid_from" required  />
           </label>
           <label className={field}>
             <span className="font-semibold">Berlaku sampai{kind === "str" ? " (kosongkan bila seumur hidup)" : ""}</span>
-            <input className={input} name="expires_on" type="date" required={kind !== "str"} />
+            <FormDatePicker name="expires_on" required={kind !== "str"}  />
           </label>
           <label className={field}>
             <span className="font-semibold">Lingkup (opsional)</span>

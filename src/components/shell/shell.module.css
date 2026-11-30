@@ -241,6 +241,13 @@
   outline: 2px solid var(--tint);
   outline-offset: 2px;
 }
+.shell [data-slot="date-input"]:focus-visible,
+.shell [data-slot="month-input"]:focus-visible,
+.shell [data-slot="datetime-input"]:focus-visible,
+.shell [data-slot="time-input"]:focus-visible,
+.shell [data-slot="command-input"]:focus-visible {
+  outline: none;
+}
 
 /* Bottom tab bar (compact < 700 px). */
 .tabbar {

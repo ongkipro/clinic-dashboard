@@ -8,6 +8,8 @@ import type { RenderedContext } from "../../../../modules/org/context/context";
 import { type FormState, lockAction, manualAction } from "./actions";
 import { FormSelect, FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
+import { FormDatePicker, FormMonthPicker } from "../../../../components/ui/form-date";
+import { FormInput } from "../../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 
@@ -49,7 +51,7 @@ export function ManualJournalForm({ ctx, accounts, branches, today }: {
         <ContextFields ctx={ctx} /><Key />
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-2 items-start">
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-d`}>Tanggal</label>
-            <input id={`${id}-d`} name="date" type="date" defaultValue={v.date ?? today} max={today} required className={input} /></div>
+            <FormDatePicker id={`${id}-d`} name="date" defaultValue={v.date ?? today} max={today} required  /></div>
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-m`}>Keterangan</label>
             <input id={`${id}-m`} name="memo" minLength={10} maxLength={500} defaultValue={v.memo ?? ""} placeholder="Tulis keterangan jurnal (minimal 10 karakter)" required className={input} /></div>
         </div>
@@ -68,9 +70,9 @@ export function ManualJournalForm({ ctx, accounts, branches, today }: {
                   {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                 </FormSelect></div>
               <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-dr${i}`}>{`Debit baris ${i + 1}`}</label>
-                <input id={`${id}-dr${i}`} name={`debit${i}`} inputMode="numeric" defaultValue={v[`debit${i}`] ?? ""} placeholder="0" className={input} /></div>
+                <FormInput id={`${id}-dr${i}`} lock="digits" name={`debit${i}`} defaultValue={v[`debit${i}`] ?? ""} placeholder="0" /></div>
               <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-cr${i}`}>{`Kredit baris ${i + 1}`}</label>
-                <input id={`${id}-cr${i}`} name={`credit${i}`} inputMode="numeric" defaultValue={v[`credit${i}`] ?? ""} placeholder="0" className={input} /></div>
+                <FormInput id={`${id}-cr${i}`} lock="digits" name={`credit${i}`} defaultValue={v[`credit${i}`] ?? ""} placeholder="0" /></div>
             </div>
           ))}
         </fieldset>
@@ -89,7 +91,7 @@ export function LockPeriodForm({ ctx, maxPeriod }: { ctx: RenderedContext; maxPe
       <ContextFields ctx={ctx} /><Key />
       <div className="flex min-w-0 flex-wrap items-end gap-2">
         <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-p`}>Bulan yang dikunci</label>
-          <input id={`${id}-p`} name="period" type="month" max={maxPeriod} defaultValue={maxPeriod} required className={input} /></div>
+          <FormMonthPicker id={`${id}-p`} name="period" max={maxPeriod} defaultValue={maxPeriod} required  /></div>
         <Button type="submit" variant="secondary" aria-disabled={pending}>Kunci Periode</Button>
       </div>
       <Result s={s} />

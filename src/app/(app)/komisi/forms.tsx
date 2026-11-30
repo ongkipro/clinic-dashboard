@@ -12,6 +12,8 @@ import { ROLE, rp, TYPE } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FormDatePicker, FormMonthPicker } from "../../../components/ui/form-date";
+import { FormInput } from "../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -62,7 +64,7 @@ export function OpenBatchForm({ ctx, period, max }: { ctx: RenderedContext; peri
       <form action={act} key={`o${s.n ?? 0}`} aria-label="Buka batch komisi" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key />
         <F id={`${id}-p`} label="Bulan" help="Batch berisi komisi sampai tanggal tutup bulan itu (Pengaturan › Komisi).">
-          <input id={`${id}-p`} name="period" type="month" defaultValue={s.values?.period ?? period} max={max} required aria-describedby={`${id}-p-h`} className={input} />
+          <FormMonthPicker id={`${id}-p`} name="period" defaultValue={s.values?.period ?? period} max={max} required aria-describedby={`${id}-p-h`}  />
         </F>
         <Notice s={s} />
         <Button type="submit" aria-disabled={pending} className="justify-self-start">Buka Batch</Button>
@@ -134,10 +136,10 @@ function ValueFields({ v, id }: { v: Record<string, string>; id: string }) {
       </fieldset>
       <div className={grid2}>
         {kind === "percent"
-          ? <F id={`${id}-pc`} label="Persen"><input id={`${id}-pc`} name="percent" inputMode="decimal" defaultValue={v.percent ?? ""} placeholder="Contoh: 5" required className={input} /></F>
-          : <F id={`${id}-am`} label="Nominal (Rp)"><input id={`${id}-am`} name="amount" inputMode="numeric" defaultValue={v.amount ?? ""} placeholder="Contoh: 50000" required className={input} /></F>}
+          ? <F id={`${id}-pc`} label="Persen"><FormInput id={`${id}-pc`} lock="decimal" name="percent" defaultValue={v.percent ?? ""} placeholder="Contoh: 5" required /></F>
+          : <F id={`${id}-am`} label="Nominal (Rp)"><FormInput id={`${id}-am`} lock="digits" name="amount" defaultValue={v.amount ?? ""} placeholder="Contoh: 50000" required /></F>}
         <F id={`${id}-ef`} label="Berlaku mulai (opsional)" help="Kosong: sejak diberlakukan. Penjualan sebelumnya tetap memakai versi lama.">
-          <input id={`${id}-ef`} name="effective_from" type="date" defaultValue={v.effective_from ?? ""} aria-describedby={`${id}-ef-h`} className={input} />
+          <FormDatePicker id={`${id}-ef`} name="effective_from" defaultValue={v.effective_from ?? ""} aria-describedby={`${id}-ef-h`}  />
         </F>
       </div>
     </>
@@ -176,7 +178,7 @@ export function CreateRuleForm({ ctx, staff, items, open }: { ctx: RenderedConte
               {items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </FormCombobox>
           </F>
-          <F id={`${id}-p`} label="Prioritas (opsional)"><input id={`${id}-p`} name="priority" inputMode="numeric" defaultValue={v.priority ?? ""} placeholder="Contoh: 10" className={input} /></F>
+          <F id={`${id}-p`} label="Prioritas (opsional)"><FormInput id={`${id}-p`} lock="digits" name="priority" defaultValue={v.priority ?? ""} placeholder="Contoh: 10" /></F>
         </div>
         <ValueFields v={v} id={id} />
         <Notice s={s} />
@@ -235,8 +237,8 @@ export function SimulatorForm({ ctx, items, staff }: { ctx: RenderedContext; ite
               {items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </FormCombobox>
           </F>
-          <F id={`${id}-pr`} label="Harga (Rp)"><input id={`${id}-pr`} name="price" inputMode="numeric" defaultValue={v.price ?? ""} placeholder="Contoh: 500000" required className={input} /></F>
-          <F id={`${id}-at`} label="Tanggal penjualan (opsional)"><input id={`${id}-at`} name="at" type="date" defaultValue={v.at ?? ""} className={input} /></F>
+          <F id={`${id}-pr`} label="Harga (Rp)"><FormInput id={`${id}-pr`} lock="digits" name="price" defaultValue={v.price ?? ""} placeholder="Contoh: 500000" required /></F>
+          <F id={`${id}-at`} label="Tanggal penjualan (opsional)"><FormDatePicker id={`${id}-at`} name="at" defaultValue={v.at ?? ""}  /></F>
           {staff.length > 0 && pick("closing", "BC closing")}
           {staff.length > 0 && pick("guiding", "BC pendamping")}
           {staff.length > 0 && pick("registrar", "Pendaftar pasien baru")}

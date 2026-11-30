@@ -7,6 +7,8 @@ import { Button } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { inputCreditAction, vatPaidAction, type VatState } from "./actions";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
+import { FormDatePicker, FormMonthPicker } from "../../../../components/ui/form-date";
+import { FormInput } from "../../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -42,11 +44,11 @@ export function VatFactForm({ ctx, kind, period, today }: { ctx: RenderedContext
         <ContextFields ctx={ctx} /><Key />
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-2 items-start">
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-p`}>Masa pajak</label>
-            <input id={`${id}-p`} name="period" type="month" defaultValue={v.period ?? period} max={today.slice(0, 7)} required className={input} /></div>
+            <FormMonthPicker id={`${id}-p`} name="period" defaultValue={v.period ?? period} max={today.slice(0, 7)} required  /></div>
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-d`}>{kind === "input" ? "Tanggal dikreditkan" : "Tanggal setor"}</label>
-            <input id={`${id}-d`} name="date" type="date" defaultValue={v.date ?? today} max={today} required className={input} /></div>
+            <FormDatePicker id={`${id}-d`} name="date" defaultValue={v.date ?? today} max={today} required  /></div>
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-a`}>Jumlah (Rp)</label>
-            <input id={`${id}-a`} name="amount" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Contoh: 500000" required aria-describedby={`${id}-a-h`} className={input} />
+            <FormInput id={`${id}-a`} lock="signedDigits" name="amount" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Contoh: 500000" required aria-describedby={`${id}-a-h`} />
             <p id={`${id}-a-h`} className={hint}>Isi angka negatif untuk mengoreksi catatan sebelumnya.</p></div>
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-r`}>{kind === "input" ? "Referensi faktur masukan / SPT" : "NTPN"}</label>
             <input id={`${id}-r`} name="reference" maxLength={kind === "input" ? 80 : 40} defaultValue={v.reference ?? ""} placeholder={kind === "input" ? "Contoh: 010.000-26.00000001" : "Contoh: 16 karakter NTPN"} required className={input} /></div>

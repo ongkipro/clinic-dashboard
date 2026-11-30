@@ -11,6 +11,7 @@ import { NikLookupForm } from "./nik-lookup";
 import { RESEND } from "./labels";
 import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FormInput } from "../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -57,7 +58,7 @@ export function IdentityForm({ ctx, cabang, patient, name }: Base & { patient: s
         <label className="inline-flex min-h-[var(--target)] items-center gap-2"><input type="radio" name="mode" value="resolve" checked={mode === "resolve"} onChange={() => setMode("resolve")} />Nomor IHS ditemukan</label>
         <label className="inline-flex min-h-[var(--target)] items-center gap-2"><input type="radio" name="mode" value="unresolvable" checked={mode === "unresolvable"} onChange={() => setMode("unresolvable")} />Tidak dapat diselesaikan</label>
       </fieldset>
-      {mode === "resolve" && <label className="grid gap-1">Nomor IHS pasien<input name="ihs" required pattern="[A-Za-z0-9\-]{3,64}" placeholder="Contoh: P00012345678" autoComplete="off" className={input} /></label>}
+      {mode === "resolve" && <label className="grid gap-1">Nomor IHS pasien<FormInput lock="code" name="ihs" required pattern="[A-Za-z0-9\-]{3,64}" placeholder="Contoh: P00012345678" autoComplete="off" /></label>}
       <label className="grid gap-1">Dasar keputusan<input name="evidence" required minLength={3} maxLength={200} placeholder="Contoh: Hasil cek di portal SATUSEHAT" className={input} /></label>
       <p className={hint}>Tulis sumbernya, misalnya hasil cek di portal SATUSEHAT. Jangan tulis NIK atau isi rekam medis.</p>
       <Notice s={s} />
@@ -90,7 +91,7 @@ export function PractitionerForm({ ctx, cabang, staff, name, ihs }: Base & { sta
     <form action={act} key={`p${staff}${s.n ?? 0}`} aria-label={`Nomor IHS ${name}`} className="grid min-w-0 gap-2 min-[700px]:grid-cols-[minmax(0,1fr)_auto] min-[700px]:items-end">
       <Hidden ctx={ctx} cabang={cabang} /><Key /><input type="hidden" name="staff" value={staff} />
       <label className="grid gap-1">Nomor IHS tenaga kesehatan
-        <input name="ihs" required pattern="[A-Za-z0-9\-]{3,64}" defaultValue={ihs ?? ""} placeholder="Contoh: N10001234567" autoComplete="off" className={input} />
+        <FormInput lock="code" name="ihs" required pattern="[A-Za-z0-9\-]{3,64}" defaultValue={ihs ?? ""} placeholder="Contoh: N10001234567" autoComplete="off" />
       </label>
       <Button type="submit" variant="secondary" aria-disabled={pending}>{ihs ? "Ganti Nomor" : "Simpan Nomor"}</Button>
       <div className="min-[700px]:col-span-2"><Notice s={s} /></div>
@@ -119,7 +120,7 @@ export function CodeMapForm({ ctx, cabang, item, name, map }: Base & { item: str
   return (
     <form action={act} key={`c${item}${s.n ?? 0}`} aria-label={`Pemetaan ICD-9 CM untuk ${name}`} className="grid min-w-0 gap-2 min-[1180px]:grid-cols-[10rem_minmax(0,1fr)_auto] min-[1180px]:items-end">
       <Hidden ctx={ctx} cabang={cabang} /><Key /><input type="hidden" name="item" value={item} />
-      <label className="grid gap-1">Kode ICD-9 CM<input name="code" required pattern="[0-9]{2}(\.[0-9]{1,2})?" defaultValue={map?.code ?? ""} placeholder="Contoh: 86.3" inputMode="decimal" className={input} /></label>
+      <label className="grid gap-1">Kode ICD-9 CM<FormInput lock="decimal" name="code" required pattern="[0-9]{2}(\.[0-9]{1,2})?" defaultValue={map?.code ?? ""} placeholder="Contoh: 86.3" /></label>
       <label className="grid gap-1">Nama tindakan ICD-9 CM<input name="display" required minLength={2} maxLength={200} defaultValue={map?.display ?? ""} placeholder="Contoh: Other local excision or destruction of lesion" className={input} /></label>
       <Button type="submit" variant="secondary" aria-disabled={pending}>Simpan Kode</Button>
       <div className="min-[1180px]:col-span-3"><Notice s={s} /></div>
@@ -134,7 +135,7 @@ export function CredentialForm({ ctx, cabang, environment }: Base & { environmen
     <form action={act} key={`k${s.n ?? 0}`} aria-label="Kredensial cabang" className="grid min-w-0 gap-3" autoComplete="off">
       <Hidden ctx={ctx} cabang={cabang} /><Key /><input type="hidden" name="environment" value={environment} />
       <div className="grid min-w-0 gap-3 min-[820px]:grid-cols-3 items-start">
-        <label className="grid gap-1">ID organisasi<input name="organization" required pattern="[A-Za-z0-9\-]{3,64}" placeholder="Masukkan ID organisasi SATUSEHAT" className={input} /></label>
+        <label className="grid gap-1">ID organisasi<FormInput lock="code" name="organization" required pattern="[A-Za-z0-9\-]{3,64}" placeholder="Masukkan ID organisasi SATUSEHAT" /></label>
         <label className="grid gap-1">Client ID<input name="client" required minLength={3} maxLength={200} placeholder="Masukkan Client ID" className={input} /></label>
         <label className="grid gap-1">Client secret<input name="secret" type="password" required minLength={8} maxLength={500} placeholder="Masukkan Client Secret" autoComplete="new-password" className={input} /></label>
       </div>

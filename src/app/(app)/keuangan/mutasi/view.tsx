@@ -11,11 +11,10 @@ import {
   SETTLEMENT_UNAVAILABLE,
   sourceLabel,
 } from "./labels";
+import { FormDateRangePicker } from "../../../../components/ui/form-date";
 import { FormSelect } from "../../../../components/ui/form-select";
-import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
-const input = FIELD_INPUT;
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 
 export function MutasiView({ data, today }: { data: MutasiData; today: string }) {
@@ -26,17 +25,13 @@ export function MutasiView({ data, today }: { data: MutasiData; today: string })
         method="get"
         action="/keuangan/mutasi"
         aria-label="Filter periode mutasi"
-        className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-[repeat(3,minmax(0,1fr))_auto] min-[700px]:items-end"
+        className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs min-[700px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] min-[700px]:items-end"
       >
-        <label className="grid min-w-0 content-start gap-1">
-          Dari
-          <input name="dari" type="date" defaultValue={data.from} max={today} className={input} />
+        <label className="grid min-w-0 content-start gap-1.5 text-sm font-medium">
+          Periode
+          <FormDateRangePicker defaultFrom={data.from} defaultTo={data.to} max={today} />
         </label>
-        <label className="grid min-w-0 content-start gap-1">
-          Sampai
-          <input name="sampai" type="date" defaultValue={data.to} max={today} className={input} />
-        </label>
-        <label className="grid min-w-0 content-start gap-1">
+        <label className="grid min-w-0 content-start gap-1.5 text-sm font-medium">
           Cabang
           <FormSelect name="cabang" defaultValue={data.branchId ?? ""}>
             <option value="">Semua Cabang</option>

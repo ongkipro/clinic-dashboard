@@ -1,6 +1,7 @@
 // Presentational view for /audit/internal (UX-53, PR-63, PR-72; zero patient identity).
 import { KpiRow, ListPage } from "../../../../components/templates/templates";
 import { buttonVariants } from "../../../../components/ui/button";
+import { FormDateRangePicker } from "../../../../components/ui/form-date";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import type { AuditInternalData } from "./data";
@@ -17,10 +18,8 @@ import {
   STOCK_COUNT_WINDOW_NOTE,
   SUSPICIOUS_COMPOSITE_UNAVAILABLE,
 } from "./labels";
-import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
-const input = FIELD_INPUT;
 const muted = "m-0 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]";
 
 export function AuditInternalView({ data, today }: { data: AuditInternalData; today: string }) {
@@ -30,15 +29,11 @@ export function AuditInternalView({ data, today }: { data: AuditInternalData; to
         method="get"
         action="/audit/internal"
         aria-label="Filter periode audit internal"
-        className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs min-[700px]:grid-cols-[repeat(3,minmax(0,1fr))_auto] min-[700px]:items-end"
+        className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs min-[700px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] min-[700px]:items-end"
       >
         <label className="grid min-w-0 gap-1.5 text-sm font-medium">
-          Dari
-          <input name="dari" type="date" defaultValue={data.from} max={today} className={input} />
-        </label>
-        <label className="grid min-w-0 gap-1.5 text-sm font-medium">
-          Sampai
-          <input name="sampai" type="date" defaultValue={data.to} max={today} className={input} />
+          Periode
+          <FormDateRangePicker defaultFrom={data.from} defaultTo={data.to} max={today} />
         </label>
         <label className="grid min-w-0 gap-1.5 text-sm font-medium">
           Cabang

@@ -7,6 +7,8 @@ import { useActionState, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { decideAction, type EvidenceState, uploadAction } from "./actions";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
+import { FormDatePicker } from "../../../components/ui/form-date";
+import { FormInput } from "../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 
@@ -30,11 +32,11 @@ export function UploadForm({ obligationKey, ctx }: { obligationKey: string; ctx:
       </label>
       <label className="grid min-w-0 content-start gap-1">
         <span className="font-semibold">Disusun oleh</span>
-        <input className={input} name="expert" required minLength={2} maxLength={120} placeholder="Nama konsultan, akuntan atau penasihat" />
+        <FormInput lock="letters" name="expert" required minLength={2} maxLength={120} placeholder="Nama konsultan, akuntan atau penasihat" />
       </label>
       <label className="grid min-w-0 content-start gap-1">
         <span className="font-semibold">Tanggal dokumen</span>
-        <input className={input} type="date" name="date" required />
+        <FormDatePicker name="date" required  />
       </label>
       <Message state={state} />
       <div className="flex flex-wrap gap-2">
@@ -63,7 +65,7 @@ export function DecideForm({ obligationKey, itemId, fileId, approved, ctx }: { o
       {mode === "none" && !approved && (
         <label className="grid min-w-0 content-start gap-1">
           <span className="font-semibold">Berlaku sampai (opsional)</span>
-          <input className={input} type="date" name="valid" aria-describedby={`${itemId}-valid`} />
+          <FormDatePicker name="valid" aria-describedby={`${itemId}-valid`}  />
           <span id={`${itemId}-valid`} className="text-[0.88rem] text-[var(--label-2)]">Kosongkan untuk masa berlaku bawaan kewajiban ini.</span>
         </label>
       )}

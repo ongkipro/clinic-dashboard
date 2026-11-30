@@ -13,6 +13,7 @@ import { SCOPE_LABEL, TAX_LABEL } from "../katalog/labels";
 import { type LayananState, publishServiceAction, withdrawServiceAction } from "./actions";
 import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
+import { FormInput, type InputLockMode } from "../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 const area = FIELD_TEXTAREA;
@@ -35,12 +36,12 @@ const CLINICAL = ["indications", "contraindications", "consent_template", "deleg
 const eligKey = (e: Elig) => e.map((x) => `${x.role ?? ""}|${x.staffId ?? ""}|${x.mode}`).sort().join(";");
 const recipeKey = (r: Recipe) => JSON.stringify(r.map((x) => [x.material.trim(), Number(x.qty), x.unit.trim()]));
 
-function Text({ name, label, value, hint, numeric, placeholder }: { name: string; label: string; value: string; hint?: string; numeric?: boolean; placeholder?: string }) {
+function Text({ name, label, value, hint, numeric, lock, placeholder }: { name: string; label: string; value: string; hint?: string; numeric?: boolean; lock?: InputLockMode; placeholder?: string }) {
   const id = useId();
   return (
     <label className="grid min-w-0 content-start gap-1">
       <span className="font-semibold">{label}</span>
-      <input className={input} name={name} defaultValue={value} inputMode={numeric ? "numeric" : undefined} placeholder={placeholder ?? `Masukkan ${label.toLowerCase()}`} aria-describedby={hint ? `${id}-h` : undefined} />
+      <FormInput lock={lock ?? (numeric ? "digits" : "none")} name={name} defaultValue={value} placeholder={placeholder ?? `Masukkan ${label.toLowerCase()}`} aria-describedby={hint ? `${id}-h` : undefined} />
       {hint && <span id={`${id}-h`} className={hintCls}>{hint}</span>}
     </label>
   );
@@ -127,7 +128,7 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
       <ContextFields ctx={ctx} />
       {itemId ? <input type="hidden" name="item" value={itemId} /> : null}
       <Group title="Umum">
-        {!itemId && <Text name="code" label="Kode" value={sv?.code ?? ""} placeholder="Contoh: LASER-TONING" hint="Huruf besar, angka, tanda hubung; tidak bisa diubah." />}
+        {!itemId && <Text name="code" label="Kode" lock="uppercaseCode" value={sv?.code ?? ""} placeholder="Contoh: LASER-TONING" hint="Huruf besar, angka, tanda hubung; tidak bisa diubah." />}
         <Text name="name" label="Nama layanan" value={v("name")} placeholder="Masukkan nama layanan" />
         <Field label="Kategori" hint="Kategori menentukan batas delegasi yang diizinkan hukum.">
           {(id, h) => (
@@ -237,7 +238,7 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
               {(["material", "qty", "unit"] as const).map((k) => (
                 <label key={k} className="grid min-w-0 content-start gap-1">
                   <span className="text-[0.94rem]">{k === "material" ? `Bahan ${i + 1}` : k === "qty" ? "Jumlah" : "Satuan"}</span>
-                  <input className={input} name={`bhp_${k}_${i}`} value={r[k]} inputMode={k === "qty" ? "decimal" : undefined}
+                  <FormInput lock={k === "qty" ? "decimal" : "none"} name={`bhp_${k}_${i}`} value={r[k]}
                     placeholder={k === "material" ? "Contoh: Krim anestesi" : k === "qty" ? "Contoh: 1" : "Contoh: ml"}
                     onChange={(e) => setRecipe((cur) => cur.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)))} />
                 </label>

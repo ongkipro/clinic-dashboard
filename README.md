@@ -4,7 +4,7 @@ Multi-tenant SaaS for Indonesian beauty and aesthetic clinics. One platform runs
 
 - **First client:** Numa Klinik (P-20, P-23).
 - **Commercial model:** tenders plus a monthly server fee per clinic from go-live, billed through the vendor's AutoLaris account (P-14).
-- **Status:** development authorized 2026-11-02 (P-27, gate G1). M0 not started; next task T-001. See `STATUS.md`.
+- **Status:** M0–M9 complete (144 migrations, `DEC-117` hardened, Biznet Gio Jakarta synthetic staging live via Coolify v4 + Cloudflare, **shadcn/ui × Apple System** UI primitives `DEC-135`); production release remains gated (`RELEASE.md` `DRAFT`). See `STATUS.md`.
 - **Domain:** a beauty clinic, not an online shop. There is no cart, checkout or shipping (P-13).
 
 ## Repository map
@@ -18,9 +18,9 @@ Multi-tenant SaaS for Indonesian beauty and aesthetic clinics. One platform runs
 | `docs/spec/` | Specification pack (kit v0.7): architecture, data, tenancy, roles, API, UI, money, security, privacy, ops, screens, integrations, navigation. Start at `docs/spec/README.md`; the plain-language owner summary is `docs/spec/00-OVERVIEW.md` |
 | `docs/spec/DECISION-REGISTER.md` | Product decisions (P-, B-, A-, W-, S-, H-, D-) |
 | `DECISIONS.md` | Decision index plus repository decisions (DEC-*) |
-| `DESIGN.md`, `design/brief.md` | Design tokens and brief (Apple style, light only) |
+| `DESIGN.md`, `design/brief.md` | Design tokens, **shadcn/ui × Apple System** primitives (selection, Indonesian date/24h GMT+7 time pickers, input locking), and brief (light only) |
 | `AGENTS.md` | Rules for AI coding agents |
-| `ARCHITECTURE.md` | What the code actually does, which is nothing yet. The target design is in `docs/spec/03`, `04` |
+| `ARCHITECTURE.md` | What the code actually does today (System Map, modules, boundaries, data, ops). Target design is in `docs/spec/03`, `04` |
 | `docs/research/` | Research, review reports, reverse-engineering evidence (evidence only; raw captures git-ignored) |
 | `scripts/` | `check-traceability.py` (docs check), `gen-tasks.py` (regenerates `TASKS.md`) |
 | `RELEASE.md`, `OBSERVABILITY.md`, `BUILD-LOG.md`, `.delivery/` | Release boundary, post-deploy probes, durable notes, run ledger |

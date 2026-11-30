@@ -203,7 +203,7 @@ body {
     color: var(--label);
     transition: border-color var(--dur-press) ease, box-shadow var(--dur-press) ease;
   }
-  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]):not([type="range"]):focus-visible,
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]):not([type="range"]):not([data-slot="date-input"]):not([data-slot="month-input"]):not([data-slot="datetime-input"]):not([data-slot="time-input"]):not([data-slot="command-input"]):focus-visible,
   textarea:focus-visible,
   select:focus-visible {
     outline: none;

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { callAuth } from "../client";
 import { qrToSvgPath, type QrSvg } from "./qr";
+import { FormInput } from "../../../components/ui/form-input";
 import s from "../auth.module.css";
 
 type Setup = { uri: string; secret: string; backupCodes: string[]; qr?: QrSvg };
@@ -198,7 +199,7 @@ export function EnrolForm({ base, home = "/" }: { base?: string; home?: string }
         <label className={s.label} htmlFor="code">
           3. Masukkan kode 6 digit
         </label>
-        <input className={`${s.input} ${s.code}`} id="code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" placeholder="000000" required />
+        <FormInput unstyled lock="digits" maxLength={6} className={`${s.input} ${s.code}`} id="code" name="code" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" placeholder="000000" required />
       </div>
       <span className={s.srOnly} role="status" aria-live="polite">
         {copyNote ?? ""}

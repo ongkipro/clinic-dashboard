@@ -7,6 +7,7 @@ import { AUDIT_ACTIONS } from "../../../modules/audit/schema";
 import { type AuditPage, loadAuditPage } from "../../../modules/audit/page-data";
 import s from "./audit.module.css";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
+import { FormDatePicker } from "../../../components/ui/form-date";
 
 export const metadata: Metadata = { title: "Log Audit — Clinic Dashboard", robots: { index: false, follow: false } };
 
@@ -127,11 +128,11 @@ export default function AuditPageView({
           </div>
           <div className={s.field}>
             <label className={s.label} htmlFor="dari">Dari tanggal</label>
-            <input className={s.input} id="dari" name="dari" type="date" />
+            <FormDatePicker id="dari" name="dari"  />
           </div>
           <div className={s.field}>
             <label className={s.label} htmlFor="sampai">Sampai tanggal</label>
-            <input className={s.input} id="sampai" name="sampai" type="date" />
+            <FormDatePicker id="sampai" name="sampai"  />
           </div>
           <button className={s.button} type="submit">Terapkan</button>
         </form>

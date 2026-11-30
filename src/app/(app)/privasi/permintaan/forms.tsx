@@ -6,6 +6,8 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
+import { FormDateTimePicker } from "../../../../components/ui/form-date";
+import { FormInput } from "../../../../components/ui/form-input";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import {
   allowedLinkKinds,
@@ -127,7 +129,7 @@ export function LogDsrForm({ ctx }: { ctx: RenderedContext }) {
         </label>
         <label className={labelCls}>
           <span>Waktu pertama diterima (WIB)</span>
-          <input name="received_at" type="datetime-local" required className={fieldCls} />
+          <FormDateTimePicker name="received_at" required />
         </label>
       </div>
       {right === "correction" && (
@@ -264,7 +266,7 @@ export function ConfirmCopyHandoffForm({ ctx, detail, options }: { ctx: Rendered
       </label>
       <label className={labelCls}>
         <span>SHA-256 artefak salinan PDF (64 karakter hex)</span>
-        <input name="artifact_sha256" type="text" required pattern="[0-9a-fA-F]{64}" placeholder="64 karakter hex SHA-256 berkas PDF salinan" className={fieldCls} />
+        <FormInput name="artifact_sha256" lock="sha256" maxLength={64} required pattern="[0-9a-fA-F]{64}" placeholder="64 karakter hex SHA-256 berkas PDF salinan" className={fieldCls} />
       </label>
       <div className="grid gap-3 sm:grid-cols-3">
         <label className={labelCls}>
@@ -277,7 +279,7 @@ export function ConfirmCopyHandoffForm({ ctx, detail, options }: { ctx: Rendered
         </label>
         <label className={labelCls}>
           <span>Waktu serah terima salinan (WIB)</span>
-          <input name="handed_off_at" type="datetime-local" step={1} required className={fieldCls} />
+          <FormDateTimePicker name="handed_off_at" step={1} required />
         </label>
         <label className={labelCls}>
           <span>Referensi tanda terima salinan</span>
@@ -418,7 +420,7 @@ export function CloseDsrForm({ ctx, detail }: { ctx: RenderedContext; detail: Ds
           </label>
           <label className={labelCls}>
             <span>Waktu konfirmasi serah terima (WIB)</span>
-            <input name="delivery_confirmed_at" type="datetime-local" step={1} required className={fieldCls} />
+            <FormDateTimePicker name="delivery_confirmed_at" step={1} required />
           </label>
           <label className={labelCls}>
             <span>Referensi / bukti serah terima</span>

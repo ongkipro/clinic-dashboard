@@ -9,6 +9,7 @@ import { countAction, openAction, type ShiftState } from "./actions";
 import { rp, signed } from "./labels";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
+import { FormInput } from "../../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -41,7 +42,7 @@ export function OpenForm({ ctx, branches }: { ctx: RenderedContext; branches: { 
         </label>
       )}
       <label htmlFor={`${id}-f`} className="grid min-w-0 content-start gap-1"><span>Modal awal (Rp)</span>
-        <input id={`${id}-f`} name="opening_float" inputMode="numeric" defaultValue={s.values?.opening_float ?? "0"} placeholder="0" className={input} />
+        <FormInput id={`${id}-f`} lock="digits" name="opening_float" defaultValue={s.values?.opening_float ?? "0"} placeholder="0" />
       </label>
       <p className={hint}>Pembayaran pertama tanpa Buka Kasir membuka kasir otomatis dengan modal awal Rp0.</p>
       <Notice s={s} />
@@ -61,7 +62,7 @@ export function CountForm({ ctx, shift, expected, threshold, recount }: { ctx: R
     <form action={act} key={`c${s.n ?? 0}`} aria-label={recount ? "Hitung ulang" : "Tutup kasir"} className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="shift" value={shift} />
       <label htmlFor={`${id}-c`} className="grid min-w-0 content-start gap-1"><span>Uang tunai di laci (Rp)</span>
-        <input id={`${id}-c`} name="counted_cash" inputMode="numeric" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="Masukkan total tunai di laci" aria-describedby={`${id}-d`} className={input} />
+        <FormInput id={`${id}-c`} lock="rupiah" name="counted_cash" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="Masukkan total tunai di laci" aria-describedby={`${id}-d`} />
       </label>
       <p id={`${id}-d`} aria-live="polite" className="m-0 font-semibold tabular-nums">{diff === null ? `Tunai yang diharapkan ${rp(expected)}` : signed(diff)}</p>
       {diff !== null && diff !== 0 && (

@@ -9,6 +9,7 @@ import { campaignAction, createLeadAction, type LeadState, leadUpdateAction, sta
 import { CHANNEL, LOST, SOURCE } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FormInput } from "../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -57,9 +58,9 @@ export function CreateLeadForm({ ctx, campaigns }: { ctx: RenderedContext; campa
     <Sheet label="Tambah Lead" open={!!s.error}>
       <form action={act} key={`c${s.n ?? 0}`} aria-label="Tambah lead" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key />
-        <F id={`${id}-n`} label="Nama kontak"><input id={`${id}-n`} name="contact_name" required maxLength={120} defaultValue={v.contact_name ?? ""} placeholder="Masukkan nama kontak" className={input} /></F>
+        <F id={`${id}-n`} label="Nama kontak"><FormInput id={`${id}-n`} lock="letters" name="contact_name" required maxLength={120} defaultValue={v.contact_name ?? ""} placeholder="Masukkan nama kontak" /></F>
         <F id={`${id}-p`} label="Telepon (opsional)" help="Diawali +62, contoh +6281234567890.">
-          <input id={`${id}-p`} name="contact_phone" inputMode="tel" defaultValue={v.contact_phone ?? ""} placeholder="Contoh: +6281234567890" aria-describedby={`${id}-p-h`} className={input} />
+          <FormInput id={`${id}-p`} lock="phone" name="contact_phone" defaultValue={v.contact_phone ?? ""} placeholder="Contoh: +6281234567890" aria-describedby={`${id}-p-h`} />
         </F>
         <F id={`${id}-s`} label="Sumber">
           <FormSelect id={`${id}-s`} name="source" defaultValue={v.source ?? "walk_in"}>
@@ -195,7 +196,7 @@ export function CampaignForm({ ctx }: { ctx: RenderedContext }) {
         <ContextFields ctx={ctx} /><Key />
         <F id={`${id}-n`} label="Nama"><input id={`${id}-n`} name="name" required maxLength={120} defaultValue={v.name ?? ""} placeholder="Contoh: Promo Akhir Tahun" className={input} /></F>
         <F id={`${id}-c`} label="Kode" help="Huruf kecil, angka, garis bawah atau tanda hubung, contoh promo-akhir-tahun.">
-          <input id={`${id}-c`} name="code" required maxLength={41} defaultValue={v.code ?? ""} placeholder="Contoh: promo-akhir-tahun" aria-describedby={`${id}-c-h`} className={input} />
+          <FormInput id={`${id}-c`} lock="code" name="code" required maxLength={41} defaultValue={v.code ?? ""} placeholder="Contoh: promo-akhir-tahun" aria-describedby={`${id}-c-h`} />
         </F>
         <F id={`${id}-h`} label="Kanal">
           <FormSelect id={`${id}-h`} name="channel" defaultValue={v.channel ?? "instagram"}>

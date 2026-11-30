@@ -6,7 +6,8 @@ import type { RenderedContext } from "../../../../modules/org/context/context";
 import { createPromoAction, togglePromoAction, type PromoActionState } from "./actions";
 import { FormCombobox } from "../../../../components/ui/form-select";
 import { FormSegmented } from "../../../../components/ui/form-segmented";
-import { FIELD_INPUT } from "../../../../components/ui/form-styles";
+import { FormDatePicker } from "../../../../components/ui/form-date";
+import { FormInput } from "../../../../components/ui/form-input";
 
 export function CreatePromoForm({
   ctx,
@@ -26,23 +27,22 @@ export function CreatePromoForm({
       <div className="grid min-w-0 grid-cols-1 items-start gap-3 min-[700px]:grid-cols-3">
         <label className="grid min-w-0 content-start gap-1.5 text-sm">
           <span className="font-medium">Kode</span>
-          <input
+          <FormInput
             name="code"
+            lock="uppercaseCode"
             placeholder="MEMBER10"
             required
-            className={`${FIELD_INPUT} uppercase`}
+            className="uppercase"
           />
         </label>
         <label className="grid min-w-0 content-start gap-1.5 text-sm">
           <span className="font-medium">Kuota</span>
-          <input
+          <FormInput
             name="quota"
-            type="number"
-            min={1}
+            lock="digits"
             defaultValue={50}
             placeholder="Contoh: 50"
             required
-            className={FIELD_INPUT}
           />
         </label>
         <label className="grid min-w-0 content-start gap-1.5 text-sm">
@@ -77,14 +77,12 @@ export function CreatePromoForm({
         </div>
         <label className="grid min-w-0 content-start gap-1.5 text-sm">
           <span className="font-medium">Nilai Potongan</span>
-          <input
+          <FormInput
             name="discountValue"
-            type="number"
-            min={1}
+            lock="digits"
             defaultValue={10}
             placeholder="Contoh: 10"
             required
-            className={FIELD_INPUT}
           />
         </label>
       </div>
@@ -92,21 +90,17 @@ export function CreatePromoForm({
       <div className="grid min-w-0 grid-cols-1 items-start gap-3 min-[700px]:grid-cols-2">
         <label className="grid min-w-0 content-start gap-1.5 text-sm">
           <span className="font-medium">Mulai</span>
-          <input
+          <FormDatePicker
             name="validFrom"
-            type="date"
             required
-            className={FIELD_INPUT}
-          />
+           />
         </label>
         <label className="grid min-w-0 content-start gap-1.5 text-sm">
           <span className="font-medium">Sampai</span>
-          <input
+          <FormDatePicker
             name="validTo"
-            type="date"
             required
-            className={FIELD_INPUT}
-          />
+           />
         </label>
       </div>
 

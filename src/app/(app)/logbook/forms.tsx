@@ -10,6 +10,8 @@ import { METHOD, RESULT, WASTE } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FormDatePicker } from "../../../components/ui/form-date";
+import { FormInput } from "../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground";
@@ -60,8 +62,8 @@ export function SterilizationForm({ ctx, branch, today, devices, rooms }: { ctx:
       <form action={act} key={`st${s.n ?? 0}`} aria-label="Catat sterilisasi" className="grid min-w-0 gap-3">
         <Hidden ctx={ctx} branch={branch} /><input type="hidden" name="kind" value="sterilization" />
         <div className={grid2}>
-          <F id={`${id}-d`} label="Tanggal"><input id={`${id}-d`} name="performed_on" type="date" defaultValue={today} max={today} required className={input} /></F>
-          <F id={`${id}-c`} label="Nomor siklus (opsional)"><input id={`${id}-c`} name="cycle_no" maxLength={40} placeholder="Contoh: S-01" className={input} /></F>
+          <F id={`${id}-d`} label="Tanggal"><FormDatePicker id={`${id}-d`} name="performed_on" defaultValue={today} max={today} required  /></F>
+          <F id={`${id}-c`} label="Nomor siklus (opsional)"><FormInput id={`${id}-c`} lock="uppercaseCode" name="cycle_no" maxLength={40} placeholder="Contoh: S-01" /></F>
           <F id={`${id}-m`} label="Metode">
             <FormSelect id={`${id}-m`} name="method" required defaultValue="">
               <option value="" disabled>Pilih metode</option>
@@ -123,7 +125,7 @@ export function DeviceEntryForm({ ctx, branch, today, devices, device }: { ctx: 
               ]}
             />
           </div>
-          <F id={`${id}-d`} label="Tanggal"><input id={`${id}-d`} name="performed_on" type="date" defaultValue={today} max={today} required className={input} /></F>
+          <F id={`${id}-d`} label="Tanggal"><FormDatePicker id={`${id}-d`} name="performed_on" defaultValue={today} max={today} required  /></F>
           {one ? <input type="hidden" name="device" value={one.id} /> : (
             <F id={`${id}-v`} label="Alat">
               <FormCombobox id={`${id}-v`} name="device" required defaultValue="" searchPlaceholder="Cari alat…">
@@ -157,14 +159,14 @@ export function WasteForm({ ctx, branch, today }: { ctx: RenderedContext; branch
       <form action={act} key={`w${s.n ?? 0}`} aria-label="Catat serah limbah B3" className="grid min-w-0 gap-3">
         <Hidden ctx={ctx} branch={branch} /><input type="hidden" name="kind" value="b3_waste" />
         <div className={grid2}>
-          <F id={`${id}-d`} label="Tanggal serah"><input id={`${id}-d`} name="performed_on" type="date" defaultValue={today} max={today} required className={input} /></F>
+          <F id={`${id}-d`} label="Tanggal serah"><FormDatePicker id={`${id}-d`} name="performed_on" defaultValue={today} max={today} required  /></F>
           <F id={`${id}-c`} label="Kategori">
             <FormSelect id={`${id}-c`} name="waste_category" required defaultValue="">
               <option value="" disabled>Pilih kategori</option>
               {Object.entries(WASTE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </FormSelect>
           </F>
-          <F id={`${id}-q`} label="Jumlah (gram)"><input id={`${id}-q`} name="quantity_grams" inputMode="numeric" required placeholder="Contoh: 1500" className={input} /></F>
+          <F id={`${id}-q`} label="Jumlah (gram)"><FormInput id={`${id}-q`} lock="digits" name="quantity_grams" required placeholder="Contoh: 1500" /></F>
           <F id={`${id}-h`} label="Pengangkut berizin"><input id={`${id}-h`} name="handler_name" required minLength={2} maxLength={120} placeholder="Contoh: PT Pengelola Limbah Medis" className={input} /></F>
           <F id={`${id}-r`} label="Nomor bukti serah (manifes)"><input id={`${id}-r`} name="handover_ref" required maxLength={80} placeholder="Contoh: MNF-2026-001" className={input} /></F>
         </div>
@@ -188,8 +190,8 @@ export function ScheduleForm({ ctx, branch, device, label, kind, s0, today }: {
       <form action={act} key={`sc${s.n ?? 0}`} aria-label={`Jadwal ${what.toLowerCase()} ${label}`} className="grid min-w-0 gap-3">
         <Hidden ctx={ctx} branch={branch} /><input type="hidden" name="device" value={device} /><input type="hidden" name="kind" value={kind} /><input type="hidden" name="existing" value={s0 ? "1" : "0"} />
         <div className={grid2}>
-          <F id={`${id}-i`} label="Interval (hari)"><input id={`${id}-i`} name="interval_days" inputMode="numeric" required defaultValue={s0?.interval_days ?? (kind === "calibration" ? 180 : 30)} placeholder={kind === "calibration" ? "180" : "30"} className={input} /></F>
-          <F id={`${id}-d`} label="Jatuh tempo berikutnya"><input id={`${id}-d`} name="next_due_on" type="date" required defaultValue={s0?.next_due_on ?? today} className={input} /></F>
+          <F id={`${id}-i`} label="Interval (hari)"><FormInput id={`${id}-i`} lock="digits" name="interval_days" required defaultValue={s0?.interval_days ?? (kind === "calibration" ? 180 : 30)} placeholder={kind === "calibration" ? "180" : "30"} /></F>
+          <F id={`${id}-d`} label="Jatuh tempo berikutnya"><FormDatePicker id={`${id}-d`} name="next_due_on" required defaultValue={s0?.next_due_on ?? today}  /></F>
         </div>
         {s0 && (
           <label className="flex min-h-[var(--target)] items-center gap-3">

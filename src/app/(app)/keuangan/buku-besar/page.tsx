@@ -9,6 +9,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { KpiRow, ListPage } from "../../../../components/templates/templates";
 import { buttonVariants } from "../../../../components/ui/button";
+import { FormDateRangePicker } from "../../../../components/ui/form-date";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
@@ -16,12 +17,10 @@ import { ACCOUNT_CLASSES, type Report } from "../../../../modules/accounting/led
 import { filters, type Filters, loadBukuBesar, today } from "./data";
 import { LockPeriodForm, ManualJournalForm } from "./forms";
 import { CLASS, day, eventLabel, KIND, rp, statusText } from "./labels";
-import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 export const metadata: Metadata = { title: "Jurnal & Buku Besar — Clinic Dashboard" };
 const TITLE = "Jurnal & Buku Besar";
 const muted = "m-0 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]";
-const input = FIELD_INPUT;
 const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 const row = "flex min-w-0 flex-wrap justify-between gap-x-3 text-sm";
 
@@ -82,9 +81,10 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         <p className={muted}>Laporan di halaman ini adalah ringkasan internal per kelas akun, belum disusun sebagai laporan keuangan standar akuntansi.</p>
         {r.status.locked_periods.length > 0 && <p className={muted}>{`Periode terkunci: ${r.status.locked_periods.join(", ")}`}</p>}
       </section>
-      <form method="get" action="/keuangan/buku-besar" aria-label="Filter periode" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs min-[700px]:grid-cols-[repeat(3,minmax(0,1fr))_auto] min-[700px]:items-end">
-        <label className="grid min-w-0 gap-1.5 text-sm font-medium">Dari<input name="dari" type="date" defaultValue={f.from} max={t} className={input} /></label>
-        <label className="grid min-w-0 gap-1.5 text-sm font-medium">Sampai<input name="sampai" type="date" defaultValue={f.to} max={t} className={input} /></label>
+      <form method="get" action="/keuangan/buku-besar" aria-label="Filter periode" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs min-[700px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] min-[700px]:items-end">
+        <label className="grid min-w-0 gap-1.5 text-sm font-medium">Periode
+          <FormDateRangePicker defaultFrom={f.from} defaultTo={f.to} max={t} />
+        </label>
         <label className="grid min-w-0 gap-1.5 text-sm font-medium">Cabang
           <FormSelect name="cabang" defaultValue={f.branch ?? ""}>
             <option value="">Semua Cabang</option>

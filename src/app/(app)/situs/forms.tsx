@@ -2,6 +2,7 @@
 // Client forms for Situs Klinik admin (UX-50, PR-64, PR-65; T-123).
 import { useActionState } from "react";
 import { ContextFields } from "../../../components/context-fields";
+import { FormInput } from "../../../components/ui/form-input";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import type { AdminServiceWebRow, SiteSettingsRow } from "../../../modules/public-site";
 import {
@@ -58,13 +59,14 @@ export function SiteSettingsForm({
       <div className="grid min-w-0 gap-3 min-[900px]:grid-cols-2 items-start">
         <label className="grid min-w-0 gap-1 text-[0.875rem]">
           <span className="font-medium">Slug Situs</span>
-          <input
+          <FormInput
             name="slug"
+            lock="slug"
             defaultValue={site?.slug ?? suggestedSlug}
             placeholder="Contoh: klinik-estetika"
             readOnly={slugLocked}
             required
-            className="min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3 text-[0.9375rem] read-only:bg-[var(--surface-2)] read-only:text-[var(--label-2)]"
+            className="read-only:bg-[var(--surface-2)] read-only:text-[var(--label-2)]"
           />
           <span className="text-[0.8125rem] text-[var(--label-2)] [overflow-wrap:anywhere]">
             {slugLocked
@@ -86,11 +88,12 @@ export function SiteSettingsForm({
 
         <label className="grid min-w-0 gap-1 text-[0.875rem]">
           <span className="font-medium">Warna Aksen (Hex)</span>
-          <input
+          <FormInput
             name="accentHex"
+            lock="hex"
+            maxLength={7}
             defaultValue={site?.accentHex ?? "#007AFF"}
             placeholder="#007AFF"
-            className="min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3 text-[0.9375rem]"
           />
         </label>
 
@@ -252,12 +255,12 @@ export function ServiceWebFieldCard({
         <div className="grid min-w-0 gap-3 min-[900px]:grid-cols-2 items-start">
           <label className="grid min-w-0 gap-1 text-[0.875rem]">
             <span className="font-medium">Slug Halaman Perawatan</span>
-            <input
+            <FormInput
               name="publicSlug"
+              lock="slug"
               defaultValue={wf?.publicSlug ?? service.code.toLowerCase()}
               placeholder="Contoh: facial-acne"
               required
-              className="min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3 text-[0.9375rem]"
             />
           </label>
 
@@ -297,14 +300,12 @@ export function ServiceWebFieldCard({
           </label>
           <label className="grid min-w-0 gap-1 text-[0.875rem]">
             <span className="font-medium">Jumlah Sesi</span>
-            <input
+            <FormInput
               name="sessions"
-              type="number"
-              min={1}
-              max={50}
+              lock="digits"
+              maxLength={2}
               defaultValue={wf?.sessions ?? ""}
               placeholder="Contoh: 3"
-              className="min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3 text-[0.9375rem]"
             />
           </label>
           <label className="grid min-w-0 gap-1 text-[0.875rem]">

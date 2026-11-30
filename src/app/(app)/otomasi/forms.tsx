@@ -7,7 +7,9 @@ import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { cancelDraftAction, decideDraftAction, type OtomasiState, proposeScenarioAction, saveReminderAction, saveScenarioAction } from "./actions";
 import { SCENARIOS } from "./labels";
+import { FormTimePicker } from "../../../components/ui/form-date";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FormInput } from "../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -39,7 +41,7 @@ function ScenarioFields({ value, disabled }: { value: Record<string, unknown>; d
             </label>
             <label className="grid gap-1">
               <span className="sr-only">{`${label}: ${unit}`}</span>
-              <input type="number" name={k} min={0} max={60} defaultValue={typeof value[k] === "number" ? String(value[k]) : "1"} placeholder="1" disabled={disabled} className={input}
+              <FormInput lock="digits" maxLength={2} name={k} defaultValue={typeof value[k] === "number" ? String(value[k]) : "1"} placeholder="1" disabled={disabled}
                 aria-describedby={`${k}-u`} />
               <span id={`${k}-u`} className={hint}>{unit}</span>
             </label>
@@ -52,7 +54,7 @@ function ScenarioFields({ value, disabled }: { value: Record<string, unknown>; d
       </label>
       <label className="grid max-w-xs gap-1">
         Batas pesan otomatis per pasien per hari
-        <input type="number" name="batas_harian" min={1} max={5} defaultValue={String(value.batas_harian ?? 2)} placeholder="2" disabled={disabled} className={input} />
+        <FormInput lock="digits" maxLength={1} name="batas_harian" defaultValue={String(value.batas_harian ?? 2)} placeholder="2" disabled={disabled} />
       </label>
     </>
   );
@@ -110,8 +112,8 @@ export function ReminderForm({ ctx, branch, branchName, value, canChange }: { ct
       <ContextFields ctx={ctx} /><input type="hidden" name="branch" value={branch} />
       <h3 className="m-0 text-[1.06rem] font-semibold">{branchName}</h3>
       <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
-        <label className="grid gap-1">H-1 pukul<input type="time" name="h1" min="07:00" max="21:00" defaultValue={value.h1} disabled={!canChange} className={input} /></label>
-        <label className="grid gap-1">Hari H, jam sebelum janji<input type="number" name="sebelum" min={1} max={12} defaultValue={String(value.sebelum)} placeholder="2" disabled={!canChange} className={input} /></label>
+        <label className="grid gap-1">H-1 pukul<FormTimePicker name="h1" min="07:00" max="21:00" defaultValue={value.h1} disabled={!canChange} /></label>
+        <label className="grid gap-1">Hari H, jam sebelum janji<FormInput lock="digits" maxLength={2} name="sebelum" defaultValue={String(value.sebelum)} placeholder="2" disabled={!canChange} /></label>
       </div>
       {canChange && (
         <>

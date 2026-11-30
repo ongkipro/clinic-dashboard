@@ -13,6 +13,7 @@ import { cancelChargeAction, chargeAction, issueAction, type KasirFormState, pol
 import { rp, TENDER, TENDER_BLOCKED } from "./labels";
 import { FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FormInput } from "../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -72,9 +73,9 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
               <div className="flex min-w-0 items-end gap-2">
                 <label className={field}>
                   <span className="sr-only">{`Jumlah ${r.name}`}</span>
-                  <input name={`qty:${i}`} inputMode="numeric" aria-label={`Jumlah ${r.name}`} value={r.quantity} placeholder="1"
+                  <FormInput name={`qty:${i}`} lock="digits" aria-label={`Jumlah ${r.name}`} value={r.quantity} placeholder="1"
                     onChange={(e) => setRows((x) => x.map((y) => (y.k === r.k ? { ...y, quantity: Math.max(1, Math.min(99999, digits(e.target.value) || 1)) } : y)))}
-                    className={`${input} w-[5.5rem] text-right`} />
+                    className="w-[5.5rem] text-right" />
                 </label>
                 <Button type="button" variant="plain" aria-label={`Hapus ${r.name}`} onClick={() => setRows((x) => x.filter((y) => y.k !== r.k))}>Hapus</Button>
               </div>
@@ -163,26 +164,26 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given }: { ctx
           <div className={grid2}>
             <label htmlFor={`${id}-a${r.k}`} className={field}>
               <span>{`Jumlah ${TENDER[r.method]}`}</span>
-              <input id={`${id}-a${r.k}`} name={`a:${i}`} inputMode="numeric" value={r.amount} placeholder="Contoh: 250000" onChange={(e) => set(r.k, { amount: e.target.value.replace(/[^\d.]/g, "") })} className={input} />
+              <FormInput id={`${id}-a${r.k}`} lock="rupiah" name={`a:${i}`} value={r.amount} placeholder="Contoh: 250000" onChange={(e) => set(r.k, { amount: e.target.value.replace(/[^\d.]/g, "") })} />
             </label>
             {r.method === "cash" && (
               <label htmlFor={`${id}-t${r.k}`} className={field}>
                 <span>Uang diterima</span>
-                <input id={`${id}-t${r.k}`} name={`t:${i}`} inputMode="numeric" value={r.tendered} placeholder={r.amount} onChange={(e) => set(r.k, { tendered: e.target.value.replace(/[^\d.]/g, "") })} className={input} />
+                <FormInput id={`${id}-t${r.k}`} lock="rupiah" name={`t:${i}`} value={r.tendered} placeholder={r.amount} onChange={(e) => set(r.k, { tendered: e.target.value.replace(/[^\d.]/g, "") })} />
                 {digits(r.tendered) > digits(r.amount) && <span className={hint}>{`Kembalian ${rp(digits(r.tendered) - digits(r.amount))}`}</span>}
               </label>
             )}
             {r.method === "edc" && (
               <>
                 <label className={field}><span>Jenis kartu</span><input name={`d:${i}:card_type`} className={input} placeholder="Debit / Kredit" /></label>
-                <label className={field}><span>Bank</span><input name={`d:${i}:bank`} className={input} placeholder="Contoh: BCA" /></label>
-                <label className={field}><span>Nomor trace</span><input name={`d:${i}:trace`} inputMode="numeric" className={input} placeholder="Contoh: 000123" /></label>
-                <label className={field}><span>Kode approval</span><input name={`d:${i}:approval_code`} className={input} placeholder="Contoh: 123456" /></label>
+                <label className={field}><span>Bank</span><FormInput lock="letters" name={`d:${i}:bank`} placeholder="Contoh: BCA" /></label>
+                <label className={field}><span>Nomor trace</span><FormInput lock="digits" name={`d:${i}:trace`} placeholder="Contoh: 000123" /></label>
+                <label className={field}><span>Kode approval</span><FormInput lock="uppercaseCode" name={`d:${i}:approval_code`} placeholder="Contoh: 123456" /></label>
               </>
             )}
             {r.method === "transfer" && (
               <>
-                <label className={field}><span>Bank</span><input name={`d:${i}:bank`} className={input} placeholder="Contoh: BCA" /></label>
+                <label className={field}><span>Bank</span><FormInput lock="letters" name={`d:${i}:bank`} placeholder="Contoh: BCA" /></label>
                 <label className={field}><span>Referensi</span><input name={`d:${i}:reference`} className={input} placeholder="Masukkan nomor referensi transfer" /></label>
               </>
             )}

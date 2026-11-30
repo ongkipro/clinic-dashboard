@@ -12,6 +12,7 @@ import { addLeaveAction, cancelLeaveAction, type JadwalState, saveWeekAction } f
 import { dayLabel, LEAVE_LABEL, ROLE_LABEL } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FormDatePicker, FormTimePicker } from "../../../components/ui/form-date";
 
 const input = `${FIELD_INPUT} px-2`;
 const hintCls = "text-xs text-muted-foreground";
@@ -45,12 +46,12 @@ function Cell({ staff, date, v, past, onLeave }: { staff: Staff; date: string; v
     <div className="grid min-w-0 content-start gap-1">
       {onLeave && <span className="text-[0.88rem] font-semibold text-[var(--warning)]">Tidak hadir</span>}
       <div className="grid grid-cols-2 gap-1">
-        <input aria-label={`Mulai kerja ${who}`} className={input} name={n("starts")} defaultValue={v.starts} inputMode="numeric" placeholder="09:00" />
-        <input aria-label={`Selesai kerja ${who}`} className={input} name={n("ends")} defaultValue={v.ends} inputMode="numeric" placeholder="17:00" />
+        <FormTimePicker compact aria-label={`Mulai kerja ${who}`} name={n("starts")} defaultValue={v.starts} placeholder="09:00" />
+        <FormTimePicker compact allowMidnightEnd aria-label={`Selesai kerja ${who}`} name={n("ends")} defaultValue={v.ends} placeholder="17:00" />
       </div>
       <div className="grid grid-cols-2 gap-1">
-        <input aria-label={`Mulai istirahat ${who}`} className={input} name={n("bstart")} defaultValue={v.bstart} inputMode="numeric" placeholder="Istirahat" />
-        <input aria-label={`Selesai istirahat ${who}`} className={input} name={n("bend")} defaultValue={v.bend} inputMode="numeric" placeholder="—" />
+        <FormTimePicker compact aria-label={`Mulai istirahat ${who}`} name={n("bstart")} defaultValue={v.bstart} placeholder="Istirahat" />
+        <FormTimePicker compact aria-label={`Selesai istirahat ${who}`} name={n("bend")} defaultValue={v.bend} placeholder="—" />
       </div>
     </div>
   );
@@ -80,7 +81,7 @@ export function WeekForm({ ctx, branch, week, days, today, staff, shifts, leave 
       <input type="hidden" name="week" value={week} />
       {staff.map((s) => <input key={s.id} type="hidden" name="staff" value={s.id} />)}
       <div role="region" aria-label={`Kisi jadwal, minggu mulai ${dayLabel(week)}`} tabIndex={0}
-        className="grid min-w-0 gap-4 @[52rem]:max-w-full @[52rem]:grid-cols-[minmax(10rem,auto)_repeat(7,minmax(9.5rem,1fr))] @[52rem]:gap-x-2 @[52rem]:gap-y-3 @[52rem]:overflow-x-auto @[52rem]:rounded-[var(--radius-group)] @[52rem]:border border-border bg-card @[52rem]:p-3 shadow-xs">
+        className="grid min-w-0 gap-4 @[52rem]:max-w-full @[52rem]:grid-cols-[minmax(10rem,auto)_repeat(7,minmax(12.75rem,1fr))] @[52rem]:gap-x-2 @[52rem]:gap-y-3 @[52rem]:overflow-x-auto @[52rem]:rounded-[var(--radius-group)] @[52rem]:border border-border bg-card @[52rem]:p-3 shadow-xs">
         {/* Regular widths only: the staff column (text, no inputs). */}
         <span aria-hidden="true" className="hidden font-semibold @[52rem]:block" style={at(1, 1)}>Staf</span>
         {staff.map((s, j) => (
@@ -141,8 +142,8 @@ export function AddLeaveForm({ ctx, branch, staff, today }: { ctx: RenderedConte
             </FormSelect>
           )}
         </Field>
-        <Field label="Dari tanggal">{(id) => <input id={id} type="date" className={input} name="from" min={today} defaultValue={v.from ?? ""} />}</Field>
-        <Field label="Sampai tanggal">{(id) => <input id={id} type="date" className={input} name="to" min={today} defaultValue={v.to ?? ""} />}</Field>
+        <Field label="Dari tanggal">{(id) => <FormDatePicker id={id} name="from" min={today} defaultValue={v.from ?? ""}  />}</Field>
+        <Field label="Sampai tanggal">{(id) => <FormDatePicker id={id} name="to" min={today} defaultValue={v.to ?? ""}  />}</Field>
       </div>
       <Field label="Alasan">{(id) => <input id={id} className={input} name="reason" defaultValue={v.reason ?? ""} placeholder="Tulis alasan ketidakhadiran" />}</Field>
       <Notice s={state} />

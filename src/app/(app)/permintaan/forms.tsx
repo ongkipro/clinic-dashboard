@@ -11,6 +11,7 @@ import { cancelRequestAction, createRequestAction, decideRequestAction, type Req
 import { formatDose, KIND_LABEL, UNIT_LABEL } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FormInput } from "../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground";
@@ -123,18 +124,18 @@ export function NewRequestForm({ ctx, plans, catalog, preset, canDose }: {
       <div key={`${kind}:${target}`} className="grid min-w-0 grid-cols-2 gap-2 items-start">
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-s`} className="font-semibold">Tahap</label>
-          <input id={`${id}-s`} name="stage" inputMode="numeric" required defaultValue={t?.stage ?? 1} placeholder="1" className={input} />
+          <FormInput id={`${id}-s`} lock="digits" maxLength={2} name="stage" required defaultValue={t?.stage ?? 1} placeholder="1" />
         </div>
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-q`} className="font-semibold">Jumlah</label>
-          <input id={`${id}-q`} name="qty" inputMode="numeric" required defaultValue={t?.qty ?? 1} placeholder="1" className={input} />
+          <FormInput id={`${id}-q`} lock="digits" maxLength={4} name="qty" required defaultValue={t?.qty ?? 1} placeholder="1" />
         </div>
       </div>
       {canDose && (
         <div key={`d:${kind}:${target}`} className="grid min-w-0 grid-cols-2 gap-2 items-start">
           <div className="grid min-w-0 content-start gap-1">
             <label htmlFor={`${id}-d`} className="font-semibold">Dosis (opsional)</label>
-            <input id={`${id}-d`} name="dose" inputMode="decimal" defaultValue={kind === "plan_change" && t?.dose_micro ? formatDose(t.dose_micro).replace(",", ".") : ""} placeholder="Contoh: 0,5" className={input} />
+            <FormInput id={`${id}-d`} lock="decimal" name="dose" defaultValue={kind === "plan_change" && t?.dose_micro ? formatDose(t.dose_micro).replace(",", ".") : ""} placeholder="Contoh: 0,5" />
           </div>
           <div className="grid min-w-0 content-start gap-1">
             <label htmlFor={`${id}-u`} className="font-semibold">Satuan</label>

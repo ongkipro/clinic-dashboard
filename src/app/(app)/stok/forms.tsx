@@ -13,6 +13,8 @@ import {
 import { STORAGE_LABEL } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FormDatePicker } from "../../../components/ui/form-date";
+import { FormInput } from "../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground";
@@ -72,16 +74,16 @@ export function ItemForm({ ctx, options, value }: { ctx: RenderedContext; option
         </div>
         <div className={field}>
           <label htmlFor={`${id}-v`}>Ukuran vial (satuan pakai)</label>
-          <input id={`${id}-v`} name="vial_size" inputMode="decimal" defaultValue={v?.vial_size ?? ""} placeholder="Contoh: 100" className={input} />
+          <FormInput id={`${id}-v`} lock="decimal" name="vial_size" defaultValue={v?.vial_size ?? ""} placeholder="Contoh: 100" />
         </div>
         <div className={field}>
           <label htmlFor={`${id}-h`}>Batas pakai setelah dibuka (jam)</label>
-          <input id={`${id}-h`} name="opened_use_hours" inputMode="numeric" defaultValue={v?.opened_use_hours ?? ""} placeholder="Contoh: 24" className={input} />
+          <FormInput id={`${id}-h`} lock="digits" name="opened_use_hours" defaultValue={v?.opened_use_hours ?? ""} placeholder="Contoh: 24" />
           <p className={hint}>Kosongkan keduanya untuk item yang bukan vial.</p>
         </div>
         <div className={field}>
           <label htmlFor={`${id}-r`}>Nomor izin edar (BPOM/KFA)</label>
-          <input id={`${id}-r`} name="registration_no" maxLength={40} defaultValue={v?.registration_no ?? ""} placeholder="Contoh: NA18240100001" className={input} />
+          <FormInput id={`${id}-r`} lock="uppercaseCode" name="registration_no" maxLength={40} defaultValue={v?.registration_no ?? ""} placeholder="Contoh: NA18240100001" />
         </div>
       </div>
       <label className="flex min-h-[var(--target)] items-center gap-3"><input type="checkbox" name="high_value" defaultChecked={v?.high_value ?? false} className="size-5" /> Nilai tinggi (dihitung lebih sering)</label>
@@ -100,9 +102,9 @@ export function ReceiveForm({ ctx, item, branch, unit, prominent }: { ctx: Rende
       <form action={act} key={`r${s.n ?? 0}`} aria-label="Terima stok" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key /><input type="hidden" name="item" value={item} /><input type="hidden" name="branch" value={branch} />
         <div className="grid min-w-0 gap-3 min-[820px]:grid-cols-2 items-start">
-          <div className={field}><label htmlFor={`${id}-b`}>Nomor batch</label><input id={`${id}-b`} name="batch_no" required maxLength={40} placeholder="Contoh: B260401" className={input} /></div>
-          <div className={field}><label htmlFor={`${id}-e`}>Kedaluwarsa</label><input id={`${id}-e`} name="expiry" type="date" required className={input} /></div>
-          <div className={field}><label htmlFor={`${id}-q`}>{`Jumlah (${unit})`}</label><input id={`${id}-q`} name="quantity" inputMode="decimal" required placeholder="Contoh: 10" className={input} /></div>
+          <div className={field}><label htmlFor={`${id}-b`}>Nomor batch</label><FormInput id={`${id}-b`} lock="uppercaseCode" name="batch_no" required maxLength={40} placeholder="Contoh: B260401" /></div>
+          <div className={field}><label htmlFor={`${id}-e`}>Kedaluwarsa</label><FormDatePicker id={`${id}-e`} name="expiry" required  /></div>
+          <div className={field}><label htmlFor={`${id}-q`}>{`Jumlah (${unit})`}</label><FormInput id={`${id}-q`} lock="decimal" name="quantity" required placeholder="Contoh: 10" /></div>
           <div className={field}>
             <label htmlFor={`${id}-a`}>Asal</label>
             <FormSelect id={`${id}-a`} name="reason" defaultValue="penerimaan"><option value="penerimaan">Penerimaan</option><option value="stok_awal">Stok awal</option></FormSelect>
@@ -123,8 +125,8 @@ export function LevelForm({ ctx, item, branch, min, target, unit }: { ctx: Rende
       <form action={act} key={`l${s.n ?? 0}`} aria-label="Atur batas stok" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key /><input type="hidden" name="item" value={item} /><input type="hidden" name="branch" value={branch} />
         <div className="grid min-w-0 gap-3 min-[820px]:grid-cols-2 items-start">
-          <div className={field}><label htmlFor={`${id}-m`}>{`Minimum (${unit})`}</label><input id={`${id}-m`} name="min" inputMode="decimal" required defaultValue={min ?? ""} placeholder="Contoh: 5" className={input} /></div>
-          <div className={field}><label htmlFor={`${id}-t`}>{`Target (${unit})`}</label><input id={`${id}-t`} name="target" inputMode="decimal" required defaultValue={target ?? ""} placeholder="Contoh: 20" className={input} /></div>
+          <div className={field}><label htmlFor={`${id}-m`}>{`Minimum (${unit})`}</label><FormInput id={`${id}-m`} lock="decimal" name="min" required defaultValue={min ?? ""} placeholder="Contoh: 5" /></div>
+          <div className={field}><label htmlFor={`${id}-t`}>{`Target (${unit})`}</label><FormInput id={`${id}-t`} lock="decimal" name="target" required defaultValue={target ?? ""} placeholder="Contoh: 20" /></div>
         </div>
         <Notice s={s} />
         <Button type="submit" aria-disabled={pending} className="justify-self-start">Simpan Batas</Button>
@@ -211,7 +213,7 @@ export function CountLineForm({ ctx, count, line, counted, unit, label }: { ctx:
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="count" value={count} /><input type="hidden" name="line" value={line} />
       <div className="grid min-w-0 flex-1 gap-1">
         <label htmlFor={`${id}-q`}>{`Terhitung (${unit})`}</label>
-        <input id={`${id}-q`} name="counted" inputMode="decimal" required defaultValue={counted ?? ""} placeholder="Masukkan hasil hitung" className={input} />
+        <FormInput id={`${id}-q`} lock="decimal" name="counted" required defaultValue={counted ?? ""} placeholder="Masukkan hasil hitung" />
       </div>
       <Button type="submit" variant="plain" aria-disabled={pending}>Catat</Button>
       <div className="basis-full"><Notice s={s} /></div>

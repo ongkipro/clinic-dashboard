@@ -12,13 +12,12 @@ import { StatusBadge } from "../../../../components/ui/status-badge";
 import { filters, type Filters, loadBiaya, today } from "./data";
 import { CategoriesSheet, RecordForm } from "./forms";
 import { day, FUNDING, PAYABLE, rp } from "./labels";
+import { FormDateRangePicker } from "../../../../components/ui/form-date";
 import { FormSelect, FormCombobox } from "../../../../components/ui/form-select";
-import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 export const metadata: Metadata = { title: "Biaya Operasional & Kas Kecil — Clinic Dashboard" };
 const TITLE = "Biaya Operasional & Kas Kecil";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
-const input = FIELD_INPUT;
 
 const q = (f: Filters, over: Partial<Filters> = {}) => {
   const m = { ...f, ...over };
@@ -53,18 +52,19 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   // and a recorder can add the first category or expense.
   return (
     <ListPage as="section" title={TITLE} filters={fundingChips} state={{ kind: "rows" }}>
-      <form method="get" action="/keuangan/biaya" aria-label="Filter biaya" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-[repeat(4,minmax(0,1fr))_auto] min-[700px]:items-end">
-        <label className="grid min-w-0 content-start gap-1">Dari<input name="dari" type="date" defaultValue={f.from} max={today()} className={input} /></label>
-        <label className="grid min-w-0 content-start gap-1">Sampai<input name="sampai" type="date" defaultValue={f.to} max={today()} className={input} /></label>
+      <form method="get" action="/keuangan/biaya" aria-label="Filter biaya" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs min-[700px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_auto] min-[700px]:items-end">
+        <label className="grid min-w-0 content-start gap-1.5 text-sm font-medium">Periode
+          <FormDateRangePicker defaultFrom={f.from} defaultTo={f.to} max={today()} />
+        </label>
         {wide ? (
-          <label className="grid min-w-0 content-start gap-1">Cabang
+          <label className="grid min-w-0 content-start gap-1.5 text-sm font-medium">Cabang
             <FormSelect name="cabang" defaultValue={f.branch ?? ""}>
               <option value="">Semua Cabang</option>
               {l.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </FormSelect>
           </label>
         ) : <span className="hidden min-[700px]:block" />}
-        <label className="grid min-w-0 content-start gap-1">Kategori
+        <label className="grid min-w-0 content-start gap-1.5 text-sm font-medium">Kategori
           <FormCombobox name="kategori" defaultValue={f.category ?? ""} searchPlaceholder="Cari kategori…">
             <option value="">Semua Kategori</option>
             {l.categories.map((c) => <option key={c.id} value={c.id}>{c.active ? c.name : `${c.name} (nonaktif)`}</option>)}

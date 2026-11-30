@@ -10,6 +10,7 @@ import { type KatalogState, publishAction, withdrawAction } from "./actions";
 import { KIND_LABEL, SCOPE_LABEL, TAX_LABEL } from "./labels";
 import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
+import { FormInput, type InputLockMode } from "../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 const area = FIELD_TEXTAREA;
@@ -22,12 +23,12 @@ export type Initial = {
 const CLINICAL = ["indications", "contraindications", "consent_template", "delegation"] as const;
 const norm = (s: string) => s.trim();
 
-function Text({ name, label, value, hint, numeric, placeholder }: { name: string; label: string; value: string; hint?: string; numeric?: boolean; placeholder?: string }) {
+function Text({ name, label, value, hint, numeric, lock, placeholder }: { name: string; label: string; value: string; hint?: string; numeric?: boolean; lock?: InputLockMode; placeholder?: string }) {
   const id = useId();
   return (
     <label className="grid min-w-0 content-start gap-1">
       <span className="font-semibold">{label}</span>
-      <input className={input} name={name} defaultValue={value} inputMode={numeric ? "numeric" : undefined} placeholder={placeholder ?? `Masukkan ${label.toLowerCase()}`} aria-describedby={hint ? `${id}-h` : undefined} />
+      <FormInput lock={lock ?? (numeric ? "digits" : "none")} name={name} defaultValue={value} placeholder={placeholder ?? `Masukkan ${label.toLowerCase()}`} aria-describedby={hint ? `${id}-h` : undefined} />
       {hint && <span id={`${id}-h`} className="text-[0.88rem] text-[var(--label-2)]">{hint}</span>}
     </label>
   );
@@ -53,7 +54,7 @@ export function VersionForm({ ctx, itemId, initial, clinicalActive, canSeeClinic
               {Object.entries(KIND_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </FormSelect>
           </label>
-          <Text name="code" label="Kode" value={state.values?.code ?? ""} placeholder="Contoh: FACIAL-ACNE" hint="Huruf besar, angka, tanda hubung; tidak bisa diubah." />
+          <Text name="code" label="Kode" lock="uppercaseCode" value={state.values?.code ?? ""} placeholder="Contoh: FACIAL-ACNE" hint="Huruf besar, angka, tanda hubung; tidak bisa diubah." />
         </div>
       )}
       <fieldset className="grid min-w-0 gap-3 border-0 p-0">

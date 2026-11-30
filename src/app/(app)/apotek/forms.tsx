@@ -12,6 +12,7 @@ import type { ItemRef } from "../../../modules/pharmacy/pharmacy";
 import { cancelAction, handOverAction, labelAction, mapAction, type PharmacyFormState, prepareAction, prepareMaterialsAction } from "./actions";
 import { CHECK_LABEL, DEPOT_KIND } from "./labels";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FormInput } from "../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground";
@@ -50,7 +51,7 @@ export function MapForm({ ctx, version, row, material, items }: { ctx: RenderedC
         </div>
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-q`}>Per tindakan</label>
-          <input id={`${id}-q`} name="qty" inputMode="decimal" placeholder="Contoh: 1" required className={input} />
+          <FormInput id={`${id}-q`} name="qty" lock="decimal" placeholder="Contoh: 1" required />
         </div>
       </div>
       <Notice s={s} />

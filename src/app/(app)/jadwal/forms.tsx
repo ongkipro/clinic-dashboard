@@ -12,6 +12,7 @@ import {
 import { CHANNEL } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FormDatePicker } from "../../../components/ui/form-date";
 
 const input = FIELD_INPUT;
 const hintCls = "text-xs text-muted-foreground";
@@ -81,7 +82,7 @@ function SlotPicker({ ctx, branch, tz, version, staff, date, target }: { ctx: Re
         <input type="hidden" name="version" value={version} />
         <input type="hidden" name="tz" value={tz} />
         {staff && <input type="hidden" name="staff" value={staff} />}
-        <Field label="Tanggal">{(id) => <input id={id} type="date" className={input} name="date" defaultValue={s.date ?? date} />}</Field>
+        <Field label="Tanggal">{(id) => <FormDatePicker id={id} name="date" defaultValue={s.date ?? date}  />}</Field>
         <div><Button type="submit" variant="secondary" aria-disabled={pending || !version}>Lihat slot</Button></div>
       </form>
       <Notice s={s} />

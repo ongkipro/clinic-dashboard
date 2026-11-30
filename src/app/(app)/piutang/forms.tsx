@@ -11,6 +11,7 @@ import {
 } from "./actions";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FormInput } from "../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -50,7 +51,7 @@ export function RefundForm({ ctx, lines, cashApprover }: { ctx: RenderedContext;
         </FormCombobox>
       </label>
       <label htmlFor={`${id}-a`} className={field}><span>Jumlah</span>
-        <input id={`${id}-a`} name="amount" inputMode="numeric" defaultValue={sel ? String(sel.room) : ""} placeholder="Masukkan nominal refund" key={line} className={input} />
+        <FormInput id={`${id}-a`} lock="digits" name="amount" defaultValue={sel ? String(sel.room) : ""} placeholder="Masukkan nominal refund" key={line} />
       </label>
       <fieldset className="grid min-w-0 gap-2 border-0 p-0">
         <legend className="mb-1">Tujuan</legend>
@@ -64,7 +65,7 @@ export function RefundForm({ ctx, lines, cashApprover }: { ctx: RenderedContext;
       {sel?.delivered && (
         <div className="grid min-w-0 gap-2">
           <label className="flex min-h-[44px] items-center gap-2"><input type="checkbox" name="returned" checked={ret} onChange={(e) => setRet(e.target.checked)} />Barang kembali utuh dan layak jual</label>
-          {ret && <label htmlFor={`${id}-q`} className={field}><span>Jumlah barang kembali</span><input id={`${id}-q`} name="qty" inputMode="numeric" defaultValue="1" placeholder="1" className={input} /></label>}
+          {ret && <label htmlFor={`${id}-q`} className={field}><span>Jumlah barang kembali</span><FormInput id={`${id}-q`} lock="digits" name="qty" defaultValue="1" placeholder="1" /></label>}
         </div>
       )}
       <Notice s={s} />
@@ -87,7 +88,7 @@ export function PayRefundForm({ ctx, refund }: { ctx: RenderedContext; refund: s
       </label>
       {method === "transfer" && (
         <>
-          <label htmlFor={`${id}-b`} className={field}><span>Bank</span><input id={`${id}-b`} name="bank" maxLength={60} placeholder="Contoh: BCA" className={input} /></label>
+          <label htmlFor={`${id}-b`} className={field}><span>Bank</span><FormInput id={`${id}-b`} lock="letters" name="bank" maxLength={60} placeholder="Contoh: BCA" /></label>
           <label htmlFor={`${id}-f`} className={field}><span>No. referensi</span><input id={`${id}-f`} name="reference" maxLength={60} placeholder="Masukkan nomor referensi transfer" className={input} /></label>
         </>
       )}
@@ -121,9 +122,9 @@ export function CollectForm({ ctx, receivable, open }: { ctx: RenderedContext; r
         </FormSelect>
       </label>
       <label htmlFor={`${id}-a`} className={field}><span>{`Jumlah (sisa ${rp(open)})`}</span>
-        <input id={`${id}-a`} name="amount" inputMode="numeric" defaultValue={String(open)} placeholder="Masukkan jumlah pembayaran" className={input} />
+        <FormInput id={`${id}-a`} lock="digits" name="amount" defaultValue={String(open)} placeholder="Masukkan jumlah pembayaran" />
       </label>
-      {method === "cash" && <label htmlFor={`${id}-u`} className={field}><span>Uang diterima</span><input id={`${id}-u`} name="tendered" inputMode="numeric" placeholder="Kosongkan jika uang pas" className={input} /></label>}
+      {method === "cash" && <label htmlFor={`${id}-u`} className={field}><span>Uang diterima</span><FormInput id={`${id}-u`} lock="digits" name="tendered" placeholder="Kosongkan jika uang pas" /></label>}
       <Notice s={s} />
       <Button type="submit" aria-disabled={pending} className="justify-self-start">Terima Pembayaran</Button>
     </form>

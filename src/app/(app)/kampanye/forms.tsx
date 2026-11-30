@@ -10,6 +10,8 @@ import { type KampanyeState, saveSegmentAction, scheduleAction, sendAction, unsc
 import { MONTHS } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FormDatePicker } from "../../../components/ui/form-date";
+import { FormInput } from "../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -59,10 +61,10 @@ export function SegmentForm({ ctx, branches, segment }: { ctx: RenderedContext; 
           </FormSelect>
         </label>
         <label className="grid gap-1">Jumlah hari
-          <input type="number" name="visit_days" min={1} max={730} defaultValue={String(r.visit_within_days ?? r.no_visit_within_days ?? "")} placeholder="Contoh: 30" className={input} />
+          <FormInput lock="digits" name="visit_days" maxLength={3} defaultValue={String(r.visit_within_days ?? r.no_visit_within_days ?? "")} placeholder="Contoh: 30" />
         </label>
-        <label className="grid gap-1">Usia minimal<input type="number" name="age_min" min={0} max={120} defaultValue={r.age_min !== undefined ? String(r.age_min) : ""} placeholder="Contoh: 18" className={input} /></label>
-        <label className="grid gap-1">Usia maksimal<input type="number" name="age_max" min={0} max={120} defaultValue={r.age_max !== undefined ? String(r.age_max) : ""} placeholder="Contoh: 45" className={input} /></label>
+        <label className="grid gap-1">Usia minimal<FormInput lock="digits" name="age_min" maxLength={3} defaultValue={r.age_min !== undefined ? String(r.age_min) : ""} placeholder="Contoh: 18" /></label>
+        <label className="grid gap-1">Usia maksimal<FormInput lock="digits" name="age_max" maxLength={3} defaultValue={r.age_max !== undefined ? String(r.age_max) : ""} placeholder="Contoh: 45" /></label>
         <label className="grid gap-1">Jenis kelamin
           <FormSelect name="sex" defaultValue={r.sex ?? ""}>
             <option value="">Semua</option><option value="female">Perempuan</option><option value="male">Laki-laki</option>
@@ -96,7 +98,7 @@ export function ScheduleForm({ ctx, campaign, segments, templates, value, min }:
             {templates.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </FormCombobox>
         </label>
-        <label className="grid gap-1">Tanggal kirim<input type="date" name="date" required min={min} defaultValue={value.scheduled_for ?? min} className={input} /></label>
+        <label className="grid gap-1">Tanggal kirim<FormDatePicker name="date" required min={min} defaultValue={value.scheduled_for ?? min}  /></label>
       </div>
       {templates.length === 0 && <p className={hint}>Belum ada templat promosi yang disetujui. Ajukan di Templat WhatsApp.</p>}
       <Notice s={s} />

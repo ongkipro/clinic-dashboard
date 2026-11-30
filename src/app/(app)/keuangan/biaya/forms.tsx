@@ -9,6 +9,8 @@ import { type BiayaState, recordAction, reverseAction, saveCategoryAction } from
 import { FUNDING, rp } from "./labels";
 import { FormSelect, FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
+import { FormDatePicker } from "../../../../components/ui/form-date";
+import { FormInput } from "../../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -72,13 +74,13 @@ export function RecordForm({ ctx, branches, fixedBranch, categories, suppliers, 
               </FormSelect>
             </F>
           ) : <input type="hidden" name="branch" value="" />}
-          <F id={`${id}-d`} label="Tanggal"><input id={`${id}-d`} name="date" type="date" defaultValue={v.date ?? today} max={today} required className={input} /></F>
+          <F id={`${id}-d`} label="Tanggal"><FormDatePicker id={`${id}-d`} name="date" defaultValue={v.date ?? today} max={today} required  /></F>
           <F id={`${id}-c`} label="Kategori">
             <FormCombobox id={`${id}-c`} name="category" defaultValue={v.category ?? categories[0]?.id ?? ""} required searchPlaceholder="Cari kategori biaya…">
               {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </FormCombobox>
           </F>
-          <F id={`${id}-a`} label="Jumlah (Rp)"><input id={`${id}-a`} name="amount" inputMode="numeric" defaultValue={v.amount ?? ""} placeholder="Contoh: 250000" required className={input} /></F>
+          <F id={`${id}-a`} label="Jumlah (Rp)"><FormInput id={`${id}-a`} lock="digits" name="amount" defaultValue={v.amount ?? ""} placeholder="Contoh: 250000" required /></F>
         </div>
         <fieldset className="grid min-w-0 gap-1 border-0 p-0">
           <legend className="mb-1">Sumber dana</legend>

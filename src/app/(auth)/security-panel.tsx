@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { EnrolForm } from "./aktifkan-2fa/enrol-form";
 import { callAuth } from "./client";
+import { FormInput } from "../../components/ui/form-input";
 import s from "./auth.module.css";
 
 export type SessionView = { id: string; device: string; ip: string | null; since: string; current: boolean };
@@ -165,11 +166,13 @@ function TotpSection({ base, here, enrolPath, totpEnabled, totpRequired }: Omit<
           <label className={s.label} htmlFor="codesCode">
             Kode autentikator
           </label>
-          <input
+          <FormInput
+            unstyled
+            lock="digits"
+            maxLength={6}
             className={`${s.input} ${s.code}`}
             id="codesCode"
             name="code"
-            inputMode="numeric"
             autoComplete="one-time-code"
             pattern="[0-9 ]{6,7}"
             placeholder="000000"
@@ -217,7 +220,7 @@ function TotpSection({ base, here, enrolPath, totpEnabled, totpRequired }: Omit<
           <label className={s.label} htmlFor="offCode">
             Kode 6 digit
           </label>
-          <input className={`${s.input} ${s.code}`} id="offCode" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" placeholder="000000" required />
+          <FormInput unstyled lock="digits" maxLength={6} className={`${s.input} ${s.code}`} id="offCode" name="code" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" placeholder="000000" required />
         </div>
         <button className={totpRequired ? s.secondaryButton : s.destructive} type="submit" aria-disabled={off.busy}>
           {off.busy ? "Memeriksa…" : totpRequired ? "Ganti Autentikator" : "Matikan Autentikator"}

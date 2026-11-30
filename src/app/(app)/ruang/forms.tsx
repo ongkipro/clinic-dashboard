@@ -11,6 +11,7 @@ import { extraMaterialAction, finishAction, type RoomFormState, startAction, tim
 import { OUTCOME_LABEL, OUTCOME_NOTE, STAGE_LABEL } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT_CLINICAL } from "../../../components/ui/form-styles";
+import { FormInput } from "../../../components/ui/form-input";
 
 const input = FIELD_INPUT_CLINICAL;
 const hint = "m-0 text-xs text-muted-foreground";
@@ -179,7 +180,7 @@ export function FinishForm({ ctx, execution, lines }: { ctx: RenderedContext; ex
           {deviate && lines.map((l) => (
             <div key={`${l.request}:${l.item}`} className="grid min-w-0 grid-cols-[minmax(0,1fr)_8rem] items-center gap-2">
               <label htmlFor={`${id}-${l.request}-${l.item}`} className="[overflow-wrap:anywhere]">{`${l.name} (dikeluarkan ${l.issued} ${l.unit}, sisa ${l.open})`}</label>
-              <input id={`${id}-${l.request}-${l.item}`} name={`m:${l.request}:${l.item}`} inputMode="decimal" placeholder={String(l.open)} className={input} />
+              <FormInput id={`${id}-${l.request}-${l.item}`} lock="decimal" name={`m:${l.request}:${l.item}`} placeholder={String(l.open)} className={input} />
             </div>
           ))}
         </div>
@@ -218,7 +219,7 @@ export function ExtraMaterialForm({ ctx, visit, item, depots, stock }: { ctx: Re
         </div>
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-q`}>Jumlah</label>
-          <input id={`${id}-q`} name="qty" inputMode="decimal" required placeholder="Contoh: 1" className={input} />
+          <FormInput id={`${id}-q`} lock="decimal" name="qty" required placeholder="Contoh: 1" className={input} />
         </div>
       </div>
       <Notice s={s} />

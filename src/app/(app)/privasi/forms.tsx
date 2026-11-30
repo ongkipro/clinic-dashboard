@@ -11,9 +11,11 @@ import {
   assessAction, closeAction, concludeAction, noticeAction, type PrivState, processorAction, processorActiveAction, publishTextAction, recordBreachAction,
 } from "./actions";
 import { PURPOSE, RECIPIENT } from "./labels";
+import { FormDateTimePicker } from "../../../components/ui/form-date";
 import { FormSelect } from "../../../components/ui/form-select";
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
+import { FormInput } from "../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 const area = `${FIELD_TEXTAREA} min-h-24`;
@@ -121,8 +123,8 @@ export function RecordBreach({ ctx }: { ctx: RenderedContext }) {
     <form action={act} key={`b${s.n ?? 0}`} aria-label="Catat kebocoran" className={box}>
       <Hidden ctx={ctx} />
       <div className="grid min-w-0 gap-3 @[40rem]:grid-cols-2 items-start">
-        <Field label="Waktu diketahui (WIB)" hint="Batas 3×24 jam dihitung dari waktu ini.">{(id) => <input id={id} type="datetime-local" name="aware_at" className={input} defaultValue={v.aware_at ?? ""} />}</Field>
-        <Field label="Perkiraan jumlah terdampak (opsional)">{(id) => <input id={id} type="number" min={0} name="affected_count" className={input} defaultValue={v.affected_count ?? ""} placeholder="Contoh: 10" />}</Field>
+        <Field label="Waktu diketahui (WIB)" hint="Batas 3×24 jam dihitung dari waktu ini.">{(id) => <FormDateTimePicker id={id} name="aware_at" defaultValue={v.aware_at ?? ""} />}</Field>
+        <Field label="Perkiraan jumlah terdampak (opsional)">{(id) => <FormInput id={id} lock="digits" name="affected_count" defaultValue={v.affected_count ?? ""} placeholder="Contoh: 10" />}</Field>
       </div>
       <Field label="Kategori data">{(id) => <input id={id} name="data_categories" className={input} defaultValue={v.data_categories ?? ""} placeholder="Contoh: Nama, nomor HP, jadwal kunjungan" />}</Field>
       <Field label="Uraian">{(id) => <textarea id={id} name="description" className={area} defaultValue={v.description ?? ""} placeholder="Tulis uraian kejadian kebocoran data" />}</Field>
@@ -188,7 +190,7 @@ export function AddNotice({ ctx, id, label }: { ctx: RenderedContext; id: string
           </FormSelect>
         )}</Field>
         <Field label="Nama penerima">{(fid) => <input id={fid} name="recipient" className={input} defaultValue={v.recipient ?? ""} placeholder="Masukkan nama penerima pemberitahuan" />}</Field>
-        <Field label="Waktu kirim (WIB)">{(fid) => <input id={fid} type="datetime-local" name="sent_at" className={input} defaultValue={v.sent_at ?? ""} />}</Field>
+        <Field label="Waktu kirim (WIB)">{(fid) => <FormDateTimePicker id={fid} name="sent_at" defaultValue={v.sent_at ?? ""} />}</Field>
         <Field label="Saluran">{(fid) => <input id={fid} name="channel" className={input} defaultValue={v.channel ?? ""} placeholder="Surat tertulis" />}</Field>
       </div>
       <Field label="Ringkasan isi">{(fid) => <textarea id={fid} name="content_summary" className={area} defaultValue={v.content_summary ?? ""} placeholder="Tulis ringkasan isi pemberitahuan" />}</Field>

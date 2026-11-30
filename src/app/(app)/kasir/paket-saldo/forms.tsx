@@ -9,6 +9,7 @@ import type { RenderedContext } from "../../../../modules/org/context/context";
 import { cancelAction, contentsAction, type PaketState, releaseAction, reserveAction, topUpAction } from "./actions";
 import { FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
+import { FormInput } from "../../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -105,8 +106,8 @@ export function TopUpForm({ ctx, patient, branch }: { ctx: RenderedContext; pati
         ))}
       </div>
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-2 items-start">
-        <label htmlFor={`${id}-a`} className={field}><span>Jumlah</span><input id={`${id}-a`} name="amount" inputMode="numeric" required placeholder="Contoh: 1000000" className={input} /></label>
-        {method === "cash" && <label htmlFor={`${id}-t`} className={field}><span>Uang diterima</span><input id={`${id}-t`} name="tendered" inputMode="numeric" placeholder="Kosongkan jika uang pas" className={input} /></label>}
+        <label htmlFor={`${id}-a`} className={field}><span>Jumlah</span><FormInput id={`${id}-a`} lock="digits" name="amount" required placeholder="Contoh: 1000000" /></label>
+        {method === "cash" && <label htmlFor={`${id}-t`} className={field}><span>Uang diterima</span><FormInput id={`${id}-t`} lock="digits" name="tendered" placeholder="Kosongkan jika uang pas" /></label>}
       </div>
       <Notice s={s} />
       {s.receipt && <Link href={`/kasir/struk/${s.receipt}`} className="inline-flex min-h-[44px] items-center self-start font-semibold text-[var(--tint)]">Lihat Struk</Link>}
@@ -131,7 +132,7 @@ export function ContentsForm({ ctx, version, rows, services }: {
             <label htmlFor={`${id}-s${r.k}`} className={field}><span>{`Layanan ${i + 1}`}</span>
               <FormCombobox id={`${id}-s${r.k}`} name={`svc:${i}`} defaultValue={r.service_item_id} searchPlaceholder="Cari layanan…">{services.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</FormCombobox>
             </label>
-            <label htmlFor={`${id}-c${r.k}`} className={field}><span>Sesi</span><input id={`${id}-c${r.k}`} name={`cnt:${i}`} type="number" min={1} max={50} defaultValue={r.count} placeholder="1" className={input} /></label>
+            <label htmlFor={`${id}-c${r.k}`} className={field}><span>Sesi</span><FormInput id={`${id}-c${r.k}`} lock="digits" maxLength={2} name={`cnt:${i}`} defaultValue={r.count} placeholder="1" /></label>
             {list.length > 1 && <Button type="button" variant="plain" className="col-span-2 justify-self-start" onClick={() => setList((x) => x.filter((y) => y.k !== r.k))}>Hapus baris</Button>}
           </li>
         ))}

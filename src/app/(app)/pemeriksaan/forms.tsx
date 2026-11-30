@@ -18,6 +18,7 @@ import {
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FormInput } from "../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 const hintCls = "m-0 text-xs text-muted-foreground";
@@ -107,7 +108,7 @@ export function SoapForm({ ids, exam }: { ids: Ids; exam: Exam }) {
                   {f.options.map((o) => <option key={o} value={o}>{o.replace("_", " ")}</option>)}
                 </FormSelect>
               ) : (
-                <input id={`${id}-${f.key}`} name={`tv_${f.key}`} inputMode="numeric" pattern="\d{1,3}" defaultValue={exam.template_key === tpl ? exam.template_values[f.key] ?? "" : ""} placeholder="0" className={input} />
+                <FormInput id={`${id}-${f.key}`} lock="digits" maxLength={3} name={`tv_${f.key}`} pattern="\d{1,3}" defaultValue={exam.template_key === tpl ? exam.template_values[f.key] ?? "" : ""} placeholder="0" />
               )}
             </div>
           ))}
@@ -124,7 +125,7 @@ export function SoapForm({ ids, exam }: { ids: Ids; exam: Exam }) {
         {VITALS.map((v) => (
           <div key={v.key} className="grid min-w-0 content-start gap-1">
             <label htmlFor={`${id}-${v.key}`}>{v.label} <span className={hintCls}>({v.unit})</span></label>
-            <input id={`${id}-${v.key}`} name={`vital_${v.key}`} inputMode="numeric" pattern="\d{1,4}" defaultValue={exam.vitals[v.key] ?? ""} placeholder={`Isi ${v.label.toLowerCase()}`} className={input} />
+            <FormInput id={`${id}-${v.key}`} lock="digits" maxLength={4} name={`vital_${v.key}`} pattern="\d{1,4}" defaultValue={exam.vitals[v.key] ?? ""} placeholder={`Isi ${v.label.toLowerCase()}`} />
           </div>
         ))}
       </fieldset>
@@ -214,9 +215,9 @@ export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Ma
               <p className={hintCls}>Ketuk gambar untuk memilih titik, atau isi posisi X/Y (0–1000).</p>
               <div className="grid min-w-0 grid-cols-2 gap-2 items-start">
                 <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-x`}>Posisi X</label>
-                  <input id={`${id}-x`} name="x" inputMode="numeric" required pattern="\d{1,4}" value={pt?.x ?? ""} onChange={(e) => setPt({ x: Number(e.target.value) || 0, y: pt?.y ?? 0 })} placeholder="0–1000" className={input} /></div>
+                  <FormInput id={`${id}-x`} lock="digits" maxLength={4} name="x" required pattern="\d{1,4}" value={pt?.x ?? ""} onChange={(e) => setPt({ x: Number(e.target.value) || 0, y: pt?.y ?? 0 })} placeholder="0–1000" /></div>
                 <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-y`}>Posisi Y</label>
-                  <input id={`${id}-y`} name="y" inputMode="numeric" required pattern="\d{1,4}" value={pt?.y ?? ""} onChange={(e) => setPt({ x: pt?.x ?? 0, y: Number(e.target.value) || 0 })} placeholder="0–1000" className={input} /></div>
+                  <FormInput id={`${id}-y`} lock="digits" maxLength={4} name="y" required pattern="\d{1,4}" value={pt?.y ?? ""} onChange={(e) => setPt({ x: pt?.x ?? 0, y: Number(e.target.value) || 0 })} placeholder="0–1000" /></div>
               </div>
               <div className="grid min-w-0 content-start gap-1"><span id={`${id}-l`} className="text-sm font-medium text-foreground">Lapisan</span>
                 <FormSegmented
@@ -237,7 +238,7 @@ export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Ma
                     </FormCombobox></div>
                   <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_120px] gap-2">
                     <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-d`}>Dosis titik</label>
-                      <input id={`${id}-d`} name="dose" inputMode="decimal" required className={input} placeholder="mis. 4 atau 0,5" /></div>
+                      <FormInput id={`${id}-d`} lock="decimal" name="dose" required placeholder="mis. 4 atau 0,5" /></div>
                     <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-u`}>Satuan</label>
                       <FormSelect id={`${id}-u`} name="dose_unit" defaultValue="unit">
                         {Object.entries(UNIT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -327,13 +328,13 @@ function AddItem({ ids, plan, catalog, next }: { ids: Ids; plan: string; catalog
           </FormCombobox></div>
         <div className="grid min-w-0 grid-cols-2 gap-2 items-start">
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-s`}>Tahap</label>
-            <input id={`${id}-s`} name="stage" inputMode="numeric" required pattern="\d{1,2}" defaultValue={next} placeholder="1" className={input} /></div>
+            <FormInput id={`${id}-s`} lock="digits" maxLength={2} name="stage" required pattern="\d{1,2}" defaultValue={next} placeholder="1" /></div>
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-q`}>Jumlah</label>
-            <input id={`${id}-q`} name="qty" inputMode="numeric" required pattern="\d{1,4}" defaultValue={1} placeholder="1" className={input} /></div>
+            <FormInput id={`${id}-q`} lock="digits" maxLength={4} name="qty" required pattern="\d{1,4}" defaultValue={1} placeholder="1" /></div>
         </div>
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_120px] gap-2">
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-d`}>Dosis (opsional)</label>
-            <input id={`${id}-d`} name="dose" inputMode="decimal" placeholder="Contoh: 0,5" className={input} /></div>
+            <FormInput id={`${id}-d`} lock="decimal" name="dose" placeholder="Contoh: 0,5" /></div>
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-u`}>Satuan</label>
             <FormSelect id={`${id}-u`} name="dose_unit" defaultValue="ml">
               {Object.entries(UNIT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}

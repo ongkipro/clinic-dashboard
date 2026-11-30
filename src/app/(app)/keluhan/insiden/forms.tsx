@@ -10,6 +10,7 @@ import { type IncidentFormState, reportAction, stepAction } from "./actions";
 import { CLASS_LABEL } from "./labels";
 import { FormSelect, FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../../components/ui/form-styles";
+import { FormDatePicker, FormDateTimePicker } from "../../../../components/ui/form-date";
 
 const input = FIELD_INPUT;
 const area = `${FIELD_TEXTAREA} min-h-[96px]`;
@@ -71,7 +72,7 @@ export function ReportForm({ ctx, branch, patients }: { ctx: RenderedContext; br
               {Object.entries(CLASS_LABEL).map(([k, v]) => <option key={k} value={k}>{`${v.short} — ${v.long}`}</option>)}
             </FormSelect>
           </F>
-          <F id={`${id}-t`} label="Waktu kejadian"><input id={`${id}-t`} name="occurred_at" type="datetime-local" required defaultValue={now} max={now} className={input} /></F>
+          <F id={`${id}-t`} label="Waktu kejadian"><FormDateTimePicker id={`${id}-t`} name="occurred_at" required defaultValue={now} max={now} /></F>
         </div>
         {patients.length > 0 && (
           <F id={`${id}-p`} label="Pasien (opsional)" help="Kunjungan 7 hari terakhir di cabang ini. Kosongkan untuk KPC.">
@@ -128,7 +129,7 @@ export function DetermineForm({ ctx, incident }: { ctx: RenderedContext; inciden
       </F>
       <div className={grid2}>
         <F id={`${id}-r`} label="Penerima laporan (jika ya)"><input id={`${id}-r`} name="recipient" maxLength={200} placeholder="Contoh: Dinas Kesehatan / Komite Keselamatan" className={input} /></F>
-        <F id={`${id}-d`} label="Batas waktu (jika ya)"><input id={`${id}-d`} name="due_on" type="date" className={input} /></F>
+        <F id={`${id}-d`} label="Batas waktu (jika ya)"><FormDatePicker id={`${id}-d`} name="due_on"  /></F>
       </div>
     </Step>
   );

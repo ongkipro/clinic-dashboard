@@ -13,12 +13,11 @@ import { StatusBadge } from "../../../../components/ui/status-badge";
 import { DOC_KINDS, type CoretaxStatus } from "../../../../modules/accounting/coretax/coretax";
 import { loadPajak, period, thisMonth } from "./data";
 import { DOC, masa, REFUSED, rp, when } from "./labels";
-import { FIELD_INPUT } from "../../../../components/ui/form-styles";
+import { FormMonthPicker } from "../../../../components/ui/form-date";
 
 export const metadata: Metadata = { title: "Pajak — Clinic Dashboard" };
 const TITLE = "Pajak";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
-const input = FIELD_INPUT;
 const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 const row = "flex min-w-0 flex-wrap justify-between gap-x-3";
 
@@ -92,8 +91,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           ? { label: "PPN keluaran masa ini", value: "Melebihi batas", basis: `${masa(s.period)} · total tidak ditampilkan (di atas batas yang didukung)` }
           : { label: "PPN keluaran masa ini", value: rp(s.docs.retail.vat), basis: `${masa(s.period)} · digunggung` },
       ]} />
-      <form method="get" action="/keuangan/pajak" aria-label="Pilih masa pajak" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-[minmax(0,1fr)_auto] min-[700px]:items-end">
-        <label className="grid min-w-0 content-start gap-1">Masa pajak<input name="masa" type="month" defaultValue={s.period} max={thisMonth()} className={input} /></label>
+      <form method="get" action="/keuangan/pajak" aria-label="Pilih masa pajak" className="grid w-full max-w-md min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs min-[700px]:grid-cols-[minmax(0,1fr)_auto] min-[700px]:items-end">
+        <label className="grid min-w-0 content-start gap-1.5 text-sm font-medium">Masa pajak<FormMonthPicker name="masa" defaultValue={s.period} max={thisMonth()} /></label>
         <button type="submit" className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg border border-border bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs hover:bg-secondary-pressed">Tampilkan</button>
       </form>
       <Blocked s={s} />

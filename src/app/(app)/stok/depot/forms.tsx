@@ -9,6 +9,7 @@ import { createDepotAction, type DepotState, moveAction } from "./actions";
 import { KIND_LABEL } from "./model";
 import { FormSelect, FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
+import { FormInput } from "../../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 function Key() {
@@ -58,7 +59,7 @@ export function MoveForm({ ctx, depots, batches }: { ctx: RenderedContext; depot
         <FormSelect id={ids.t} name="to" defaultValue={depots.find((d) => d.id !== from)?.id}>{depots.filter((d) => d.id !== from).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</FormSelect></label>
       <label htmlFor={ids.b} className="grid gap-1"><span>Batch</span>
         <FormCombobox id={ids.b} name="batch" required searchPlaceholder="Cari batch stok…">{mine.length === 0 ? <option value="">Tidak ada stok layak di depot ini</option> : mine.map((b) => <option key={b.batchId} value={b.batchId}>{b.label}</option>)}</FormCombobox></label>
-      <label htmlFor={ids.q} className="grid gap-1"><span>Jumlah</span><input id={ids.q} name="quantity" inputMode="decimal" required pattern="\d{1,9}(\.\d{1,3})?" placeholder="Contoh: 5" className={input} /></label>
+      <label htmlFor={ids.q} className="grid gap-1"><span>Jumlah</span><FormInput id={ids.q} lock="decimal" name="quantity" required pattern="\d{1,9}(\.\d{1,3})?" placeholder="Contoh: 5" /></label>
       <div className="grid gap-2 @min-[36em]:col-span-2"><Notice s={s} /><Button type="submit" aria-disabled={pending || mine.length === 0} className="justify-self-start">Pindahkan</Button></div>
       </div>
     </form>

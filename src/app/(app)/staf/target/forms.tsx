@@ -6,9 +6,7 @@ import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { setTargetAction, type TargetState } from "./actions";
-import { FIELD_INPUT } from "../../../../components/ui/form-styles";
-
-const input = FIELD_INPUT;
+import { FormInput } from "../../../../components/ui/form-input";
 
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
@@ -35,11 +33,11 @@ export function SetTargetForm({ ctx, staffId, staffName, period, current }: { ct
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-2 items-start">
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-c`}>Target nilai closing (Rp)</label>
-          <input id={`${id}-c`} name="closing" inputMode="numeric" required defaultValue={current?.closing ?? ""} placeholder="Contoh: 50000000" className={input} />
+          <FormInput id={`${id}-c`} name="closing" lock="digits" required defaultValue={current?.closing ?? ""} placeholder="Contoh: 50000000" />
         </div>
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-p`}>Target rencana terpilih (opsional)</label>
-          <input id={`${id}-p`} name="plans" inputMode="numeric" defaultValue={current?.plans ?? ""} placeholder="Contoh: 20" className={input} />
+          <FormInput id={`${id}-p`} name="plans" lock="digits" defaultValue={current?.plans ?? ""} placeholder="Contoh: 20" />
         </div>
       </div>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}

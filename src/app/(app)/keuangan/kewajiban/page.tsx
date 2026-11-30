@@ -14,13 +14,12 @@ import { LEDGERS, type Ledger, type Rollforward, TRANSACTION_SETS } from "../../
 import { filters, type Filters, loadKewajiban, today } from "./data";
 import { VatFactForm } from "./forms";
 import { CHECK, day, DIM, instant, LEDGER, rp, termLabel } from "./labels";
+import { FormDateRangePicker } from "../../../../components/ui/form-date";
 import { FormSelect } from "../../../../components/ui/form-select";
-import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 export const metadata: Metadata = { title: "Piutang & Kewajiban Layanan — Clinic Dashboard" };
 const TITLE = "Piutang & Kewajiban Layanan";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
-const input = FIELD_INPUT;
 const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 const PREPAID: Ledger[] = ["paid_not_delivered", "package_liability", "patient_balance", "booking_dp"];
 const SET: Record<string, string> = { payments: "Transaksi pembayaran", invoice_lines: "Baris invoice", commissions: "Komisi per penerima", stock: "Mutasi stok" };
@@ -105,10 +104,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const t = today();
   return (
     <ListPage as="section" title={TITLE} state={{ kind: "rows" }}>
-      <form method="get" action="/keuangan/kewajiban" aria-label="Filter periode" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-[repeat(3,minmax(0,1fr))_auto] min-[700px]:items-end">
-        <label className="grid min-w-0 content-start gap-1">Dari<input name="dari" type="date" defaultValue={f.from} max={t} className={input} /></label>
-        <label className="grid min-w-0 content-start gap-1">Sampai<input name="sampai" type="date" defaultValue={f.to} max={t} className={input} /></label>
-        <label className="grid min-w-0 content-start gap-1">Cabang
+      <form method="get" action="/keuangan/kewajiban" aria-label="Filter periode" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs min-[700px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] min-[700px]:items-end">
+        <label className="grid min-w-0 content-start gap-1.5 text-sm font-medium">Periode
+          <FormDateRangePicker defaultFrom={f.from} defaultTo={f.to} max={t} />
+        </label>
+        <label className="grid min-w-0 content-start gap-1.5 text-sm font-medium">Cabang
           <FormSelect name="cabang" defaultValue={f.branch ?? ""}>
             <option value="">Semua Cabang</option>
             {d.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}

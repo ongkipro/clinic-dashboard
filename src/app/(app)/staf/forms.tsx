@@ -25,6 +25,7 @@ import {
   revokeSessionAction,
 } from "../../../modules/org/staff/actions";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FormInput } from "../../../components/ui/form-input";
 
 function Message({ state }: { state: ActionState }) {
   if (state.error) return <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>;
@@ -52,7 +53,7 @@ export function InviteSheet({ roles, branches, ctx }: { roles: { value: string; 
           <ContextFields ctx={ctx} />
           <label className={field}>
             <span className="font-semibold">Nama</span>
-            <input className={input} name="name" required minLength={2} maxLength={120} placeholder="Masukkan nama lengkap staf" autoComplete="off" />
+            <FormInput lock="letters" name="name" required minLength={2} maxLength={120} placeholder="Masukkan nama lengkap staf" autoComplete="off" />
           </label>
           <label className={field}>
             <span className="font-semibold">Email</span>

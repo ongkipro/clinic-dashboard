@@ -3,6 +3,7 @@
 // session cookie and shows the instructions; nothing about the patient or the treatment is in this component.
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useState } from "react";
+import { FormInput } from "../../../../components/ui/form-input";
 import type { OtpState } from "./labels";
 
 async function postAftercare(payload: { action: "send" | "verify"; token: string; code?: string }): Promise<OtpState> {
@@ -67,7 +68,7 @@ export function OtpFlow({ token, initial, maskedPhone }: { token: string; initia
       <form action={verify} className="grid gap-4">
         <Notice s={notice} />
         <label htmlFor="code" className="text-[1rem] font-semibold">Kode verifikasi</label>
-        <input id="code" name="code" className={field} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="000000" required
+        <FormInput unstyled lock="digits" id="code" name="code" className={field} autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="000000" required
           aria-describedby="code-help" />
         <p id="code-help" className="m-0 text-[0.94rem] text-[var(--label-2)]">6 angka, berlaku 5 menit.</p>
         <button type="submit" className={primary} aria-disabled={verifying}>{verifying ? "Memeriksa…" : "Buka Panduan"}</button>

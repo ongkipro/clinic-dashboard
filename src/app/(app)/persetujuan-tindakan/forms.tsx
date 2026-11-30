@@ -10,6 +10,7 @@ import { captureAction, type ConsentFormState, reviewAction, withdrawAction } fr
 import { RELATION_LABEL } from "./labels";
 import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FormInput } from "../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground";
@@ -113,7 +114,7 @@ function CaptureFields({ s, act, pending, ctx, visit, plan, hash, guardianRequir
       {signer === "guardian" && (
         <div className="grid min-w-0 gap-3 sm:grid-cols-2 items-start">
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-g`}>Nama wali</label>
-            <input id={`${id}-g`} name="guardian_name" required minLength={2} maxLength={120} placeholder="Masukkan nama lengkap wali" className={input} /></div>
+            <FormInput id={`${id}-g`} lock="letters" name="guardian_name" required minLength={2} maxLength={120} placeholder="Masukkan nama lengkap wali" /></div>
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-r`}>Hubungan</label>
             <FormSelect id={`${id}-r`} name="guardian_relation" required defaultValue="">
               <option value="" disabled>Pilih hubungan</option>

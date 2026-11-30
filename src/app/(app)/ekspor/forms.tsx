@@ -8,9 +8,10 @@ import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { requestExportAction, type ExportActionState } from "./actions";
 import { downloadHref } from "./model";
+import { FormInput } from "../../../components/ui/form-input";
 
 const fieldCls =
-  "min-h-[var(--target)] w-full max-w-[16rem] rounded-[var(--radius-group)] border border-[var(--separator)] bg-card px-3 py-2 text-[1rem] text-[var(--label)] shadow-xs";
+  "max-w-[16rem] rounded-[var(--radius-group)] border-[var(--separator)] bg-card py-2 text-[1rem] text-[var(--label)]";
 
 export function StartExportForm({ ctx }: { ctx: RenderedContext }) {
   const [state, action, pending] = useActionState<ExportActionState, FormData>(requestExportAction, {});
@@ -38,10 +39,10 @@ export function StartExportForm({ ctx }: { ctx: RenderedContext }) {
       )}
       <label className="grid gap-1 text-[0.94rem] font-medium text-[var(--label)]">
         <span>Kode autentikator 6 digit (TOTP)</span>
-        <input
+        <FormInput
           name="totp_code"
-          type="text"
-          inputMode="numeric"
+          lock="digits"
+          maxLength={6}
           autoComplete="one-time-code"
           pattern="[0-9]{6}"
           placeholder="123456"
@@ -109,10 +110,10 @@ export function DownloadExportForm({ ctx, exportId }: { ctx: RenderedContext; ex
         <ContextFields ctx={ctx} />
         <label className="grid gap-1 text-[0.88rem] font-medium text-[var(--label)]">
           <span>Kode TOTP untuk unduh (opsional jika masih baru)</span>
-          <input
+          <FormInput
             name="totp_code"
-            type="text"
-            inputMode="numeric"
+            lock="digits"
+            maxLength={6}
             autoComplete="one-time-code"
             pattern="[0-9]{6}"
             placeholder="123456"
