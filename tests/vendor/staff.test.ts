@@ -66,9 +66,14 @@ afterAll(async () => {
   await h?.close();
 });
 
+function nextJakartaMonth(): string {
+  const [y, m] = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7).split("-").map(Number);
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+}
+
 describe("scenario PR-57 maker-checker for vendor actions", () => {
   it("vendor finance proposes a new server fee; the same person cannot approve it; refused and audited", async () => {
-    const id = await requestVendorAction(op, caller(FIN), T, { kind: "server_fee_change", amountRupiah: 1_250_000, effectiveMonth: "2026-12" }, "Kenaikan biaya server mulai Desember");
+    const id = await requestVendorAction(op, caller(FIN), T, { kind: "server_fee_change", amountRupiah: 1_250_000, effectiveMonth: nextJakartaMonth() }, "Kenaikan biaya server bulan depan");
     expect(await code(decideVendorRequest(op, caller(FIN), id, true))).toBe("ERR_FORBIDDEN:role_not_held");
     expect(await lastAction()).toMatchObject({ action: "request_decide", outcome: "denied", reason_code: "role_not_held" });
     // A platform owner who requested the same change cannot approve it either.
@@ -102,8 +107,9 @@ describe("scenario PR-57 maker-checker for vendor actions", () => {
     const grantId = (await h.admin.query(`select id from vendor_requests where kind = 'clinical_grant' and tenant_id = $1`, [t2])).rows[0].id;
     expect(await decideVendorRequest(op, caller(PO), grantId, false, "Tidak perlu data klinis")).toBe("rejected");
     // Bad payloads and unknown kinds are refused and logged.
-    expect(await code(requestVendorAction(op, caller(FIN), t2, { kind: "server_fee_change", amountRupiah: -5, effectiveMonth: "2026-12" }, "Biaya negatif tidak boleh"))).toBe("ERR_INVALID_INPUT");
-    expect(await code(requestVendorAction(op, caller(FIN), t2, { kind: "server_fee_change", amountRupiah: "banyak" as never, effectiveMonth: "2026-12" }, "Jumlah berupa teks tidak boleh"))).toBe("ERR_INVALID_INPUT");
+    const nextMonth = nextJakartaMonth();
+    expect(await code(requestVendorAction(op, caller(FIN), t2, { kind: "server_fee_change", amountRupiah: -5, effectiveMonth: nextMonth }, "Biaya negatif tidak boleh"))).toBe("ERR_INVALID_INPUT");
+    expect(await code(requestVendorAction(op, caller(FIN), t2, { kind: "server_fee_change", amountRupiah: "banyak" as never, effectiveMonth: nextMonth }, "Jumlah berupa teks tidak boleh"))).toBe("ERR_INVALID_INPUT");
     expect(await code(requestVendorAction(op, caller(FIN), t2, { kind: "server_fee_change", amountRupiah: 1.5, effectiveMonth: "2026-13" }, "Biaya pecahan tidak boleh"))).toBe("ERR_INVALID_INPUT");
     expect(await code(requestVendorAction(op, caller(FIN), crypto.randomUUID(), { kind: "exit" }, "Tenant yang tidak ada"))).toBe("ERR_NOT_FOUND");
     expect(await code(requestVendorAction(op, caller(FIN), t2, { kind: "suspension" }, "pendek"))).toBe("ERR_INVALID_INPUT");
