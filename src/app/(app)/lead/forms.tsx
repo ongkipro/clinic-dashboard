@@ -7,7 +7,7 @@ import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { campaignAction, createLeadAction, type LeadState, leadUpdateAction, stageAction } from "./actions";
 import { CHANNEL, LOST, SOURCE } from "./labels";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -62,16 +62,16 @@ export function CreateLeadForm({ ctx, campaigns }: { ctx: RenderedContext; campa
           <input id={`${id}-p`} name="contact_phone" inputMode="tel" defaultValue={v.contact_phone ?? ""} placeholder="Contoh: +6281234567890" aria-describedby={`${id}-p-h`} className={input} />
         </F>
         <F id={`${id}-s`} label="Sumber">
-          <NativeSelect id={`${id}-s`} name="source" defaultValue={v.source ?? "walk_in"}>
+          <FormSelect id={`${id}-s`} name="source" defaultValue={v.source ?? "walk_in"}>
             {Object.entries(SOURCE).filter(([k]) => k !== "whatsapp").map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </NativeSelect>
+          </FormSelect>
         </F>
         {campaigns.length > 0 && (
           <F id={`${id}-k`} label="Kampanye (opsional)">
-            <NativeSelect id={`${id}-k`} name="campaign" defaultValue={v.campaign ?? ""}>
+            <FormCombobox id={`${id}-k`} name="campaign" defaultValue={v.campaign ?? ""} searchPlaceholder="Cari kampanye…">
               <option value="">Tanpa kampanye</option>
               {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </NativeSelect>
+            </FormCombobox>
           </F>
         )}
         <p className={hint}>Lead dari WhatsApp dibuat dari percakapan di Pesan.</p>
@@ -113,10 +113,10 @@ export function StageForms({ ctx, lead, stage, next, ready, blocker }: {
       <form action={lact} key={`l${ls.n ?? 0}`} aria-label="Tandai hilang" className="grid min-w-0 gap-2">
         <ContextFields ctx={ctx} /><Key /><input type="hidden" name="lead" value={lead} /><input type="hidden" name="to" value="lost" />
         <F id={`${id}-r`} label="Alasan hilang">
-          <NativeSelect id={`${id}-r`} name="reason" value={reason} onChange={(e) => setReason(e.target.value)}>
+          <FormSelect id={`${id}-r`} name="reason" value={reason} onChange={(e) => setReason(e.target.value)}>
             <option value="">Pilih alasan</option>
             {Object.entries(LOST).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </NativeSelect>
+          </FormSelect>
         </F>
         {reason === "lainnya" && (
           <F id={`${id}-t`} label="Catatan"><textarea id={`${id}-t`} name="note" rows={2} maxLength={500} required placeholder="Tulis alasan lainnya" className={`${input} py-2`} /></F>
@@ -148,10 +148,10 @@ export function HandlingForms({ ctx, lead, me, assignee, branchId, branches, cam
         <form action={act} key={`b${s.n ?? 0}`} aria-label="Arahkan ke cabang" className="grid min-w-0 gap-2">
           <ContextFields ctx={ctx} /><input type="hidden" name="lead" value={lead} /><input type="hidden" name="action" value="route" />
           <F id={`${id}-b`} label="Arahkan ke cabang">
-            <NativeSelect id={`${id}-b`} name="target" defaultValue="">
+            <FormSelect id={`${id}-b`} name="target" defaultValue="">
               <option value="">Pilih cabang</option>
               {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </NativeSelect>
+            </FormSelect>
           </F>
           <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">Arahkan</Button>
         </form>
@@ -160,10 +160,10 @@ export function HandlingForms({ ctx, lead, me, assignee, branchId, branches, cam
         <form action={act} key={`k${s.n ?? 0}`} aria-label="Pilih kampanye" className="grid min-w-0 gap-2">
           <ContextFields ctx={ctx} /><input type="hidden" name="lead" value={lead} /><input type="hidden" name="action" value="campaign" />
           <F id={`${id}-k`} label="Kampanye">
-            <NativeSelect id={`${id}-k`} name="target" defaultValue={campaignId ?? ""}>
+            <FormCombobox id={`${id}-k`} name="target" defaultValue={campaignId ?? ""} searchPlaceholder="Cari kampanye…">
               <option value="">Tanpa kampanye</option>
               {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </NativeSelect>
+            </FormCombobox>
           </F>
           <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">Simpan Kampanye</Button>
         </form>
@@ -198,9 +198,9 @@ export function CampaignForm({ ctx }: { ctx: RenderedContext }) {
           <input id={`${id}-c`} name="code" required maxLength={41} defaultValue={v.code ?? ""} placeholder="Contoh: promo-akhir-tahun" aria-describedby={`${id}-c-h`} className={input} />
         </F>
         <F id={`${id}-h`} label="Kanal">
-          <NativeSelect id={`${id}-h`} name="channel" defaultValue={v.channel ?? "instagram"}>
+          <FormSelect id={`${id}-h`} name="channel" defaultValue={v.channel ?? "instagram"}>
             {Object.entries(CHANNEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </NativeSelect>
+          </FormSelect>
         </F>
         <Notice s={s} />
         <Button type="submit" aria-disabled={pending} className="justify-self-start">Simpan</Button>

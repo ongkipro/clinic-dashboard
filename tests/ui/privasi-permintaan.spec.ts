@@ -9,6 +9,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/privasi-permintaan.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -193,7 +194,7 @@ async function run() {
     flow.push(["linked_confirmed_copy", true]);
 
     // Close as fulfilled with confirmed delivery
-    await page.getByLabel("Hasil").selectOption("fulfilled");
+    await pickOption(page.getByLabel("Hasil"), "fulfilled");
     await page.getByLabel(/Waktu konfirmasi serah terima/).fill(nowWibSeconds());
     await page.getByLabel(/Referensi \/ bukti serah terima/).fill("TT-UI-2026-01");
     await page.getByRole("button", { name: "Tutup Permintaan" }).click();

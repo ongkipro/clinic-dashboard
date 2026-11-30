@@ -7,6 +7,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/komisi.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -188,7 +189,7 @@ try {
   await fin.p.getByRole("button", { name: "Siapkan Aturan" }).click();
   const cf = fin.p.getByRole("form", { name: "Siapkan aturan komisi" });
   await cf.getByLabel("Nama aturan").fill("Closing khusus Ayu");
-  await cf.getByLabel("Khusus staf (opsional)").selectOption({ label: "Ayu BC" });
+  await pickOption(cf.getByLabel("Khusus staf (opsional)"), { label: "Ayu BC" });
   await cf.getByLabel("Persen", { exact: true }).fill("0,001");
   await cf.getByRole("button", { name: "Simpan Draf" }).click();
   await fin.p.getByRole("alert").filter({ hasText: "Isi persen 0,01–100" }).first().waitFor();
@@ -204,8 +205,8 @@ try {
   await fin.p.getByRole("button", { name: "Simulasi" }).click();
   const sf = fin.p.getByRole("form", { name: "Simulasi komisi" });
   await sf.getByLabel("Harga (Rp)").fill("2.000.000");
-  await sf.getByLabel("BC closing", { exact: true }).selectOption({ label: "Ayu BC" });
-  await sf.getByLabel("Pelaksana", { exact: true }).selectOption({ label: "dr. Sekar" });
+  await pickOption(sf.getByLabel("BC closing", { exact: true }), { label: "Ayu BC" });
+  await pickOption(sf.getByLabel("Pelaksana", { exact: true }), { label: "dr. Sekar" });
   await sf.getByRole("button", { name: "Hitung" }).click();
   await fin.p.getByText("Dasar tanpa PPN Rp2.000.000").waitFor();
   const s0 = await main(fin.p);

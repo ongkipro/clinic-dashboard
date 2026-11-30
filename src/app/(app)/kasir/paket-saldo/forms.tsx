@@ -7,7 +7,7 @@ import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { cancelAction, contentsAction, type PaketState, releaseAction, reserveAction, topUpAction } from "./actions";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -42,12 +42,12 @@ export function ReserveForm({ ctx, pkg, visits, services, blocked }: {
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="package" value={pkg} />
       {visits.length > 1 ? (
         <label htmlFor={`${id}-v`} className={field}><span>Kunjungan</span>
-          <NativeSelect id={`${id}-v`} name="visit">{visits.map((v) => <option key={v.id} value={v.id}>{`Datang ${time(v.checked_in_at)}`}</option>)}</NativeSelect>
+          <FormCombobox id={`${id}-v`} name="visit" searchPlaceholder="Cari kunjungan…">{visits.map((v) => <option key={v.id} value={v.id}>{`Datang ${time(v.checked_in_at)}`}</option>)}</FormCombobox>
         </label>
       ) : <input type="hidden" name="visit" value={visits[0].id} />}
       {services.length > 1 && (
         <label htmlFor={`${id}-s`} className={field}><span>Layanan</span>
-          <NativeSelect id={`${id}-s`} name="service">{services.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</NativeSelect>
+          <FormCombobox id={`${id}-s`} name="service" searchPlaceholder="Cari layanan…">{services.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</FormCombobox>
         </label>
       )}
       <Notice s={s} />
@@ -129,7 +129,7 @@ export function ContentsForm({ ctx, version, rows, services }: {
         {list.map((r, i) => (
           <li key={r.k} className="grid min-w-0 grid-cols-[minmax(0,1fr)_6rem] items-end gap-2 border-b border-[var(--separator)] pb-2">
             <label htmlFor={`${id}-s${r.k}`} className={field}><span>{`Layanan ${i + 1}`}</span>
-              <NativeSelect id={`${id}-s${r.k}`} name={`svc:${i}`} defaultValue={r.service_item_id}>{services.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</NativeSelect>
+              <FormCombobox id={`${id}-s${r.k}`} name={`svc:${i}`} defaultValue={r.service_item_id} searchPlaceholder="Cari layanan…">{services.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</FormCombobox>
             </label>
             <label htmlFor={`${id}-c${r.k}`} className={field}><span>Sesi</span><input id={`${id}-c${r.k}`} name={`cnt:${i}`} type="number" min={1} max={50} defaultValue={r.count} placeholder="1" className={input} /></label>
             {list.length > 1 && <Button type="button" variant="plain" className="col-span-2 justify-self-start" onClick={() => setList((x) => x.filter((y) => y.k !== r.k))}>Hapus baris</Button>}

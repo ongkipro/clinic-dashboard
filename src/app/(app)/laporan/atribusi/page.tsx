@@ -10,7 +10,7 @@ import { CommandError } from "../../../../lib/command";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { definitionHref } from "../../../../modules/reporting/reports/dictionary";
 import { loadAtribusiIn, parseAtribusiFilters, todayJakarta, type NamedFunnel } from "./data";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 export const metadata: Metadata = { title: "Atribusi & Sumber Rujukan — Clinic Dashboard" };
@@ -111,14 +111,14 @@ async function Body({
         </label>
         <label className="grid min-w-0 content-start gap-1">
           Cabang
-          <NativeSelect name="cabang" defaultValue={data.branchId ?? ""}>
+          <FormSelect name="cabang" defaultValue={data.branchId ?? ""}>
             <option value="">Semua Cabang</option>
             {data.branches.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
               </option>
             ))}
-          </NativeSelect>
+          </FormSelect>
         </label>
         <button
           type="submit"

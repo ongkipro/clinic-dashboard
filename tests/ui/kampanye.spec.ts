@@ -6,6 +6,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/kampanye.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -142,7 +143,7 @@ try {
   await mk.p.getByText("Ubah segmen").first().click();
   const edit = mk.p.getByRole("form", { name: "Ubah segmen Perempuan Kemang" });
   await edit.getByLabel("Nama segmen").fill("Perempuan Semua Cabang");
-  await edit.getByLabel("Cabang terdaftar").selectOption("");
+  await pickOption(edit.getByLabel("Cabang terdaftar"), "");
   await edit.getByRole("button", { name: "Simpan Segmen" }).click();
   // the form's name follows the segment name, so after the rename the notice is found on the page (browser run 1 diagnosis)
   await mk.p.getByText("Segmen disimpan.").first().waitFor();
@@ -159,8 +160,8 @@ try {
   // marketing schedules the draft campaign to the segment
   const draftItem = camps(mk.p).locator("li").filter({ hasText: "Sapaan Pelanggan Lama" });
   const sch = draftItem.getByRole("form", { name: "Jadwalkan kampanye" });
-  await sch.getByLabel("Segmen").selectOption({ label: "Perempuan Semua Cabang" });
-  await sch.getByLabel("Templat promosi").selectOption({ label: "promo_kampanye" });
+  await pickOption(sch.getByLabel("Segmen"), { label: "Perempuan Semua Cabang" });
+  await pickOption(sch.getByLabel("Templat promosi"), { label: "promo_kampanye" });
   await sch.getByLabel("Tanggal kirim").fill(seed.day);
   await sch.getByRole("button", { name: "Jadwalkan" }).click();
   await mk.p.waitForURL(/\/kampanye\?ok=dijadwalkan/);

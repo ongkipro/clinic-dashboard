@@ -7,6 +7,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/pemeriksaan.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -160,9 +161,9 @@ try {
 
   // SOAP with a template.
   const soap = d.getByRole("form", { name: "Pemeriksaan SOAP" });
-  await soap.getByLabel("Templat pemeriksaan").selectOption("jerawat");
-  await soap.getByLabel("Fitzpatrick").selectOption("IV");
-  await soap.getByLabel("Derajat").selectOption("sedang");
+  await pickOption(soap.getByLabel("Templat pemeriksaan"), "jerawat");
+  await pickOption(soap.getByLabel("Fitzpatrick"), "IV");
+  await pickOption(soap.getByLabel("Derajat"), "sedang");
   await soap.getByLabel("Asesmen", { exact: true }).fill("Akne vulgaris sedang, kambuh");
   await soap.getByLabel("Nadi").fill("82");
   await soap.getByLabel(/L70\.0/).check();
@@ -185,10 +186,10 @@ try {
   const mf2 = d.getByRole("form", { name: "Tambah titik" });
   await mf2.getByLabel("Posisi X").fill("500");
   await mf2.getByLabel("Posisi Y").fill("300");
-  await mf2.getByLabel("Lapisan").selectOption("tindakan");
+  await pickOption(mf2.getByRole("group", { name: "Lapisan" }), "tindakan");
   await mf2.getByLabel("Keterangan titik").fill("Dahi");
   await mf2.getByLabel("Dosis titik").fill("0,5");
-  await mf2.getByLabel("Satuan").selectOption("ml");
+  await pickOption(mf2.getByLabel("Satuan"), "ml");
   await mf2.getByRole("button", { name: "Tambah Titik" }).click();
   await d.getByText("Titik tersimpan.").waitFor();
   await d.goto(`${BASE}/pemeriksaan/${seed.visits.sari}`);
@@ -208,7 +209,7 @@ try {
   await flek.waitFor();
   await flek.getByText("Tambah item").click();
   const add = flek.getByRole("form", { name: "Tambah item rencana" });
-  await add.getByLabel("Item katalog").selectOption({ label: "Toner Lembut" });
+  await pickOption(add.getByLabel("Item katalog"), { label: "Toner Lembut" });
   await add.getByLabel("Jumlah").fill("3");
   await add.getByRole("button", { name: "Tambah ke Rencana" }).click();
   await d.getByText("Item ditambahkan.").waitFor();

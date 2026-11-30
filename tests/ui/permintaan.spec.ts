@@ -8,6 +8,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/permintaan.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -129,7 +130,7 @@ try {
   await nur.p.goto(`${BASE}/permintaan/baru?visit=${seed.visits.sari}`);
   await nur.p.getByRole("heading", { name: "Usul Permintaan", level: 1 }).waitFor();
   await layouts(nur.p, `/permintaan/baru?visit=${seed.visits.sari}`, "usul");
-  await nur.p.getByLabel("Item", { exact: true }).selectOption({ label: "Filler Asam Hialuronat" });
+  await pickOption(nur.p.getByLabel("Item", { exact: true }), { label: "Filler Asam Hialuronat" });
   await nur.p.getByLabel("Jumlah").fill("2");
   await nur.p.getByLabel("Alasan").fill("Lipatan nasolabial dalam");
   await nur.p.getByRole("button", { name: "Kirim Permintaan" }).click();

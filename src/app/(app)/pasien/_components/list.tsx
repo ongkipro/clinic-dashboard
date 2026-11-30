@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { FormSelect } from "../../../../components/ui/form-select";
 import { EmptyState } from "../../../../components/ui/states";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import type { Filters, Segment } from "../../../../modules/patients/search/search";
@@ -30,17 +30,17 @@ function FilterFields({ branches, f }: { branches: { id: string; name: string }[
     <div className="grid min-w-0 gap-3 @[44rem]:grid-cols-[1fr_1fr_auto] @[44rem]:items-end">
       <div className="grid min-w-0 content-start gap-1.5">
         <label htmlFor={b} className="text-sm font-medium text-foreground">Cabang pendaftaran</label>
-        <NativeSelect id={b} name="branch_id" defaultValue={f.branch_id ?? ""}>
+        <FormSelect id={b} name="branch_id" defaultValue={f.branch_id ?? ""}>
           <option value="">Semua cabang</option>
           {branches.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-        </NativeSelect>
+        </FormSelect>
       </div>
       <div className="grid min-w-0 content-start gap-1.5">
         <label htmlFor={l} className="text-sm font-medium text-foreground">Kunjungan terakhir</label>
-        <NativeSelect id={l} name="last_visit" defaultValue={f.last_visit ?? ""}>
+        <FormSelect id={l} name="last_visit" defaultValue={f.last_visit ?? ""}>
           <option value="">Kapan saja</option>
           {Object.entries(LAST).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </NativeSelect>
+        </FormSelect>
       </div>
       <label className="flex h-9 max-md:min-h-[44px] cursor-pointer items-center gap-2 text-sm text-foreground"><input type="checkbox" name="visiting_now" className="size-4 accent-primary" defaultChecked={Boolean(f.visiting_now)} /> Sedang berkunjung</label>
     </div>

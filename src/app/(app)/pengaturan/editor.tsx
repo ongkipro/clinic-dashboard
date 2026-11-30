@@ -8,7 +8,7 @@ import { useActionState, useId, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import type { Spec, Value } from "../../../modules/settings/spec";
 import { type SaveState, saveAction, withdrawAction } from "./actions";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -44,9 +44,9 @@ function Field({ s, name, label, value, prev }: { s: Spec; name: string; label: 
       return (
         <label className="grid min-w-0 content-start gap-1">
           <span className="font-semibold">{label}</span>
-          <NativeSelect name={name} defaultValue={pick(prev, name, String(value ?? ""))}>
+          <FormSelect name={name} defaultValue={pick(prev, name, String(value ?? ""))}>
             {s.of.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
-          </NativeSelect>
+          </FormSelect>
         </label>
       );
     case "time":

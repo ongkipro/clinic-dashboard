@@ -7,6 +7,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/lead.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -173,9 +174,9 @@ try {
   await layouts(bc.p, `/lead/${L.dewi}`, "detail-converted");
   await bc.p.goto(`${BASE}/lead/${L.eka}`);
   const lf = bc.p.getByRole("form", { name: "Tandai hilang" });
-  await lf.getByLabel("Alasan hilang").selectOption("lainnya");
+  await pickOption(lf.getByLabel("Alasan hilang"), "lainnya");
   flow.push(["Lainnya asks for a note", (await lf.getByLabel("Catatan").count()) === 1]);
-  await lf.getByLabel("Alasan hilang").selectOption("harga");
+  await pickOption(lf.getByLabel("Alasan hilang"), "harga");
   await lf.getByRole("button", { name: "Tandai Hilang" }).click();
   await bc.p.getByText("Lead ditandai hilang.").first().waitFor();
   flow.push(["lost with a reason (Hilang: Harga)", /Hilang: Harga/.test(await main(bc.p))]);
@@ -192,7 +193,7 @@ try {
   const nf = bc.p.getByRole("form", { name: "Tambah lead" });
   await nf.getByLabel("Nama kontak").fill("Fajar Sintetis");
   await nf.getByLabel("Telepon (opsional)").fill("+6281300000199");
-  await nf.getByLabel("Sumber").selectOption("tiktok");
+  await pickOption(nf.getByLabel("Sumber"), "tiktok");
   await nf.getByRole("button", { name: "Simpan Lead" }).click();
   await bc.p.getByText("Lead disimpan.").first().waitFor();
   const f1 = await main(bc.p);
@@ -222,7 +223,7 @@ try {
   const cf = mk.p.getByRole("form", { name: "Tambah kampanye" });
   await cf.getByLabel("Nama").fill("Promo Desember");
   await cf.getByLabel("Kode").fill("promo-des");
-  await cf.getByLabel("Kanal").selectOption("tiktok");
+  await pickOption(cf.getByLabel("Kanal"), "tiktok");
   await cf.getByRole("button", { name: "Simpan" }).click();
   await mk.p.getByText("Kampanye disimpan.").first().waitFor();
   await mk.p.reload();

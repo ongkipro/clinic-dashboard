@@ -15,7 +15,8 @@ import type { CatalogOption } from "./data";
 import {
   formatDose, ICD10, LAYER_COLOR, LAYER_LABEL, MAP_LABEL, rupiah, SECTION_LABEL, TEMPLATE_FIELDS, TEMPLATE_LABEL, UNIT_LABEL, VITALS,
 } from "./labels";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
+import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -89,10 +90,10 @@ export function SoapForm({ ids, exam }: { ids: Ids; exam: Exam }) {
       <Hidden {...ids} /><Key key={`k${s.n ?? 0}`} />
       <div className="grid min-w-0 content-start gap-1.5">
         <label htmlFor={`${id}-t`} className="font-semibold">Templat pemeriksaan</label>
-        <NativeSelect id={`${id}-t`} name="template_key" value={tpl} onChange={(e) => setTpl(e.target.value)}>
+        <FormSelect id={`${id}-t`} name="template_key" value={tpl} onChange={(e) => setTpl(e.target.value)}>
           <option value="">Tanpa templat</option>
           {Object.entries(TEMPLATE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </NativeSelect>
+        </FormSelect>
       </div>
       {tpl && (
         <fieldset className="m-0 grid min-w-0 gap-3 border-0 p-0 sm:grid-cols-2">
@@ -101,10 +102,10 @@ export function SoapForm({ ids, exam }: { ids: Ids; exam: Exam }) {
             <div key={f.key} className="grid min-w-0 content-start gap-1">
               <label htmlFor={`${id}-${f.key}`}>{f.label}</label>
               {f.options ? (
-                <NativeSelect id={`${id}-${f.key}`} name={`tv_${f.key}`} defaultValue={exam.template_key === tpl ? exam.template_values[f.key] ?? "" : ""}>
+                <FormSelect id={`${id}-${f.key}`} name={`tv_${f.key}`} defaultValue={exam.template_key === tpl ? exam.template_values[f.key] ?? "" : ""}>
                   <option value="">—</option>
                   {f.options.map((o) => <option key={o} value={o}>{o.replace("_", " ")}</option>)}
-                </NativeSelect>
+                </FormSelect>
               ) : (
                 <input id={`${id}-${f.key}`} name={`tv_${f.key}`} inputMode="numeric" pattern="\d{1,3}" defaultValue={exam.template_key === tpl ? exam.template_values[f.key] ?? "" : ""} placeholder="0" className={input} />
               )}
@@ -217,26 +218,30 @@ export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Ma
                 <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-y`}>Posisi Y</label>
                   <input id={`${id}-y`} name="y" inputMode="numeric" required pattern="\d{1,4}" value={pt?.y ?? ""} onChange={(e) => setPt({ x: pt?.x ?? 0, y: Number(e.target.value) || 0 })} placeholder="0–1000" className={input} /></div>
               </div>
-              <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-l`}>Lapisan</label>
-                <NativeSelect id={`${id}-l`} name="layer" value={layer} onChange={(e) => setLayer(e.target.value)}>
-                  {Object.entries(LAYER_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </NativeSelect></div>
+              <div className="grid min-w-0 content-start gap-1"><span id={`${id}-l`} className="text-sm font-medium text-foreground">Lapisan</span>
+                <FormSegmented
+                  name="layer"
+                  value={layer}
+                  onValueChange={setLayer}
+                  aria-labelledby={`${id}-l`}
+                  options={Object.entries(LAYER_LABEL).map(([k, v]) => ({ value: k, label: v }))}
+                /></div>
               <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-k`}>Keterangan titik</label>
                 <input id={`${id}-k`} name="label" required maxLength={120} placeholder="Contoh: Komedo area pipi kanan" className={input} /></div>
               {layer === "tindakan" && (
                 <>
                   <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-p`}>Produk / layanan (opsional)</label>
-                    <NativeSelect id={`${id}-p`} name="version" defaultValue="">
+                    <FormCombobox id={`${id}-p`} name="version" defaultValue="" searchPlaceholder="Cari produk atau layanan…">
                       <option value="">—</option>
                       {catalog.filter((c) => c.kind !== "package").map((c) => <option key={c.versionId} value={c.versionId}>{c.name}</option>)}
-                    </NativeSelect></div>
+                    </FormCombobox></div>
                   <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_120px] gap-2">
                     <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-d`}>Dosis titik</label>
                       <input id={`${id}-d`} name="dose" inputMode="decimal" required className={input} placeholder="mis. 4 atau 0,5" /></div>
                     <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-u`}>Satuan</label>
-                      <NativeSelect id={`${id}-u`} name="dose_unit" defaultValue="unit">
+                      <FormSelect id={`${id}-u`} name="dose_unit" defaultValue="unit">
                         {Object.entries(UNIT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                      </NativeSelect></div>
+                      </FormSelect></div>
                   </div>
                 </>
               )}
@@ -316,10 +321,10 @@ function AddItem({ ids, plan, catalog, next }: { ids: Ids; plan: string; catalog
       <form action={act} key={`i${s.n ?? 0}`} aria-label="Tambah item rencana" className="grid min-w-0 gap-3 pt-2">
         <Hidden {...ids} /><Key /><input type="hidden" name="plan" value={plan} />
         <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-v`}>Item katalog</label>
-          <NativeSelect id={`${id}-v`} name="version" required defaultValue="">
+          <FormCombobox id={`${id}-v`} name="version" required defaultValue="" searchPlaceholder="Cari produk atau layanan…">
             <option value="" disabled>Pilih layanan, produk atau paket</option>
             {catalog.filter((c) => c.kind !== "material").map((c) => <option key={c.versionId} value={c.versionId}>{c.name}</option>)}
-          </NativeSelect></div>
+          </FormCombobox></div>
         <div className="grid min-w-0 grid-cols-2 gap-2 items-start">
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-s`}>Tahap</label>
             <input id={`${id}-s`} name="stage" inputMode="numeric" required pattern="\d{1,2}" defaultValue={next} placeholder="1" className={input} /></div>
@@ -330,9 +335,9 @@ function AddItem({ ids, plan, catalog, next }: { ids: Ids; plan: string; catalog
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-d`}>Dosis (opsional)</label>
             <input id={`${id}-d`} name="dose" inputMode="decimal" placeholder="Contoh: 0,5" className={input} /></div>
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-u`}>Satuan</label>
-            <NativeSelect id={`${id}-u`} name="dose_unit" defaultValue="ml">
+            <FormSelect id={`${id}-u`} name="dose_unit" defaultValue="ml">
               {Object.entries(UNIT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </NativeSelect></div>
+            </FormSelect></div>
         </div>
         <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-n`}>Catatan (opsional)</label>
           <input id={`${id}-n`} name="note" maxLength={500} placeholder="Tambahkan catatan (opsional)" className={input} /></div>

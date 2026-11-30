@@ -7,6 +7,7 @@
 // approves it; the facility head approves the clinical part; the version is active. No console error.
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/layanan.spec.ts out-dir
 
@@ -146,15 +147,15 @@ try {
   const nurseOpts = await m.getByLabel("Perawat", { exact: true }).locator("option").allInnerTexts();
   const therOpts = await m.getByLabel("Terapis", { exact: true }).locator("option").allInnerTexts();
   flow.push(["the floor: on a non-ablative laser the nurse may be supervised or assist, never perform; the therapist not at all", !nurseOpts.includes("Melakukan") && nurseOpts.includes("Melakukan dengan pelimpahan tertulis") && nurseOpts.includes("Membantu saja") && therOpts.length === 1 && therOpts[0].includes("Tidak boleh")]);
-  await m.getByLabel("Perawat", { exact: true }).selectOption("supervised");
+  await pickOption(m.getByLabel("Perawat", { exact: true }), "supervised");
   // Review round 1 (Argon): the button follows what will be posted. A narrower category (filler: the
   // nurse may only assist) drops the nurse row, so nothing clinical changes and the button is Simpan;
   // back on the laser category the selection returns and it asks for review again.
   const btn = async () => (await m.locator("main form").getByRole("button").last().innerText()).trim();
   const before = await btn();
-  await m.getByLabel("Kategori", { exact: true }).selectOption("filler");
+  await pickOption(m.getByLabel("Kategori", { exact: true }), "filler");
   const narrowed = await btn();
-  await m.getByLabel("Kategori", { exact: true }).selectOption("laser_non_ablative");
+  await pickOption(m.getByLabel("Kategori", { exact: true }), "laser_non_ablative");
   const restored = await btn();
   flow.push(["the button follows the posted eligibility: a narrower category drops the nurse row (Simpan), restoring it asks for review", before === "Minta Review Klinis" && narrowed === "Simpan" && restored === "Minta Review Klinis"]);
   await m.getByLabel("Bahan 1").fill("Gel pendingin");

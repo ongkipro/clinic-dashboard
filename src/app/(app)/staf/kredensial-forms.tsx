@@ -8,7 +8,7 @@ import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerFooter, Dr
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { type CredentialActionState, decideCredentialAction, endCredentialAction, recordCredentialAction } from "./kredensial-actions";
 import { KIND_LABEL, KIND_PROFESSIONS, PROFESSION_LABEL } from "./kredensial-labels";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
 function Message({ state }: { state: CredentialActionState }) {
@@ -51,18 +51,18 @@ export function RecordCredentialSheet({ staffId, branches, replaceable, ctx }: {
           <input type="hidden" name="staff_id" value={staffId} />
           <label className={field}>
             <span className="font-semibold">Jenis</span>
-            <NativeSelect name="kind" value={kind} onChange={(e) => {
+            <FormSelect name="kind" value={kind} onChange={(e) => {
               setKind(e.target.value);
               if (!KIND_PROFESSIONS[e.target.value].includes(profession)) setProfession(KIND_PROFESSIONS[e.target.value][0]);
             }}>
               {Object.entries(KIND_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </NativeSelect>
+            </FormSelect>
           </label>
           <label className={field}>
             <span className="font-semibold">Profesi</span>
-            <NativeSelect name="profession" value={professions.includes(profession) ? profession : professions[0]} onChange={(e) => setProfession(e.target.value)}>
+            <FormSelect name="profession" value={professions.includes(profession) ? profession : professions[0]} onChange={(e) => setProfession(e.target.value)}>
               {professions.map((v) => <option key={v} value={v}>{PROFESSION_LABEL[v]}</option>)}
-            </NativeSelect>
+            </FormSelect>
           </label>
           <label className={field}>
             <span className="font-semibold">Nomor</span>
@@ -75,10 +75,10 @@ export function RecordCredentialSheet({ staffId, branches, replaceable, ctx }: {
           {kind !== "str" && (
             <label className={field}>
               <span className="font-semibold">Cabang</span>
-              <NativeSelect name="branch_id" required defaultValue="">
+              <FormSelect name="branch_id" required defaultValue="">
                 <option value="" disabled>Pilih cabang</option>
                 {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </NativeSelect>
+              </FormSelect>
             </label>
           )}
           <label className={field}>
@@ -100,10 +100,10 @@ export function RecordCredentialSheet({ staffId, branches, replaceable, ctx }: {
           {replaceable.length > 0 && (
             <label className={field}>
               <span className="font-semibold">Menggantikan (perpanjangan)</span>
-              <NativeSelect name="replaces" defaultValue="">
+              <FormCombobox name="replaces" defaultValue="" searchPlaceholder="Cari kredensial lama…">
                 <option value="">Bukan perpanjangan</option>
                 {replaceable.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
-              </NativeSelect>
+              </FormCombobox>
             </label>
           )}
           <Message state={state} />

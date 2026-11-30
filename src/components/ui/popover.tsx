@@ -18,8 +18,8 @@ function PopoverTrigger({
 
 function PopoverContent({
   className,
-  align = "center",
-  sideOffset = 4,
+  align = "start",
+  sideOffset = 6,
   ...props
 }: React.ComponentProps<typeof PopoverPrimitive.Content>) {
   return (
@@ -29,7 +29,7 @@ function PopoverContent({
         align={align}
         sideOffset={sideOffset}
         className={cn(
-          "z-50 flex w-72 origin-(--radix-popover-content-transform-origin) flex-col gap-2.5 rounded-lg bg-popover p-2.5 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-hidden duration-100 data-[side=bottom]: data-[side=left]: data-[side=right]: data-[side=top]:",
+          "z-50 flex w-72 origin-(--radix-popover-content-transform-origin) flex-col gap-2 rounded-xl bg-popover p-2.5 text-sm text-popover-foreground shadow-lg ring-1 ring-black/[0.08] outline-hidden duration-150",
           className
         )}
         {...props}

@@ -7,7 +7,7 @@ import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { conversationAction, type PesanState, replyAction, saveTemplateAction, syncTemplatesAction, templateSendAction } from "./actions";
 import { CATEGORY } from "./labels";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -61,14 +61,14 @@ export function Composer({ ctx, conversation, windowOpen, windowText, templates,
       <form action={tact} key={`t${ts.n ?? 0}`} aria-label="Kirim template" className="grid min-w-0 gap-2">
         <ContextFields ctx={ctx} /><Key /><input type="hidden" name="conversation" value={conversation} />
         <label htmlFor={`${id}-t`}>Pilih Template</label>
-        <NativeSelect id={`${id}-t`} name="template" value={pick} onChange={(e) => setPick(e.target.value)}>
+        <FormCombobox id={`${id}-t`} name="template" value={pick} onChange={(e) => setPick(e.target.value)} searchPlaceholder="Cari templat WhatsApp…">
           <option value="">Pilih template yang disetujui</option>
           {templates.map((t) => (
             <option key={t.id} value={t.id} disabled={t.category === "marketing" && marketingBlocked}>
               {`${t.name} · ${CATEGORY[t.category] ?? t.category}${t.category === "marketing" && marketingBlocked ? " (pasien tidak setuju promosi)" : ""}`}
             </option>
           ))}
-        </NativeSelect>
+        </FormCombobox>
         {chosen && <p className={hint}>{chosen.body}</p>}
         {chosen && Array.from({ length: chosen.param_count }, (_, i) => (
           <div key={i} className="grid min-w-0 content-start gap-1">
@@ -95,10 +95,10 @@ export function ConversationActions({ ctx, conversation, assigned, state, branch
       {unrouted && branchOptions.length > 0 && (
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-b`}>Arahkan ke cabang</label>
-          <NativeSelect id={`${id}-b`} name="target" defaultValue="">
+          <FormSelect id={`${id}-b`} name="target" defaultValue="">
             <option value="">Pilih cabang</option>
             {branchOptions.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </NativeSelect>
+          </FormSelect>
         </div>
       )}
       <Notice s={s} />
@@ -149,9 +149,9 @@ export function TemplateForms({ ctx }: { ctx: RenderedContext }) {
         </div>
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-c`}>Kategori</label>
-          <NativeSelect id={`${id}-c`} name="category" defaultValue={v.category ?? "utility"}>
+          <FormSelect id={`${id}-c`} name="category" defaultValue={v.category ?? "utility"}>
             {Object.entries(CATEGORY).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </NativeSelect>
+          </FormSelect>
         </div>
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-b`}>Isi</label>

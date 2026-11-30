@@ -8,7 +8,7 @@ import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { captureAction, type ConsentFormState, reviewAction, withdrawAction } from "./actions";
 import { RELATION_LABEL } from "./labels";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -115,10 +115,10 @@ function CaptureFields({ s, act, pending, ctx, visit, plan, hash, guardianRequir
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-g`}>Nama wali</label>
             <input id={`${id}-g`} name="guardian_name" required minLength={2} maxLength={120} placeholder="Masukkan nama lengkap wali" className={input} /></div>
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-r`}>Hubungan</label>
-            <NativeSelect id={`${id}-r`} name="guardian_relation" required defaultValue="">
+            <FormSelect id={`${id}-r`} name="guardian_relation" required defaultValue="">
               <option value="" disabled>Pilih hubungan</option>
               {Object.entries(RELATION_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </NativeSelect></div>
+            </FormSelect></div>
         </div>
       )}
       <SignaturePad onChange={setSig} />

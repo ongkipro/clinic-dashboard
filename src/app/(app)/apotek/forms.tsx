@@ -5,7 +5,7 @@
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { CHECKS } from "../../../modules/pharmacy/checks";
 import type { ItemRef } from "../../../modules/pharmacy/pharmacy";
@@ -43,10 +43,10 @@ export function MapForm({ ctx, version, row, material, items }: { ctx: RenderedC
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 min-[700px]:grid-cols-[minmax(0,1fr)_8rem]">
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-i`}>Item stok</label>
-          <NativeSelect id={`${id}-i`} name="item" required defaultValue="">
+          <FormCombobox id={`${id}-i`} name="item" required defaultValue="" searchPlaceholder="Cari item stok…">
             <option value="" disabled>Pilih item</option>
             {items.map((x) => <option key={x.stock_item_id} value={x.stock_item_id}>{`${x.name} (${x.unit})`}</option>)}
-          </NativeSelect>
+          </FormCombobox>
         </div>
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-q`}>Per tindakan</label>
@@ -74,9 +74,9 @@ export function PrepareMaterialsForm({ ctx, item, name, depots }: { ctx: Rendere
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="item" value={item} />
       <div className="grid min-w-0 max-w-md gap-1">
         <label htmlFor={`${id}-f`} className="text-xs font-medium text-muted-foreground">Keluarkan dari</label>
-        <NativeSelect id={`${id}-f`} name="from" required defaultValue={sources[0]?.id ?? ""}>
+        <FormSelect id={`${id}-f`} name="from" required defaultValue={sources[0]?.id ?? ""}>
           {sources.map((d) => <option key={d.id} value={d.id}>{`${d.name} (${DEPOT_KIND[d.kind] ?? d.kind})`}</option>)}
-        </NativeSelect>
+        </FormSelect>
       </div>
       <Notice s={s} />
       <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">{pending ? "Menyiapkan…" : "Siapkan Bahan"}</Button>
@@ -95,9 +95,9 @@ export function PrepareForm({ ctx, dispensing, name, depots, depot }: { ctx: Ren
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="dispensing" value={dispensing} />
       <div className="grid min-w-0 max-w-md gap-1">
         <label htmlFor={`${id}-d`} className="text-xs font-medium text-muted-foreground">Ambil dari</label>
-        <NativeSelect id={`${id}-d`} name="depot" defaultValue={depot ?? ""}>
+        <FormSelect id={`${id}-d`} name="depot" defaultValue={depot ?? ""}>
           {sources.map((d) => <option key={d.id} value={d.id}>{`${d.name} (${DEPOT_KIND[d.kind] ?? d.kind})`}</option>)}
-        </NativeSelect>
+        </FormSelect>
       </div>
       <Notice s={s} />
       <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">{pending ? "Menyiapkan…" : "Siapkan"}</Button>

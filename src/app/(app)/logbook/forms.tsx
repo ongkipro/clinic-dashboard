@@ -7,7 +7,8 @@ import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { entryAction, type LogFormState, scheduleAction } from "./actions";
 import { METHOD, RESULT, WASTE } from "./labels";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
+import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -62,32 +63,32 @@ export function SterilizationForm({ ctx, branch, today, devices, rooms }: { ctx:
           <F id={`${id}-d`} label="Tanggal"><input id={`${id}-d`} name="performed_on" type="date" defaultValue={today} max={today} required className={input} /></F>
           <F id={`${id}-c`} label="Nomor siklus (opsional)"><input id={`${id}-c`} name="cycle_no" maxLength={40} placeholder="Contoh: S-01" className={input} /></F>
           <F id={`${id}-m`} label="Metode">
-            <NativeSelect id={`${id}-m`} name="method" required defaultValue="">
+            <FormSelect id={`${id}-m`} name="method" required defaultValue="">
               <option value="" disabled>Pilih metode</option>
               {Object.entries(METHOD).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </NativeSelect>
+            </FormSelect>
           </F>
           <F id={`${id}-p`} label="Hasil indikator">
-            <NativeSelect id={`${id}-p`} name="passed" required defaultValue="">
+            <FormSelect id={`${id}-p`} name="passed" required defaultValue="">
               <option value="" disabled>Pilih hasil</option>
               <option value="yes">Lulus</option>
               <option value="no">Gagal</option>
-            </NativeSelect>
+            </FormSelect>
           </F>
           {devices.length > 0 && (
             <F id={`${id}-v`} label="Alat sterilisator (opsional)">
-              <NativeSelect id={`${id}-v`} name="device" defaultValue="">
+              <FormCombobox id={`${id}-v`} name="device" defaultValue="" searchPlaceholder="Cari alat…">
                 <option value="">Tanpa alat</option>
                 {devices.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </NativeSelect>
+              </FormCombobox>
             </F>
           )}
           {rooms.length > 0 && (
             <F id={`${id}-r`} label="Ruang (opsional)">
-              <NativeSelect id={`${id}-r`} name="room" defaultValue="">
+              <FormSelect id={`${id}-r`} name="room" defaultValue="">
                 <option value="">Tanpa ruang</option>
                 {rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-              </NativeSelect>
+              </FormSelect>
             </F>
           )}
         </div>
@@ -109,26 +110,33 @@ export function DeviceEntryForm({ ctx, branch, today, devices, device }: { ctx: 
       <form action={act} key={`dv${s.n ?? 0}`} aria-label={one ? `Catat kalibrasi atau perawatan ${one.name}` : "Catat kalibrasi atau perawatan"} className="grid min-w-0 gap-3">
         <Hidden ctx={ctx} branch={branch} />
         <div className={grid2}>
-          <F id={`${id}-k`} label="Jenis">
-            <NativeSelect id={`${id}-k`} name="kind" required defaultValue="calibration">
-              <option value="calibration">Kalibrasi</option>
-              <option value="maintenance">Perawatan</option>
-            </NativeSelect>
-          </F>
+          <div className="grid min-w-0 content-start gap-1">
+            <span id={`${id}-k`}>Jenis</span>
+            <FormSegmented
+              name="kind"
+              required
+              defaultValue="calibration"
+              aria-labelledby={`${id}-k`}
+              options={[
+                { value: "calibration", label: "Kalibrasi" },
+                { value: "maintenance", label: "Perawatan" },
+              ]}
+            />
+          </div>
           <F id={`${id}-d`} label="Tanggal"><input id={`${id}-d`} name="performed_on" type="date" defaultValue={today} max={today} required className={input} /></F>
           {one ? <input type="hidden" name="device" value={one.id} /> : (
             <F id={`${id}-v`} label="Alat">
-              <NativeSelect id={`${id}-v`} name="device" required defaultValue="">
+              <FormCombobox id={`${id}-v`} name="device" required defaultValue="" searchPlaceholder="Cari alat…">
                 <option value="" disabled>Pilih alat</option>
                 {devices.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </NativeSelect>
+              </FormCombobox>
             </F>
           )}
           <F id={`${id}-r`} label="Hasil">
-            <NativeSelect id={`${id}-r`} name="result" required defaultValue="">
+            <FormSelect id={`${id}-r`} name="result" required defaultValue="">
               <option value="" disabled>Pilih hasil</option>
               {Object.entries(RESULT).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-            </NativeSelect>
+            </FormSelect>
           </F>
           <F id={`${id}-p`} label="Teknisi atau vendor"><input id={`${id}-p`} name="performer_name" required minLength={2} maxLength={120} placeholder="Masukkan nama teknisi atau vendor" className={input} /></F>
           <F id={`${id}-c`} label="Nomor sertifikat (opsional)"><input id={`${id}-c`} name="certificate_no" maxLength={80} placeholder="Contoh: KAL-2026-001" className={input} /></F>
@@ -151,10 +159,10 @@ export function WasteForm({ ctx, branch, today }: { ctx: RenderedContext; branch
         <div className={grid2}>
           <F id={`${id}-d`} label="Tanggal serah"><input id={`${id}-d`} name="performed_on" type="date" defaultValue={today} max={today} required className={input} /></F>
           <F id={`${id}-c`} label="Kategori">
-            <NativeSelect id={`${id}-c`} name="waste_category" required defaultValue="">
+            <FormSelect id={`${id}-c`} name="waste_category" required defaultValue="">
               <option value="" disabled>Pilih kategori</option>
               {Object.entries(WASTE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </NativeSelect>
+            </FormSelect>
           </F>
           <F id={`${id}-q`} label="Jumlah (gram)"><input id={`${id}-q`} name="quantity_grams" inputMode="numeric" required placeholder="Contoh: 1500" className={input} /></F>
           <F id={`${id}-h`} label="Pengangkut berizin"><input id={`${id}-h`} name="handler_name" required minLength={2} maxLength={120} placeholder="Contoh: PT Pengelola Limbah Medis" className={input} /></F>

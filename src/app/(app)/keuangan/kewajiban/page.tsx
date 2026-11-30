@@ -14,7 +14,7 @@ import { LEDGERS, type Ledger, type Rollforward, TRANSACTION_SETS } from "../../
 import { filters, type Filters, loadKewajiban, today } from "./data";
 import { VatFactForm } from "./forms";
 import { CHECK, day, DIM, instant, LEDGER, rp, termLabel } from "./labels";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 export const metadata: Metadata = { title: "Piutang & Kewajiban Layanan — Clinic Dashboard" };
@@ -109,10 +109,10 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         <label className="grid min-w-0 content-start gap-1">Dari<input name="dari" type="date" defaultValue={f.from} max={t} className={input} /></label>
         <label className="grid min-w-0 content-start gap-1">Sampai<input name="sampai" type="date" defaultValue={f.to} max={t} className={input} /></label>
         <label className="grid min-w-0 content-start gap-1">Cabang
-          <NativeSelect name="cabang" defaultValue={f.branch ?? ""}>
+          <FormSelect name="cabang" defaultValue={f.branch ?? ""}>
             <option value="">Semua Cabang</option>
             {d.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </NativeSelect>
+          </FormSelect>
         </label>
         <button type="submit" className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg border border-border bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs hover:bg-secondary-pressed">Terapkan</button>
       </form>

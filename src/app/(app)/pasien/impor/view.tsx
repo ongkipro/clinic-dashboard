@@ -17,7 +17,7 @@ import {
 } from "./actions";
 import { BATCH_STATE_LABEL, ENTITY_LABEL, ISSUE_LABEL, ROLLBACK_REASON_LABEL } from "./labels";
 import { FIELD_TEXTAREA } from "../../../../components/ui/form-styles";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { FormSelect } from "../../../../components/ui/form-select";
 
 function formatRp(idrStr: string): string {
   try {
@@ -217,7 +217,7 @@ export function ImportWorkspaceView({
                         <form action={rbAction} className="flex flex-wrap items-center gap-2">
                           <ContextFields ctx={ctx} />
                           <input type="hidden" name="batch_id" value={b.batchId} />
-                          <NativeSelect
+                          <FormSelect
                             name="rollback_reason"
                             required
                             defaultValue="cutover_correction"
@@ -228,7 +228,7 @@ export function ImportWorkspaceView({
                                 {label}
                               </option>
                             ))}
-                          </NativeSelect>
+                          </FormSelect>
                           <Button type="submit" variant="outline" size="sm" disabled={rbPending}>
                             Batalkan Batch
                           </Button>

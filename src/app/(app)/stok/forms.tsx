@@ -11,7 +11,7 @@ import {
   type StockFormState,
 } from "./actions";
 import { STORAGE_LABEL } from "./labels";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -51,10 +51,10 @@ export function ItemForm({ ctx, options, value }: { ctx: RenderedContext; option
       {!v && (
         <div className={field}>
           <label htmlFor={`${id}-c`}>Item katalog</label>
-          <NativeSelect id={`${id}-c`} name="catalog_item" required defaultValue="">
+          <FormCombobox id={`${id}-c`} name="catalog_item" required defaultValue="" searchPlaceholder="Cari item katalog…">
             <option value="" disabled>Pilih bahan atau produk</option>
             {(options ?? []).map((o) => <option key={o.catalog_item_id} value={o.catalog_item_id}>{`${o.name} (${o.code})`}</option>)}
-          </NativeSelect>
+          </FormCombobox>
           <p className={hint}>Hanya bahan (BHP) dan produk katalog yang belum ada di Master Item.</p>
         </div>
       )}
@@ -66,9 +66,9 @@ export function ItemForm({ ctx, options, value }: { ctx: RenderedContext; option
         </div>
         <div className={field}>
           <label htmlFor={`${id}-s`}>Suhu simpan</label>
-          <NativeSelect id={`${id}-s`} name="storage" defaultValue={v?.storage ?? "ruang"}>
+          <FormSelect id={`${id}-s`} name="storage" defaultValue={v?.storage ?? "ruang"}>
             {Object.entries(STORAGE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </NativeSelect>
+          </FormSelect>
         </div>
         <div className={field}>
           <label htmlFor={`${id}-v`}>Ukuran vial (satuan pakai)</label>
@@ -105,7 +105,7 @@ export function ReceiveForm({ ctx, item, branch, unit, prominent }: { ctx: Rende
           <div className={field}><label htmlFor={`${id}-q`}>{`Jumlah (${unit})`}</label><input id={`${id}-q`} name="quantity" inputMode="decimal" required placeholder="Contoh: 10" className={input} /></div>
           <div className={field}>
             <label htmlFor={`${id}-a`}>Asal</label>
-            <NativeSelect id={`${id}-a`} name="reason" defaultValue="penerimaan"><option value="penerimaan">Penerimaan</option><option value="stok_awal">Stok awal</option></NativeSelect>
+            <FormSelect id={`${id}-a`} name="reason" defaultValue="penerimaan"><option value="penerimaan">Penerimaan</option><option value="stok_awal">Stok awal</option></FormSelect>
           </div>
         </div>
         <Notice s={s} />

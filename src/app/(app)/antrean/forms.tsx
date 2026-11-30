@@ -8,7 +8,7 @@ import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { callAction, type FindState, findPatientAction, pairAction, type QueueState, revokeAction, skipAction, walkInAction } from "./actions";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -85,7 +85,7 @@ export function TicketActions({ ctx, ticket, label, rooms, state }: { ctx: Rende
             <ContextFields ctx={ctx} /><Key /><input type="hidden" name="ticket" value={ticket} />
             <div className="grid min-w-0 content-start gap-1">
               <label htmlFor={id} className={hintCls}>Ruang</label>
-              <NativeSelect id={id} name="room">{rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</NativeSelect>
+              <FormSelect id={id} name="room">{rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</FormSelect>
             </div>
             <Button type="submit" variant="secondary" aria-disabled={pc}>{state === "called" ? "Panggil Ulang" : "Panggil"}</Button>
           </form>

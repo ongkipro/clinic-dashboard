@@ -11,7 +11,7 @@ import { Button } from "../../../../components/ui/button";
 import type { Match } from "../../../../modules/patients/patients";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { registerAction, type RegisterState, searchAction, type SearchState } from "./actions";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -63,12 +63,12 @@ export function SearchFirst({ ctx }: { ctx: RenderedContext }) {
       <div className="grid min-w-0 gap-3 @[32rem]:grid-cols-[minmax(0,12rem)_minmax(0,1fr)] items-start">
         <Field label="Cari berdasarkan">
           {(id) => (
-            <NativeSelect id={id} name="by" defaultValue={state.values?.by ?? "phone"} key={`by-${state.values?.by ?? ""}`}>
+            <FormSelect id={id} name="by" defaultValue={state.values?.by ?? "phone"} key={`by-${state.values?.by ?? ""}`}>
               <option value="phone">Nomor HP</option>
               <option value="name">Nama</option>
               <option value="mrn">No. RM</option>
               <option value="nik">NIK</option>
-            </NativeSelect>
+            </FormSelect>
           )}
         </Field>
         <Field label="Kata pencarian">
@@ -150,9 +150,9 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, pending }: 
         {needsBranch && (
           <Field label="Cabang pendaftaran">
             {(id) => (
-              <NativeSelect id={id} name="branch_id" defaultValue={v.branch_id ?? branches[0]?.id ?? ""}>
+              <FormSelect id={id} name="branch_id" defaultValue={v.branch_id ?? branches[0]?.id ?? ""}>
                 {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </NativeSelect>
+              </FormSelect>
             )}
           </Field>
         )}
@@ -161,11 +161,11 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, pending }: 
           <Field label="Tanggal lahir">{(id) => <input id={id} className={input} type="date" name="birth_date" value={birth} onChange={(e) => setBirth(e.target.value)} />}</Field>
           <Field label="Jenis kelamin">
             {(id) => (
-              <NativeSelect id={id} name="sex" defaultValue={v.sex ?? ""}>
+              <FormSelect id={id} name="sex" defaultValue={v.sex ?? ""}>
                 <option value="">Pilih</option>
                 <option value="female">Perempuan</option>
                 <option value="male">Laki-laki</option>
-              </NativeSelect>
+              </FormSelect>
             )}
           </Field>
         </div>
@@ -175,9 +175,9 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, pending }: 
         <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
           <Field label="Jenis identitas">
             {(id) => (
-              <NativeSelect id={id} name="identity_type" value={type} onChange={(e) => setType(e.target.value)}>
+              <FormSelect id={id} name="identity_type" value={type} onChange={(e) => setType(e.target.value)}>
                 {Object.entries(IDENTITY).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </NativeSelect>
+              </FormSelect>
             )}
           </Field>
           {type !== "newborn_via_guardian" && (sealed ? (
@@ -199,27 +199,27 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, pending }: 
         <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
           <Field label="Agama">
             {(id) => (
-              <NativeSelect id={id} name="religion" defaultValue={v.religion ?? ""}>
+              <FormSelect id={id} name="religion" defaultValue={v.religion ?? ""}>
                 <option value="">Pilih</option>
                 {Object.entries(RELIGION).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </NativeSelect>
+              </FormSelect>
             )}
           </Field>
           <Field label="Pekerjaan">{(id) => <input id={id} className={input} name="occupation" defaultValue={v.occupation ?? ""} placeholder="Contoh: Karyawan swasta" />}</Field>
           <Field label="Pendidikan">
             {(id) => (
-              <NativeSelect id={id} name="education" defaultValue={v.education ?? ""}>
+              <FormSelect id={id} name="education" defaultValue={v.education ?? ""}>
                 <option value="">Pilih</option>
                 {Object.entries(EDUCATION).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </NativeSelect>
+              </FormSelect>
             )}
           </Field>
           <Field label="Status perkawinan">
             {(id) => (
-              <NativeSelect id={id} name="marital_status" defaultValue={v.marital_status ?? ""}>
+              <FormSelect id={id} name="marital_status" defaultValue={v.marital_status ?? ""}>
                 <option value="">Pilih</option>
                 {Object.entries(MARITAL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </NativeSelect>
+              </FormSelect>
             )}
           </Field>
         </div>
@@ -230,9 +230,9 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, pending }: 
           <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
             <Field label="Hubungan">
               {(id) => (
-                <NativeSelect id={id} name="g_relation" defaultValue={v.g_relation ?? "ibu"}>
+                <FormSelect id={id} name="g_relation" defaultValue={v.g_relation ?? "ibu"}>
                   {Object.entries(RELATION).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                </NativeSelect>
+                </FormSelect>
               )}
             </Field>
             <Field label="HP wali (opsional)">{(id) => <input id={id} className={input} name="g_phone" inputMode="tel" defaultValue={v.g_phone ?? ""} placeholder="Contoh: 081234567890" autoComplete="off" />}</Field>

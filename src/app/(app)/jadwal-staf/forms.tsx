@@ -10,7 +10,7 @@ import type { RenderedContext } from "../../../modules/org/context/context";
 import type { Leave, ShiftRow } from "../../../modules/scheduling/rosters/rosters";
 import { addLeaveAction, cancelLeaveAction, type JadwalState, saveWeekAction } from "./actions";
 import { dayLabel, LEAVE_LABEL, ROLE_LABEL } from "./labels";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
 const input = `${FIELD_INPUT} px-2`;
@@ -128,17 +128,17 @@ export function AddLeaveForm({ ctx, branch, staff, today }: { ctx: RenderedConte
       <div className="grid min-w-0 gap-3 @[40rem]:grid-cols-2 items-start">
         <Field label="Staf">
           {(id) => (
-            <NativeSelect id={id} name="staff" defaultValue={v.staff ?? ""}>
+            <FormCombobox id={id} name="staff" defaultValue={v.staff ?? ""} searchPlaceholder="Cari staf…">
               <option value="">Pilih staf</option>
               {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </NativeSelect>
+            </FormCombobox>
           )}
         </Field>
         <Field label="Jenis">
           {(id) => (
-            <NativeSelect id={id} name="kind" defaultValue={v.kind ?? "leave"}>
+            <FormSelect id={id} name="kind" defaultValue={v.kind ?? "leave"}>
               {Object.entries(LEAVE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </NativeSelect>
+            </FormSelect>
           )}
         </Field>
         <Field label="Dari tanggal">{(id) => <input id={id} type="date" className={input} name="from" min={today} defaultValue={v.from ?? ""} />}</Field>

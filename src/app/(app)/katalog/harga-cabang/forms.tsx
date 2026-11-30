@@ -7,7 +7,7 @@ import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { cancelPriceAction, type HargaState, setPriceAction } from "./actions";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -48,9 +48,9 @@ function PriceFields({ ctx, itemId, branches, today, state, action, pending }: P
       <input type="hidden" name="item" value={itemId} />
       <Field label="Cabang">
         {(id) => (
-          <NativeSelect id={id} name="branch" value={branch} onChange={(e) => setBranch(e.target.value)}>
+          <FormSelect id={id} name="branch" value={branch} onChange={(e) => setBranch(e.target.value)}>
             {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </NativeSelect>
+          </FormSelect>
         )}
       </Field>
       <fieldset className="grid min-w-0 gap-1 border-0 p-0">

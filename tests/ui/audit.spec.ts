@@ -11,6 +11,7 @@
 // (T-011 adds the Playwright runner; this script needs only playwright-core.)
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -92,7 +93,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(url);
   await page.getByText("Rantai log utuh.").waitFor();
-  await page.getByRole("combobox", { name: "Aksi" }).selectOption("break_glass");
+  await pickOption(page.getByRole("combobox", { name: "Aksi" }), "break_glass");
   await page.getByRole("button", { name: "Terapkan" }).click();
   await page.waitForURL(/aksi=break_glass/);
   flow.push(["after filter url", page.url().replace(BASE, "")]);

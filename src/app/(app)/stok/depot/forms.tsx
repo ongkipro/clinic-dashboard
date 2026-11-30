@@ -7,7 +7,7 @@ import { Button } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { createDepotAction, type DepotState, moveAction } from "./actions";
 import { KIND_LABEL } from "./model";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { FormSelect, FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -34,7 +34,7 @@ export function NewDepot({ ctx, branch }: { ctx: RenderedContext; branch: string
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="branch" value={branch} />
       <label htmlFor={n} className="grid gap-1"><span>Nama depot</span><input id={n} name="name" required minLength={2} maxLength={60} placeholder="Contoh: Gudang Utama" className={input} /></label>
       <label htmlFor={k} className="grid gap-1"><span>Jenis</span>
-        <NativeSelect id={k} name="kind" defaultValue="gudang">{Object.entries(KIND_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</NativeSelect></label>
+        <FormSelect id={k} name="kind" defaultValue="gudang">{Object.entries(KIND_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</FormSelect></label>
       <Button type="submit" variant="secondary" aria-disabled={pending}>Tambah Depot</Button>
       <div className="@min-[44em]:col-span-3"><Notice s={s} /></div>
       </div>
@@ -53,11 +53,11 @@ export function MoveForm({ ctx, depots, batches }: { ctx: RenderedContext; depot
       <div className="grid min-w-0 gap-2 @min-[36em]:grid-cols-2 items-start">
       <ContextFields ctx={ctx} /><Key />
       <label htmlFor={ids.f} className="grid gap-1"><span>Dari depot</span>
-        <NativeSelect id={ids.f} name="from" value={from} onChange={(e) => setFrom(e.target.value)}>{depots.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</NativeSelect></label>
+        <FormSelect id={ids.f} name="from" value={from} onChange={(e) => setFrom(e.target.value)}>{depots.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</FormSelect></label>
       <label htmlFor={ids.t} className="grid gap-1"><span>Ke depot</span>
-        <NativeSelect id={ids.t} name="to" defaultValue={depots.find((d) => d.id !== from)?.id}>{depots.filter((d) => d.id !== from).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</NativeSelect></label>
+        <FormSelect id={ids.t} name="to" defaultValue={depots.find((d) => d.id !== from)?.id}>{depots.filter((d) => d.id !== from).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</FormSelect></label>
       <label htmlFor={ids.b} className="grid gap-1"><span>Batch</span>
-        <NativeSelect id={ids.b} name="batch" required>{mine.length === 0 ? <option value="">Tidak ada stok layak di depot ini</option> : mine.map((b) => <option key={b.batchId} value={b.batchId}>{b.label}</option>)}</NativeSelect></label>
+        <FormCombobox id={ids.b} name="batch" required searchPlaceholder="Cari batch stok…">{mine.length === 0 ? <option value="">Tidak ada stok layak di depot ini</option> : mine.map((b) => <option key={b.batchId} value={b.batchId}>{b.label}</option>)}</FormCombobox></label>
       <label htmlFor={ids.q} className="grid gap-1"><span>Jumlah</span><input id={ids.q} name="quantity" inputMode="decimal" required pattern="\d{1,9}(\.\d{1,3})?" placeholder="Contoh: 5" className={input} /></label>
       <div className="grid gap-2 @min-[36em]:col-span-2"><Notice s={s} /><Button type="submit" aria-disabled={pending || mine.length === 0} className="justify-self-start">Pindahkan</Button></div>
       </div>

@@ -6,6 +6,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/pembelian.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -133,8 +134,8 @@ try {
   await layouts(pur.p, `/pembelian/po${q}`, "po");
   await pur.p.getByRole("button", { name: "Buat PO" }).click();
   const poForm = pur.p.getByRole("form", { name: "Buat PO" });
-  await poForm.getByLabel("Pemasok").selectOption({ label: "CV Medika Jaya" });
-  await poForm.getByLabel("Item 1").selectOption({ label: "Kasa Steril (lembar)" });
+  await pickOption(poForm.getByLabel("Pemasok"), { label: "CV Medika Jaya" });
+  await pickOption(poForm.getByLabel("Item 1"), { label: "Kasa Steril (lembar)" });
   await poForm.getByLabel("Jumlah").fill("50");
   await poForm.getByLabel("Harga satuan (Rp)").fill("1500");
   await poForm.getByRole("button", { name: "Simpan Draf" }).click();
@@ -182,7 +183,7 @@ try {
   flow.push(["finance lands on Utang; the uninvoiced receipt and the expected credit shown", /Belum difakturkan[\s\S]*Serum Hialuronat[\s\S]*Rp\s?5\.000\.000/.test(await main(fin.p)) && /Nota kredit ditunggu/.test(await main(fin.p))]);
   await fin.p.getByRole("button", { name: "Catat Faktur" }).click();
   const inv = fin.p.getByRole("form", { name: "Catat faktur" });
-  await inv.getByLabel("Pemasok").selectOption({ label: "PT Farma Nusantara" });
+  await pickOption(inv.getByLabel("Pemasok"), { label: "PT Farma Nusantara" });
   await inv.getByLabel("Nomor faktur").fill("INV/FN/0091");
   // the scenario's receipt only (Rp5,000,000): leave the pharmacist's partial kasa receipt for another invoice
   await inv.getByLabel(/Kasa Steril/).uncheck();

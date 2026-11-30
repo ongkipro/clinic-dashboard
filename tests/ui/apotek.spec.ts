@@ -8,6 +8,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/apotek.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -135,7 +136,7 @@ try {
   // Map the unmapped recipe row, then Siapkan Bahan (request + issue into the room depot).
   await ph.p.getByRole("button", { name: "Petakan Kasa steril…" }).click();
   const map = ph.p.getByRole("form", { name: "Petakan Kasa steril" });
-  await map.getByLabel("Item stok").selectOption({ label: "Kasa Steril (lembar)" });
+  await pickOption(map.getByLabel("Item stok"), { label: "Kasa Steril (lembar)" });
   await map.getByLabel("Per tindakan").fill("2");
   await map.getByRole("button", { name: "Simpan Peta" }).click();
   // the mapped row leaves the unmapped state: its form is replaced by Siapkan Bahan (wait for the new view)

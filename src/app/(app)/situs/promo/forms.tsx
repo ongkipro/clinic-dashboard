@@ -4,7 +4,9 @@ import { useActionState, useId } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { createPromoAction, togglePromoAction, type PromoActionState } from "./actions";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { FormCombobox } from "../../../../components/ui/form-select";
+import { FormSegmented } from "../../../../components/ui/form-segmented";
+import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 export function CreatePromoForm({
   ctx,
@@ -16,22 +18,22 @@ export function CreatePromoForm({
   const [state, action, pending] = useActionState<PromoActionState, FormData>(createPromoAction, {});
   const key = useId();
   return (
-    <form action={action} className="grid w-full max-w-3xl gap-4 rounded-[var(--radius-group)] border border-border bg-card p-5 shadow-xs">
+    <form action={action} className="grid w-full max-w-3xl min-w-0 gap-4 rounded-[var(--radius-group)] border border-border bg-card p-5 shadow-xs">
       <ContextFields ctx={ctx} />
       <input type="hidden" name="idempotencyKey" value={`promo-create-${key}`} />
       <h2 className="m-0 text-base font-semibold text-foreground">Buat Kode Promo Baru</h2>
 
-      <div className="grid gap-3 min-[700px]:grid-cols-3">
-        <label className="grid gap-1 text-[0.875rem]">
+      <div className="grid min-w-0 grid-cols-1 items-start gap-3 min-[700px]:grid-cols-3">
+        <label className="grid min-w-0 content-start gap-1.5 text-sm">
           <span className="font-medium">Kode</span>
           <input
             name="code"
             placeholder="MEMBER10"
             required
-            className="min-h-[var(--target)] rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3 uppercase"
+            className={`${FIELD_INPUT} uppercase`}
           />
         </label>
-        <label className="grid gap-1 text-[0.875rem]">
+        <label className="grid min-w-0 content-start gap-1.5 text-sm">
           <span className="font-medium">Kuota</span>
           <input
             name="quota"
@@ -40,14 +42,15 @@ export function CreatePromoForm({
             defaultValue={50}
             placeholder="Contoh: 50"
             required
-            className="min-h-[var(--target)] rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3"
+            className={FIELD_INPUT}
           />
         </label>
-        <label className="grid gap-1 text-[0.875rem]">
+        <label className="grid min-w-0 content-start gap-1.5 text-sm">
           <span className="font-medium">Layanan Berlaku</span>
-          <NativeSelect
+          <FormCombobox
             name="itemId"
             required
+            searchPlaceholder="Cari layanan…"
           >
             <option value="">Pilih layanan</option>
             {services.map((s) => (
@@ -55,19 +58,24 @@ export function CreatePromoForm({
                 {s.code} — {s.name}
               </option>
             ))}
-          </NativeSelect>
+          </FormCombobox>
         </label>
-        <label className="grid gap-1 text-[0.875rem]">
-          <span className="font-medium">Jenis Potongan</span>
-          <NativeSelect
+      </div>
+
+      <div className="grid min-w-0 grid-cols-1 items-start gap-3 min-[700px]:grid-cols-2">
+        <div className="grid min-w-0 content-start gap-1.5 text-sm">
+          <span id={`${key}-dk`} className="font-medium">Jenis Potongan</span>
+          <FormSegmented
             name="discountKind"
             defaultValue="percent"
-          >
-            <option value="percent">Persen (%)</option>
-            <option value="rupiah">Rupiah (Rp)</option>
-          </NativeSelect>
-        </label>
-        <label className="grid gap-1 text-[0.875rem]">
+            aria-labelledby={`${key}-dk`}
+            options={[
+              { value: "percent", label: "Persen (%)" },
+              { value: "rupiah", label: "Rupiah (Rp)" },
+            ]}
+          />
+        </div>
+        <label className="grid min-w-0 content-start gap-1.5 text-sm">
           <span className="font-medium">Nilai Potongan</span>
           <input
             name="discountValue"
@@ -76,29 +84,30 @@ export function CreatePromoForm({
             defaultValue={10}
             placeholder="Contoh: 10"
             required
-            className="min-h-[var(--target)] rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3"
+            className={FIELD_INPUT}
           />
         </label>
-        <div className="grid grid-cols-2 gap-2">
-          <label className="grid gap-1 text-[0.875rem]">
-            <span className="font-medium">Mulai</span>
-            <input
-              name="validFrom"
-              type="date"
-              required
-              className="min-h-[var(--target)] rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-2.5"
-            />
-          </label>
-          <label className="grid gap-1 text-[0.875rem]">
-            <span className="font-medium">Sampai</span>
-            <input
-              name="validTo"
-              type="date"
-              required
-              className="min-h-[var(--target)] rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-2.5"
-            />
-          </label>
-        </div>
+      </div>
+
+      <div className="grid min-w-0 grid-cols-1 items-start gap-3 min-[700px]:grid-cols-2">
+        <label className="grid min-w-0 content-start gap-1.5 text-sm">
+          <span className="font-medium">Mulai</span>
+          <input
+            name="validFrom"
+            type="date"
+            required
+            className={FIELD_INPUT}
+          />
+        </label>
+        <label className="grid min-w-0 content-start gap-1.5 text-sm">
+          <span className="font-medium">Sampai</span>
+          <input
+            name="validTo"
+            type="date"
+            required
+            className={FIELD_INPUT}
+          />
+        </label>
       </div>
 
       {(state.error || state.ok) && (

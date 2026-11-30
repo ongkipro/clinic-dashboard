@@ -6,6 +6,7 @@
 // 0 is refused with its message. No console error.
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/harga-cabang.spec.ts out-dir
 
@@ -121,7 +122,7 @@ try {
   await o.goto(`${BASE}/katalog/harga-cabang/${seed.facial}`);
   await o.getByRole("heading", { name: "Atur harga cabang" }).waitFor();
   // A price of 0 is refused with its message (free only through discounts or waivers).
-  await o.getByLabel("Cabang", { exact: true }).selectOption(seed.makassar);
+  await pickOption(o.getByLabel("Cabang", { exact: true }), seed.makassar);
   await o.getByLabel("Harga cabang (Rp)").fill("0");
   await o.getByLabel("Alasan").fill("Coba gratis");
   await o.getByRole("button", { name: "Simpan Harga" }).click();
@@ -144,7 +145,7 @@ try {
   flow.push(["the Owner's price from today is in effect at Makassar at once; Kemang keeps the normal price", mks.includes("Rp450.000 (harga khusus)") && mks.includes("Berlaku") && kmg.includes("Rp500.000 (harga normal)")]);
   // A scheduled return to the normal price from a later date (00:00 in WITA), then cancelled.
   const future = later(10, "Asia/Makassar");
-  await o.getByLabel("Cabang", { exact: true }).selectOption(seed.makassar);
+  await pickOption(o.getByLabel("Cabang", { exact: true }), seed.makassar);
   await o.getByLabel("Kembali ke harga normal").check();
   await o.getByLabel("Berlaku mulai").fill(future);
   await o.getByLabel("Alasan").fill("Promo selesai");

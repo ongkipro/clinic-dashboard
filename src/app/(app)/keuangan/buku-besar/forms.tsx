@@ -6,7 +6,7 @@ import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { type FormState, lockAction, manualAction } from "./actions";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { FormSelect, FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -58,15 +58,15 @@ export function ManualJournalForm({ ctx, accounts, branches, today }: {
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 min-[900px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] items-start">
               <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-a${i}`}>{`Akun baris ${i + 1}`}</label>
-                <NativeSelect id={`${id}-a${i}`} name={`account${i}`} defaultValue={v[`account${i}`] ?? ""} required={i < 2}>
+                <FormCombobox id={`${id}-a${i}`} name={`account${i}`} defaultValue={v[`account${i}`] ?? ""} required={i < 2} searchPlaceholder="Cari akun buku besar…">
                   <option value="">Pilih akun</option>
                   {accounts.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
-                </NativeSelect></div>
+                </FormCombobox></div>
               <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-b${i}`}>{`Cabang baris ${i + 1}`}</label>
-                <NativeSelect id={`${id}-b${i}`} name={`branch${i}`} defaultValue={v[`branch${i}`] ?? ""}>
+                <FormSelect id={`${id}-b${i}`} name={`branch${i}`} defaultValue={v[`branch${i}`] ?? ""}>
                   <option value="">Tanpa cabang</option>
                   {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                </NativeSelect></div>
+                </FormSelect></div>
               <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-dr${i}`}>{`Debit baris ${i + 1}`}</label>
                 <input id={`${id}-dr${i}`} name={`debit${i}`} inputMode="numeric" defaultValue={v[`debit${i}`] ?? ""} placeholder="0" className={input} /></div>
               <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-cr${i}`}>{`Kredit baris ${i + 1}`}</label>

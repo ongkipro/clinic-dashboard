@@ -1,10 +1,10 @@
 // Stok ▸ Kartu (UX-11, 19 §2.9 Kartu Stok; Hybrid shadcn/ui Admin):
-// Clean NativeSelect item picker (replaces wrapped pill-pile) + bordered movement list.
+// Searchable FormCombobox item picker (replaces wrapped pill-pile) + bordered movement list.
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ListPage } from "../../../../components/templates/templates";
 import { buttonVariants } from "../../../../components/ui/button";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { FormCombobox } from "../../../../components/ui/form-select";
 import { LoadingList } from "../../../../components/ui/states";
 import { loadCard } from "../data";
 import { BranchChips, NotOkState, segments } from "../frame";
@@ -33,11 +33,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                 {wide && <input type="hidden" name="cabang" value={d.branch.id} />}
                 <label className="grid min-w-0 flex-1 gap-1.5 text-sm font-medium text-foreground">
                   Item stok
-                  <NativeSelect name="item" defaultValue={p?.id ?? ""}>
+                  <FormCombobox name="item" defaultValue={p?.id ?? ""} searchPlaceholder="Cari item stok…">
                     {d.items.map((i) => (
                       <option key={i.id} value={i.id}>{i.name}</option>
                     ))}
-                  </NativeSelect>
+                  </FormCombobox>
                 </label>
                 <button type="submit" className={buttonVariants({ variant: "secondary", size: "default" })}>
                   Lihat Kartu

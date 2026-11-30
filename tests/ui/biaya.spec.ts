@@ -8,6 +8,7 @@
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { deflateSync, crc32 } from "node:zlib";
+import { pickOption } from "./_select";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -167,8 +168,8 @@ try {
   let f = await openSheet(fin.p);
   await layouts(fin.p, L, "biaya-form", async () => { await openSheet(fin.p); });
   f = await openSheet(fin.p);
-  await f.getByLabel("Cabang").selectOption(seed.branches.b1);
-  await f.getByLabel("Kategori").selectOption(seed.categories.transport);
+  await pickOption(f.getByLabel("Cabang"), seed.branches.b1);
+  await pickOption(f.getByLabel("Kategori"), seed.categories.transport);
   await f.getByLabel("Jumlah (Rp)").fill("120.000");
   await f.getByLabel("Keterangan").fill("Parkir dan tol antar sampel lab");
   // The browser's own required check would stop the submit: drop it to prove the server refuses too.
@@ -179,8 +180,8 @@ try {
   flow.push(["a petty-cash expense without a receipt is refused; the sheet stays open with the description kept",
     (await fin.p.getByRole("form", { name: "Catat biaya" }).getByLabel("Keterangan").inputValue()) === "Parkir dan tol antar sampel lab"]);
   f = await openSheet(fin.p);
-  await f.getByLabel("Cabang").selectOption(seed.branches.b1);
-  await f.getByLabel("Kategori").selectOption(seed.categories.transport);
+  await pickOption(f.getByLabel("Cabang"), seed.branches.b1);
+  await pickOption(f.getByLabel("Kategori"), seed.categories.transport);
   await f.getByLabel("Jumlah (Rp)").fill("120.000");
   await f.getByLabel("Keterangan").fill("Parkir dan tol antar sampel lab");
   await f.getByLabel("Bukti (wajib)").setInputFiles({ name: "parkir.png", mimeType: "image/png", buffer: png() });
@@ -195,8 +196,8 @@ try {
   // Belum Dibayar: one payable, visible in Pembelian › Utang; then reversed with it.
   await fin.p.goto(`${BASE}${L}`);
   f = await openSheet(fin.p);
-  await f.getByLabel("Cabang").selectOption(seed.branches.b1);
-  await f.getByLabel("Kategori").selectOption(seed.categories.ac);
+  await pickOption(f.getByLabel("Cabang"), seed.branches.b1);
+  await pickOption(f.getByLabel("Kategori"), seed.categories.ac);
   await f.getByLabel("Jumlah (Rp)").fill("430000");
   await f.getByLabel("Belum Dibayar").check();
   await f.getByLabel("Pemasok", { exact: true }).waitFor();
@@ -204,8 +205,8 @@ try {
   await f.getByLabel("Keterangan").fill("Ganti freon AC ruang tunggu");
   await layouts(fin.p, L, "biaya-form-unpaid", async () => { const g = await openSheet(fin.p); await g.getByLabel("Belum Dibayar").check(); await g.getByLabel("Pemasok", { exact: true }).waitFor(); });
   f = await openSheet(fin.p);
-  await f.getByLabel("Cabang").selectOption(seed.branches.b1);
-  await f.getByLabel("Kategori").selectOption(seed.categories.ac);
+  await pickOption(f.getByLabel("Cabang"), seed.branches.b1);
+  await pickOption(f.getByLabel("Kategori"), seed.categories.ac);
   await f.getByLabel("Jumlah (Rp)").fill("430000");
   await f.getByLabel("Belum Dibayar").check();
   await f.getByLabel("No. faktur pemasok (opsional)").fill("SAS/2026/131");
@@ -248,7 +249,7 @@ try {
   const m1 = await main(mgr.p);
   f = await openSheet(mgr.p);
   const pickers = await f.getByLabel("Cabang").count();
-  await f.getByLabel("Kategori").selectOption(seed.categories.atk);
+  await pickOption(f.getByLabel("Kategori"), seed.categories.atk);
   await f.getByLabel("Jumlah (Rp)").fill("35000");
   await f.getByLabel("Tunai").check();
   await f.getByLabel("Keterangan").fill("Map dan klip berkas");

@@ -7,7 +7,7 @@ import { Button } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { type BayarState, bayarAction } from "./actions";
 import { CHANNEL } from "./labels";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { FormSelect } from "../../../../components/ui/form-select";
 
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
@@ -20,10 +20,10 @@ export function BayarForm({ ctx, invoice, number, channels }: { ctx: RenderedCon
     <form action={act} key={`b${invoice}${s.n ?? 0}`} aria-label={`Bayar tagihan ${number}`} className="grid min-w-0 gap-2 min-[700px]:grid-cols-[minmax(0,1fr)_auto] min-[700px]:items-end">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="invoice" value={invoice} />
       <label className="grid gap-1">Metode bayar
-        <NativeSelect name="channel" required defaultValue="">
+        <FormSelect name="channel" required defaultValue="">
           <option value="" disabled>Pilih metode</option>
           {channels.map((c) => <option key={c.code} value={c.code}>{`${CHANNEL[c.code] ?? c.code} · biaya ${c.fee}`}</option>)}
-        </NativeSelect>
+        </FormSelect>
       </label>
       <Button type="submit" aria-disabled={pending}>Bayar</Button>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)] min-[700px]:col-span-2 [overflow-wrap:anywhere]">{s.error}</p>}

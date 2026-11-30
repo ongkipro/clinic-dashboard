@@ -7,6 +7,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/logbook.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -132,8 +133,8 @@ try {
   await layouts(mgr.p, "/logbook?tab=calibration", "kalibrasi");
   await mgr.p.getByRole("button", { name: "Catat Kalibrasi atau Perawatan" }).click();
   const dv = mgr.p.getByRole("form", { name: "Catat kalibrasi atau perawatan" });
-  await dv.getByLabel("Alat").selectOption({ label: "Laser Pico Kemang" });
-  await dv.getByLabel("Hasil").selectOption({ label: "Baik" });
+  await pickOption(dv.getByLabel("Alat"), { label: "Laser Pico Kemang" });
+  await pickOption(dv.getByLabel("Hasil"), { label: "Baik" });
   await dv.getByLabel("Teknisi atau vendor").fill("PT Kalibrasi Medika");
   await dv.getByLabel("Nomor sertifikat (opsional)").fill("CAL-2026-11");
   await dv.getByRole("button", { name: "Simpan" }).click();
@@ -161,9 +162,9 @@ try {
   await layouts(nur.p, "/logbook", "sterilisasi");
   await nur.p.getByRole("button", { name: "Catat Sterilisasi" }).click();
   const st = nur.p.getByRole("form", { name: "Catat sterilisasi" });
-  await st.getByLabel("Metode").selectOption({ label: "Sinar UV" });
-  await st.getByLabel("Hasil indikator").selectOption({ label: "Gagal" });
-  await st.getByLabel("Ruang (opsional)").selectOption({ label: "Ruang Tindakan 1" });
+  await pickOption(st.getByLabel("Metode"), { label: "Sinar UV" });
+  await pickOption(st.getByLabel("Hasil indikator"), { label: "Gagal" });
+  await pickOption(st.getByLabel("Ruang (opsional)"), { label: "Ruang Tindakan 1" });
   await st.getByLabel("Alat atau set yang disterilkan").fill("Pinset dan gunting");
   await st.getByRole("button", { name: "Simpan" }).click();
   await ok(nur.p, "Catatan disimpan.");
@@ -173,7 +174,7 @@ try {
   await nur.p.goto(`${BASE}/logbook?tab=b3_waste`);
   await nur.p.getByRole("button", { name: "Catat Serah Limbah B3" }).click();
   const w = nur.p.getByRole("form", { name: "Catat serah limbah B3" });
-  await w.getByLabel("Kategori").selectOption({ label: "Benda tajam" });
+  await pickOption(w.getByLabel("Kategori"), { label: "Benda tajam" });
   await w.getByLabel("Jumlah (gram)").fill("1250");
   await w.getByLabel("Pengangkut berizin").fill("PT Olah Limbah Berizin");
   await w.getByLabel("Nomor bukti serah (manifes)").fill("MNF-0042");
@@ -187,8 +188,8 @@ try {
   await nur.p.getByRole("heading", { name: /^Insiden Keselamatan Pasien/, level: 1 }).waitFor();
   await nur.p.getByRole("button", { name: "Catat Insiden" }).click();
   const rf = nur.p.getByRole("form", { name: "Catat insiden" });
-  await rf.getByLabel("Jenis insiden").selectOption({ value: "ktd" });
-  await rf.getByLabel("Pasien (opsional)").selectOption({ index: 1 });
+  await pickOption(rf.getByLabel("Jenis insiden"), { value: "ktd" });
+  await pickOption(rf.getByLabel("Pasien (opsional)"), { index: 1 });
   await rf.getByLabel("Ringkasan kejadian").fill("Kemerahan pasca laser melebihi perkiraan");
   await rf.getByLabel("Tindakan segera").fill("Kompres dingin dan observasi 30 menit");
   await rf.getByRole("button", { name: "Simpan Laporan" }).click();
@@ -228,7 +229,7 @@ try {
   await fh.p.getByText("Penataan rak tanpa pemisah").first().waitFor();
   await fh.p.getByRole("button", { name: "Keputusan Pelaporan" }).click();
   const det = fh.p.getByRole("form", { name: "Keputusan Pelaporan" });
-  await det.getByLabel("Perlu dilaporkan ke pihak luar?").selectOption({ value: "no" });
+  await pickOption(det.getByLabel("Perlu dilaporkan ke pihak luar?"), { value: "no" });
   await det.getByRole("button", { name: "Simpan" }).click();
   await fh.p.getByText("Tidak perlu dilaporkan ke pihak luar").first().waitFor();
   await layouts(fh.p, `/keluhan/insiden/${seed.incidentId}`, "insiden-detail");

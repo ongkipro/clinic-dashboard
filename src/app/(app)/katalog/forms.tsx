@@ -8,7 +8,7 @@ import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { type KatalogState, publishAction, withdrawAction } from "./actions";
 import { KIND_LABEL, SCOPE_LABEL, TAX_LABEL } from "./labels";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -49,9 +49,9 @@ export function VersionForm({ ctx, itemId, initial, clinicalActive, canSeeClinic
         <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
           <label className="grid min-w-0 content-start gap-1">
             <span className="font-semibold">Jenis</span>
-            <NativeSelect name="kind" defaultValue={state.values?.kind ?? "service"}>
+            <FormSelect name="kind" defaultValue={state.values?.kind ?? "service"}>
               {Object.entries(KIND_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </NativeSelect>
+            </FormSelect>
           </label>
           <Text name="code" label="Kode" value={state.values?.code ?? ""} placeholder="Contoh: FACIAL-ACNE" hint="Huruf besar, angka, tanda hubung; tidak bisa diubah." />
         </div>
@@ -63,10 +63,10 @@ export function VersionForm({ ctx, itemId, initial, clinicalActive, canSeeClinic
           <Text name="normal_price" label="Harga normal (Rp)" value={v("normal_price")} placeholder="Contoh: 350000" numeric />
           <label className="grid min-w-0 content-start gap-1">
             <span className="font-semibold">Kategori pajak</span>
-            <NativeSelect name="tax_category" defaultValue={v("tax_category")}>
+            <FormSelect name="tax_category" defaultValue={v("tax_category")}>
               <option value="">Pilih</option>
               {Object.entries(TAX_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </NativeSelect>
+            </FormSelect>
           </label>
         </div>
         <Text name="tax_basis" label="Dasar kategori pajak" value={v("tax_basis")} placeholder="Contoh: Jasa kesehatan medis dibebaskan PPN" hint="Mengapa kategori ini berlaku (dicatat untuk penasihat pajak)." />

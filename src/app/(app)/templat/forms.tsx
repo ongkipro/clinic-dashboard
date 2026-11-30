@@ -9,7 +9,7 @@ import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { correctLetterAction, createLetterAction, type DocFormState, retireTemplateAction, saveLetterAction, saveTemplateAction } from "./actions";
 import { KIND_LABEL, LETTER_TYPE_LABEL, PAPER_LABEL, PLACEHOLDER_HINT } from "./labels";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -60,16 +60,16 @@ export function TemplateForm({ ctx, template, kinds, body, paper, kind, required
         <>
           <div className="grid min-w-0 content-start gap-1">
             <label htmlFor={`${id}-k`} className="font-semibold">Jenis</label>
-            <NativeSelect id={`${id}-k`} name="kind" value={k} onChange={(e) => setK(e.target.value)}>
+            <FormSelect id={`${id}-k`} name="kind" value={k} onChange={(e) => setK(e.target.value)}>
               {kinds.map((x) => <option key={x} value={x}>{KIND_LABEL[x]}</option>)}
-            </NativeSelect>
+            </FormSelect>
           </div>
           {k === "letter" && (
             <div className="grid min-w-0 content-start gap-1">
               <label htmlFor={`${id}-l`} className="font-semibold">Jenis surat</label>
-              <NativeSelect id={`${id}-l`} name="letter_type" defaultValue="surat_keterangan">
+              <FormSelect id={`${id}-l`} name="letter_type" defaultValue="surat_keterangan">
                 {Object.entries(LETTER_TYPE_LABEL).map(([x, l]) => <option key={x} value={x}>{l}</option>)}
-              </NativeSelect>
+              </FormSelect>
             </div>
           )}
           <div className="grid min-w-0 content-start gap-1">
@@ -80,9 +80,9 @@ export function TemplateForm({ ctx, template, kinds, body, paper, kind, required
       )}
       <div className="grid min-w-0 content-start gap-1">
         <label htmlFor={`${id}-p`} className="font-semibold">Ukuran kertas</label>
-        <NativeSelect id={`${id}-p`} name="paper" defaultValue={paper}>
+        <FormSelect id={`${id}-p`} name="paper" defaultValue={paper}>
           {Object.entries(PAPER_LABEL).filter(([x]) => k === "receipt" || x === "a4").map(([x, l]) => <option key={x} value={x}>{l}</option>)}
-        </NativeSelect>
+        </FormSelect>
       </div>
       <div className="grid min-w-0 content-start gap-1">
         <label htmlFor={`${id}-b`} className="font-semibold">Isi templat</label>
@@ -124,17 +124,17 @@ export function NewLetterForm({ ctx, visits, templates, preset }: {
       <ContextFields ctx={ctx} /><Key />
       <div className="grid min-w-0 content-start gap-1">
         <label htmlFor={`${id}-v`} className="font-semibold">Pasien</label>
-        <NativeSelect id={`${id}-v`} name="visit" required defaultValue={preset ?? ""}>
+        <FormCombobox id={`${id}-v`} name="visit" required defaultValue={preset ?? ""} searchPlaceholder="Cari pasien…">
           <option value="" disabled>Pilih pasien kunjungan hari ini</option>
           {visits.map((v) => <option key={v.visit_id} value={v.visit_id} disabled={v.disabled}>{v.label}</option>)}
-        </NativeSelect>
+        </FormCombobox>
       </div>
       <div className="grid min-w-0 content-start gap-1">
         <label htmlFor={`${id}-t`} className="font-semibold">Templat</label>
-        <NativeSelect id={`${id}-t`} name="template_version" required defaultValue="">
+        <FormCombobox id={`${id}-t`} name="template_version" required defaultValue="" searchPlaceholder="Cari templat…">
           <option value="" disabled>Pilih templat surat</option>
           {templates.map((t) => <option key={t.version_id} value={t.version_id}>{t.label}</option>)}
-        </NativeSelect>
+        </FormCombobox>
       </div>
       <Notice s={s} />
       {s.id && <Link href={`/templat/surat/${s.id}`} className="inline-flex min-h-[44px] items-center font-semibold text-[var(--tint)]">Buka draf surat</Link>}

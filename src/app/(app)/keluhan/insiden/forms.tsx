@@ -8,7 +8,7 @@ import type { RenderedContext } from "../../../../modules/org/context/context";
 import type { PatientOption } from "../../../../modules/safety/safety";
 import { type IncidentFormState, reportAction, stepAction } from "./actions";
 import { CLASS_LABEL } from "./labels";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { FormSelect, FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -66,19 +66,19 @@ export function ReportForm({ ctx, branch, patients }: { ctx: RenderedContext; br
         <ContextFields ctx={ctx} /><Key /><input type="hidden" name="branch" value={branch} /><input type="hidden" name="tz_offset" value={offset} />
         <div className={grid2}>
           <F id={`${id}-c`} label="Jenis insiden">
-            <NativeSelect id={`${id}-c`} name="classification" required defaultValue="">
+            <FormSelect id={`${id}-c`} name="classification" required defaultValue="">
               <option value="" disabled>Pilih jenis</option>
               {Object.entries(CLASS_LABEL).map(([k, v]) => <option key={k} value={k}>{`${v.short} — ${v.long}`}</option>)}
-            </NativeSelect>
+            </FormSelect>
           </F>
           <F id={`${id}-t`} label="Waktu kejadian"><input id={`${id}-t`} name="occurred_at" type="datetime-local" required defaultValue={now} max={now} className={input} /></F>
         </div>
         {patients.length > 0 && (
           <F id={`${id}-p`} label="Pasien (opsional)" help="Kunjungan 7 hari terakhir di cabang ini. Kosongkan untuk KPC.">
-            <NativeSelect id={`${id}-p`} name="patient_visit" defaultValue="">
+            <FormCombobox id={`${id}-p`} name="patient_visit" defaultValue="" searchPlaceholder="Cari pasien…">
               <option value="">Tanpa pasien</option>
               {patients.map((x) => <option key={x.visit_id} value={`${x.patient_id}:${x.visit_id}`}>{`${x.name} · ${x.mrn}`}</option>)}
-            </NativeSelect>
+            </FormCombobox>
           </F>
         )}
         <F id={`${id}-s`} label="Ringkasan kejadian"><textarea id={`${id}-s`} name="summary" required minLength={3} maxLength={1000} placeholder="Tulis ringkasan kejadian insiden" className={area} /></F>
@@ -120,11 +120,11 @@ export function DetermineForm({ ctx, incident }: { ctx: RenderedContext; inciden
   return (
     <Step ctx={ctx} incident={incident} step="determine" label="Keputusan Pelaporan">
       <F id={`${id}-q`} label="Perlu dilaporkan ke pihak luar?" help="Penerima dan batas waktu diisi sesuai ketentuan yang sudah diverifikasi klinik.">
-        <NativeSelect id={`${id}-q`} name="report_required" required defaultValue="">
+        <FormSelect id={`${id}-q`} name="report_required" required defaultValue="">
           <option value="" disabled>Pilih</option>
           <option value="yes">Ya</option>
           <option value="no">Tidak</option>
-        </NativeSelect>
+        </FormSelect>
       </F>
       <div className={grid2}>
         <F id={`${id}-r`} label="Penerima laporan (jika ya)"><input id={`${id}-r`} name="recipient" maxLength={200} placeholder="Contoh: Dinas Kesehatan / Komite Keselamatan" className={input} /></F>

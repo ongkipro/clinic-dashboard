@@ -9,7 +9,7 @@ import type { RenderedContext } from "../../../modules/org/context/context";
 import type { Outcome, Stage } from "../../../modules/treatment/treatment";
 import { extraMaterialAction, finishAction, type RoomFormState, startAction, timerAction } from "./actions";
 import { OUTCOME_LABEL, OUTCOME_NOTE, STAGE_LABEL } from "./labels";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT_CLINICAL } from "../../../components/ui/form-styles";
 
 const input = FIELD_INPUT_CLINICAL;
@@ -82,35 +82,35 @@ export function StartForm({ ctx, visit, item, performers, supervisors, assistant
       </ul>
       <div className="grid min-w-0 content-start gap-1">
         <label htmlFor={`${id}-p`} className="font-semibold">Pelaksana</label>
-        <NativeSelect id={`${id}-p`} name="performer" value={performer} onChange={(e) => setPerformer(e.target.value)} required clinical>
+        <FormCombobox id={`${id}-p`} name="performer" value={performer} onChange={(e) => setPerformer(e.target.value)} required clinical searchPlaceholder="Cari pelaksana…">
           <option value="" disabled>Pilih pelaksana</option>
           {performers.map((p) => <option key={p.staff_id} value={p.staff_id}>{`${p.name}${p.mode === "supervised" ? " (perlu supervisi dokter)" : ""}${p.credential_ok ? "" : " — STR/SIP belum berlaku"}`}</option>)}
-        </NativeSelect>
+        </FormCombobox>
         {performers.length === 0 && <p className={hint}>Belum ada staf yang berwenang untuk tindakan ini di cabang ini.</p>}
       </div>
       {chosen?.mode === "supervised" && (
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-sv`} className="font-semibold">Dokter supervisi</label>
-          <NativeSelect id={`${id}-sv`} name="supervisor" required defaultValue="" clinical>
+          <FormCombobox id={`${id}-sv`} name="supervisor" required defaultValue="" clinical searchPlaceholder="Cari dokter supervisi…">
             <option value="" disabled>Pilih dokter</option>
             {supervisors.filter((x) => x.staff_id !== performer).map((x) => <option key={x.staff_id} value={x.staff_id}>{x.name}</option>)}
-          </NativeSelect>
+          </FormCombobox>
         </div>
       )}
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 min-[700px]:grid-cols-2 items-start">
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-a`} className="font-semibold">Asisten (opsional)</label>
-          <NativeSelect id={`${id}-a`} name="assistant" defaultValue="" clinical>
+          <FormCombobox id={`${id}-a`} name="assistant" defaultValue="" clinical searchPlaceholder="Cari asisten…">
             <option value="">Tanpa asisten</option>
             {assistants.filter((x) => x.staff_id !== performer).map((x) => <option key={x.staff_id} value={x.staff_id}>{x.name}</option>)}
-          </NativeSelect>
+          </FormCombobox>
         </div>
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-r`} className="font-semibold">Ruang</label>
-          <NativeSelect id={`${id}-r`} name="room" defaultValue="" clinical>
+          <FormSelect id={`${id}-r`} name="room" defaultValue="" clinical>
             <option value="">{requests.length > 0 ? "Ikuti depot bahan" : "Belum ditentukan"}</option>
             {rooms.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-          </NativeSelect>
+          </FormSelect>
         </div>
       </div>
       {requests.length > 0 && <input type="hidden" name="request" value={requests[0].id} />}
@@ -205,16 +205,16 @@ export function ExtraMaterialForm({ ctx, visit, item, depots, stock }: { ctx: Re
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 min-[700px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_8rem]">
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-s`}>Bahan</label>
-          <NativeSelect id={`${id}-s`} name="stock" required defaultValue="" clinical>
+          <FormCombobox id={`${id}-s`} name="stock" required defaultValue="" clinical searchPlaceholder="Cari bahan tindakan…">
             <option value="" disabled>Pilih bahan</option>
             {stock.map((x) => <option key={x.id} value={x.id}>{`${x.name} (${x.unit})`}</option>)}
-          </NativeSelect>
+          </FormCombobox>
         </div>
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-d`}>Depot ruang</label>
-          <NativeSelect id={`${id}-d`} name="depot" required defaultValue={depots[0]?.id ?? ""} clinical>
+          <FormSelect id={`${id}-d`} name="depot" required defaultValue={depots[0]?.id ?? ""} clinical>
             {depots.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-          </NativeSelect>
+          </FormSelect>
         </div>
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-q`}>Jumlah</label>

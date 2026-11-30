@@ -8,6 +8,7 @@
 // No console error.
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/cabang.spec.ts out-dir
 
@@ -160,7 +161,7 @@ try {
   await form(o, "Tambah ruang").getByRole("button", { name: "Tambah Ruang" }).click();
   await form(o, "Tambah ruang").getByText("Ruang ditambahkan.").waitFor();
   await form(o, "Tambah alat").getByLabel("Nama alat", { exact: true }).fill("Laser A");
-  await form(o, "Tambah alat").getByLabel("Jenis alat", { exact: true }).selectOption("laser_non_ablative");
+  await pickOption(form(o, "Tambah alat").getByLabel("Jenis alat", { exact: true }), "laser_non_ablative");
   await form(o, "Tambah alat").getByRole("button", { name: "Tambah Alat" }).click();
   await form(o, "Tambah alat").getByText("Alat ditambahkan.").waitFor();
   // Layanan Tersedia.
@@ -172,7 +173,7 @@ try {
   await izin.getByLabel("Nomor izin klinik", { exact: true }).fill("503/123/KLINIK");
   await izin.getByLabel("NIB", { exact: true }).fill("1234567890123");
   await izin.getByLabel("ID organisasi SATUSEHAT", { exact: true }).fill("org-uji-1");
-  await izin.getByLabel("Penanggung jawab klinik", { exact: true }).selectOption({ label: "dr. Penanggung Jawab" } as never);
+  await pickOption(izin.getByLabel("Penanggung jawab klinik", { exact: true }), { label: "dr. Penanggung Jawab" });
   await izin.getByRole("button", { name: "Simpan" }).click();
   await izin.getByText("Tersimpan.").waitFor();
   await o.goto(`${BASE}/pengaturan/cabang/${seed.kemang}`);

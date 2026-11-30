@@ -11,7 +11,7 @@ import type { CounterItem, TenderMethod, TenderOption } from "../../../modules/c
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { cancelChargeAction, chargeAction, issueAction, type KasirFormState, pollAction, receiveAction, voidAction } from "./actions";
 import { rp, TENDER, TENDER_BLOCKED } from "./labels";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -86,10 +86,10 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
         <div className="grid min-w-0 gap-2 min-[700px]:grid-cols-[minmax(0,1fr)_auto] min-[700px]:items-end">
           <label htmlFor={`${id}-p`} className={field}>
             <span>Tambah produk</span>
-            <NativeSelect id={`${id}-p`} value={pickId} onChange={(e) => setPick(e.target.value)}>
+            <FormCombobox id={`${id}-p`} value={pickId} onChange={(e) => setPick(e.target.value)} searchPlaceholder="Cari produk…">
               <option value="">Pilih produk…</option>
               {options.map((o) => <option key={o.item_id} value={o.item_id}>{`${o.name} · ${rp(o.price)}`}</option>)}
-            </NativeSelect>
+            </FormCombobox>
           </label>
           <Button type="button" variant="secondary" onClick={() => {
             const o = options.find((x) => x.item_id === pickId);

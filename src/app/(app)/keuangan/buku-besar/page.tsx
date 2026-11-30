@@ -9,7 +9,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { KpiRow, ListPage } from "../../../../components/templates/templates";
 import { buttonVariants } from "../../../../components/ui/button";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { FormSelect } from "../../../../components/ui/form-select";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { ACCOUNT_CLASSES, type Report } from "../../../../modules/accounting/ledger/ledger";
@@ -86,10 +86,10 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         <label className="grid min-w-0 gap-1.5 text-sm font-medium">Dari<input name="dari" type="date" defaultValue={f.from} max={t} className={input} /></label>
         <label className="grid min-w-0 gap-1.5 text-sm font-medium">Sampai<input name="sampai" type="date" defaultValue={f.to} max={t} className={input} /></label>
         <label className="grid min-w-0 gap-1.5 text-sm font-medium">Cabang
-          <NativeSelect name="cabang" defaultValue={f.branch ?? ""}>
+          <FormSelect name="cabang" defaultValue={f.branch ?? ""}>
             <option value="">Semua Cabang</option>
             {x.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </NativeSelect>
+          </FormSelect>
         </label>
         <button type="submit" className={buttonVariants({ variant: "secondary", size: "default" })}>Terapkan</button>
       </form>

@@ -9,7 +9,7 @@ import type { RenderedContext } from "../../../../modules/org/context/context";
 import { type ConsentState, grantAction, withdrawAction } from "./actions";
 import type { Texts } from "./data";
 import { CHANNEL, PURPOSE } from "./labels";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -40,9 +40,9 @@ function Channel({ value }: { value?: string }) {
   return (
     <Field label="Saluran">
       {(id) => (
-        <NativeSelect id={id} name="channel" defaultValue={value ?? "in_person"}>
+        <FormSelect id={id} name="channel" defaultValue={value ?? "in_person"}>
           {Object.entries(CHANNEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-        </NativeSelect>
+        </FormSelect>
       )}
     </Field>
   );
@@ -65,9 +65,9 @@ export function GrantConsent({ ctx, patient, texts, active }: { ctx: RenderedCon
       <input type="hidden" name="text" value={text?.id ?? ""} />
       <Field label="Jenis persetujuan">
         {(id) => (
-          <NativeSelect id={id} name="purpose" value={purpose} onChange={(e) => setPurpose(e.target.value)}>
+          <FormSelect id={id} name="purpose" value={purpose} onChange={(e) => setPurpose(e.target.value)}>
             {open.map((p) => <option key={p} value={p}>{PURPOSE[p]}</option>)}
-          </NativeSelect>
+          </FormSelect>
         )}
       </Field>
       {text ? (

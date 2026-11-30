@@ -7,6 +7,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/templat.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -167,7 +168,7 @@ try {
   await doc.p.goto(`${BASE}/templat/surat/baru?visit=${seed.visits.sari}`);
   await doc.p.getByRole("heading", { name: "Buat Surat", level: 1 }).waitFor();
   await layouts(doc.p, `/templat/surat/baru?visit=${seed.visits.sari}`, "buat");
-  await doc.p.getByLabel("Templat", { exact: true }).selectOption({ index: 1 });
+  await pickOption(doc.p.getByLabel("Templat", { exact: true }), { index: 0 });
   await doc.p.getByRole("button", { name: "Buat Surat" }).click();
   await doc.p.getByText("Draf surat dibuat.").waitFor();
   await doc.p.getByRole("link", { name: "Buka draf surat" }).click();

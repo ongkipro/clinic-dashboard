@@ -1,7 +1,7 @@
 // Presentational view for /audit/internal (UX-53, PR-63, PR-72; zero patient identity).
 import { KpiRow, ListPage } from "../../../../components/templates/templates";
 import { buttonVariants } from "../../../../components/ui/button";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { FormSelect } from "../../../../components/ui/form-select";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import type { AuditInternalData } from "./data";
 import {
@@ -42,14 +42,14 @@ export function AuditInternalView({ data, today }: { data: AuditInternalData; to
         </label>
         <label className="grid min-w-0 gap-1.5 text-sm font-medium">
           Cabang
-          <NativeSelect name="cabang" defaultValue={data.branchId ?? ""}>
+          <FormSelect name="cabang" defaultValue={data.branchId ?? ""}>
             <option value="">Semua Cabang</option>
             {data.branches.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
               </option>
             ))}
-          </NativeSelect>
+          </FormSelect>
         </label>
         <button
           type="submit"

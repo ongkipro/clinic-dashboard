@@ -9,7 +9,7 @@ import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { cancelRequestAction, createRequestAction, decideRequestAction, type RequestFormState } from "./actions";
 import { formatDose, KIND_LABEL, UNIT_LABEL } from "./labels";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -87,9 +87,9 @@ export function NewRequestForm({ ctx, plans, catalog, preset, canDose }: {
       <input type="hidden" name="visit" value={plan?.visit_id ?? ""} />
       <div className="grid min-w-0 content-start gap-1">
         <label htmlFor={`${id}-p`} className="font-semibold">Pasien dan rencana</label>
-        <NativeSelect id={`${id}-p`} name="plan" value={pick} onChange={(e) => { setPick(e.target.value); setTarget(""); }}>
+        <FormCombobox id={`${id}-p`} name="plan" value={pick} onChange={(e) => { setPick(e.target.value); setTarget(""); }} searchPlaceholder="Cari pasien atau rencana…">
           {plans.map((x) => <option key={x.plan_id} value={x.plan_id}>{x.label}</option>)}
-        </NativeSelect>
+        </FormCombobox>
       </div>
       <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0">
         <legend className="mb-1 font-semibold">Jenis</legend>
@@ -103,10 +103,10 @@ export function NewRequestForm({ ctx, plans, catalog, preset, canDose }: {
       {kind !== "addition" && (
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-t`} className="font-semibold">Item rencana</label>
-          <NativeSelect id={`${id}-t`} name="target" value={target} onChange={(e) => setTarget(e.target.value)} required>
+          <FormCombobox id={`${id}-t`} name="target" value={target} onChange={(e) => setTarget(e.target.value)} required searchPlaceholder="Cari item rencana…">
             <option value="" disabled>Pilih item</option>
             {plan?.items.map((x) => <option key={x.item_id} value={x.item_id}>{`Tahap ${x.stage} · ${x.name} × ${x.qty}`}</option>)}
-          </NativeSelect>
+          </FormCombobox>
         </div>
       )}
       <div className="grid min-w-0 content-start gap-1">
@@ -114,10 +114,10 @@ export function NewRequestForm({ ctx, plans, catalog, preset, canDose }: {
         {kind === "plan_change" ? (
           <><input type="hidden" name="version" value={t?.catalog_version_id ?? ""} /><p id={`${id}-v`} className="m-0">{t?.name ?? "Pilih item rencana"}</p></>
         ) : (
-          <NativeSelect id={`${id}-v`} name="version" required defaultValue="">
+          <FormCombobox id={`${id}-v`} name="version" required defaultValue="" searchPlaceholder="Cari item katalog…">
             <option value="" disabled>Pilih item</option>
             {catalog.map((c) => <option key={c.catalog_version_id} value={c.catalog_version_id}>{c.name}</option>)}
-          </NativeSelect>
+          </FormCombobox>
         )}
       </div>
       <div key={`${kind}:${target}`} className="grid min-w-0 grid-cols-2 gap-2 items-start">
@@ -138,10 +138,10 @@ export function NewRequestForm({ ctx, plans, catalog, preset, canDose }: {
           </div>
           <div className="grid min-w-0 content-start gap-1">
             <label htmlFor={`${id}-u`} className="font-semibold">Satuan</label>
-            <NativeSelect id={`${id}-u`} name="dose_unit" defaultValue={kind === "plan_change" ? t?.dose_unit ?? "" : ""}>
+            <FormSelect id={`${id}-u`} name="dose_unit" defaultValue={kind === "plan_change" ? t?.dose_unit ?? "" : ""}>
               <option value="">Tanpa dosis</option>
               {Object.entries(UNIT_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </NativeSelect>
+            </FormSelect>
           </div>
         </div>
       )}

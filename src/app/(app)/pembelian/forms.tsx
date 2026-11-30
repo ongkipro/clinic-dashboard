@@ -10,7 +10,8 @@ import {
   transferActAction, transferSendAction,
 } from "./actions";
 import { RETURN_REASON, rp } from "./labels";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
+import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -97,10 +98,10 @@ export function PoForm({ ctx, branch, suppliers, items, money }: { ctx: Rendered
         <ContextFields ctx={ctx} /><Key /><BranchField branch={branch} />
         <div className={grid2}>
           <F id={`${id}-s`} label="Pemasok">
-            <NativeSelect id={`${id}-s`} name="supplier" required defaultValue="">
+            <FormCombobox id={`${id}-s`} name="supplier" required defaultValue="" searchPlaceholder="Cari pemasok…">
               <option value="" disabled>Pilih pemasok</option>
               {suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </NativeSelect>
+            </FormCombobox>
           </F>
           <F id={`${id}-d`} label="Perkiraan tiba (opsional)"><input id={`${id}-d`} name="expected" type="date" className={input} /></F>
         </div>
@@ -108,10 +109,10 @@ export function PoForm({ ctx, branch, suppliers, items, money }: { ctx: Rendered
           <fieldset key={i} className="m-0 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 border-0 p-0 min-[700px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
             <legend className="sr-only">{`Baris ${i + 1}`}</legend>
             <F id={`${id}-i${i}`} label={`Item ${i + 1}`}>
-              <NativeSelect id={`${id}-i${i}`} name={`item:${i}`} defaultValue="">
+              <FormCombobox id={`${id}-i${i}`} name={`item:${i}`} defaultValue="" searchPlaceholder="Cari item…">
                 <option value="">Pilih item</option>
                 {items.map((x) => <option key={x.id} value={x.id}>{`${x.name} (${x.unit})`}</option>)}
-              </NativeSelect>
+              </FormCombobox>
             </F>
             <F id={`${id}-q${i}`} label="Jumlah"><input id={`${id}-q${i}`} name={`qty:${i}`} inputMode="decimal" placeholder="Contoh: 10" className={input} /></F>
             <F id={`${id}-p${i}`} label="Harga satuan (Rp)"><input id={`${id}-p${i}`} name={`price:${i}`} inputMode="numeric" placeholder="Contoh: 75000" className={input} /></F>
@@ -160,10 +161,10 @@ export function ReceiveForm({ ctx, branch, supplier, suppliers, po, lines, items
         {po && <input type="hidden" name="po" value={po} />}
         {supplier ? <input type="hidden" name="supplier" value={supplier} /> : (
           <F id={`${id}-s`} label="Pemasok">
-            <NativeSelect id={`${id}-s`} name="supplier" required defaultValue="">
+            <FormCombobox id={`${id}-s`} name="supplier" required defaultValue="" searchPlaceholder="Cari pemasok…">
               <option value="" disabled>Pilih pemasok</option>
               {(suppliers ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </NativeSelect>
+            </FormCombobox>
           </F>
         )}
         <F id={`${id}-n`} label="Nomor surat jalan (opsional)"><input id={`${id}-n`} name="note" placeholder="Contoh: SJ-2026-001" className={input} /></F>
@@ -172,10 +173,10 @@ export function ReceiveForm({ ctx, branch, supplier, suppliers, po, lines, items
             <legend className="mb-1 font-semibold [overflow-wrap:anywhere]">{l.name ? `${l.name} · sisa PO ${l.open} ${l.unit}` : `Baris ${i + 1}`}</legend>
             {l.item_id ? <input type="hidden" name={`item:${i}`} value={l.item_id} /> : (
               <F id={`${id}-i${i}`} label="Item">
-                <NativeSelect id={`${id}-i${i}`} name={`item:${i}`} defaultValue="">
+                <FormCombobox id={`${id}-i${i}`} name={`item:${i}`} defaultValue="" searchPlaceholder="Cari item…">
                   <option value="">Pilih item</option>
                   {(items ?? []).map((x) => <option key={x.id} value={x.id}>{`${x.name} (${x.unit})`}</option>)}
-                </NativeSelect>
+                </FormCombobox>
               </F>
             )}
             <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 min-[700px]:grid-cols-3 items-start">
@@ -206,23 +207,23 @@ export function ReturnForm({ ctx, branch, suppliers, batches }: { ctx: RenderedC
         <ContextFields ctx={ctx} /><Key /><BranchField branch={branch} />
         <div className={grid2}>
           <F id={`${id}-s`} label="Pemasok">
-            <NativeSelect id={`${id}-s`} name="supplier" required value={sup} onChange={(e) => setSup(e.target.value)}>
+            <FormCombobox id={`${id}-s`} name="supplier" required value={sup} onChange={(e) => setSup(e.target.value)} searchPlaceholder="Cari pemasok…">
               <option value="" disabled>Pilih pemasok</option>
               {suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </NativeSelect>
+            </FormCombobox>
           </F>
           <F id={`${id}-b`} label="Batch">
-            <NativeSelect id={`${id}-b`} name="batch" required defaultValue="">
+            <FormCombobox id={`${id}-b`} name="batch" required defaultValue="" searchPlaceholder="Cari batch…">
               <option value="" disabled>Pilih batch</option>
               {batches.filter((b) => b.supplier_id === sup).map((b) => <option key={b.batch_id} value={b.batch_id}>{`${b.label} · dapat diretur ${b.open}`}</option>)}
-            </NativeSelect>
+            </FormCombobox>
           </F>
           <F id={`${id}-q`} label="Jumlah"><input id={`${id}-q`} name="qty" inputMode="decimal" required placeholder="Contoh: 1" className={input} /></F>
           <F id={`${id}-r`} label="Alasan">
-            <NativeSelect id={`${id}-r`} name="reason" required defaultValue="">
+            <FormSelect id={`${id}-r`} name="reason" required defaultValue="">
               <option value="" disabled>Pilih alasan</option>
               {Object.entries(RETURN_REASON).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </NativeSelect>
+            </FormSelect>
           </F>
         </div>
         <F id={`${id}-n`} label="Catatan"><input id={`${id}-n`} name="note" required minLength={3} maxLength={300} placeholder="Tulis catatan retur" className={input} /></F>
@@ -245,21 +246,21 @@ export function TransferForm({ ctx, depots, branches, batches }: { ctx: Rendered
         <ContextFields ctx={ctx} /><Key />
         <div className={grid2}>
           <F id={`${id}-f`} label="Dari depot">
-            <NativeSelect id={`${id}-f`} name="from" required value={from} onChange={(e) => setFrom(e.target.value)}>
+            <FormSelect id={`${id}-f`} name="from" required value={from} onChange={(e) => setFrom(e.target.value)}>
               {depots.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </NativeSelect>
+            </FormSelect>
           </F>
           <F id={`${id}-t`} label="Ke cabang">
-            <NativeSelect id={`${id}-t`} name="to" required defaultValue="">
+            <FormSelect id={`${id}-t`} name="to" required defaultValue="">
               <option value="" disabled>Pilih cabang</option>
               {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </NativeSelect>
+            </FormSelect>
           </F>
           <F id={`${id}-b`} label="Batch">
-            <NativeSelect id={`${id}-b`} name="batch" required defaultValue="">
+            <FormCombobox id={`${id}-b`} name="batch" required defaultValue="" searchPlaceholder="Cari batch…">
               <option value="" disabled>Pilih batch</option>
               {batches.filter((b) => b.depot_id === from).map((b) => <option key={b.batch_id} value={b.batch_id}>{b.label}</option>)}
-            </NativeSelect>
+            </FormCombobox>
           </F>
           <F id={`${id}-q`} label="Jumlah"><input id={`${id}-q`} name="qty" inputMode="decimal" required placeholder="Contoh: 5" className={input} /></F>
         </div>
@@ -278,7 +279,7 @@ export function TransferActions({ ctx, transfer, canReceive, canCancel, depots }
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="transfer" value={transfer} />
       {canReceive && depots.length > 1 && (
         <F id={`${id}-d`} label="Terima ke depot">
-          <NativeSelect id={`${id}-d`} name="depot" defaultValue={depots[0].id}>{depots.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</NativeSelect>
+          <FormSelect id={`${id}-d`} name="depot" defaultValue={depots[0].id}>{depots.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</FormSelect>
         </F>
       )}
       <Notice s={s} />
@@ -303,10 +304,10 @@ export function InvoiceForm({ ctx, branch, suppliers, uninvoiced, today }: { ctx
         <ContextFields ctx={ctx} /><Key /><BranchField branch={branch} />
         <div className={grid2}>
           <F id={`${id}-s`} label="Pemasok">
-            <NativeSelect id={`${id}-s`} name="supplier" required value={sup} onChange={(e) => setSup(e.target.value)}>
+            <FormCombobox id={`${id}-s`} name="supplier" required value={sup} onChange={(e) => setSup(e.target.value)} searchPlaceholder="Cari pemasok…">
               <option value="" disabled>Pilih pemasok</option>
               {suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </NativeSelect>
+            </FormCombobox>
           </F>
           <F id={`${id}-n`} label="Nomor faktur"><input id={`${id}-n`} name="number" required maxLength={40} placeholder="Contoh: INV-2026-001" className={input} /></F>
           <F id={`${id}-d`} label="Tanggal faktur"><input id={`${id}-d`} name="date" type="date" required defaultValue={today} className={input} /></F>
@@ -339,9 +340,18 @@ export function PayForm({ ctx, branch, invoice, supplier, outstanding, today }: 
         <input type="hidden" name="invoice" value={invoice} /><input type="hidden" name="supplier" value={supplier} />
         <div className={grid2}>
           <F id={`${id}-a`} label="Jumlah (Rp)" help={`Sisa ${rp(outstanding)}`}><input id={`${id}-a`} name="amount" inputMode="numeric" required defaultValue={outstanding} placeholder="Masukkan jumlah bayar" className={input} /></F>
-          <F id={`${id}-m`} label="Cara bayar">
-            <NativeSelect id={`${id}-m`} name="method" defaultValue="bank_transfer"><option value="bank_transfer">Transfer bank</option><option value="cash">Tunai</option></NativeSelect>
-          </F>
+          <div className="grid min-w-0 content-start gap-1">
+            <span id={`${id}-m`}>Cara bayar</span>
+            <FormSegmented
+              name="method"
+              defaultValue="bank_transfer"
+              aria-labelledby={`${id}-m`}
+              options={[
+                { value: "bank_transfer", label: "Transfer bank" },
+                { value: "cash", label: "Tunai" },
+              ]}
+            />
+          </div>
           <F id={`${id}-d`} label="Tanggal bayar"><input id={`${id}-d`} name="date" type="date" required defaultValue={today} className={input} /></F>
           <F id={`${id}-r`} label="Referensi (opsional)"><input id={`${id}-r`} name="reference" maxLength={40} placeholder="Contoh: TRF-20260401" className={input} /></F>
         </div>
@@ -378,7 +388,7 @@ export function ApplyCreditForm({ ctx, credit, invoices }: { ctx: RenderedContex
     <form action={act} key={`k${s.n ?? 0}`} aria-label="Terapkan nota kredit" className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="credit" value={credit} />
       <F id={`${id}-i`} label="Terapkan ke faktur">
-        <NativeSelect id={`${id}-i`} name="invoice" defaultValue={invoices[0].id}>{invoices.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</NativeSelect>
+        <FormCombobox id={`${id}-i`} name="invoice" defaultValue={invoices[0].id} searchPlaceholder="Cari faktur…">{invoices.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</FormCombobox>
       </F>
       <Notice s={s} />
       <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">Terapkan</Button>

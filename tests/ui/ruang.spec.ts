@@ -7,6 +7,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/ruang.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -144,7 +145,7 @@ try {
   flow.push(["checklist: Mulai disabled before identity; materials issued shown", (await mulai.getAttribute("aria-disabled")) === "true" && /Bahan sudah dikeluarkan apoteker/.test(await start.innerText())]);
   await layouts(nur.p, `/ruang/${seed.visits.a}`, "ceklis");
   await start.getByLabel(/Identitas pasien sudah dicocokkan/).check();
-  await start.getByLabel("Pelaksana").selectOption({ label: "Ners Dita" });
+  await pickOption(start.getByLabel("Pelaksana"), { label: "Ners Dita" });
   await start.getByRole("button", { name: "Mulai" }).click();
   await nur.p.getByRole("timer").waitFor();
   flow.push(["started: timer, stage Persiapan, room from the material depot", /Ruang Tindakan 1/.test(await main(nur.p)) && /Berjalan · Persiapan/.test(await main(nur.p))]);
@@ -161,7 +162,7 @@ try {
   // Bahan Tambahan: a new request to the pharmacist.
   await nur.p.getByRole("button", { name: "Bahan Tambahan" }).click();
   const extra = nur.p.getByRole("form", { name: "Bahan tambahan" });
-  await extra.getByLabel("Bahan").selectOption({ label: "Gel Pendingin (ml)" });
+  await pickOption(extra.getByLabel("Bahan"), { label: "Gel Pendingin (ml)" });
   await extra.getByLabel("Jumlah").fill("5");
   await extra.getByRole("button", { name: "Kirim ke Apoteker" }).click();
   await ok(nur.p, "Permintaan bahan tambahan dikirim ke apoteker.");
@@ -189,7 +190,7 @@ try {
   await nur2.p.getByRole("heading", { name: "Bunga Citra", level: 1 }).waitFor();
   const facial = nur2.p.getByRole("form", { name: "Sebelum mulai Facial Hidrasi" });
   await facial.getByLabel(/Identitas pasien sudah dicocokkan/).check();
-  await facial.getByLabel("Pelaksana").selectOption({ label: "Ners Dita" });
+  await pickOption(facial.getByLabel("Pelaksana"), { label: "Ners Dita" });
   await facial.getByRole("button", { name: "Mulai" }).click();
   await nur2.p.getByRole("timer").waitFor();
   await nur2.p.getByRole("button", { name: "Selesai Tindakan" }).click();
@@ -202,7 +203,7 @@ try {
   const nurOptions = await filler.getByLabel("Pelaksana").innerText();
   flow.push(["patient stop recorded (counted); the filler offers no nurse as performer (delegation)", /Dihentikan — pilihan pasien/.test(await main(nur2.p)) && !/Ners Dita/.test(nurOptions)]);
   await filler.getByLabel(/Identitas pasien sudah dicocokkan/).check();
-  await filler.getByLabel("Pelaksana").selectOption({ label: "dr. Bima" });
+  await pickOption(filler.getByLabel("Pelaksana"), { label: "dr. Bima" });
   await filler.getByRole("button", { name: "Mulai" }).click();
   await nur2.p.getByRole("timer").waitFor();
   await nur2.p.getByRole("button", { name: "Selesai Tindakan" }).click();

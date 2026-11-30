@@ -8,6 +8,7 @@
 // No page or response contains a NIK. No console error.
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/pasien-baru.spec.ts out-dir
 
@@ -117,8 +118,8 @@ try {
     const form = reg(p);
     for (const [label, value] of Object.entries(f)) {
       const el = form.getByLabel(label, { exact: true });
-      const tag = await el.evaluate((e: Element) => e.tagName);
-      if (tag === "SELECT") await el.selectOption(value);
+      const kind = await el.evaluate((e: Element) => (e.tagName === "SELECT" || e.getAttribute("role") === "combobox" ? "select" : "input"));
+      if (kind === "select") await pickOption(el, value);
       else await el.fill(value);
     }
   }

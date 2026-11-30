@@ -9,7 +9,7 @@ import type { RefundLine } from "../../../modules/cashier/receivables/receivable
 import {
   collectAction, convertAction, payRefundAction, type PiutangState, refundAction, requestWriteOffAction, writeOffAction,
 } from "./actions";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -45,9 +45,9 @@ export function RefundForm({ ctx, lines, cashApprover }: { ctx: RenderedContext;
     <form action={act} key={`f${s.n ?? 0}`} aria-label="Ajukan refund" className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key />
       <label htmlFor={`${id}-l`} className={field}><span>Baris tagihan</span>
-        <NativeSelect id={`${id}-l`} name="line" value={line} onChange={(e) => setLine(e.target.value)}>
+        <FormCombobox id={`${id}-l`} name="line" value={line} onChange={(e) => setLine(e.target.value)} searchPlaceholder="Cari baris tagihan…">
           {open.map((l) => <option key={l.id} value={l.id}>{`${l.name} · dapat direfund ${rp(l.room)}`}</option>)}
-        </NativeSelect>
+        </FormCombobox>
       </label>
       <label htmlFor={`${id}-a`} className={field}><span>Jumlah</span>
         <input id={`${id}-a`} name="amount" inputMode="numeric" defaultValue={sel ? String(sel.room) : ""} placeholder="Masukkan nominal refund" key={line} className={input} />
@@ -81,9 +81,9 @@ export function PayRefundForm({ ctx, refund }: { ctx: RenderedContext; refund: s
     <form action={act} key={`p${s.n ?? 0}`} aria-label="Bayar refund" className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="refund" value={refund} />
       <label htmlFor={`${id}-m`} className={field}><span>Metode</span>
-        <NativeSelect id={`${id}-m`} name="method" value={method} onChange={(e) => setMethod(e.target.value)}>
+        <FormSelect id={`${id}-m`} name="method" value={method} onChange={(e) => setMethod(e.target.value)}>
           <option value="cash">Tunai</option><option value="transfer">Transfer</option>
-        </NativeSelect>
+        </FormSelect>
       </label>
       {method === "transfer" && (
         <>
@@ -116,9 +116,9 @@ export function CollectForm({ ctx, receivable, open }: { ctx: RenderedContext; r
     <form action={act} key={`t${s.n ?? 0}`} aria-label="Terima pembayaran piutang" className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="receivable" value={receivable} />
       <label htmlFor={`${id}-m`} className={field}><span>Metode</span>
-        <NativeSelect id={`${id}-m`} name="method" value={method} onChange={(e) => setMethod(e.target.value)}>
+        <FormSelect id={`${id}-m`} name="method" value={method} onChange={(e) => setMethod(e.target.value)}>
           <option value="cash">Tunai</option><option value="edc">EDC</option><option value="transfer">Transfer</option><option value="balance">Saldo pasien</option>
-        </NativeSelect>
+        </FormSelect>
       </label>
       <label htmlFor={`${id}-a`} className={field}><span>{`Jumlah (sisa ${rp(open)})`}</span>
         <input id={`${id}-a`} name="amount" inputMode="numeric" defaultValue={String(open)} placeholder="Masukkan jumlah pembayaran" className={input} />

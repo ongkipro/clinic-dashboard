@@ -6,7 +6,7 @@ import { Suspense } from "react";
 import { AUDIT_ACTIONS } from "../../../modules/audit/schema";
 import { type AuditPage, loadAuditPage } from "../../../modules/audit/page-data";
 import s from "./audit.module.css";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 
 export const metadata: Metadata = { title: "Log Audit — Clinic Dashboard", robots: { index: false, follow: false } };
 
@@ -109,21 +109,21 @@ export default function AuditPageView({
         <form className={s.filters} method="get" aria-label="Filter log audit">
           <div className={s.field}>
             <label className={s.label} htmlFor="aksi">Aksi</label>
-            <NativeSelect id="aksi" name="aksi" defaultValue="">
+            <FormCombobox id="aksi" name="aksi" defaultValue="" searchPlaceholder="Cari aksi audit…">
               <option value="">Semua aksi</option>
               {AUDIT_ACTIONS.map((a) => (
                 <option key={a} value={a}>{ACTION_LABEL[a]}</option>
               ))}
-            </NativeSelect>
+            </FormCombobox>
           </div>
           <div className={s.field}>
             <label className={s.label} htmlFor="sebagai">Peran pelaku</label>
-            <NativeSelect id="sebagai" name="sebagai" defaultValue="">
+            <FormSelect id="sebagai" name="sebagai" defaultValue="">
               <option value="">Semua peran</option>
               {Object.entries(ROLE_LABEL).map(([k, v]) => (
                 <option key={k} value={k}>{v}</option>
               ))}
-            </NativeSelect>
+            </FormSelect>
           </div>
           <div className={s.field}>
             <label className={s.label} htmlFor="dari">Dari tanggal</label>

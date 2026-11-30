@@ -6,6 +6,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/persetujuan-tindakan.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -208,7 +209,7 @@ try {
   await nn.goto(`${BASE}/persetujuan-tindakan/${seed.visits.dewi}`);
   await nn.getByRole("form", { name: "Tanda tangan persetujuan" }).waitFor();
   await nn.getByLabel("Nama wali").fill("Ibu Dewi");
-  await nn.getByLabel("Hubungan").selectOption("ibu");
+  await pickOption(nn.getByLabel("Hubungan"), "ibu");
   const b390 = await draw(nn);
   await nn.getByRole("button", { name: "Tanda Tangani" }).click();
   await nn.getByText(/^Persetujuan tercatat/).waitFor();

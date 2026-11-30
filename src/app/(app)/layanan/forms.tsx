@@ -11,7 +11,7 @@ import { CATEGORY_LABEL, DEVICE_LABEL, MODE_LABEL, PROFESSION_LABEL, ROOM_LABEL 
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { SCOPE_LABEL, TAX_LABEL } from "../katalog/labels";
 import { type LayananState, publishServiceAction, withdrawServiceAction } from "./actions";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -131,10 +131,10 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
         <Text name="name" label="Nama layanan" value={v("name")} placeholder="Masukkan nama layanan" />
         <Field label="Kategori" hint="Kategori menentukan batas delegasi yang diizinkan hukum.">
           {(id, h) => (
-            <NativeSelect id={id} aria-describedby={h} name="category" value={category} onChange={(e) => setCategory(e.target.value)}>
+            <FormSelect id={id} aria-describedby={h} name="category" value={category} onChange={(e) => setCategory(e.target.value)}>
               <option value="">Pilih kategori</option>
               {CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>)}
-            </NativeSelect>
+            </FormSelect>
           )}
         </Field>
         <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
@@ -197,10 +197,10 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
               return (
                 <Field key={r} label={PROFESSION_LABEL[r]}>
                   {(id) => (
-                    <NativeSelect id={id} name={`elig_role_${r}`} value={modes.includes(modeOf(r, null) as never) ? modeOf(r, null) : ""} onChange={(e) => setMode(r, null, e.target.value)} disabled={modes.length === 0}>
+                    <FormSelect id={id} name={`elig_role_${r}`} value={modes.includes(modeOf(r, null) as never) ? modeOf(r, null) : ""} onChange={(e) => setMode(r, null, e.target.value)} disabled={modes.length === 0}>
                       <option value="">{modes.length === 0 ? "Tidak boleh untuk kategori ini" : "Tidak ditetapkan"}</option>
                       {modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
-                    </NativeSelect>
+                    </FormSelect>
                   )}
                 </Field>
               );
@@ -214,10 +214,10 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
                     return (
                       <Field key={s.id} label={<>{s.name} <span className="font-normal text-[var(--label-2)]">· {s.roles.map((r) => PROFESSION_LABEL[r] ?? r).join(", ")}</span></>}>
                         {(id) => (
-                          <NativeSelect id={id} name={`elig_staff_${s.id}`} value={modes.includes(modeOf(null, s.id) as never) ? modeOf(null, s.id) : ""} onChange={(e) => setMode(null, s.id, e.target.value)} disabled={modes.length === 0}>
+                          <FormSelect id={id} name={`elig_staff_${s.id}`} value={modes.includes(modeOf(null, s.id) as never) ? modeOf(null, s.id) : ""} onChange={(e) => setMode(null, s.id, e.target.value)} disabled={modes.length === 0}>
                             <option value="">{modes.length === 0 ? "Tidak boleh untuk kategori ini" : "Tidak ditetapkan"}</option>
                             {modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
-                          </NativeSelect>
+                          </FormSelect>
                         )}
                       </Field>
                     );
@@ -280,10 +280,10 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
       <Group title="Pajak">
         <Field label="Kategori pajak">
           {(id) => (
-            <NativeSelect id={id} name="tax_category" defaultValue={v("tax_category")}>
+            <FormSelect id={id} name="tax_category" defaultValue={v("tax_category")}>
               <option value="">Pilih</option>
               {Object.entries(TAX_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </NativeSelect>
+            </FormSelect>
           )}
         </Field>
         <Text name="tax_basis" label="Dasar kategori pajak" value={v("tax_basis")} placeholder="Contoh: Jasa medis estetika" hint="Mengapa kategori ini berlaku (dicatat untuk penasihat pajak)." />

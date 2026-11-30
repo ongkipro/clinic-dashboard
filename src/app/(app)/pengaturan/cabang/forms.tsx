@@ -11,7 +11,7 @@ import {
   activeAction, addClosureAction, type CabangState, createBranchAction, deviceAction, hoursAction, profileAction, removeClosureAction, roomAction, servicesAction,
 } from "./actions";
 import { DAYS, DEVICE_LABEL, ROOM_LABEL, TZ_LABEL } from "./labels";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { FormSelect, FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -65,9 +65,9 @@ export function NewBranchForm({ ctx }: { ctx: RenderedContext }) {
           <Field label="Nama cabang">{(id) => <input id={id} className={input} name="name" defaultValue={v.name ?? ""} placeholder="Contoh: Cabang Jakarta Selatan" />}</Field>
           <Field label="Zona waktu">
             {(id) => (
-              <NativeSelect id={id} name="timezone" defaultValue={v.timezone ?? "Asia/Jakarta"}>
+              <FormSelect id={id} name="timezone" defaultValue={v.timezone ?? "Asia/Jakarta"}>
                 {Object.entries(TZ_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </NativeSelect>
+              </FormSelect>
             )}
           </Field>
         </div>
@@ -90,9 +90,9 @@ export function ProfileForm({ ctx, branch, section, initial, staff }: {
               <Field label="Nama cabang">{(id) => <input id={id} className={input} name="name" defaultValue={v("name")} placeholder="Masukkan nama cabang" />}</Field>
               <Field label="Zona waktu">
                 {(id) => (
-                  <NativeSelect id={id} name="timezone" defaultValue={v("timezone")}>
+                  <FormSelect id={id} name="timezone" defaultValue={v("timezone")}>
                     {Object.entries(TZ_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                  </NativeSelect>
+                  </FormSelect>
                 )}
               </Field>
               <Field label="Alamat">{(id) => <input id={id} className={input} name="address" defaultValue={v("address")} placeholder="Masukkan alamat lengkap cabang" />}</Field>
@@ -117,10 +117,10 @@ export function ProfileForm({ ctx, branch, section, initial, staff }: {
             <Field label="ID organisasi SATUSEHAT">{(id) => <input id={id} className={input} name="satusehat_org_id" defaultValue={v("satusehat_org_id")} placeholder="Masukkan ID organisasi SATUSEHAT" />}</Field>
             <Field label="Penanggung jawab klinik">
               {(id) => (
-                <NativeSelect id={id} name="responsible_staff_id" defaultValue={v("responsible_staff_id")}>
+                <FormCombobox id={id} name="responsible_staff_id" defaultValue={v("responsible_staff_id")} searchPlaceholder="Cari staf penanggung jawab…">
                   <option value="">Belum dipilih</option>
                   {(staff ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </NativeSelect>
+                </FormCombobox>
               )}
             </Field>
           </>
@@ -197,9 +197,9 @@ export function RoomForm({ ctx, branch, room }: { ctx: RenderedContext; branch: 
           <Field label="Nama ruang">{(id) => <input id={id} className={input} name="name" defaultValue={v.name ?? room?.name ?? ""} placeholder="Contoh: Ruang Tindakan 1" />}</Field>
           <Field label="Jenis ruang">
             {(id) => (
-              <NativeSelect id={id} name="kind" defaultValue={v.kind ?? room?.kind ?? "treatment"}>
+              <FormSelect id={id} name="kind" defaultValue={v.kind ?? room?.kind ?? "treatment"}>
                 {Object.entries(ROOM_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </NativeSelect>
+              </FormSelect>
             )}
           </Field>
           <Field label="ID lokasi SATUSEHAT" hint="Opsional">{(id, h) => <input id={id} aria-describedby={h} className={input} name="satusehat" defaultValue={v.satusehat ?? room?.satusehatLocationId ?? ""} placeholder="ID lokasi (opsional)" />}</Field>
@@ -217,9 +217,9 @@ export function DeviceForm({ ctx, branch, device }: { ctx: RenderedContext; bran
           <Field label="Nama alat">{(id) => <input id={id} className={input} name="label" defaultValue={v.label ?? device?.label ?? ""} placeholder="Contoh: Laser PicoSure #1" />}</Field>
           <Field label="Jenis alat">
             {(id) => (
-              <NativeSelect id={id} name="type" defaultValue={v.type ?? device?.type ?? "laser"}>
+              <FormSelect id={id} name="type" defaultValue={v.type ?? device?.type ?? "laser"}>
                 {Object.entries(DEVICE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </NativeSelect>
+              </FormSelect>
             )}
           </Field>
         </div>

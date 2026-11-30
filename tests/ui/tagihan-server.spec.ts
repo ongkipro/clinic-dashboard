@@ -8,6 +8,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... PHASE=A|B node tests/ui/tagihan-server.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -160,7 +161,7 @@ try {
     // review r1 P1: QRIS — the instruction is a scannable code. An independent decoder (jsQR, outside the app; QR_DECODER_DIR) reads the
     // rendered image and must return the provider's payload; the amount, the channel fee and the expiry stay visible.
     const qItem = () => list(own.p).locator(":scope > li").filter({ hasText: seed.qris.number });
-    await qItem().getByLabel("Metode bayar").selectOption("QRIS");
+    await pickOption(qItem().getByLabel("Metode bayar"), "QRIS");
     await qItem().getByRole("button", { name: "Bayar" }).click();
     await own.p.waitForURL(/\/saya\/tagihan-server\?ok=dibuat/);
     const code = qItem().getByRole("img", { name: `Kode QRIS untuk ${seed.qris.number}` });

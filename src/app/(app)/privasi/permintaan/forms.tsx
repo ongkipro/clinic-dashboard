@@ -42,7 +42,7 @@ import {
   type DsrActionState,
 } from "./actions";
 import { OUTCOME } from "./model";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { FormSelect, FormCombobox } from "../../../../components/ui/form-select";
 
 const fieldCls = "min-h-[var(--target)] w-full rounded-[var(--radius-group)] border border-[var(--separator)] bg-card px-3 py-2 text-[1rem] text-[var(--label)] shadow-xs";
 const cardCls = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
@@ -103,27 +103,27 @@ export function LogDsrForm({ ctx }: { ctx: RenderedContext }) {
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={labelCls}>
           <span>Hak yang diminta</span>
-          <NativeSelect name="right" value={right} onChange={(e) => setRight(e.target.value as Right)}>
+          <FormSelect name="right" value={right} onChange={(e) => setRight(e.target.value as Right)}>
             {RIGHTS.map((r) => (
               <option key={r} value={r}>{RIGHT_LABEL[r]}</option>
             ))}
-          </NativeSelect>
+          </FormSelect>
         </label>
         <label className={labelCls}>
           <span>Pemohon</span>
-          <NativeSelect name="requester_kind" defaultValue="patient">
+          <FormSelect name="requester_kind" defaultValue="patient">
             {REQUESTERS.map((r) => (
               <option key={r} value={r}>{REQUESTER_LABEL[r]}</option>
             ))}
-          </NativeSelect>
+          </FormSelect>
         </label>
         <label className={labelCls}>
           <span>Saluran diterima</span>
-          <NativeSelect name="channel" defaultValue="in_person">
+          <FormSelect name="channel" defaultValue="in_person">
             {CHANNELS.map((c) => (
               <option key={c} value={c}>{CHANNEL_LABEL[c]}</option>
             ))}
-          </NativeSelect>
+          </FormSelect>
         </label>
         <label className={labelCls}>
           <span>Waktu pertama diterima (WIB)</span>
@@ -133,11 +133,11 @@ export function LogDsrForm({ ctx }: { ctx: RenderedContext }) {
       {right === "correction" && (
         <label className={labelCls}>
           <span>Ruang lingkup perbaikan</span>
-          <NativeSelect name="correction_scope" defaultValue="clinical">
+          <FormSelect name="correction_scope" defaultValue="clinical">
             {CORRECTION_SCOPES.map((s) => (
               <option key={s} value={s}>{CORRECTION_SCOPE_LABEL[s]}</option>
             ))}
-          </NativeSelect>
+          </FormSelect>
         </label>
       )}
       {right === "restriction" && (
@@ -199,11 +199,11 @@ export function VerifyIdentityForm({ ctx, detail }: { ctx: RenderedContext; deta
       <Notice state={state} />
       <label className={labelCls}>
         <span>Metode verifikasi</span>
-        <NativeSelect name="method" defaultValue={methods[0]}>
+        <FormSelect name="method" defaultValue={methods[0]}>
           {methods.map((m) => (
             <option key={m} value={m}>{IDENTITY_METHOD_LABEL[m]}</option>
           ))}
-        </NativeSelect>
+        </FormSelect>
       </label>
       <div>
         <Button type="submit" disabled={pending}>{pending ? "Memverifikasi..." : "Verifikasi Identitas"}</Button>
@@ -223,12 +223,12 @@ export function AssignDsrForm({ ctx, detail }: { ctx: RenderedContext; detail: D
       <Notice state={state} />
       <label className={labelCls}>
         <span>Petugas aktif</span>
-        <NativeSelect name="staff_id" defaultValue={detail.assignedTo ?? ""}>
+        <FormCombobox name="staff_id" defaultValue={detail.assignedTo ?? ""} searchPlaceholder="Cari petugas…">
           <option value="">Belum ditugaskan</option>
           {detail.officers.map((o) => (
             <option key={o.staffId} value={o.staffId}>{`${o.displayName} (${o.role === "owner" ? "Owner" : "Admin Pusat"})`}</option>
           ))}
-        </NativeSelect>
+        </FormCombobox>
       </label>
       <div>
         <Button type="submit" variant="secondary" disabled={pending}>{pending ? "Menyimpan..." : "Simpan Penugasan"}</Button>
@@ -253,11 +253,11 @@ export function ConfirmCopyHandoffForm({ ctx, detail, options }: { ctx: Rendered
       <label className={labelCls}>
         <span>Permintaan salinan RME belum terkonfirmasi</span>
         {options.unconfirmedRecordCopies.length > 0 ? (
-          <NativeSelect name="copy_request_id" defaultValue={options.unconfirmedRecordCopies[0].id}>
+          <FormCombobox name="copy_request_id" defaultValue={options.unconfirmedRecordCopies[0].id} searchPlaceholder="Cari salinan rekam medis…">
             {options.unconfirmedRecordCopies.map((c) => (
               <option key={c.id} value={c.id}>{`Salinan ${c.id.slice(0, 8)} (${c.recordCount} berkas)`}</option>
             ))}
-          </NativeSelect>
+          </FormCombobox>
         ) : (
           <input name="copy_request_id" type="text" required placeholder="UUID permintaan salinan RME" className={fieldCls} />
         )}
@@ -269,11 +269,11 @@ export function ConfirmCopyHandoffForm({ ctx, detail, options }: { ctx: Rendered
       <div className="grid gap-3 sm:grid-cols-3">
         <label className={labelCls}>
           <span>Saluran serah terima salinan</span>
-          <NativeSelect name="handoff_channel" defaultValue="in_person">
+          <FormSelect name="handoff_channel" defaultValue="in_person">
             {CHANNELS.map((c) => (
               <option key={c} value={c}>{CHANNEL_LABEL[c]}</option>
             ))}
-          </NativeSelect>
+          </FormSelect>
         </label>
         <label className={labelCls}>
           <span>Waktu serah terima salinan (WIB)</span>
@@ -315,20 +315,20 @@ export function LinkEvidenceForm({ ctx, detail, options }: { ctx: RenderedContex
       <Notice state={state} />
       <label className={labelCls}>
         <span>Jenis bukti</span>
-        <NativeSelect name="link_kind" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+        <FormSelect name="link_kind" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
           {allowed.map((k) => (
             <option key={k} value={k}>{LINK_KIND_LABEL[k]}</option>
           ))}
-        </NativeSelect>
+        </FormSelect>
       </label>
       <label className={labelCls}>
         <span>Catatan bukti (klaster pasien saat ini)</span>
         {items.length > 0 ? (
-          <NativeSelect name="link_id" defaultValue={items[0].id}>
+          <FormCombobox name="link_id" defaultValue={items[0].id} searchPlaceholder="Cari bukti…">
             {items.map((it) => (
               <option key={it.id} value={it.id}>{it.label}</option>
             ))}
-          </NativeSelect>
+          </FormCombobox>
         ) : (
           <input name="link_id" type="text" required placeholder="Belum ada kandidat — masukkan UUID bukti sah" className={fieldCls} />
         )}
@@ -375,19 +375,19 @@ export function CloseDsrForm({ ctx, detail }: { ctx: RenderedContext; detail: Ds
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={labelCls}>
           <span>Hasil</span>
-          <NativeSelect name="outcome" value={outcome} onChange={(e) => setOutcome(e.target.value as Outcome)}>
+          <FormSelect name="outcome" value={outcome} onChange={(e) => setOutcome(e.target.value as Outcome)}>
             {availableOutcomes.map((o) => (
               <option key={o} value={o}>{OUTCOME[o]}</option>
             ))}
-          </NativeSelect>
+          </FormSelect>
         </label>
         <label className={labelCls}>
           <span>Dasar hukum / alasan terstruktur</span>
-          <NativeSelect name="outcome_basis_code" defaultValue={bases[0]} key={outcome}>
+          <FormCombobox name="outcome_basis_code" defaultValue={bases[0]} key={outcome} searchPlaceholder="Cari dasar hukum…">
             {bases.map((b) => (
               <option key={b} value={b}>{OUTCOME_BASIS_LABEL[b]}</option>
             ))}
-          </NativeSelect>
+          </FormCombobox>
         </label>
       </div>
 
@@ -395,11 +395,11 @@ export function CloseDsrForm({ ctx, detail }: { ctx: RenderedContext; detail: Ds
         <div className="grid gap-3 sm:grid-cols-2">
           <label className={labelCls}>
             <span>Saluran pembatalan</span>
-            <NativeSelect name="withdrawal_source" defaultValue="in_person">
+            <FormSelect name="withdrawal_source" defaultValue="in_person">
               {CHANNELS.map((c) => (
                 <option key={c} value={c}>{CHANNEL_LABEL[c]}</option>
               ))}
-            </NativeSelect>
+            </FormSelect>
           </label>
           <label className={labelCls}>
             <span>Atestasi petugas atas pembatalan (min. 5 huruf)</span>
@@ -410,11 +410,11 @@ export function CloseDsrForm({ ctx, detail }: { ctx: RenderedContext; detail: Ds
         <div className="grid gap-3 sm:grid-cols-3">
           <label className={labelCls}>
             <span>Saluran serah terima</span>
-            <NativeSelect name="delivery_channel" defaultValue="in_person">
+            <FormSelect name="delivery_channel" defaultValue="in_person">
               {CHANNELS.map((c) => (
                 <option key={c} value={c}>{CHANNEL_LABEL[c]}</option>
               ))}
-            </NativeSelect>
+            </FormSelect>
           </label>
           <label className={labelCls}>
             <span>Waktu konfirmasi serah terima (WIB)</span>

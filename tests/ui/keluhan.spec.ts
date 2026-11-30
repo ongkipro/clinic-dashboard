@@ -6,6 +6,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/keluhan.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -156,13 +157,13 @@ try {
   flow.push(["take: Tangani assigns the doctor and shows the result", true]);
   await doc.p.goto(`${BASE}/keluhan/${seed.tasks.rina}`);
   await doc.p.getByRole("heading", { name: "Rina Gatal", level: 1 }).waitFor();
-  await doc.p.getByLabel("Triase", { exact: true }).selectOption("kuning");
+  await pickOption(doc.p.getByLabel("Triase", { exact: true }), "kuning");
   await doc.p.getByRole("button", { name: "Ubah Triase" }).click();
   await doc.p.getByText(/^Triase diperbarui/).waitFor();
   await doc.p.getByLabel("Catatan penanganan").fill("Kompres dingin dan antihistamin");
   await doc.p.getByRole("button", { name: "Simpan Catatan" }).click();
   await doc.p.getByText("Catatan tersimpan.").waitFor();
-  await doc.p.getByLabel("Hasil penanganan").selectOption("kontrol_gratis");
+  await pickOption(doc.p.getByLabel("Hasil penanganan"), "kontrol_gratis");
   await doc.p.getByLabel("Catatan penyelesaian").fill("Kontrol gratis besok pagi");
   await doc.p.getByRole("button", { name: "Selesaikan" }).click();
   await doc.p.getByText("Keluhan diselesaikan.").waitFor();
@@ -192,7 +193,7 @@ try {
   await mgr.p.setViewportSize({ width: 390, height: 900 });
   await mgr.p.goto(`${BASE}/keluhan/${seed.tasks.dewi}`);
   await mgr.p.getByRole("heading", { name: "Dewi Tunggu", level: 1 }).waitFor();
-  await mgr.p.getByLabel("Hasil penanganan").selectOption("penjelasan");
+  await pickOption(mgr.p.getByLabel("Hasil penanganan"), "penjelasan");
   await mgr.p.getByLabel("Catatan penyelesaian").fill("Penjelasan antrean dan permintaan maaf");
   await mgr.p.getByRole("button", { name: "Selesaikan" }).click();
   await mgr.p.getByText("Keluhan diselesaikan.").waitFor();

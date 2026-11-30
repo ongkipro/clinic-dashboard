@@ -40,11 +40,11 @@ async function Body() {
   });
 
   return (
-    <div className="grid gap-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="grid gap-1">
-          <h1 className="m-0 text-2xl font-bold leading-8 tracking-[-0.02em] text-foreground tracking-tight">Kode Promo &amp; Voucher</h1>
-          <p className="m-0 text-[0.9375rem] text-[var(--label-2)]">
+    <div className="grid min-w-0 gap-6">
+      <header className="flex min-w-0 flex-wrap items-start justify-between gap-4">
+        <div className="grid min-w-0 gap-1">
+          <h1 className="m-0 text-2xl font-bold leading-8 tracking-[-0.02em] text-foreground [overflow-wrap:anywhere]">Kode Promo &amp; Voucher</h1>
+          <p className="m-0 text-[0.9375rem] text-[var(--label-2)] [overflow-wrap:anywhere]">
             Hanya berlaku di kasir dan pesan langsung berpersetujuan (tidak ditampilkan di situs publik sesuai Permenkes 1787/2010).
           </p>
         </div>
@@ -58,22 +58,22 @@ async function Body() {
 
       <CreatePromoForm ctx={ctx} services={services} />
 
-      <section className="grid gap-3">
+      <section className="grid min-w-0 gap-3">
         <h2 className="m-0 text-base font-semibold text-foreground">Daftar Kode Promo</h2>
         {promos.length === 0 ? (
           <p className="m-0 rounded-[var(--radius-group)] border border-border bg-card p-5 text-[0.9375rem] text-[var(--label-2)] shadow-xs">
             Belum ada kode promo yang dibuat.
           </p>
         ) : (
-          <ul className="m-0 grid list-none gap-3 p-0">
+          <ul className="m-0 grid min-w-0 list-none gap-3 p-0">
             {promos.map((p) => (
               <li
                 key={p.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-group)] border border-[var(--separator)] bg-card p-4 shadow-xs"
+                className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-[var(--radius-group)] border border-[var(--separator)] bg-card p-4 shadow-xs"
               >
-                <div className="grid gap-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-[1rem] font-bold">{p.code}</span>
+                <div className="grid min-w-0 gap-0.5">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span className="font-mono text-[1rem] font-bold [overflow-wrap:anywhere]">{p.code}</span>
                     <StatusBadge tone={p.active ? "success" : "neutral"}>
                       {p.active ? "Aktif" : "Nonaktif"}
                     </StatusBadge>

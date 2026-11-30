@@ -7,6 +7,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/stok.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -221,7 +222,7 @@ try {
   await pu.p.goto(`${BASE}/stok/item/baru`);
   await pu.p.getByRole("heading", { name: "Tambah Item", level: 1 }).waitFor();
   await layouts(pu.p, "/stok/item/baru", "tambah");
-  await pu.p.getByLabel("Item katalog").selectOption({ label: "Serum Vitamin C (SRM-01)" });
+  await pickOption(pu.p.getByLabel("Item katalog"), { label: "Serum Vitamin C (SRM-01)" });
   await pu.p.getByLabel("Satuan pakai", { exact: true }).fill("ml");
   await pu.p.getByRole("button", { name: "Tambah Item" }).click();
   await ok(pu.p, "Item ditambahkan ke Master Item.");

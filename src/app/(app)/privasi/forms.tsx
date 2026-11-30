@@ -11,7 +11,8 @@ import {
   assessAction, closeAction, concludeAction, noticeAction, type PrivState, processorAction, processorActiveAction, publishTextAction, recordBreachAction,
 } from "./actions";
 import { PURPOSE, RECIPIENT } from "./labels";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormSelect } from "../../../components/ui/form-select";
+import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -52,9 +53,9 @@ export function PublishText({ ctx }: { ctx: RenderedContext }) {
     <form action={act} key={`t${s.n ?? 0}`} aria-label="Terbitkan versi baru" className={box}>
       <Hidden ctx={ctx} />
       <Field label="Jenis persetujuan">{(id) => (
-        <NativeSelect id={id} name="purpose" defaultValue={v.purpose ?? "care_notice"}>
+        <FormSelect id={id} name="purpose" defaultValue={v.purpose ?? "care_notice"}>
           {Object.entries(PURPOSE).filter(([k]) => k !== "procedure").map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-        </NativeSelect>
+        </FormSelect>
       )}</Field>
       <Field label="Teks persetujuan" hint="Versi lama tetap tersimpan; persetujuan yang sudah dicatat tetap merujuk teks yang ditunjukkan saat itu.">
         {(id) => <textarea id={id} name="body" className={area} defaultValue={v.body ?? ""} placeholder="Tulis teks persetujuan untuk pasien" />}
@@ -75,11 +76,18 @@ export function ProcessorForm({ ctx, p }: { ctx: RenderedContext; p?: Processor 
       <Hidden ctx={ctx} id={p?.id} />
       <div className="grid min-w-0 gap-3 @[40rem]:grid-cols-2 items-start">
         <Field label="Nama">{(id) => <input id={id} name="name" className={input} defaultValue={val("name", p?.name)} placeholder="Contoh: PT Penyedia Cloud Indonesia" />}</Field>
-        <Field label="Peran">{(id) => (
-          <NativeSelect id={id} name="role" defaultValue={val("role", p?.role ?? "processor")}>
-            <option value="processor">Pemroses</option><option value="sub_processor">Sub-pemroses</option>
-          </NativeSelect>
-        )}</Field>
+        <div className="grid min-w-0 content-start gap-1">
+          <span className="font-semibold">Peran</span>
+          <FormSegmented
+            name="role"
+            defaultValue={val("role", p?.role ?? "processor")}
+            aria-label="Peran"
+            options={[
+              { value: "processor", label: "Pemroses" },
+              { value: "sub_processor", label: "Sub-pemroses" },
+            ]}
+          />
+        </div>
         <Field label="Layanan">{(id) => <input id={id} name="service" className={input} defaultValue={val("service", p?.service)} placeholder="Contoh: Hosting aplikasi & basis data" />}</Field>
         <Field label="Kategori data">{(id) => <input id={id} name="data_categories" className={input} defaultValue={val("data_categories", p?.dataCategories)} placeholder="Contoh: Data identitas & kunjungan pasien" />}</Field>
         <Field label="Lokasi pemrosesan">{(id) => <input id={id} name="location" className={input} defaultValue={val("location", p?.location)} placeholder="Contoh: Jakarta, Indonesia" />}</Field>
@@ -175,9 +183,9 @@ export function AddNotice({ ctx, id, label }: { ctx: RenderedContext; id: string
       <Hidden ctx={ctx} id={id} />
       <div className="grid min-w-0 gap-3 @[40rem]:grid-cols-2 items-start">
         <Field label="Penerima">{(fid) => (
-          <NativeSelect id={fid} name="recipient_kind" defaultValue={v.recipient_kind ?? "data_subjects"}>
+          <FormSelect id={fid} name="recipient_kind" defaultValue={v.recipient_kind ?? "data_subjects"}>
             {Object.entries(RECIPIENT).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </NativeSelect>
+          </FormSelect>
         )}</Field>
         <Field label="Nama penerima">{(fid) => <input id={fid} name="recipient" className={input} defaultValue={v.recipient ?? ""} placeholder="Masukkan nama penerima pemberitahuan" />}</Field>
         <Field label="Waktu kirim (WIB)">{(fid) => <input id={fid} type="datetime-local" name="sent_at" className={input} defaultValue={v.sent_at ?? ""} />}</Field>

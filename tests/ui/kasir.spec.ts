@@ -7,6 +7,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/kasir.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -168,7 +169,7 @@ try {
   await fo.p.getByRole("heading", { name: /^Jual Cepat · Cabang Kemang/, level: 1 }).waitFor();
   await layouts(fo.p, "/kasir/jual-cepat", "jual-cepat");
   const jf = fo.p.getByRole("form", { name: "Jual cepat" });
-  await jf.getByLabel("Tambah produk").selectOption({ label: "Tabir Surya SPF 50 · Rp222.000" });
+  await pickOption(jf.getByLabel("Tambah produk"), { label: "Tabir Surya SPF 50 · Rp222.000" });
   await jf.getByRole("button", { name: "Tambah", exact: true }).click();
   await jf.getByRole("button", { name: "Terbitkan Tagihan" }).click();
   await ok(fo.p, /Tagihan INV-KMG-\d{6}-0002 diterbitkan/);
@@ -192,7 +193,7 @@ try {
   await fo2.p.goto(`${BASE}/kasir/jual-cepat`);
   await fo2.p.getByRole("heading", { name: /^Jual Cepat/, level: 1 }).waitFor();
   const jf2 = fo2.p.getByRole("form", { name: "Jual cepat" });
-  await jf2.getByLabel("Tambah produk").selectOption({ label: "Serum Vitamin C · Rp333.000" });
+  await pickOption(jf2.getByLabel("Tambah produk"), { label: "Serum Vitamin C · Rp333.000" });
   await jf2.getByRole("button", { name: "Tambah", exact: true }).click();
   await jf2.getByRole("button", { name: "Terbitkan Tagihan" }).click();
   await ok(fo2.p, /diterbitkan/);

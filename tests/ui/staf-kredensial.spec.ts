@@ -6,6 +6,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/staf-kredensial.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -149,12 +150,12 @@ try {
   await box("open");
   flow.push(["sheet: Simpan Kredensial fully inside the viewport", await sheet.getByRole("button", { name: "Simpan Kredensial" }).evaluate((e: Element) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })]);
   // Profession options follow the kind (review r1 P1-2): SIPP offers Perawat only.
-  await sheet.getByLabel("Jenis").selectOption("sipp");
+  await pickOption(sheet.getByLabel("Jenis"), "sipp");
   flow.push(["sheet: SIPP offers only Perawat", (await sheet.getByLabel("Profesi").locator("option").allInnerTexts()).join("|") === "Perawat"]);
-  await sheet.getByLabel("Profesi").selectOption("perawat");
+  await pickOption(sheet.getByLabel("Profesi"), "perawat");
   await sheet.getByLabel("Nomor").fill("SIPP-CITRA-SNP");
   await sheet.getByLabel("Penerbit").fill("Dinas Kesehatan Jakarta Selatan");
-  await sheet.getByLabel("Cabang").selectOption({ label: "Cabang Senopati" });
+  await pickOption(sheet.getByLabel("Cabang"), { label: "Cabang Senopati" });
   await sheet.getByLabel("Berlaku sejak").fill("2025-01-01");
   await sheet.getByLabel(/^Berlaku sampai/).fill("2030-01-01");
   await box("filled");
@@ -163,8 +164,8 @@ try {
   await sheet.getByText("Kredensial dicatat. Menunggu verifikasi Penanggung Jawab Klinik.").waitFor();
   flow.push(["owner: an SIPP recorded pending", true]);
   // A second credential from the same open sheet, without a reload (review r1 P1-2: a fresh key per attempt).
-  await sheet.getByLabel("Jenis").selectOption("str");
-  await sheet.getByLabel("Profesi").selectOption("perawat");
+  await pickOption(sheet.getByLabel("Jenis"), "str");
+  await pickOption(sheet.getByLabel("Profesi"), "perawat");
   await sheet.getByLabel("Nomor").fill("STR-CITRA-0003");
   await sheet.getByLabel("Penerbit").fill("Konsil Kesehatan Indonesia");
   await sheet.getByLabel("Berlaku sejak").fill("2024-01-01");

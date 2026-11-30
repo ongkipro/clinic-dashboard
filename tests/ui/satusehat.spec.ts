@@ -8,6 +8,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/satusehat.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -178,7 +179,7 @@ try {
   await fh.p.getByText("Identitas pasien disimpan.").first().waitFor();
   flow.push(["success: identity resolved by hand; the queue is empty", /Tidak ada identitas yang perlu ditinjau/.test(await main(fh.p))]);
   const rf = fh.p.getByRole("form", { name: "Pilih ruang periksa" });
-  await rf.getByLabel("Ruang periksa").selectOption({ label: "Ruang Periksa 1" });
+  await pickOption(rf.getByLabel("Ruang periksa"), { label: "Ruang Periksa 1" });
   await rf.getByRole("button", { name: "Simpan Ruang" }).click();
   await fh.p.waitForURL(/\/satusehat\?ok=ruang/);
   await fh.p.getByText("Ruang periksa disimpan.").first().waitFor();

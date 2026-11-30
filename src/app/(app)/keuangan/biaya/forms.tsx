@@ -7,7 +7,7 @@ import { Button } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { type BiayaState, recordAction, reverseAction, saveCategoryAction } from "./actions";
 import { FUNDING, rp } from "./labels";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { FormSelect, FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -67,16 +67,16 @@ export function RecordForm({ ctx, branches, fixedBranch, categories, suppliers, 
         <div className={grid2}>
           {fixedBranch === null ? (
             <F id={`${id}-b`} label="Cabang">
-              <NativeSelect id={`${id}-b`} name="branch" defaultValue={v.branch ?? branches[0]?.id ?? ""} required>
+              <FormSelect id={`${id}-b`} name="branch" defaultValue={v.branch ?? branches[0]?.id ?? ""} required>
                 {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </NativeSelect>
+              </FormSelect>
             </F>
           ) : <input type="hidden" name="branch" value="" />}
           <F id={`${id}-d`} label="Tanggal"><input id={`${id}-d`} name="date" type="date" defaultValue={v.date ?? today} max={today} required className={input} /></F>
           <F id={`${id}-c`} label="Kategori">
-            <NativeSelect id={`${id}-c`} name="category" defaultValue={v.category ?? categories[0]?.id ?? ""} required>
+            <FormCombobox id={`${id}-c`} name="category" defaultValue={v.category ?? categories[0]?.id ?? ""} required searchPlaceholder="Cari kategori biaya…">
               {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </NativeSelect>
+            </FormCombobox>
           </F>
           <F id={`${id}-a`} label="Jumlah (Rp)"><input id={`${id}-a`} name="amount" inputMode="numeric" defaultValue={v.amount ?? ""} placeholder="Contoh: 250000" required className={input} /></F>
         </div>
@@ -94,9 +94,9 @@ export function RecordForm({ ctx, branches, fixedBranch, categories, suppliers, 
             <F id={`${id}-s`} label="Pemasok">
               {suppliers.length === 0
                 ? <p className={hint}>Belum ada pemasok aktif. Tambahkan di Pembelian › Pemasok.</p>
-                : <NativeSelect id={`${id}-s`} name="supplier" defaultValue={v.supplier ?? suppliers[0].id} required>
+                : <FormCombobox id={`${id}-s`} name="supplier" defaultValue={v.supplier ?? suppliers[0].id} required searchPlaceholder="Cari pemasok…">
                     {suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-                  </NativeSelect>}
+                  </FormCombobox>}
             </F>
             <F id={`${id}-i`} label="No. faktur pemasok (opsional)"><input id={`${id}-i`} name="invoice_number" maxLength={60} defaultValue={v.invoice_number ?? ""} placeholder="Contoh: INV-2026-001" className={input} /></F>
           </div>

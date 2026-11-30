@@ -15,7 +15,7 @@ import {
   STOCK_COUNT_WINDOW_NOTE,
 } from "../../audit/internal/labels";
 import { loadAuditInternalPage } from "../../audit/internal/server";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 export const metadata: Metadata = { title: "Laporan Audit — Clinic Dashboard" };
@@ -63,14 +63,14 @@ async function Body({
         </label>
         <label className="grid min-w-0 content-start gap-1">
           Cabang
-          <NativeSelect name="cabang" defaultValue={d.branchId ?? ""}>
+          <FormSelect name="cabang" defaultValue={d.branchId ?? ""}>
             <option value="">Semua Cabang</option>
             {d.branches.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
               </option>
             ))}
-          </NativeSelect>
+          </FormSelect>
         </label>
         <button
           type="submit"

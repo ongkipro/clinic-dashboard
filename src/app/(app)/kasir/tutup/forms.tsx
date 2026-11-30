@@ -7,7 +7,7 @@ import { Button } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { countAction, openAction, type ShiftState } from "./actions";
 import { rp, signed } from "./labels";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -35,9 +35,9 @@ export function OpenForm({ ctx, branches }: { ctx: RenderedContext; branches: { 
       <ContextFields ctx={ctx} /><Key />
       {branches && (
         <label htmlFor={`${id}-b`} className="grid min-w-0 content-start gap-1"><span>Cabang</span>
-          <NativeSelect id={`${id}-b`} name="branch" defaultValue={s.values?.branch ?? branches[0]?.id}>
+          <FormSelect id={`${id}-b`} name="branch" defaultValue={s.values?.branch ?? branches[0]?.id}>
             {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </NativeSelect>
+          </FormSelect>
         </label>
       )}
       <label htmlFor={`${id}-f`} className="grid min-w-0 content-start gap-1"><span>Modal awal (Rp)</span>

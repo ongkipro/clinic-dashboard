@@ -10,7 +10,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog"
+} from "./dialog"
 import { SearchIcon, CheckIcon } from "lucide-react"
 
 function Command({
@@ -72,7 +72,7 @@ function CommandInput({
         <CommandPrimitive.Input
           data-slot="command-input"
           className={cn(
-            "h-8 w-full border-0 bg-transparent text-sm text-foreground outline-none focus-visible:shadow-none disabled:cursor-not-allowed disabled:opacity-50",
+            "h-8 w-full border-0 bg-transparent text-[length:var(--control-text)] text-foreground outline-none focus-visible:shadow-none disabled:cursor-not-allowed disabled:opacity-50",
             className
           )}
           {...props}
@@ -155,7 +155,7 @@ function CommandItem({
       {...props}
     >
       {children}
-      <CheckIcon className="ml-auto opacity-0 group-has-data-[slot=command-shortcut]/command-item:hidden group-data-[checked=true]/command-item:opacity-100" />
+      <CheckIcon className="ml-auto size-4 text-primary opacity-0 group-has-data-[slot=command-shortcut]/command-item:hidden group-data-[checked=true]/command-item:opacity-100" />
     </CommandPrimitive.Item>
   )
 }

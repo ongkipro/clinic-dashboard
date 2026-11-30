@@ -9,7 +9,8 @@ import {
   createRuleAction, decideReceivableAction, decideVersionAction, type KomisiState, markPaidAction, newVersionAction, openBatchAction, simulateAction, submitBatchAction,
 } from "./actions";
 import { ROLE, rp, TYPE } from "./labels";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
+import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -86,12 +87,18 @@ export function MarkPaidForm({ ctx, batch, total }: { ctx: RenderedContext; batc
   return (
     <form action={act} key={`p${s.n ?? 0}`} aria-label="Tandai dibayar" className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><input type="hidden" name="batch" value={batch} />
-      <F id={`${id}-m`} label="Cara bayar">
-        <NativeSelect id={`${id}-m`} name="method" defaultValue="transfer">
-          <option value="transfer">Transfer</option>
-          <option value="cash">Tunai</option>
-        </NativeSelect>
-      </F>
+      <div className="grid min-w-0 max-w-xs content-start gap-1">
+        <span id={`${id}-m`}>Cara bayar</span>
+        <FormSegmented
+          name="method"
+          defaultValue="transfer"
+          aria-labelledby={`${id}-m`}
+          options={[
+            { value: "transfer", label: "Transfer" },
+            { value: "cash", label: "Tunai" },
+          ]}
+        />
+      </div>
       <Notice s={s} />
       <Button type="submit" aria-disabled={pending} className="justify-self-start">{`Tandai Dibayar ${rp(total)}`}</Button>
     </form>
@@ -147,27 +154,27 @@ export function CreateRuleForm({ ctx, staff, items, open }: { ctx: RenderedConte
         <div className={grid2}>
           <F id={`${id}-n`} label="Nama aturan"><input id={`${id}-n`} name="name" maxLength={80} defaultValue={v.name ?? ""} placeholder="Contoh: Komisi BC Closing 5%" required className={input} /></F>
           <F id={`${id}-t`} label="Jenis kontribusi">
-            <NativeSelect id={`${id}-t`} name="contribution_type" defaultValue={v.contribution_type ?? "closing_bc"}>
+            <FormSelect id={`${id}-t`} name="contribution_type" defaultValue={v.contribution_type ?? "closing_bc"}>
               {Object.entries(TYPE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </NativeSelect>
+            </FormSelect>
           </F>
           <F id={`${id}-r`} label="Untuk peran (opsional)">
-            <NativeSelect id={`${id}-r`} name="role" defaultValue={v.role ?? ""}>
+            <FormSelect id={`${id}-r`} name="role" defaultValue={v.role ?? ""}>
               <option value="">Semua peran</option>
               {Object.entries(ROLE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </NativeSelect>
+            </FormSelect>
           </F>
           <F id={`${id}-s`} label="Khusus staf (opsional)" help="Aturan khusus staf menggantikan aturan peran.">
-            <NativeSelect id={`${id}-s`} name="staff" defaultValue={v.staff ?? ""} aria-describedby={`${id}-s-h`}>
+            <FormCombobox id={`${id}-s`} name="staff" defaultValue={v.staff ?? ""} aria-describedby={`${id}-s-h`} searchPlaceholder="Cari staf…">
               <option value="">Tidak</option>
               {staff.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </NativeSelect>
+            </FormCombobox>
           </F>
           <F id={`${id}-i`} label="Khusus item (opsional)">
-            <NativeSelect id={`${id}-i`} name="item" defaultValue={v.item ?? ""}>
+            <FormCombobox id={`${id}-i`} name="item" defaultValue={v.item ?? ""} searchPlaceholder="Cari item…">
               <option value="">Semua item</option>
               {items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </NativeSelect>
+            </FormCombobox>
           </F>
           <F id={`${id}-p`} label="Prioritas (opsional)"><input id={`${id}-p`} name="priority" inputMode="numeric" defaultValue={v.priority ?? ""} placeholder="Contoh: 10" className={input} /></F>
         </div>
@@ -211,10 +218,10 @@ export function SimulatorForm({ ctx, items, staff }: { ctx: RenderedContext; ite
   const id = useId();
   const pick = (k: string, label: string) => (
     <F id={`${id}-${k}`} label={label}>
-      <NativeSelect id={`${id}-${k}`} name={k} defaultValue={v[k] ?? ""}>
+      <FormCombobox id={`${id}-${k}`} name={k} defaultValue={v[k] ?? ""} searchPlaceholder="Cari staf…">
         <option value="">Tidak ada</option>
         {staff.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-      </NativeSelect>
+      </FormCombobox>
     </F>
   );
   return (
@@ -224,9 +231,9 @@ export function SimulatorForm({ ctx, items, staff }: { ctx: RenderedContext; ite
         <p className={hint}>Hanya hitungan: tidak ada yang tersimpan. Dasar persen adalah harga tanpa PPN, dibayar penuh.</p>
         <div className={grid2}>
           <F id={`${id}-i`} label="Item">
-            <NativeSelect id={`${id}-i`} name="item" defaultValue={v.item ?? items[0]?.id ?? ""} required>
+            <FormCombobox id={`${id}-i`} name="item" defaultValue={v.item ?? items[0]?.id ?? ""} required searchPlaceholder="Cari item…">
               {items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </NativeSelect>
+            </FormCombobox>
           </F>
           <F id={`${id}-pr`} label="Harga (Rp)"><input id={`${id}-pr`} name="price" inputMode="numeric" defaultValue={v.price ?? ""} placeholder="Contoh: 500000" required className={input} /></F>
           <F id={`${id}-at`} label="Tanggal penjualan (opsional)"><input id={`${id}-at`} name="at" type="date" defaultValue={v.at ?? ""} className={input} /></F>

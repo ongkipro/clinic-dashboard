@@ -5,6 +5,7 @@
 // role (filtered-empty for therapists); the Owner switches branch; the FO has no access. No console error.
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/jadwal-staf.spec.ts out-dir
 
@@ -156,8 +157,8 @@ try {
   await m.screenshot({ path: `${OUT}/week-refused-1440.png`, fullPage: true });
   // Leave: record and cancel.
   const lf = form(m, "Catat ketidakhadiran");
-  await lf.getByLabel("Staf", { exact: true }).selectOption({ label: doc1 } as never);
-  await lf.getByLabel("Jenis", { exact: true }).selectOption("leave");
+  await pickOption(lf.getByLabel("Staf", { exact: true }), { label: doc1 });
+  await pickOption(lf.getByLabel("Jenis", { exact: true }), "leave");
   await lf.getByLabel("Dari tanggal", { exact: true }).fill(addDays(next, 3));
   await lf.getByLabel("Sampai tanggal", { exact: true }).fill(addDays(next, 4));
   await lf.getByLabel("Alasan", { exact: true }).fill("Cuti tahunan");

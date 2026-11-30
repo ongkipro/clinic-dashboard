@@ -9,7 +9,7 @@ import type { RenderedContext } from "../../../modules/org/context/context";
 import { codeMapAction, credentialAction, lookupAction, practitionerAction, resendAction, resolveAction, revokeAction, roomAction, type SatusehatState } from "./actions";
 import { NikLookupForm } from "./nik-lookup";
 import { RESEND } from "./labels";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -34,10 +34,10 @@ export function ResendForm({ ctx, cabang, visit, label }: Base & { visit: string
     <form action={act} key={`r${visit}${s.n ?? 0}`} aria-label={`Kirim ulang ${label}`} className="grid min-w-0 gap-2 min-[700px]:grid-cols-[minmax(0,1fr)_auto] min-[700px]:items-end">
       <Hidden ctx={ctx} cabang={cabang} /><input type="hidden" name="visit" value={visit} />
       <label className="grid gap-1">Alasan kirim ulang
-        <NativeSelect name="reason" required defaultValue="">
+        <FormSelect name="reason" required defaultValue="">
           <option value="" disabled>Pilih alasan</option>
           {Object.entries(RESEND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </NativeSelect>
+        </FormSelect>
       </label>
       <Button type="submit" variant="secondary" aria-disabled={pending}>Kirim Ulang</Button>
       <div className="min-[700px]:col-span-2"><Notice s={s} /></div>
@@ -72,10 +72,10 @@ export function RoomForm({ ctx, cabang, visit, rooms }: Base & { visit: string; 
     <form action={act} key={`m${visit}${s.n ?? 0}`} aria-label="Pilih ruang periksa" className="grid min-w-0 gap-2 min-[700px]:grid-cols-[minmax(0,1fr)_auto] min-[700px]:items-end">
       <Hidden ctx={ctx} cabang={cabang} /><input type="hidden" name="visit" value={visit} />
       <label className="grid gap-1">Ruang periksa
-        <NativeSelect name="room" required defaultValue="">
+        <FormSelect name="room" required defaultValue="">
           <option value="" disabled>Pilih ruang</option>
           {rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-        </NativeSelect>
+        </FormSelect>
       </label>
       <Button type="submit" variant="secondary" aria-disabled={pending}>Simpan Ruang</Button>
       <div className="min-[700px]:col-span-2"><Notice s={s} /></div>

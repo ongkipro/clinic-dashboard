@@ -12,7 +12,7 @@ import { StatusBadge } from "../../../../components/ui/status-badge";
 import { filters, type Filters, loadBiaya, today } from "./data";
 import { CategoriesSheet, RecordForm } from "./forms";
 import { day, FUNDING, PAYABLE, rp } from "./labels";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { FormSelect, FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 export const metadata: Metadata = { title: "Biaya Operasional & Kas Kecil — Clinic Dashboard" };
@@ -58,17 +58,17 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         <label className="grid min-w-0 content-start gap-1">Sampai<input name="sampai" type="date" defaultValue={f.to} max={today()} className={input} /></label>
         {wide ? (
           <label className="grid min-w-0 content-start gap-1">Cabang
-            <NativeSelect name="cabang" defaultValue={f.branch ?? ""}>
+            <FormSelect name="cabang" defaultValue={f.branch ?? ""}>
               <option value="">Semua Cabang</option>
               {l.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </NativeSelect>
+            </FormSelect>
           </label>
         ) : <span className="hidden min-[700px]:block" />}
         <label className="grid min-w-0 content-start gap-1">Kategori
-          <NativeSelect name="kategori" defaultValue={f.category ?? ""}>
+          <FormCombobox name="kategori" defaultValue={f.category ?? ""} searchPlaceholder="Cari kategori…">
             <option value="">Semua Kategori</option>
             {l.categories.map((c) => <option key={c.id} value={c.id}>{c.active ? c.name : `${c.name} (nonaktif)`}</option>)}
-          </NativeSelect>
+          </FormCombobox>
         </label>
         {f.funding && <input type="hidden" name="dana" value={f.funding} />}
         <button type="submit" className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg border border-border bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs hover:bg-secondary-pressed">Terapkan</button>

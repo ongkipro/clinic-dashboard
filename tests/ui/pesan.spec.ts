@@ -7,6 +7,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/pesan.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pickOption } from "./_select";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -166,7 +167,7 @@ try {
     (await fo.p.getByRole("form", { name: "Balas pesan" }).count()) === 0 && (await fo.p.getByLabel("Pilih Template").locator("option").count()) === 4
       && !/sapaan_baru/.test(await fo.p.getByLabel("Pilih Template").innerText())]);
   await layouts(fo.p, `/pesan/${C.closedWindow}`, "thread-closed");
-  await fo.p.getByLabel("Pilih Template").selectOption({ label: "konfirmasi_booking · Utilitas" });
+  await pickOption(fo.p.getByLabel("Pilih Template"), { label: "konfirmasi_booking · Utilitas" });
   await fo.p.getByLabel("Isian {{1}}").fill("Senin 10.00");
   await fo.p.getByRole("form", { name: "Kirim template" }).getByRole("button", { name: "Kirim Template" }).click();
   await fo.p.getByText("Template terkirim.").first().waitFor();
@@ -177,7 +178,7 @@ try {
   const cs = await open("cs", "203.0.113.252", true);
   await cs.p.goto(`${BASE}/pesan/${C.brand}`);
   await cs.p.getByRole("form", { name: "Kelola percakapan" }).waitFor();
-  await cs.p.getByLabel("Arahkan ke cabang").selectOption({ label: "Cabang Bintaro" });
+  await pickOption(cs.p.getByLabel("Arahkan ke cabang"), { label: "Cabang Bintaro" });
   await cs.p.getByRole("form", { name: "Kelola percakapan" }).getByRole("button", { name: "Arahkan" }).click();
   await cs.p.getByText("Percakapan diarahkan ke cabang.").first().waitFor();
   await cs.c.close();

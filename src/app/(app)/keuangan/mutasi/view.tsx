@@ -11,7 +11,7 @@ import {
   SETTLEMENT_UNAVAILABLE,
   sourceLabel,
 } from "./labels";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
@@ -38,14 +38,14 @@ export function MutasiView({ data, today }: { data: MutasiData; today: string })
         </label>
         <label className="grid min-w-0 content-start gap-1">
           Cabang
-          <NativeSelect name="cabang" defaultValue={data.branchId ?? ""}>
+          <FormSelect name="cabang" defaultValue={data.branchId ?? ""}>
             <option value="">Semua Cabang</option>
             {data.branches.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
               </option>
             ))}
-          </NativeSelect>
+          </FormSelect>
         </label>
         <button
           type="submit"

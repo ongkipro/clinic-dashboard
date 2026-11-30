@@ -10,7 +10,7 @@ import {
   cancelAction, confirmAction, createAction, type FindState, findPatientAction, type JadwalState, noShowAction, rescheduleAction, type SlotState, slotsAction,
 } from "./actions";
 import { CHANNEL } from "./labels";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
@@ -122,9 +122,9 @@ export function NewAppointment({ ctx, branch, tz, date, services, patient, searc
           <>
             <Field label="Layanan">
               {(id) => (
-                <NativeSelect id={id} value={version} onChange={(e) => setVersion(e.target.value)}>
+                <FormCombobox id={id} value={version} onChange={(e) => setVersion(e.target.value)} searchPlaceholder="Cari layanan…">
                   {services.map((x) => <option key={x.versionId} value={x.versionId}>{x.name}</option>)}
-                </NativeSelect>
+                </FormCombobox>
               )}
             </Field>
             <SlotPicker key={version} ctx={ctx} branch={branch} tz={tz} version={version} date={date} target={target} />
@@ -136,9 +136,9 @@ export function NewAppointment({ ctx, branch, tz, date, services, patient, searc
               <input type="hidden" name="patient" value={picked?.id ?? ""} />
               <Field label="Saluran">
                 {(id) => (
-                  <NativeSelect id={id} name="channel" defaultValue={s.values?.channel ?? "walk_in"}>
+                  <FormSelect id={id} name="channel" defaultValue={s.values?.channel ?? "walk_in"}>
                     {Object.entries(CHANNEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                  </NativeSelect>
+                  </FormSelect>
                 )}
               </Field>
               <Field label="Catatan (opsional)">{(id) => <input id={id} className={input} name="note" defaultValue={s.values?.note ?? ""} placeholder="Tambahkan catatan (opsional)" />}</Field>
