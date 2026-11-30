@@ -49,14 +49,14 @@ export function MemberAcceptForm({ token, email }: { token: string; email: strin
         <label className={s.label} htmlFor="password">
           Kata sandi baru
         </label>
-        <input className={s.input} id="password" name="password" type="password" autoComplete="new-password" minLength={15} maxLength={128} required />
+        <input className={s.input} id="password" name="password" type="password" autoComplete="new-password" placeholder="Masukkan kata sandi baru" minLength={15} maxLength={128} required />
         <p className={s.help}>Minimal 15 karakter. Boleh berupa beberapa kata.</p>
       </div>
       <div className={s.field}>
         <label className={s.label} htmlFor="confirm">
           Ulangi kata sandi
         </label>
-        <input className={s.input} id="confirm" name="confirm" type="password" autoComplete="new-password" minLength={15} maxLength={128} required />
+        <input className={s.input} id="confirm" name="confirm" type="password" autoComplete="new-password" placeholder="Ulangi kata sandi baru" minLength={15} maxLength={128} required />
       </div>
       <button className={s.primary} type="submit" aria-disabled={busy}>
         {busy ? "Menyimpan…" : "Terima Undangan"}

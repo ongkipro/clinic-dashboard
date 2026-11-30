@@ -1,10 +1,13 @@
 // Tutup Kasir (UX-15, 19 row, PR-19; T-085): the actor's current shift (open, waiting or in recount) with Buka Kasir when none, and the
 // shifts the role reads — an FO/cashier its own, a manager its branch, owner/finance/auditor any branch — by state.
+import { cn } from "cn";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ListPage, Row, RowList } from "../../../../components/templates/templates";
+import { buttonVariants } from "../../../../components/ui/button";
+import { LinkTabs } from "../../../../components/ui/link-tabs";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { loadShifts } from "./data";
@@ -13,8 +16,8 @@ import { rp, SEGMENTS, SHIFT_STATE, when } from "./labels";
 
 export const metadata: Metadata = { title: "Tutup Kasir — Clinic Dashboard" };
 const TITLE = "Tutup Kasir";
-const panel = "grid gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const panel = "grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const muted = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
@@ -31,22 +34,22 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   return (
     <ListPage as="section" title={TITLE} filters={filters} state={{ kind: "rows" }}>
       {wide && l.branches.length > 1 && (
-        <div role="group" aria-label="Cabang" className="flex min-w-0 flex-wrap gap-1 justify-self-start rounded-[var(--radius-capsule)] bg-[var(--surface-2)] p-1">
-          {[{ id: "", name: "Semua Cabang" }, ...l.branches].map((b) => (
-            <Link key={b.id || "all"} href={`/kasir/tutup?${new URLSearchParams({ ...(b.id ? { cabang: b.id } : {}), ...(d.state ? { status: d.state } : {}) })}`}
-              aria-current={(d.branch ?? "") === b.id ? "true" : undefined}
-              className={`inline-flex min-h-[var(--target)] items-center rounded-full px-4 text-[0.94rem] text-[var(--label)] no-underline ${(d.branch ?? "") === b.id ? "bg-[var(--surface)] font-semibold shadow-[0_1px_3px_rgb(0_0_0/0.12)]" : ""}`}>
-              {b.name}
-            </Link>
-          ))}
-        </div>
+        <LinkTabs
+          label="Cabang"
+          ariaCurrent="true"
+          items={[{ id: "", name: "Semua Cabang" }, ...l.branches].map((b) => ({
+            label: b.name,
+            href: `/kasir/tutup?${new URLSearchParams({ ...(b.id ? { cabang: b.id } : {}), ...(d.state ? { status: d.state } : {}) })}`,
+            active: (d.branch ?? "") === b.id,
+          }))}
+        />
       )}
       {d.mine ? (
-        <section aria-label="Shift saya" className="grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--surface)] p-4">
-          <h2 className="m-0 text-[1.25rem] font-semibold">Shift saya</h2>
-          <p className="m-0 [overflow-wrap:anywhere]">{`Dibuka ${when(d.mine.opened_at)} · Modal awal ${rp(d.mine.opening_float)}${d.mine.auto_opened ? " (dibuka otomatis)" : ""}`}</p>
+        <section aria-label="Shift saya" className="grid min-w-0 gap-2.5 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+          <h2 className="m-0 text-base font-semibold text-foreground">Shift saya</h2>
+          <p className="m-0 text-sm [overflow-wrap:anywhere]">{`Dibuka ${when(d.mine.opened_at)} · Modal awal ${rp(d.mine.opening_float)}${d.mine.auto_opened ? " (dibuka otomatis)" : ""}`}</p>
           <StatusBadge tone={SHIFT_STATE[d.mine.state].tone} className="justify-self-start">{SHIFT_STATE[d.mine.state].label}</StatusBadge>
-          <Link href={`/kasir/tutup/${d.mine.id}`} className="inline-flex min-h-[var(--target)] items-center self-start rounded-full bg-[var(--tint)] px-5 font-semibold text-[var(--on-tint)] no-underline">
+          <Link href={`/kasir/tutup/${d.mine.id}`} className={cn(buttonVariants({ variant: "default" }), "justify-self-start no-underline")}>
             {d.mine.state === "open" ? "Tutup Kasir" : d.mine.state === "recount" ? "Hitung Ulang" : "Lihat Shift"}
           </Link>
         </section>

@@ -114,6 +114,7 @@ export function Gallery() {
           <span className="text-[0.94rem] font-semibold">Kode warna</span>
           <input
             className="min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3 font-mono"
+            placeholder="#0A6E86"
             value={accent}
             onChange={(e) => setAccent(e.target.value)}
           />

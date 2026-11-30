@@ -258,11 +258,11 @@ function StepBody({ p }: { p: BookingViewProps }) {
           </h2>
           <label className="grid min-w-0 gap-1 text-[14px]">
             Nama lengkap
-            <input name="nama" autoComplete="name" required minLength={2} maxLength={120} className={field} />
+            <input name="nama" autoComplete="name" placeholder="Masukkan nama lengkap" required minLength={2} maxLength={120} className={field} />
           </label>
           <label className="grid min-w-0 gap-1 text-[14px]">
             Nomor WhatsApp
-            <input name="hp" type="tel" inputMode="tel" autoComplete="tel" required maxLength={20} className={field} />
+            <input name="hp" type="tel" inputMode="tel" autoComplete="tel" placeholder="Contoh: 081234567890" required maxLength={20} className={field} />
           </label>
           <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2">
             <label className="grid min-w-0 gap-1 text-[14px]">
@@ -305,6 +305,7 @@ function StepBody({ p }: { p: BookingViewProps }) {
                 autoComplete="one-time-code"
                 pattern="[0-9]{6}"
                 maxLength={6}
+                placeholder="000000"
                 required
                 className={`${field} tabular-nums tracking-[0.25em]`}
               />

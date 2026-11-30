@@ -9,6 +9,7 @@ import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ROLE_LABEL } from "../../../../components/shell/nav";
 import { PageTitle } from "../../../../components/templates/templates";
+import { LinkTabs } from "../../../../components/ui/link-tabs";
 import { LoadingList, PermissionState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import type { Row } from "../../../../modules/settings/settings";
@@ -52,7 +53,7 @@ function SettingCard({ row, branchId, group, ctx }: { row: Row; branchId: string
   const d = row.def;
   const id = d.key.replace(".", "-");
   return (
-    <section aria-labelledby={`${id}-t`} className="grid min-w-0 gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+    <section aria-labelledby={`${id}-t`} className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       <header className="grid min-w-0 gap-1">
         <h2 id={`${id}-t`} className="m-0 text-[1.06rem] font-semibold [overflow-wrap:anywhere]">{d.label}</h2>
         <p className="m-0 text-[0.82rem] text-[var(--label-2)]">{d.key.replace(".layanan", " (layanan)")} · {d.scope === "branch" ? "per cabang" : "seluruh klinik"}</p>
@@ -155,23 +156,18 @@ async function Body({ params, searchParams }: { params: Promise<{ grup: string }
       <PageTitle title={p.group.label} />
       {hasBranchRows && (
         p.tenantWide ? (
-          <nav aria-label="Nilai cabang" className="flex min-w-0 flex-wrap gap-1 justify-self-start rounded-[var(--radius-capsule)] bg-[var(--surface-2)] p-1">
-            {[{ id: "", name: "Semua cabang" }, ...p.branches].map((b) => {
-              const active = (p.branch?.id ?? "") === b.id;
-              return (
-                <Link
-                  key={b.id || "all"}
-                  href={b.id ? `/pengaturan/${p.group.slug}?cabang=${b.id}` : `/pengaturan/${p.group.slug}`}
-                  aria-current={active ? "true" : undefined}
-                  className={`inline-flex min-h-[var(--target)] items-center rounded-full px-4 text-[0.94rem] text-[var(--label)] no-underline ${active ? "bg-[var(--surface)] font-semibold shadow-[0_1px_3px_rgb(0_0_0/0.12)]" : ""}`}
-                >
-                  {b.name}
-                </Link>
-              );
-            })}
-          </nav>
+          <LinkTabs
+            as="nav"
+            label="Nilai cabang"
+            ariaCurrent="true"
+            items={[{ id: "", name: "Semua cabang" }, ...p.branches].map((b) => ({
+              label: b.name,
+              href: b.id ? `/pengaturan/${p.group.slug}?cabang=${b.id}` : `/pengaturan/${p.group.slug}`,
+              active: (p.branch?.id ?? "") === b.id,
+            }))}
+          />
         ) : (
-          <p className="m-0 text-[var(--label-2)]">Pengaturan per cabang untuk {p.branch?.name ?? "cabang aktif"}.</p>
+          <p className="m-0 text-sm text-muted-foreground">Pengaturan per cabang untuk {p.branch?.name ?? "cabang aktif"}.</p>
         )
       )}
       {hasBranchRows && p.tenantWide && !p.branch && (

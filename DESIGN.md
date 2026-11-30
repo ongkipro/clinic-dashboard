@@ -1,21 +1,22 @@
 # DESIGN.md — Clinic Dashboard
 
-<!-- dotuiux format. Contract and rules: 10-DESIGN-SYSTEM-WHITELABEL.md (UI-*). Screens: 17-UX-FLOWS-SCREEN-CONTRACTS.md (UX-*).
-Direction decided 2026-11-02 (DECISION-REGISTER D-14 full Apple style, D-15 light only, D-16 tenant accent).
-Source: Apple Human Interface Guidelines (rules captured in this kit; original source github.com/dickwu/apple-design-skill @ff4ebdd, optional) (2026-10-28). Rationale and screen sketches: UX-CONCEPT-APPLE-STYLE.md.
-Supersedes the "Klinik Lapang" desktop-first direction. Status: In Review. Owner: Design owner. Promote to repository root when development is authorized. -->
+Surface: admin
+Picked-by: owner 2026-11-28 (Hybrid shadcn Admin: volum-default desktop precision + touch-friendly mobile/iPad)
+
+<!-- dotuiux format. Contract and rules: 10-DESIGN-SYSTEM-WHITELABEL.md (UI-*), design/admin-contract.json. Screens: 17-UX-FLOWS-SCREEN-CONTRACTS.md (UX-*).
+Direction decided 2026-11-02 (DECISION-REGISTER D-14/D-15 light only, D-16 tenant accent) and updated 2026-11-28 to Hybrid shadcn/ui Admin Dashboard. -->
 
 ## Direction
 
-- Feel: **native, calm, exact**. Each role's screens behave like a well-made iPhone/iPad app: bottom tab bar, large titles, inset grouped lists, sheets for short tasks, one prominent action per view.
-- Built mobile-first and tablet-first (staff phones, clinic-room iPads); the same layout grows to desktop with a sidebar. Layout follows available width (size classes), never the device type.
+- Feel: **quiet, crisp, operational**. Modern `shadcn/ui` Admin Dashboard precision on desktop (`volum-default`: 14 px body, 24 px page titles, 36 px controls, 1 px bordered cards, collapsible 256 px/48 px icon-rail sidebar, clean data tables, Recharts analytics) paired with touch-friendly mobile/iPad ergonomics (≥ 44 px touch targets, 16 px inputs, bottom tab bar ≤ 5 tabs, sheets for short tasks).
+- Built responsive across phones (390 px), clinic-room iPads (820 px), laptops (1366 px), and desktop monitors (1440–1536 px). Layout follows available width and container queries, never device sniffing.
 - Signature: **Jalur Kunjungan** — the visit track capsule on every patient screen, segments filling in per independent visit state, with the one blocker written beneath it. Everything else stays quiet.
 - Appearance: **light only** in Release 1.
 - Photo style: tenant's real clinic photos on the public site and booking only; clinical photos never public without publication consent.
 - Public site (UI-16): same tokens and system font; one template per tenant; clinical clarity — real place photos, facts per treatment (who performs it, duration, downtime, price basis), no carousel, no pastel blobs, no model-face hero by default; compact sticky bar "Buat Janji" + "WhatsApp" with text labels.
-- Vendor console (UI-17): desktop-first, sidebar, data tables; support-session banner in `--warning`.
-- Motion profile: **subtle** — sheet and navigation transitions only; nothing animates on dashboards.
-- Won't do: dark mode (Release 1); glass or blur on content, cards, lists or the visit track; more than one tinted button per view; colour-only status; hidden or disabled tabs; Apple fonts or SF Symbols bundled into the web app; WhatsApp-green floating buttons.
+- Vendor console (UI-17): desktop-first `shadcn/ui` Admin Console sharing the exact same `Sidebar`, `Card`, `Table`, `Badge` (with icons), and form components; strict CSP (zero inline `style` attributes); support-session banner in `--warning`.
+- Motion profile: **subtle** — sheet and navigation transitions only; nothing animates or loops on dashboards.
+- Won't do: dark mode (Release 1); glass or blur on content, cards, lists or the visit track; decorative icon tiles, gradients, or heavy card drop shadows; more than one prominent tinted button per view; colour-only status; hidden or disabled tabs; Apple fonts or SF Symbols bundled into the web app; WhatsApp-green floating buttons.
 
 ## Tokens
 
@@ -54,37 +55,32 @@ Increased contrast (`prefers-contrast: more`): `--label-2` → `#3A3A3C`, separa
 
 - Family: device system font only — `-apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif`. No font files bundled.
 - Numbers: `font-variant-numeric: tabular-nums` for money, doses, times, counts.
-- Scale = iOS Dynamic Type "Large (default)"; all sizes in rem relative to a 17 px Body root (Body = 1rem). Browser text size scales everything; iOS/iPadOS Dynamic Type reaches web content only through the system font keyword:
+- Scale: Hybrid `shadcn/ui` Admin (`16 px` browser root, never overriding `html` font-size): `14 px` desktop body/table/form controls, `16 px` mobile inputs (prevents iOS zoom), `24 px` page titles & KPI values, `16 px` card/section titles, `12 px` badges/meta floor (`11 px` reserved strictly for compact bottom tab bar labels).
 
 ```css
-html { font-size: 106.25%; } /* 17 px */
-@supports (font: -apple-system-body) { html { font: -apple-system-body; font-family: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; } }
+html { font-size: 100%; } /* 16 px root */
 ```
 
-- Layouts must survive 200% text; checked on iPad with the largest non-accessibility Dynamic Type size.
+- Layouts must survive 200% text without horizontal overflow or clipped controls.
 - `<meta name="color-scheme" content="only light">` and `:root { color-scheme: only light; }` stop forced dark mode; manifest `theme_color` and `background_color` = `#FFFFFF`.
 
 | Style | px / leading | Weight | Use |
 |---|---|---|---|
-| Large Title | 34 / 41 | 700 | Tab root titles; collapses to 17 semibold inline title on scroll |
-| Title 1 | 28 / 34 | 700 | Hero amount (owner, cashier remaining) |
-| Title 2 | 22 / 28 | 700 | Sheet titles |
-| Title 3 | 20 / 25 | 600 | Section titles in regular width |
-| Headline | 17 / 22 | 600 | Emphasized cell text |
-| Body | 17 / 22 | 400 | Default text and all form inputs |
-| Callout | 16 / 21 | 400 | Field descriptions |
-| Subhead | 15 / 20 | 400 | Cell secondary text |
-| Footnote | 13 / 18 | 400 | Section headers/footers (section header uppercase not used), timestamps |
-| Caption 1 | 12 / 16 | 400 | Chart labels, badge text |
-| Caption 2 | 11 / 13 | 600 | Tab bar labels only (minimum) |
+| Page Title (H1) | 24 / 32 | 700 | Page titles (`tracking-[-0.02em]`) |
+| KPI Value | 24 / 32 | 700 | Hero amounts and primary metrics (`tabular-nums`) |
+| Section / Card Title | 16 / 24 | 600 | Section headers and card titles |
+| Body / Cell / Control (Desktop) | 14 / 20 | 400 | Default text, table cells, desktop form inputs & buttons |
+| Control (Mobile) | 16 / 24 | 400 | Mobile form inputs (`< 768 px`) to prevent auto-zoom |
+| Meta / Table Head / Badge | 12 / 16 | 500–600 | Table headers, status badges, timestamps, captions |
+| Caption 2 | 11 / 13 | 600 | Compact mobile bottom tab bar labels only |
 
 ### Radius
 
-Inset groups and cards 12 px · sheets 16 px top corners · buttons: capsule (primary and secondary) · text fields 10 px · badges capsule.
+Cards and panels 10 px (`--radius-group`) · sheets 16 px top corners · buttons & inputs 8 px (`--radius-field`) · small badges/avatars/visit-track capsule.
 
 ### Spacing
 
-Base 4 px. Scale 4, 8, 12, 16, 20, 24, 32, 44. Screen margins 16 px (compact) / 20 px (regular). List cell min height 44 px, 11 px vertical padding; clinical-room cells 52 px. Touch targets ≥ 44 × 44 px with ≥ 8 px gaps; primary buttons 50 px tall.
+Base 4 px. Scale 4, 8, 12, 16, 20, 24, 32, 44. Desktop page padding 16 × 24 px; controls 36 px (`h-9`) form / 32 px (`h-8`) toolbar; sidebar expanded 256 px / collapsed icon rail 48 px; header 64 px; table header 40 px. Touch targets ≥ 44 × 44 px on mobile/touch (`< 768 px`); clinical-room cells 52 px.
 
 ### Motion
 

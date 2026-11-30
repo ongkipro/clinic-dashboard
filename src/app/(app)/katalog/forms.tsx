@@ -20,12 +20,12 @@ export type Initial = {
 const CLINICAL = ["indications", "contraindications", "consent_template", "delegation"] as const;
 const norm = (s: string) => s.trim();
 
-function Text({ name, label, value, hint, numeric }: { name: string; label: string; value: string; hint?: string; numeric?: boolean }) {
+function Text({ name, label, value, hint, numeric, placeholder }: { name: string; label: string; value: string; hint?: string; numeric?: boolean; placeholder?: string }) {
   const id = useId();
   return (
     <label className="grid min-w-0 gap-1">
       <span className="font-semibold">{label}</span>
-      <input className={input} name={name} defaultValue={value} inputMode={numeric ? "numeric" : undefined} aria-describedby={hint ? `${id}-h` : undefined} />
+      <input className={input} name={name} defaultValue={value} inputMode={numeric ? "numeric" : undefined} placeholder={placeholder ?? `Masukkan ${label.toLowerCase()}`} aria-describedby={hint ? `${id}-h` : undefined} />
       {hint && <span id={`${id}-h`} className="text-[0.88rem] text-[var(--label-2)]">{hint}</span>}
     </label>
   );
@@ -51,14 +51,14 @@ export function VersionForm({ ctx, itemId, initial, clinicalActive, canSeeClinic
               {Object.entries(KIND_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
           </label>
-          <Text name="code" label="Kode" value={state.values?.code ?? ""} hint="Huruf besar, angka, tanda hubung; tidak bisa diubah." />
+          <Text name="code" label="Kode" value={state.values?.code ?? ""} placeholder="Contoh: FACIAL-ACNE" hint="Huruf besar, angka, tanda hubung; tidak bisa diubah." />
         </div>
       )}
       <fieldset className="grid min-w-0 gap-3 border-0 p-0">
         <legend className="mb-2 text-[1.1rem] font-semibold">Umum & harga</legend>
-        <Text name="name" label="Nama" value={v("name")} />
+        <Text name="name" label="Nama" value={v("name")} placeholder="Masukkan nama item katalog" />
         <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2">
-          <Text name="normal_price" label="Harga normal (Rp)" value={v("normal_price")} numeric />
+          <Text name="normal_price" label="Harga normal (Rp)" value={v("normal_price")} placeholder="Contoh: 350000" numeric />
           <label className="grid min-w-0 gap-1">
             <span className="font-semibold">Kategori pajak</span>
             <select className={input} name="tax_category" defaultValue={v("tax_category")}>
@@ -67,21 +67,21 @@ export function VersionForm({ ctx, itemId, initial, clinicalActive, canSeeClinic
             </select>
           </label>
         </div>
-        <Text name="tax_basis" label="Dasar kategori pajak" value={v("tax_basis")} hint="Mengapa kategori ini berlaku (dicatat untuk penasihat pajak)." />
+        <Text name="tax_basis" label="Dasar kategori pajak" value={v("tax_basis")} placeholder="Contoh: Jasa kesehatan medis dibebaskan PPN" hint="Mengapa kategori ini berlaku (dicatat untuk penasihat pajak)." />
         <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-3">
-          <Text name="control_count" label="Kontrol gratis (kali)" value={v("control_count")} numeric />
-          <Text name="control_validity_days" label="Berlaku kontrol (hari)" value={v("control_validity_days")} numeric />
-          <Text name="validity_days" label="Masa berlaku paket (hari)" value={v("validity_days")} numeric hint="Untuk paket: 30–1095 hari." />
+          <Text name="control_count" label="Kontrol gratis (kali)" value={v("control_count")} placeholder="0" numeric />
+          <Text name="control_validity_days" label="Berlaku kontrol (hari)" value={v("control_validity_days")} placeholder="0" numeric />
+          <Text name="validity_days" label="Masa berlaku paket (hari)" value={v("validity_days")} placeholder="Contoh: 180" numeric hint="Untuk paket: 30–1095 hari." />
         </div>
         <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2">
           <label className="flex min-h-[var(--target)] items-center gap-3">
             <input type="checkbox" name="booking_dp_enabled" value="1" className="size-5" defaultChecked={state.values ? state.values.booking_dp_enabled === "1" : initial.booking_dp_enabled} />
             <span className="font-semibold">DP booking</span>
           </label>
-          <Text name="booking_dp_amount" label="Nominal DP booking (Rp)" value={v("booking_dp_amount")} numeric />
+          <Text name="booking_dp_amount" label="Nominal DP booking (Rp)" value={v("booking_dp_amount")} placeholder="Contoh: 100000" numeric />
         </div>
         <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2">
-          <Text name="min_dp_pct" label="DP minimal paket (%)" value={v("min_dp_pct")} numeric />
+          <Text name="min_dp_pct" label="DP minimal paket (%)" value={v("min_dp_pct")} placeholder="Contoh: 30" numeric />
           <label className="flex min-h-[var(--target)] items-center gap-3">
             <input type="checkbox" name="installments_allowed" value="1" className="size-5" defaultChecked={state.values ? state.values.installments_allowed === "1" : initial.installments_allowed} />
             <span className="font-semibold">Boleh dicicil</span>
@@ -106,7 +106,7 @@ export function VersionForm({ ctx, itemId, initial, clinicalActive, canSeeClinic
           {([["indications", "Indikasi"], ["contraindications", "Kontraindikasi"], ["consent_template", "Templat persetujuan tindakan"], ["delegation", "Delegasi"]] as const).map(([k, l]) => (
             <label key={k} className="grid min-w-0 gap-1">
               <span className="font-semibold">{l}</span>
-              <textarea className={area} name={k} value={clinical[k]} onChange={(e) => setClinical((c) => ({ ...c, [k]: e.target.value }))} />
+              <textarea className={area} name={k} value={clinical[k]} placeholder={`Tulis ${l.toLowerCase()}`} onChange={(e) => setClinical((c) => ({ ...c, [k]: e.target.value }))} />
             </label>
           ))}
         </fieldset>
@@ -114,7 +114,7 @@ export function VersionForm({ ctx, itemId, initial, clinicalActive, canSeeClinic
       {!canSeeClinical && CLINICAL.map((k) => <input key={k} type="hidden" name={k} value={clinical[k]} />)}
       <label className="grid min-w-0 gap-1">
         <span className="font-semibold">Alasan perubahan</span>
-        <input className={input} name="reason" defaultValue={state.values?.reason ?? ""} />
+        <input className={input} name="reason" defaultValue={state.values?.reason ?? ""} placeholder="Tulis alasan perubahan" />
       </label>
       {state.error && <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>}
       <div className="flex flex-wrap gap-2">

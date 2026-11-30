@@ -3,10 +3,10 @@
 // kalibrasi"); the manager sets each device's schedule. Writers: doctor, nurse, therapist, manager at their active
 // branch; the facility head, owner, admin pusat and auditor read (a tenant-wide reader picks the branch).
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ListPage } from "../../../components/templates/templates";
+import { LinkTabs } from "../../../components/ui/link-tabs";
 import { LoadingList, PermissionState } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import type { Entry } from "../../../modules/safety/safety";
@@ -16,8 +16,8 @@ import { date, DEVICE_TYPE, grams, KIND_LABEL, METHOD, RESULT, ROLE_LABEL, SEG, 
 
 export const metadata: Metadata = { title: "Logbook — Clinic Dashboard" };
 const TITLE = "Logbook Alat, Sterilisasi & Limbah";
-const card = "grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--surface)] p-4";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const card = "grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const muted = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 
 function detail(e: Entry): string {
   if (e.kind === "sterilization")
@@ -121,14 +121,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         </section>
         {!o.can_write && <p className={muted}>Logbook hanya dapat dibaca oleh peran ini.</p>}
         {d.wide && d.branches.length > 1 && (
-          <div role="group" aria-label="Cabang" className="flex min-w-0 flex-wrap gap-1 justify-self-start rounded-[var(--radius-capsule)] bg-[var(--surface-2)] p-1">
-            {d.branches.map((b) => (
-              <Link key={b.id} href={`/logbook?tab=${seg}&cabang=${b.id}`} aria-current={b.id === d.branch.id ? "true" : undefined}
-                className={`inline-flex min-h-[var(--target)] items-center rounded-full px-4 text-[0.94rem] text-[var(--label)] no-underline ${b.id === d.branch.id ? "bg-[var(--surface)] font-semibold shadow-[0_1px_3px_rgb(0_0_0/0.12)]" : ""}`}>
-                {b.name}
-              </Link>
-            ))}
-          </div>
+          <LinkTabs
+            label="Cabang"
+            ariaCurrent="true"
+            items={d.branches.map((b) => ({ label: b.name, href: `/logbook?tab=${seg}&cabang=${b.id}`, active: b.id === d.branch.id }))}
+          />
         )}
       </div>
     </ListPage>

@@ -38,7 +38,7 @@ function ScenarioFields({ value, disabled }: { value: Record<string, unknown>; d
             </label>
             <label className="grid gap-1">
               <span className="sr-only">{`${label}: ${unit}`}</span>
-              <input type="number" name={k} min={0} max={60} defaultValue={typeof value[k] === "number" ? String(value[k]) : "1"} disabled={disabled} className={input}
+              <input type="number" name={k} min={0} max={60} defaultValue={typeof value[k] === "number" ? String(value[k]) : "1"} placeholder="1" disabled={disabled} className={input}
                 aria-describedby={`${k}-u`} />
               <span id={`${k}-u`} className={hint}>{unit}</span>
             </label>
@@ -51,7 +51,7 @@ function ScenarioFields({ value, disabled }: { value: Record<string, unknown>; d
       </label>
       <label className="grid max-w-xs gap-1">
         Batas pesan otomatis per pasien per hari
-        <input type="number" name="batas_harian" min={1} max={5} defaultValue={String(value.batas_harian ?? 2)} disabled={disabled} className={input} />
+        <input type="number" name="batas_harian" min={1} max={5} defaultValue={String(value.batas_harian ?? 2)} placeholder="2" disabled={disabled} className={input} />
       </label>
     </>
   );
@@ -66,7 +66,7 @@ export function ScenarioForm({ ctx, value, mode }: { ctx: RenderedContext; value
       <ScenarioFields value={value} disabled={false} />
       <label className="grid gap-1">
         {mode === "propose" ? "Alasan usulan" : "Alasan perubahan"}
-        <input name="reason" required minLength={3} maxLength={500} className={input} />
+        <input name="reason" required minLength={3} maxLength={500} placeholder={mode === "propose" ? "Tulis alasan usulan" : "Tulis alasan perubahan"} className={input} />
       </label>
       <Notice s={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
@@ -85,7 +85,7 @@ export function DraftDecision({ ctx, draft, mode }: { ctx: RenderedContext; draf
       {mode === "decide" && (
         <label className="grid gap-1">
           Alasan (wajib untuk menolak)
-          <input name="reason" maxLength={500} className={input} />
+          <input name="reason" maxLength={500} placeholder="Tulis alasan keputusan (wajib bila menolak)" className={input} />
         </label>
       )}
       <Notice s={s} />
@@ -110,11 +110,11 @@ export function ReminderForm({ ctx, branch, branchName, value, canChange }: { ct
       <h3 className="m-0 text-[1.06rem] font-semibold">{branchName}</h3>
       <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2">
         <label className="grid gap-1">H-1 pukul<input type="time" name="h1" min="07:00" max="21:00" defaultValue={value.h1} disabled={!canChange} className={input} /></label>
-        <label className="grid gap-1">Hari H, jam sebelum janji<input type="number" name="sebelum" min={1} max={12} defaultValue={String(value.sebelum)} disabled={!canChange} className={input} /></label>
+        <label className="grid gap-1">Hari H, jam sebelum janji<input type="number" name="sebelum" min={1} max={12} defaultValue={String(value.sebelum)} placeholder="2" disabled={!canChange} className={input} /></label>
       </div>
       {canChange && (
         <>
-          <label className="grid gap-1">Alasan perubahan<input name="reason" required minLength={3} maxLength={500} className={input} /></label>
+          <label className="grid gap-1">Alasan perubahan<input name="reason" required minLength={3} maxLength={500} placeholder="Tulis alasan perubahan pengingat" className={input} /></label>
           <Notice s={s} />
           <Button type="submit" aria-disabled={pending} className="justify-self-start">Simpan</Button>
         </>

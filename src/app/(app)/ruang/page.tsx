@@ -17,7 +17,7 @@ import { STAGE_LABEL, STATE_LABEL } from "./labels";
 export const metadata: Metadata = { title: "Ruang Tindakan — Clinic Dashboard" };
 
 const time = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso));
-const muted = "text-[0.88rem] text-[var(--label-2)]";
+const muted = "text-xs text-muted-foreground";
 
 async function Body() {
   const d = await loadList();
@@ -43,7 +43,7 @@ async function Body() {
               {g.visits.map((v) => {
                 const t = track(v);
                 return (
-                  <li key={v.visit_id} className="grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--surface)] p-4">
+                  <li key={v.visit_id} className="grid min-w-0 gap-2.5 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs transition-colors hover:border-primary/35">
                     <Link href={`/ruang/${v.visit_id}`} className="grid min-h-[52px] min-w-0 gap-1 text-[var(--label)] no-underline">
                       <span className="flex min-w-0 flex-wrap items-center gap-2">
                         <span className="font-semibold [overflow-wrap:anywhere]">{v.patient_name}</span>

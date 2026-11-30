@@ -8,6 +8,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PageTitle } from "../../../components/templates/templates";
+import { LinkTabs } from "../../../components/ui/link-tabs";
 import { EmptyState, LoadingList, PermissionState } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { minutesLeft } from "../../../modules/privacy/privacy";
@@ -17,16 +18,15 @@ import { at, BREACH_STATE, CHANNEL, PURPOSE, RECIPIENT, ROLE, type Section, SECT
 
 export const metadata: Metadata = { title: "Privasi & Persetujuan — Clinic Dashboard" };
 type Q = { bagian?: string };
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
-const link = "inline-flex min-h-[var(--target)] items-center rounded-[var(--radius-field)] px-3 text-[var(--primary)] hover:bg-[var(--accent)]";
-const card = "@container grid min-w-0 gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
+const muted = "m-0 text-xs text-muted-foreground";
+const card = "@container grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 const kb = (n: number) => `${Math.max(1, Math.round(n / 1024))} KB`;
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">{children}</main>;
+  return <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">{children}</main>;
 }
 function H2({ id, children }: { id: string; children: React.ReactNode }) {
-  return <h2 id={id} className="m-0 text-[1.18rem] font-semibold">{children}</h2>;
+  return <h2 id={id} className="m-0 text-base font-semibold text-foreground">{children}</h2>;
 }
 
 async function Body({ searchParams }: { searchParams: Promise<Q> }) {
@@ -40,14 +40,19 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   return (
     <Shell>
       <PageTitle title="Privasi & Persetujuan" />
-      <nav aria-label="Bagian">
-        <ul className="m-0 flex min-w-0 list-none flex-wrap gap-1 p-0">
-          {(Object.keys(SECTIONS) as Section[]).map((s) => (
-            <li key={s}><Link className={link} aria-current={section === s ? "page" : undefined} href={s === "persetujuan" ? "/privasi" : `/privasi?bagian=${s}`}>{SECTIONS[s]}</Link></li>
-          ))}
-          <li><Link className={link} href="/privasi/permintaan">Permintaan</Link></li>
-        </ul>
-      </nav>
+      <LinkTabs
+        as="nav"
+        label="Bagian"
+        ariaCurrent="page"
+        items={[
+          ...(Object.keys(SECTIONS) as Section[]).map((s) => ({
+            label: SECTIONS[s],
+            href: s === "persetujuan" ? "/privasi" : `/privasi?bagian=${s}`,
+            active: section === s,
+          })),
+          { label: "Permintaan", href: "/privasi/permintaan", active: false },
+        ]}
+      />
 
       {section === "persetujuan" && (
         <>

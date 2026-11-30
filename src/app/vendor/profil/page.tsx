@@ -1,6 +1,7 @@
 // Konsol Vendor › Profil Vendor (UX-34, 19 §3; T-129 + HYG-024). Platform owner only; reads canonical vendor_profile + T-120 vendor_go_live_blockers().
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { StatusBadge } from "../../../components/ui/status-badge";
 import { readVendorProfile } from "../../../modules/vendor/console/console";
 import { consoleGate, vendorPool } from "../_lib/server";
 import { ConsoleShell, mayOpen, PermissionState, RefusedScreen, tenantParam } from "../_lib/shell";
@@ -96,9 +97,9 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
       <div className={s.box} role="status">
         <p className={s.boxText}>
           Gerbang Go-Live Produksi:{" "}
-          <span className={`${s.badge} ${goLiveBlockers.length === 0 ? s.toneSuccess : s.toneWarning}`}>
+          <StatusBadge tone={goLiveBlockers.length === 0 ? "success" : "warning"}>
             {goLiveBlockers.length === 0 ? "Terbuka" : `${goLiveBlockers.length} penghalang`}
-          </span>
+          </StatusBadge>
         </p>
         {goLiveBlockers.length > 0 ? (
           <p className={s.boxMuted}>{goLiveBlockers.join(" · ")}</p>

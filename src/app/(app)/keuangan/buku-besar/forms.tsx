@@ -49,7 +49,7 @@ export function ManualJournalForm({ ctx, accounts, branches, today }: {
           <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-d`}>Tanggal</label>
             <input id={`${id}-d`} name="date" type="date" defaultValue={v.date ?? today} max={today} required className={input} /></div>
           <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-m`}>Keterangan</label>
-            <input id={`${id}-m`} name="memo" minLength={10} maxLength={500} defaultValue={v.memo ?? ""} required className={input} /></div>
+            <input id={`${id}-m`} name="memo" minLength={10} maxLength={500} defaultValue={v.memo ?? ""} placeholder="Tulis keterangan jurnal (minimal 10 karakter)" required className={input} /></div>
         </div>
         <fieldset className="m-0 grid min-w-0 gap-3 border-0 p-0">
           <legend className="mb-1 font-semibold">Baris jurnal (debit = kredit)</legend>
@@ -66,9 +66,9 @@ export function ManualJournalForm({ ctx, accounts, branches, today }: {
                   {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                 </select></div>
               <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-dr${i}`}>{`Debit baris ${i + 1}`}</label>
-                <input id={`${id}-dr${i}`} name={`debit${i}`} inputMode="numeric" defaultValue={v[`debit${i}`] ?? ""} className={input} /></div>
+                <input id={`${id}-dr${i}`} name={`debit${i}`} inputMode="numeric" defaultValue={v[`debit${i}`] ?? ""} placeholder="0" className={input} /></div>
               <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-cr${i}`}>{`Kredit baris ${i + 1}`}</label>
-                <input id={`${id}-cr${i}`} name={`credit${i}`} inputMode="numeric" defaultValue={v[`credit${i}`] ?? ""} className={input} /></div>
+                <input id={`${id}-cr${i}`} name={`credit${i}`} inputMode="numeric" defaultValue={v[`credit${i}`] ?? ""} placeholder="0" className={input} /></div>
             </div>
           ))}
         </fieldset>

@@ -4,6 +4,7 @@
 // yet (T-116 wiring adds it with its isolation-surface entry). Filter by report via `?laporan=<id>`; `#k21` jumps to churn.
 import Link from "next/link";
 import { PageTitle } from "../../../../components/templates/templates";
+import { LinkTabs } from "../../../../components/ui/link-tabs";
 import { LoadingList, PermissionState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { anchor, DICTIONARY, DICTIONARY_ROUTE, type KpiEntry, REPORTS, type ReportId, reportsOf } from "../../../../modules/reporting/reports/dictionary";
@@ -15,7 +16,7 @@ export const MARKER_LABEL = { draf: "Draf definisi", estimasi: "Estimasi" } as c
 function Entry({ k }: { k: KpiEntry }) {
   const used = reportsOf(k.id);
   return (
-    <article id={anchor(k.id)} aria-labelledby={`${anchor(k.id)}-h`} data-kpi={k.id} className="@container grid min-w-0 gap-2 scroll-mt-24 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+    <article id={anchor(k.id)} aria-labelledby={`${anchor(k.id)}-h`} data-kpi={k.id} className="@container grid min-w-0 gap-2 scroll-mt-24 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       <header className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
         <h2 id={`${anchor(k.id)}-h`} className="m-0 text-[1.18rem] font-semibold [overflow-wrap:anywhere]">
           <span className="tabular text-[var(--label-2)]">{k.id}</span> {k.label}
@@ -69,14 +70,15 @@ export function KamusKpiView({ state }: { state: KamusState }) {
     <main className={root}>
       <PageTitle title="Kamus KPI" />
       <p className="m-0 text-[var(--label-2)]">Definisi setiap angka di Ringkasan dan Laporan. Uang dalam rupiah bulat; periode mengikuti hari lokal tiap cabang; angka gabungan = jumlah hari cabang.</p>
-      <div role="group" aria-label="Filter laporan" className="flex min-w-0 flex-wrap gap-1 justify-self-start rounded-[var(--radius-capsule)] bg-[var(--surface-2)] p-1">
-        {[undefined, ...(Object.keys(REPORTS) as ReportId[])].map((r) => (
-          <Link key={r ?? "semua"} href={r ? `${DICTIONARY_ROUTE}?laporan=${r}` : DICTIONARY_ROUTE} aria-current={state.report === r ? "true" : undefined}
-            className={`inline-flex min-h-[var(--target)] items-center rounded-full px-4 text-[0.94rem] text-[var(--label)] no-underline ${state.report === r ? "bg-[var(--surface)] font-semibold shadow-[0_1px_3px_rgb(0_0_0/0.12)]" : "bg-transparent"}`}>
-            {r ? REPORTS[r].title.replace(/^Laporan /, "") : "Semua"}
-          </Link>
-        ))}
-      </div>
+      <LinkTabs
+        label="Filter laporan"
+        ariaCurrent="true"
+        items={[undefined, ...(Object.keys(REPORTS) as ReportId[])].map((r) => ({
+          label: r ? REPORTS[r].title.replace(/^Laporan /, "") : "Semua",
+          href: r ? `${DICTIONARY_ROUTE}?laporan=${r}` : DICTIONARY_ROUTE,
+          active: state.report === r,
+        }))}
+      />
       {/* One column; two when the page's own text column holds them (a container query: 200 % text at 1180 px must not squeeze two columns, WCAG 1.4.10). */}
       <div className="@container grid min-w-0 gap-3">
         <div className="grid min-w-0 gap-3 @min-[48em]:grid-cols-2">

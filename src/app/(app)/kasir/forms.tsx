@@ -69,7 +69,7 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
               <div className="flex min-w-0 items-end gap-2">
                 <label className={field}>
                   <span className="sr-only">{`Jumlah ${r.name}`}</span>
-                  <input name={`qty:${i}`} inputMode="numeric" aria-label={`Jumlah ${r.name}`} value={r.quantity}
+                  <input name={`qty:${i}`} inputMode="numeric" aria-label={`Jumlah ${r.name}`} value={r.quantity} placeholder="1"
                     onChange={(e) => setRows((x) => x.map((y) => (y.k === r.k ? { ...y, quantity: Math.max(1, Math.min(99999, digits(e.target.value) || 1)) } : y)))}
                     className={`${input} w-[5.5rem] text-right`} />
                 </label>
@@ -156,7 +156,7 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given }: { ctx
           <div className={grid2}>
             <label htmlFor={`${id}-a${r.k}`} className={field}>
               <span>{`Jumlah ${TENDER[r.method]}`}</span>
-              <input id={`${id}-a${r.k}`} name={`a:${i}`} inputMode="numeric" value={r.amount} onChange={(e) => set(r.k, { amount: e.target.value.replace(/[^\d.]/g, "") })} className={input} />
+              <input id={`${id}-a${r.k}`} name={`a:${i}`} inputMode="numeric" value={r.amount} placeholder="Contoh: 250000" onChange={(e) => set(r.k, { amount: e.target.value.replace(/[^\d.]/g, "") })} className={input} />
             </label>
             {r.method === "cash" && (
               <label htmlFor={`${id}-t${r.k}`} className={field}>
@@ -168,15 +168,15 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given }: { ctx
             {r.method === "edc" && (
               <>
                 <label className={field}><span>Jenis kartu</span><input name={`d:${i}:card_type`} className={input} placeholder="Debit / Kredit" /></label>
-                <label className={field}><span>Bank</span><input name={`d:${i}:bank`} className={input} /></label>
-                <label className={field}><span>Nomor trace</span><input name={`d:${i}:trace`} inputMode="numeric" className={input} /></label>
-                <label className={field}><span>Kode approval</span><input name={`d:${i}:approval_code`} className={input} /></label>
+                <label className={field}><span>Bank</span><input name={`d:${i}:bank`} className={input} placeholder="Contoh: BCA" /></label>
+                <label className={field}><span>Nomor trace</span><input name={`d:${i}:trace`} inputMode="numeric" className={input} placeholder="Contoh: 000123" /></label>
+                <label className={field}><span>Kode approval</span><input name={`d:${i}:approval_code`} className={input} placeholder="Contoh: 123456" /></label>
               </>
             )}
             {r.method === "transfer" && (
               <>
-                <label className={field}><span>Bank</span><input name={`d:${i}:bank`} className={input} /></label>
-                <label className={field}><span>Referensi</span><input name={`d:${i}:reference`} className={input} /></label>
+                <label className={field}><span>Bank</span><input name={`d:${i}:bank`} className={input} placeholder="Contoh: BCA" /></label>
+                <label className={field}><span>Referensi</span><input name={`d:${i}:reference`} className={input} placeholder="Masukkan nomor referensi transfer" /></label>
               </>
             )}
           </div>
@@ -212,7 +212,7 @@ export function VoidForm({ ctx, invoice }: { ctx: RenderedContext; invoice: stri
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="invoice" value={invoice} />
       <label htmlFor={`${id}-r`} className={field}>
         <span>Alasan void</span>
-        <textarea id={`${id}-r`} name="reason" required minLength={3} maxLength={500} rows={3} className={`${input} py-2`} />
+        <textarea id={`${id}-r`} name="reason" required minLength={3} maxLength={500} rows={3} placeholder="Tulis alasan pengajuan void" className={`${input} py-2`} />
         <span className={hint}>Manajer menyetujui di hari yang sama; setelahnya owner. Anda tidak dapat menyetujui pengajuan sendiri.</span>
       </label>
       <Notice s={s} />

@@ -79,8 +79,8 @@ export function ReportForm({ ctx, branch, patients }: { ctx: RenderedContext; br
             </select>
           </F>
         )}
-        <F id={`${id}-s`} label="Ringkasan kejadian"><textarea id={`${id}-s`} name="summary" required minLength={3} maxLength={1000} className={area} /></F>
-        <F id={`${id}-r`} label="Tindakan segera"><textarea id={`${id}-r`} name="immediate_response" required minLength={3} maxLength={1000} className={area} /></F>
+        <F id={`${id}-s`} label="Ringkasan kejadian"><textarea id={`${id}-s`} name="summary" required minLength={3} maxLength={1000} placeholder="Tulis ringkasan kejadian insiden" className={area} /></F>
+        <F id={`${id}-r`} label="Tindakan segera"><textarea id={`${id}-r`} name="immediate_response" required minLength={3} maxLength={1000} placeholder="Tulis tindakan segera yang dilakukan" className={area} /></F>
         <Notice s={s} />
         <Button type="submit" disabled={pending} className="justify-self-start">Simpan Laporan</Button>
       </form>
@@ -108,8 +108,8 @@ export function InvestigateForm({ ctx, incident }: { ctx: RenderedContext; incid
   const id = useId();
   return (
     <Step ctx={ctx} incident={incident} step="investigate" label="Catat Investigasi" prominent>
-      <F id={`${id}-i`} label="Hasil investigasi"><textarea id={`${id}-i`} name="investigation" required minLength={3} maxLength={2000} className={area} /></F>
-      <F id={`${id}-r`} label="Akar masalah"><textarea id={`${id}-r`} name="root_cause" required minLength={3} maxLength={1000} className={area} /></F>
+      <F id={`${id}-i`} label="Hasil investigasi"><textarea id={`${id}-i`} name="investigation" required minLength={3} maxLength={2000} placeholder="Tulis hasil investigasi" className={area} /></F>
+      <F id={`${id}-r`} label="Akar masalah"><textarea id={`${id}-r`} name="root_cause" required minLength={3} maxLength={1000} placeholder="Tulis akar masalah" className={area} /></F>
     </Step>
   );
 }
@@ -125,7 +125,7 @@ export function DetermineForm({ ctx, incident }: { ctx: RenderedContext; inciden
         </select>
       </F>
       <div className={grid2}>
-        <F id={`${id}-r`} label="Penerima laporan (jika ya)"><input id={`${id}-r`} name="recipient" maxLength={200} className={input} /></F>
+        <F id={`${id}-r`} label="Penerima laporan (jika ya)"><input id={`${id}-r`} name="recipient" maxLength={200} placeholder="Contoh: Dinas Kesehatan / Komite Keselamatan" className={input} /></F>
         <F id={`${id}-d`} label="Batas waktu (jika ya)"><input id={`${id}-d`} name="due_on" type="date" className={input} /></F>
       </div>
     </Step>
@@ -135,7 +135,7 @@ export function SubmitForm({ ctx, incident }: { ctx: RenderedContext; incident: 
   const id = useId();
   return (
     <Step ctx={ctx} incident={incident} step="submit" label="Catat Bukti Kirim">
-      <F id={`${id}-r`} label="Nomor atau bukti pengiriman"><input id={`${id}-r`} name="reference" required maxLength={120} className={input} /></F>
+      <F id={`${id}-r`} label="Nomor atau bukti pengiriman"><input id={`${id}-r`} name="reference" required maxLength={120} placeholder="Contoh: BUKTI-2026-001" className={input} /></F>
     </Step>
   );
 }
@@ -143,7 +143,7 @@ export function CloseForm({ ctx, incident }: { ctx: RenderedContext; incident: s
   const id = useId();
   return (
     <Step ctx={ctx} incident={incident} step="close" label="Tutup Insiden">
-      <F id={`${id}-c`} label="Tindakan korektif"><textarea id={`${id}-c`} name="corrective_action" required minLength={3} maxLength={1000} className={area} /></F>
+      <F id={`${id}-c`} label="Tindakan korektif"><textarea id={`${id}-c`} name="corrective_action" required minLength={3} maxLength={1000} placeholder="Tulis tindakan korektif dan pencegahan" className={area} /></F>
     </Step>
   );
 }

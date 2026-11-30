@@ -1,8 +1,7 @@
-// Konsol Vendor › Tagihan Server (UX-43, 17 :82 / :271, 19 :266; T-103 increment 2): every billed tenant with its open invoices, outstanding,
-// review items and pending billing requests, plus the owner-decision gates (Q-13 settlement mapping, Q-16 fee bearer, BILL-33 tax status).
-// Vendor finance, platform owner and vendor auditor (IAM-10). No patient data (PR-60); tenant names are React text only.
+// Konsol Vendor › Tagihan Server (UX-43; Hybrid shadcn/ui Admin Console).
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { StatusBadge } from "../../../components/ui/status-badge";
 import { billingList } from "../../../modules/vendor/billing/console";
 import { consoleGate, vendorPool } from "../_lib/server";
 import { ConsoleShell, RefusedScreen } from "../_lib/shell";
@@ -17,28 +16,66 @@ export default async function TagihanPage() {
   const r = await billingList(await vendorPool(), gate.caller);
   if (!r.ok) return <RefusedScreen reason={r.reason ?? "role_not_held"} />;
   const { tenants, gates } = r.data;
+  const totalOpen = tenants.reduce((acc, t) => acc + t.issued, 0);
+  const totalOutstanding = tenants.reduce((acc, t) => acc + t.outstanding, 0);
+  const totalReviews = tenants.reduce((acc, t) => acc + t.reviews, 0);
+
   return (
     <ConsoleShell user={gate.user} current="/vendor/tagihan">
       <div className={s.page}>
-        <h1 className={s.title}>Tagihan Server</h1>
-        <p className={s.lead}>Biaya server bulanan per klinik, tagihan, pembayaran AutoLaris dan pengajuan perubahan atau pembebasan.</p>
+        <div className="grid gap-1">
+          <h1 className={s.title}>Tagihan Server</h1>
+          <p className={s.lead}>Biaya server bulanan per klinik, tagihan, pembayaran AutoLaris dan pengajuan perubahan atau pembebasan.</p>
+        </div>
+        {tenants.length > 0 && (
+          <ul className={s.kpiGrid} aria-label="Ringkasan tagihan server">
+            <li className={s.kpiCard}>
+              <p className={s.kpiLabel}>Klinik Ditagih</p>
+              <p className={s.kpiValue}>{tenants.length}</p>
+            </li>
+            <li className={s.kpiCard}>
+              <p className={s.kpiLabel}>Tagihan Terbuka</p>
+              <p className={s.kpiValue}>{totalOpen}</p>
+            </li>
+            <li className={s.kpiCard}>
+              <p className={s.kpiLabel}>Total Sisa Tagihan</p>
+              <p className={s.kpiValue}>{rupiah(totalOutstanding)}</p>
+            </li>
+            <li className={s.kpiCard}>
+              <p className={s.kpiLabel}>Perlu Tinjauan</p>
+              <p className={s.kpiValue}>{totalReviews}</p>
+            </li>
+          </ul>
+        )}
         <section className={s.section} aria-labelledby="keputusan">
           <h2 id="keputusan" className={s.sectionTitle}>Menunggu Keputusan Pemilik</h2>
           <ul className={`${s.cards} ${s.cardsAlways}`}>
             <li className={s.card}>
-              <p className={s.cardTitle}>{gates.settlement_confirmed ? "Pemetaan status lunas AutoLaris sudah dikonfirmasi" : "Pemetaan status lunas AutoLaris belum dikonfirmasi (Q-13)"}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className={s.cardTitle}>{gates.settlement_confirmed ? "Pemetaan status lunas AutoLaris sudah dikonfirmasi" : "Pemetaan status lunas AutoLaris belum dikonfirmasi (Q-13)"}</p>
+                <StatusBadge tone={gates.settlement_confirmed ? "success" : "warning"}>{gates.settlement_confirmed ? "Siap" : "Menunggu"}</StatusBadge>
+              </div>
               {!gates.settlement_confirmed && <p className={s.boxMuted}>Tidak ada tagihan yang ditandai lunas otomatis. Jawaban Advice yang tampak lunas masuk daftar tinjauan.</p>}
             </li>
             <li className={s.card}>
-              <p className={s.cardTitle}>{gates.fee_bearer ? `Penanggung biaya channel: ${gates.fee_bearer === "tenant" ? "klinik" : "vendor"}` : "Penanggung biaya channel belum diputuskan (Q-16)"}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className={s.cardTitle}>{gates.fee_bearer ? `Penanggung biaya channel: ${gates.fee_bearer === "tenant" ? "klinik" : "vendor"}` : "Penanggung biaya channel belum diputuskan (Q-16)"}</p>
+                <StatusBadge tone={gates.fee_bearer ? "success" : "warning"}>{gates.fee_bearer ? "Ditetapkan" : "Menunggu"}</StatusBadge>
+              </div>
               {!gates.fee_bearer && <p className={s.boxMuted}>Klinik belum bisa membayar lewat QRIS/VA.</p>}
             </li>
             <li className={s.card}>
-              <p className={s.cardTitle}>{gates.tax_treatment_set ? "Perlakuan pajak tagihan sudah dikonfirmasi" : "Perlakuan pajak tagihan belum dikonfirmasi (BILL-33)"}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className={s.cardTitle}>{gates.tax_treatment_set ? "Perlakuan pajak tagihan sudah dikonfirmasi" : "Perlakuan pajak tagihan belum dikonfirmasi (BILL-33)"}</p>
+                <StatusBadge tone={gates.tax_treatment_set ? "success" : "warning"}>{gates.tax_treatment_set ? "Siap" : "Menunggu"}</StatusBadge>
+              </div>
               {!gates.tax_treatment_set && <p className={s.boxMuted}>Tagihan baru tertahan sampai perlakuan pajak dikonfirmasi.</p>}
             </li>
             <li className={s.card}>
-              <p className={s.cardTitle}>{gates.vendor_tax_status_set ? "Status pajak vendor sudah dikonfirmasi" : "Status pajak vendor belum dikonfirmasi (BILL-33)"}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className={s.cardTitle}>{gates.vendor_tax_status_set ? "Status pajak vendor sudah dikonfirmasi" : "Status pajak vendor belum dikonfirmasi (BILL-33)"}</p>
+                <StatusBadge tone={gates.vendor_tax_status_set ? "success" : "warning"}>{gates.vendor_tax_status_set ? "Siap" : "Menunggu"}</StatusBadge>
+              </div>
               {!gates.vendor_tax_status_set && <p className={s.boxMuted}>Tagihan baru tertahan sampai status PKP / non-PKP vendor dan buktinya lengkap.</p>}
             </li>
           </ul>

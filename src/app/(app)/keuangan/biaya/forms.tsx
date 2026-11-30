@@ -76,7 +76,7 @@ export function RecordForm({ ctx, branches, fixedBranch, categories, suppliers, 
               {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </F>
-          <F id={`${id}-a`} label="Jumlah (Rp)"><input id={`${id}-a`} name="amount" inputMode="numeric" defaultValue={v.amount ?? ""} required className={input} /></F>
+          <F id={`${id}-a`} label="Jumlah (Rp)"><input id={`${id}-a`} name="amount" inputMode="numeric" defaultValue={v.amount ?? ""} placeholder="Contoh: 250000" required className={input} /></F>
         </div>
         <fieldset className="grid min-w-0 gap-1 border-0 p-0">
           <legend className="mb-1">Sumber dana</legend>
@@ -96,10 +96,10 @@ export function RecordForm({ ctx, branches, fixedBranch, categories, suppliers, 
                     {suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                   </select>}
             </F>
-            <F id={`${id}-i`} label="No. faktur pemasok (opsional)"><input id={`${id}-i`} name="invoice_number" maxLength={60} defaultValue={v.invoice_number ?? ""} className={input} /></F>
+            <F id={`${id}-i`} label="No. faktur pemasok (opsional)"><input id={`${id}-i`} name="invoice_number" maxLength={60} defaultValue={v.invoice_number ?? ""} placeholder="Contoh: INV-2026-001" className={input} /></F>
           </div>
         )}
-        <F id={`${id}-k`} label="Keterangan"><textarea id={`${id}-k`} name="description" rows={2} maxLength={200} defaultValue={v.description ?? ""} required className={`${input} py-2`} /></F>
+        <F id={`${id}-k`} label="Keterangan"><textarea id={`${id}-k`} name="description" rows={2} maxLength={200} defaultValue={v.description ?? ""} placeholder="Tulis keterangan biaya" required className={`${input} py-2`} /></F>
         <F id={`${id}-f`} label={needsReceipt ? "Bukti (wajib)" : "Bukti (opsional)"} help="Foto atau PDF nota, maksimal 5 MB.">
           <input id={`${id}-f`} type="file" name="receipt" accept="image/jpeg,image/png,application/pdf" required={needsReceipt} aria-describedby={`${id}-f-h`}
             className="min-h-[52px] w-full min-w-0 py-3 [overflow-wrap:anywhere]" />
@@ -117,7 +117,7 @@ export function ReverseForm({ ctx, expense, amount }: { ctx: RenderedContext; ex
   return (
     <form action={act} key={`v${s.n ?? 0}`} aria-label="Batalkan biaya" className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="expense" value={expense} />
-      <F id={`${id}-r`} label="Alasan"><textarea id={`${id}-r`} name="reason" rows={2} maxLength={300} className={`${input} py-2`} /></F>
+      <F id={`${id}-r`} label="Alasan"><textarea id={`${id}-r`} name="reason" rows={2} maxLength={300} placeholder="Tulis alasan pembatalan biaya" className={`${input} py-2`} /></F>
       <Notice s={s} />
       <Button type="submit" variant="destructive" aria-disabled={pending} className="justify-self-start">{`Batalkan Biaya ${rp(amount)}`}</Button>
     </form>
@@ -131,7 +131,7 @@ function CategoryRow({ ctx, c }: { ctx: RenderedContext; c: Opt & { active: bool
     <li className="grid min-w-0 gap-2 border-b border-[var(--separator)] py-3 last:border-b-0 [border-bottom-width:0.5px]">
       <form action={act} key={`k${s.n ?? 0}`} aria-label={`Ubah kategori ${c.name}`} className="grid min-w-0 gap-2 min-[700px]:grid-cols-[minmax(0,1fr)_auto_auto] min-[700px]:items-end">
         <ContextFields ctx={ctx} /><Key /><input type="hidden" name="category" value={c.id} />
-        <F id={`${id}-n`} label={c.active ? "Nama" : "Nama (nonaktif)"}><input id={`${id}-n`} name="name" defaultValue={c.name} maxLength={60} className={input} /></F>
+        <F id={`${id}-n`} label={c.active ? "Nama" : "Nama (nonaktif)"}><input id={`${id}-n`} name="name" defaultValue={c.name} maxLength={60} placeholder="Masukkan nama kategori" className={input} /></F>
         <label className="flex min-h-[44px] items-center gap-2"><input type="checkbox" name="active" value="1" defaultChecked={c.active} />Aktif</label>
         <input type="hidden" name="active" value="0" />
         <Button type="submit" variant="secondary" aria-disabled={pending}>Simpan</Button>
@@ -149,7 +149,7 @@ export function CategoriesSheet({ ctx, categories, open }: { ctx: RenderedContex
       {categories.length > 0 && <ul className="m-0 grid min-w-0 list-none p-0">{categories.map((c) => <CategoryRow key={c.id} ctx={ctx} c={c} />)}</ul>}
       <form action={act} key={`n${s.n ?? 0}`} aria-label="Tambah kategori biaya" className="grid min-w-0 gap-2 min-[700px]:grid-cols-[minmax(0,1fr)_auto] min-[700px]:items-end">
         <ContextFields ctx={ctx} /><Key />
-        <F id={`${id}-n`} label="Kategori baru"><input id={`${id}-n`} name="name" maxLength={60} defaultValue={s.values?.name ?? ""} className={input} /></F>
+        <F id={`${id}-n`} label="Kategori baru"><input id={`${id}-n`} name="name" maxLength={60} defaultValue={s.values?.name ?? ""} placeholder="Contoh: Listrik & Air" className={input} /></F>
         <Button type="submit" aria-disabled={pending}>Tambah Kategori</Button>
         <div className="min-[700px]:col-span-2"><Notice s={s} /></div>
       </form>

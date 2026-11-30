@@ -63,7 +63,7 @@ export function VerifyFact({ ids, fact, label }: { ids: Ids; fact: SheetFact; la
       ) : (
         <div className="grid min-w-0 gap-2">
           <label htmlFor={`${id}-v`} className="font-semibold">Koreksi {label.toLowerCase()}</label>
-          <input id={`${id}-v`} name="value" maxLength={500} defaultValue={fact.verification?.corrected_value ?? fact.value} className={input} />
+          <input id={`${id}-v`} name="value" maxLength={500} defaultValue={fact.verification?.corrected_value ?? fact.value} placeholder={`Tulis koreksi ${label.toLowerCase()}`} className={input} />
           <div className="flex min-w-0 flex-wrap gap-2">
             <Button type="submit" name="decision" value="corrected" variant="secondary" aria-disabled={pending}>Simpan Koreksi</Button>
             <Button type="button" variant="plain" onClick={() => setFixing(false)}>Batal</Button>
@@ -104,7 +104,7 @@ export function SoapForm({ ids, exam }: { ids: Ids; exam: Exam }) {
                   {f.options.map((o) => <option key={o} value={o}>{o.replace("_", " ")}</option>)}
                 </select>
               ) : (
-                <input id={`${id}-${f.key}`} name={`tv_${f.key}`} inputMode="numeric" pattern="\d{1,3}" defaultValue={exam.template_key === tpl ? exam.template_values[f.key] ?? "" : ""} className={input} />
+                <input id={`${id}-${f.key}`} name={`tv_${f.key}`} inputMode="numeric" pattern="\d{1,3}" defaultValue={exam.template_key === tpl ? exam.template_values[f.key] ?? "" : ""} placeholder="0" className={input} />
               )}
             </div>
           ))}
@@ -113,7 +113,7 @@ export function SoapForm({ ids, exam }: { ids: Ids; exam: Exam }) {
       {(Object.keys(SECTION_LABEL) as (keyof typeof SECTION_LABEL)[]).map((k) => (
         <div key={k} className="grid min-w-0 gap-1.5">
           <label htmlFor={`${id}-${k}`} className="font-semibold">{SECTION_LABEL[k]}</label>
-          <textarea id={`${id}-${k}`} name={k} rows={3} maxLength={4000} defaultValue={exam[k] ?? ""} className={`${input} py-3`} />
+          <textarea id={`${id}-${k}`} name={k} rows={3} maxLength={4000} defaultValue={exam[k] ?? ""} placeholder={`Tulis ${SECTION_LABEL[k].toLowerCase()}`} className={`${input} py-3`} />
         </div>
       ))}
       <fieldset className="m-0 grid min-w-0 gap-3 border-0 p-0 sm:grid-cols-2">
@@ -121,7 +121,7 @@ export function SoapForm({ ids, exam }: { ids: Ids; exam: Exam }) {
         {VITALS.map((v) => (
           <div key={v.key} className="grid min-w-0 gap-1">
             <label htmlFor={`${id}-${v.key}`}>{v.label} <span className={hintCls}>({v.unit})</span></label>
-            <input id={`${id}-${v.key}`} name={`vital_${v.key}`} inputMode="numeric" pattern="\d{1,4}" defaultValue={exam.vitals[v.key] ?? ""} className={input} />
+            <input id={`${id}-${v.key}`} name={`vital_${v.key}`} inputMode="numeric" pattern="\d{1,4}" defaultValue={exam.vitals[v.key] ?? ""} placeholder={`Isi ${v.label.toLowerCase()}`} className={input} />
           </div>
         ))}
       </fieldset>
@@ -209,16 +209,16 @@ export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Ma
               <p className={hintCls}>Ketuk gambar untuk memilih titik, atau isi posisi X/Y (0–1000).</p>
               <div className="grid min-w-0 grid-cols-2 gap-2">
                 <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-x`}>Posisi X</label>
-                  <input id={`${id}-x`} name="x" inputMode="numeric" required pattern="\d{1,4}" value={pt?.x ?? ""} onChange={(e) => setPt({ x: Number(e.target.value) || 0, y: pt?.y ?? 0 })} className={input} /></div>
+                  <input id={`${id}-x`} name="x" inputMode="numeric" required pattern="\d{1,4}" value={pt?.x ?? ""} onChange={(e) => setPt({ x: Number(e.target.value) || 0, y: pt?.y ?? 0 })} placeholder="0–1000" className={input} /></div>
                 <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-y`}>Posisi Y</label>
-                  <input id={`${id}-y`} name="y" inputMode="numeric" required pattern="\d{1,4}" value={pt?.y ?? ""} onChange={(e) => setPt({ x: pt?.x ?? 0, y: Number(e.target.value) || 0 })} className={input} /></div>
+                  <input id={`${id}-y`} name="y" inputMode="numeric" required pattern="\d{1,4}" value={pt?.y ?? ""} onChange={(e) => setPt({ x: pt?.x ?? 0, y: Number(e.target.value) || 0 })} placeholder="0–1000" className={input} /></div>
               </div>
               <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-l`}>Lapisan</label>
                 <select id={`${id}-l`} name="layer" value={layer} onChange={(e) => setLayer(e.target.value)} className={input}>
                   {Object.entries(LAYER_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </select></div>
               <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-k`}>Keterangan titik</label>
-                <input id={`${id}-k`} name="label" required maxLength={120} className={input} /></div>
+                <input id={`${id}-k`} name="label" required maxLength={120} placeholder="Contoh: Komedo area pipi kanan" className={input} /></div>
               {layer === "tindakan" && (
                 <>
                   <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-p`}>Produk / layanan (opsional)</label>
@@ -266,7 +266,7 @@ export function NewPlan({ ids }: { ids: Ids }) {
       <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-t`} className="font-semibold">Nama rencana</label>
         <input id={`${id}-t`} name="title" required minLength={3} maxLength={160} className={input} placeholder="mis. Program Jerawat" /></div>
       <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-c`} className="font-semibold">Kondisi</label>
-        <input id={`${id}-c`} name="condition" required minLength={3} maxLength={200} className={input} /></div>
+        <input id={`${id}-c`} name="condition" required minLength={3} maxLength={200} placeholder="Contoh: Jerawat inflamasi sedang" className={input} /></div>
       <Notice s={s} />
       <Button type="submit" variant="secondary" aria-disabled={pending}>Buat Rencana</Button>
     </form>
@@ -318,20 +318,20 @@ function AddItem({ ids, plan, catalog, next }: { ids: Ids; plan: string; catalog
           </select></div>
         <div className="grid min-w-0 grid-cols-2 gap-2">
           <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-s`}>Tahap</label>
-            <input id={`${id}-s`} name="stage" inputMode="numeric" required pattern="\d{1,2}" defaultValue={next} className={input} /></div>
+            <input id={`${id}-s`} name="stage" inputMode="numeric" required pattern="\d{1,2}" defaultValue={next} placeholder="1" className={input} /></div>
           <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-q`}>Jumlah</label>
-            <input id={`${id}-q`} name="qty" inputMode="numeric" required pattern="\d{1,4}" defaultValue={1} className={input} /></div>
+            <input id={`${id}-q`} name="qty" inputMode="numeric" required pattern="\d{1,4}" defaultValue={1} placeholder="1" className={input} /></div>
         </div>
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_120px] gap-2">
           <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-d`}>Dosis (opsional)</label>
-            <input id={`${id}-d`} name="dose" inputMode="decimal" className={input} /></div>
+            <input id={`${id}-d`} name="dose" inputMode="decimal" placeholder="Contoh: 0,5" className={input} /></div>
           <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-u`}>Satuan</label>
             <select id={`${id}-u`} name="dose_unit" defaultValue="ml" className={input}>
               {Object.entries(UNIT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select></div>
         </div>
         <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-n`}>Catatan (opsional)</label>
-          <input id={`${id}-n`} name="note" maxLength={500} className={input} /></div>
+          <input id={`${id}-n`} name="note" maxLength={500} placeholder="Tambahkan catatan (opsional)" className={input} /></div>
         <Notice s={s} />
         <Button type="submit" variant="secondary" aria-disabled={pending}>Tambah ke Rencana</Button>
       </form>

@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ListPage, Row, RowList } from "../../../components/templates/templates";
+import { LinkTabs } from "../../../components/ui/link-tabs";
 import { LoadingList } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { loadInbox } from "./data";
@@ -34,12 +35,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     : filter !== "all" ? { kind: "filtered-empty" as const, message: "Tidak ada percakapan untuk filter ini.", clearHref: "/pesan" }
     : { kind: "empty" as const, message: "Belum ada percakapan. Pesan WhatsApp yang masuk muncul di sini." };
   // the segment bar stays visible in the empty and filtered-empty states (review r1 P2-1)
-  const nav = segs.length > 1 && (
-    <nav aria-label="Bagian Pesan" className="flex min-w-0 flex-wrap gap-2">
-      {segs.map((s) => <a key={s.href} href={s.href} aria-current={s.active ? "page" : undefined}
-        className={`inline-flex min-h-[var(--target)] items-center rounded-full px-4 font-semibold ${s.active ? "bg-[var(--tint)] text-white" : "bg-[var(--surface)] text-[var(--label)]"}`}>{s.label}</a>)}
-    </nav>
-  );
+  const nav = segs.length > 1 && <LinkTabs as="nav" label="Bagian Pesan" ariaCurrent="page" items={segs} />;
   return (
     <div className="grid min-w-0 gap-4">
     <ListPage as="section" title={TITLE} filters={chips} state={state}>

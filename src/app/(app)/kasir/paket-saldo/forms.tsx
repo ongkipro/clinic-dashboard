@@ -74,7 +74,7 @@ export function CancelForm({ ctx, pkg }: { ctx: RenderedContext; pkg: string }) 
     <form action={act} key={`c${s.n ?? 0}`} aria-label="Batalkan paket" className="grid min-w-0 gap-2 border-t border-[var(--separator)] pt-3">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="package" value={pkg} />
       <p className={hint}>Nilai yang sudah dibayar dan belum terpakai masuk saldo pasien. Sisa yang belum dibayar dibatalkan, bukan utang.</p>
-      <label htmlFor={`${id}-r`} className={field}><span>Alasan</span><textarea id={`${id}-r`} name="reason" rows={2} minLength={3} maxLength={500} required className={`${input} py-2`} /></label>
+      <label htmlFor={`${id}-r`} className={field}><span>Alasan</span><textarea id={`${id}-r`} name="reason" rows={2} minLength={3} maxLength={500} required placeholder="Tulis alasan pembatalan paket" className={`${input} py-2`} /></label>
       <Notice s={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" variant="destructive" aria-disabled={pending}>Batalkan Paket</Button>
@@ -103,8 +103,8 @@ export function TopUpForm({ ctx, patient, branch }: { ctx: RenderedContext; pati
         ))}
       </div>
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-2">
-        <label htmlFor={`${id}-a`} className={field}><span>Jumlah</span><input id={`${id}-a`} name="amount" inputMode="numeric" required className={input} /></label>
-        {method === "cash" && <label htmlFor={`${id}-t`} className={field}><span>Uang diterima</span><input id={`${id}-t`} name="tendered" inputMode="numeric" className={input} /></label>}
+        <label htmlFor={`${id}-a`} className={field}><span>Jumlah</span><input id={`${id}-a`} name="amount" inputMode="numeric" required placeholder="Contoh: 1000000" className={input} /></label>
+        {method === "cash" && <label htmlFor={`${id}-t`} className={field}><span>Uang diterima</span><input id={`${id}-t`} name="tendered" inputMode="numeric" placeholder="Kosongkan jika uang pas" className={input} /></label>}
       </div>
       <Notice s={s} />
       {s.receipt && <Link href={`/kasir/struk/${s.receipt}`} className="inline-flex min-h-[44px] items-center self-start font-semibold text-[var(--tint)]">Lihat Struk</Link>}
@@ -129,7 +129,7 @@ export function ContentsForm({ ctx, version, rows, services }: {
             <label htmlFor={`${id}-s${r.k}`} className={field}><span>{`Layanan ${i + 1}`}</span>
               <select id={`${id}-s${r.k}`} name={`svc:${i}`} defaultValue={r.service_item_id} className={input}>{services.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
             </label>
-            <label htmlFor={`${id}-c${r.k}`} className={field}><span>Sesi</span><input id={`${id}-c${r.k}`} name={`cnt:${i}`} type="number" min={1} max={50} defaultValue={r.count} className={input} /></label>
+            <label htmlFor={`${id}-c${r.k}`} className={field}><span>Sesi</span><input id={`${id}-c${r.k}`} name={`cnt:${i}`} type="number" min={1} max={50} defaultValue={r.count} placeholder="1" className={input} /></label>
             {list.length > 1 && <Button type="button" variant="plain" className="col-span-2 justify-self-start" onClick={() => setList((x) => x.filter((y) => y.k !== r.k))}>Hapus baris</Button>}
           </li>
         ))}

@@ -7,60 +7,59 @@ import { cn } from "cn";
 import Link from "next/link";
 import { PageTitle, ReportTable } from "../../../../components/templates/templates";
 import { ROLE_LABEL } from "../../../../components/shell/nav";
+import { LinkTabs } from "../../../../components/ui/link-tabs";
 import { BlockedState, LoadingList, PermissionState } from "../../../../components/ui/states";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../../components/ui/table";
 import {
   type BranchSummary, filterHref, type Filter, type GapRow, quantity, rupiah, type Rows, show, type StaffRow, type Tile, UNAVAILABLE_COPY,
   utilization, type ViewState, visibleChase, drill,
 } from "./model";
 
 const TITLE = "Ringkasan Cabang";
-const linkCls = "inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const linkCls = "inline-flex min-h-[32px] max-md:min-h-[44px] items-center self-start text-sm font-medium text-primary no-underline hover:underline";
+const muted = "m-0 text-xs text-muted-foreground";
 const dateFmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "full", timeZone: "UTC" });
 const dayLabel = (d: string) => dateFmt.format(new Date(`${d}T00:00:00Z`));
 
 function Root({ children }: { children: React.ReactNode }) {
-  return <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-6">{children}</main>;
+  return <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-6">{children}</main>;
 }
 
-// T-110 mount defect (200 % text, 820 / 1180): the shared ReportTable switches table ↔ cards on the VIEWPORT (min-[700px]), so the five-column staff table
-// scrolled sideways inside a narrow content box. This page's staff list switches on its CONTAINER instead (T-108 / T-113 lesson), with ReportTable's own markup;
-// the shared template is unchanged (a separate hygiene task). 64em of the container ≈ the width five columns need at any text size.
 type Col = { id: string; label: string; numeric?: boolean };
 function StaffTable({ caption, empty, columns, rows }: { caption: string; empty: string; columns: [Col, ...Col[]]; rows: Record<string, string>[] }) {
-  if (rows.length === 0) return <p role="status" className="m-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-4 text-[var(--label-2)]">{empty}</p>;
+  if (rows.length === 0) return <p role="status" className="m-0 rounded-[var(--radius-group)] border border-border bg-card p-4 text-sm text-muted-foreground shadow-xs">{empty}</p>;
   return (
     <div className="@container grid min-w-0">
-      <div tabIndex={0} role="region" aria-label={caption} className="hidden min-w-0 overflow-x-auto rounded-[var(--radius-group)] bg-[var(--surface)] focus-visible:outline focus-visible:outline-3 focus-visible:outline-[var(--tint)] @min-[64em]:block">
-        <table className="w-full border-collapse text-left">
+      <div tabIndex={0} role="region" aria-label={caption} className="hidden min-w-0 overflow-hidden rounded-[var(--radius-group)] border border-border bg-card shadow-xs focus-visible:outline-2 focus-visible:outline-ring @min-[64em]:block">
+        <Table>
           <caption className="sr-only">{caption}</caption>
-          <thead>
-            <tr>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
               {columns.map((c) => (
-                <th key={c.id} scope="col" className={cn("border-b border-[var(--separator)] px-4 py-3 text-[0.88rem] font-semibold text-[var(--label-2)]", c.numeric && "text-right")}>{c.label}</th>
+                <TableHead key={c.id} scope="col" className={cn(c.numeric && "text-right")}>{c.label}</TableHead>
               ))}
-            </tr>
-          </thead>
-          <tbody>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {rows.map((r, i) => (
-              <tr key={i} className="border-b border-[var(--separator)] last:border-b-0 [border-bottom-width:0.5px]">
+              <TableRow key={i}>
                 {columns.map((c, j) => (j === 0
-                  ? <th key={c.id} scope="row" className="px-4 py-3 text-left font-semibold">{r[c.id]}</th>
-                  : <td key={c.id} className={cn("px-4 py-3", c.numeric && "tabular text-right")}>{r[c.id]}</td>))}
-              </tr>
+                  ? <th key={c.id} scope="row" className="px-3 py-2.5 text-left text-sm font-medium text-foreground">{r[c.id]}</th>
+                  : <TableCell key={c.id} className={cn(c.numeric && "tabular text-right")}>{r[c.id]}</TableCell>))}
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </div>
-      <ul aria-label={caption} className="m-0 grid list-none gap-3 p-0 @min-[64em]:hidden">
+      <ul aria-label={caption} className="m-0 grid list-none gap-2.5 p-0 @min-[64em]:hidden">
         {rows.map((r, i) => (
-          <li key={i} className="grid gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
-            <p className="m-0 font-semibold [overflow-wrap:anywhere]">{r[columns[0].id]}</p>
+          <li key={i} className="grid gap-2 rounded-[var(--radius-group)] border border-border bg-card p-3.5 shadow-xs">
+            <p className="m-0 text-sm font-semibold text-foreground [overflow-wrap:anywhere]">{r[columns[0].id]}</p>
             <dl className="m-0 grid gap-y-1">
               {columns.slice(1).map((c) => (
                 <div key={c.id} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3">
-                  <dt className="min-w-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]">{c.label}</dt>
-                  <dd className={cn("m-0 min-w-0 text-right [overflow-wrap:anywhere]", c.numeric && "tabular")}>{r[c.id]}</dd>
+                  <dt className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">{c.label}</dt>
+                  <dd className={cn("m-0 min-w-0 text-right text-sm [overflow-wrap:anywhere]", c.numeric && "tabular")}>{r[c.id]}</dd>
                 </div>
               ))}
             </dl>
@@ -73,9 +72,9 @@ function StaffTable({ caption, empty, columns, rows }: { caption: string; empty:
 
 function Section({ id, title, children, action }: { id: string; title: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <section id={id} aria-labelledby={`${id}-h`} className="grid min-w-0 gap-3 scroll-mt-24">
+    <section id={id} aria-labelledby={`${id}-h`} className="grid min-w-0 gap-3 scroll-mt-20">
       <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
-        <h2 id={`${id}-h`} className="m-0 text-[1.18rem] font-semibold">{title}</h2>
+        <h2 id={`${id}-h`} className="m-0 text-base font-semibold text-foreground">{title}</h2>
         {action}
       </div>
       {children}
@@ -83,7 +82,8 @@ function Section({ id, title, children, action }: { id: string; title: string; c
   );
 }
 
-// One KPI tile = one link (PR-33 drill-down). Unavailable is a different shape, not a number.
+// One KPI tile = one link (PR-33 drill-down). Unavailable uses a quiet dashed surface so it
+// never visually overpowers live operational metrics.
 export function TileLink({ t }: { t: Tile }) {
   const off = t.metric.kind === "unavailable";
   return (
@@ -92,10 +92,15 @@ export function TileLink({ t }: { t: Tile }) {
         href={t.href}
         data-metric={t.key}
         data-state={off ? "unavailable" : "value"}
-        className="grid min-h-full min-w-0 gap-1 rounded-[var(--radius-group)] bg-[var(--surface)] p-4 text-[var(--label)] no-underline hover:bg-[var(--surface-2)] focus-visible:outline focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[var(--tint)]"
+        className={cn(
+          "grid min-h-full min-w-0 content-between gap-1.5 rounded-[var(--radius-group)] border p-3.5 no-underline transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+          off
+            ? "border-dashed border-border bg-muted/30 text-muted-foreground hover:bg-muted/60"
+            : "border-border bg-card text-foreground shadow-xs hover:border-primary/40 hover:bg-muted/30",
+        )}
       >
-        <span className="text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]">{t.label}</span>
-        <span className={cn("[overflow-wrap:anywhere]", off ? "text-[1rem] font-semibold text-[var(--label-2)]" : "tabular text-[1.65rem] font-bold leading-tight")}>
+        <span className="text-xs font-medium text-muted-foreground [overflow-wrap:anywhere]">{t.label}</span>
+        <span className={cn("[overflow-wrap:anywhere]", off ? "text-xs font-medium text-muted-foreground" : "tabular text-2xl font-bold leading-8 tracking-tight text-foreground")}>
           {show(t.metric)}
         </span>
       </Link>
@@ -113,7 +118,7 @@ function Tiles({ label, items }: { label: string; items: Tile[] }) {
 
 function ListUnavailable<T>({ rows, children }: { rows: Rows<T>; children: (r: T[]) => React.ReactNode }) {
   if (rows.kind === "unavailable") {
-    return <p role="status" data-state="unavailable" className="m-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-4 text-[var(--label-2)]">{UNAVAILABLE_COPY[rows.reason]}.</p>;
+    return <p role="status" data-state="unavailable" className="m-0 rounded-[var(--radius-group)] border border-dashed border-border bg-muted/30 p-3.5 text-xs text-muted-foreground">{UNAVAILABLE_COPY[rows.reason]}.</p>;
   }
   return <>{children(rows.rows)}</>;
 }
@@ -136,18 +141,14 @@ function Summary({ s, filter }: { s: BranchSummary; filter: Filter }) {
   const d = drill(s.today);
   return (
     <>
-      <div role="group" aria-label="Tampilan" className="flex min-w-0 flex-wrap gap-1 justify-self-start rounded-[var(--radius-capsule)] bg-[var(--surface-2)] p-1">
-        {(["semua", "perlu"] as const).map((f) => (
-          <Link
-            key={f}
-            href={filterHref(f)}
-            aria-current={filter === f ? "true" : undefined}
-            className={cn("inline-flex min-h-[var(--target)] items-center rounded-full px-4 text-[0.94rem] text-[var(--label)] no-underline", filter === f ? "bg-[var(--surface)] font-semibold shadow-[0_1px_3px_rgb(0_0_0/0.12)]" : "bg-transparent")}
-          >
-            {f === "semua" ? "Semua" : "Perlu Ditangani"}
-          </Link>
-        ))}
-      </div>
+      <LinkTabs
+        label="Tampilan"
+        ariaCurrent="true"
+        items={[
+          { label: "Semua", href: filterHref("semua"), active: filter === "semua" },
+          { label: "Perlu Ditangani", href: filterHref("perlu"), active: filter === "perlu" },
+        ]}
+      />
       {chase.length > 0 && (
         <Section id="perlu" title="Perlu Ditangani">
           <Tiles label="Perlu Ditangani" items={chase} />
@@ -225,12 +226,7 @@ function Summary({ s, filter }: { s: BranchSummary; filter: Filter }) {
 }
 
 function Header({ s }: { s?: BranchSummary }) {
-  return (
-    <div className="grid min-w-0 gap-1">
-      <PageTitle title={TITLE} />
-      {s && <p className="m-0 text-[var(--label-2)] [overflow-wrap:anywhere]">{s.branch.name} · {dayLabel(s.today)}</p>}
-    </div>
-  );
+  return <PageTitle title={TITLE} subtitle={s ? `${s.branch.name} · ${dayLabel(s.today)}` : undefined} />;
 }
 
 export function BranchSummaryView({ state }: { state: ViewState }) {

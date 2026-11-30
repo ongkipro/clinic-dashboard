@@ -1,9 +1,10 @@
-// Stok ▸ Kartu (UX-11, 19 §2.9 Kartu Stok): the movements of one item at a branch, newest first, with the balance
-// after each. Purchasing and auditor see patient-linked movements without reason or source (IAM-12).
+// Stok ▸ Kartu (UX-11, 19 §2.9 Kartu Stok; Hybrid shadcn/ui Admin):
+// Clean NativeSelect item picker (replaces wrapped pill-pile) + bordered movement list.
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Suspense } from "react";
 import { ListPage } from "../../../../components/templates/templates";
+import { buttonVariants } from "../../../../components/ui/button";
+import { NativeSelect } from "../../../../components/ui/native-select";
 import { LoadingList } from "../../../../components/ui/states";
 import { loadCard } from "../data";
 import { BranchChips, NotOkState, segments } from "../frame";
@@ -18,47 +19,72 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const wide = !["manager", "pharmacist"].includes(d.stock.role);
   const p = d.pick;
   return (
-    <>
-      <ListPage as="section" title={`Kartu Stok · ${d.branch.name}`} filters={segments("kartu", d.branch.id, wide)}
-        state={d.items.length === 0 ? { kind: "empty", message: "Belum ada item di Master Item." } : !p || d.rows.length === 0 ? { kind: "empty", message: "Belum ada mutasi untuk item ini di cabang ini." } : { kind: "rows" }}>
-        <div className="grid min-w-0 gap-3">
-          {p && (
-            <div className="grid min-w-0 gap-1">
-              <h2 className="m-0 text-[1.18rem] font-semibold [overflow-wrap:anywhere]">{p.name}</h2>
-              <p className="m-0 tabular-nums text-[var(--label-2)]">{`Total ${qty(p.quantity, p.unit)} · layak ${qty(p.fit_quantity, p.unit)}`}</p>
+    <div className="grid min-w-0 gap-4">
+      <ListPage
+        as="section"
+        title={`Kartu Stok · ${d.branch.name}`}
+        filters={segments("kartu", d.branch.id, wide)}
+        state={d.items.length === 0 ? { kind: "empty", message: "Belum ada item di Master Item." } : { kind: "rows" }}
+      >
+        <div className="grid min-w-0 gap-4">
+          <div className="flex min-w-0 flex-wrap items-end justify-between gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+            {d.items.length > 0 && (
+              <form method="get" action="/stok/kartu" aria-label="Pilih item" className="flex min-w-0 flex-[1_1_18rem] flex-wrap items-end gap-2">
+                {wide && <input type="hidden" name="cabang" value={d.branch.id} />}
+                <label className="grid min-w-0 flex-1 gap-1.5 text-sm font-medium text-foreground">
+                  Item stok
+                  <NativeSelect name="item" defaultValue={p?.id ?? ""}>
+                    {d.items.map((i) => (
+                      <option key={i.id} value={i.id}>{i.name}</option>
+                    ))}
+                  </NativeSelect>
+                </label>
+                <button type="submit" className={buttonVariants({ variant: "secondary", size: "default" })}>
+                  Lihat Kartu
+                </button>
+              </form>
+            )}
+            {wide && <BranchChips path="/stok/kartu" branches={d.stock.branches} active={d.branch.id} extra={p ? `&item=${p.id}` : ""} />}
+          </div>
+
+          {!p || d.rows.length === 0 ? (
+            <div role="status" className="rounded-[var(--radius-group)] border border-border bg-card p-4 text-sm text-muted-foreground shadow-xs">
+              Belum ada mutasi untuk item ini di cabang ini.
+            </div>
+          ) : (
+            <div className="grid min-w-0 gap-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="m-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">{p.name}</h2>
+                <p className="m-0 tabular-nums text-sm text-muted-foreground">
+                  {`Total ${qty(p.quantity, p.unit)} · layak ${qty(p.fit_quantity, p.unit)}`}
+                </p>
+              </div>
+              <ul aria-label="Mutasi" className="m-0 grid min-w-0 list-none divide-y divide-border overflow-hidden rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
+                {d.rows.map((m) => (
+                  <li key={m.id} className="grid min-w-0 gap-1 px-4 py-3">
+                    <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3">
+                      <strong className="text-sm font-semibold text-foreground">{MOVE_LABEL[m.kind] ?? m.kind}</strong>
+                      <span className="tabular-nums text-sm font-semibold text-foreground">
+                        {`${m.quantity > 0 ? "+" : ""}${qty(m.quantity, p?.unit)} → ${qty(m.balance_after)}`}
+                      </span>
+                    </div>
+                    <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                      {`Batch ${m.batch_no} · ED ${date(m.expiry)} · ${when(m.created_at)} · ${m.created_by_name ?? "—"} (${ROLE_LABEL[m.created_as] ?? m.created_as})${m.reason ? ` · ${REASON_LABEL[m.reason] ?? m.reason}` : ""}`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
-          <ul aria-label="Mutasi" className="m-0 grid min-w-0 list-none gap-2 p-0">
-            {d.rows.map((m) => (
-              <li key={m.id} className="grid min-w-0 gap-1 rounded-[var(--radius-field)] bg-[var(--surface)] p-4">
-                <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3">
-                  <strong>{MOVE_LABEL[m.kind] ?? m.kind}</strong>
-                  <span className="tabular-nums">{`${m.quantity > 0 ? "+" : ""}${qty(m.quantity, p?.unit)} → ${qty(m.balance_after)}`}</span>
-                </div>
-                <span className="text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]">
-                  {`Batch ${m.batch_no} · ED ${date(m.expiry)} · ${when(m.created_at)} · ${m.created_by_name ?? "—"} (${ROLE_LABEL[m.created_as] ?? m.created_as})${m.reason ? ` · ${REASON_LABEL[m.reason] ?? m.reason}` : ""}`}
-                </span>
-              </li>
-            ))}
-          </ul>
         </div>
       </ListPage>
-      {d.items.length > 1 && (
-        <nav aria-label="Pilih item" className="flex min-w-0 flex-wrap gap-2">
-          {d.items.map((i) => (
-            <Link key={i.id} href={`/stok/kartu?item=${i.id}${wide ? `&cabang=${d.branch.id}` : ""}`} aria-current={p?.id === i.id ? "true" : undefined}
-              className={`inline-flex min-h-[var(--target)] items-center rounded-full px-4 text-[0.94rem] no-underline [overflow-wrap:anywhere] ${p?.id === i.id ? "bg-[var(--surface)] font-semibold text-[var(--label)]" : "text-[var(--tint)]"}`}>{i.name}</Link>
-          ))}
-        </nav>
-      )}
-      {wide && <BranchChips path="/stok/kartu" branches={d.stock.branches} active={d.branch.id} extra={p ? `&item=${p.id}` : ""} />}
-    </>
+    </div>
   );
 }
 
 export default function KartuPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={5} />}><Body searchParams={searchParams} /></Suspense>
     </main>
   );

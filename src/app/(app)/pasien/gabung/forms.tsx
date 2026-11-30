@@ -73,7 +73,7 @@ export function MergeForm({ ctx, a, b }: { ctx: RenderedContext; a: { id: string
       <input type="hidden" name="pair_a" value={a.id} /><input type="hidden" name="pair_b" value={b.id} />
       <label htmlFor={id} className="grid gap-1">
         <span>Alasan penggabungan</span>
-        <textarea id={id} name="reason" required minLength={REASON_MIN} maxLength={REASON_MAX} rows={3} className={`${input} py-2`} />
+        <textarea id={id} name="reason" required minLength={REASON_MIN} maxLength={REASON_MAX} rows={3} placeholder="Tulis alasan penggabungan data ganda" className={`${input} py-2`} />
       </label>
       <Notice s={s} />
       <Button type="submit" aria-disabled={pending} className="justify-self-start">Gabungkan</Button>
@@ -92,7 +92,7 @@ export function Unmerge({ ctx, mergeId, label, pair }: { ctx: RenderedContext; m
           <ContextFields ctx={ctx} /><Key /><input type="hidden" name="merge" value={mergeId} />
           {pair.a && <input type="hidden" name="a" value={pair.a} />}{pair.b && <input type="hidden" name="b" value={pair.b} />}
           <label htmlFor={id} className="grid gap-1"><span>Alasan pembatalan</span>
-            <textarea id={id} name="reason" required minLength={REASON_MIN} maxLength={REASON_MAX} rows={2} className={`${input} py-2`} /></label>
+            <textarea id={id} name="reason" required minLength={REASON_MIN} maxLength={REASON_MAX} rows={2} placeholder="Tulis alasan pembatalan penggabungan" className={`${input} py-2`} /></label>
           <Button type="submit" variant="destructive" aria-disabled={pending} className="justify-self-start">Batalkan Penggabungan</Button>
         </form>
       )}

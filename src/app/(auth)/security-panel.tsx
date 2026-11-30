@@ -84,20 +84,20 @@ function PasswordSection({ base, email }: { base?: string; email: string }) {
           <label className={s.label} htmlFor="currentPassword">
             Kata sandi sekarang
           </label>
-          <input className={s.input} id="currentPassword" name="currentPassword" type="password" autoComplete="current-password" required />
+          <input className={s.input} id="currentPassword" name="currentPassword" type="password" autoComplete="current-password" placeholder="Masukkan kata sandi sekarang" required />
         </div>
         <div className={s.field}>
           <label className={s.label} htmlFor="newPassword">
             Kata sandi baru
           </label>
-          <input className={s.input} id="newPassword" name="newPassword" type="password" autoComplete="new-password" minLength={15} maxLength={128} required />
+          <input className={s.input} id="newPassword" name="newPassword" type="password" autoComplete="new-password" placeholder="Masukkan kata sandi baru" minLength={15} maxLength={128} required />
           <p className={s.help}>Minimal 15 karakter. Boleh berupa beberapa kata.</p>
         </div>
         <div className={s.field}>
           <label className={s.label} htmlFor="confirm">
             Ulangi kata sandi baru
           </label>
-          <input className={s.input} id="confirm" name="confirm" type="password" autoComplete="new-password" required />
+          <input className={s.input} id="confirm" name="confirm" type="password" autoComplete="new-password" placeholder="Ulangi kata sandi baru" required />
         </div>
         <button className={s.primary} type="submit" aria-disabled={b.busy}>
           {b.busy ? "Menyimpan…" : "Ubah Kata Sandi"}
@@ -159,7 +159,7 @@ function TotpSection({ base, here, enrolPath, totpEnabled, totpRequired }: Omit<
           <label className={s.label} htmlFor="codesPassword">
             Kata sandi
           </label>
-          <input className={s.input} id="codesPassword" name="password" type="password" autoComplete="current-password" required />
+          <input className={s.input} id="codesPassword" name="password" type="password" autoComplete="current-password" placeholder="Masukkan kata sandi" required />
         </div>
         <div className={s.field}>
           <label className={s.label} htmlFor="codesCode">
@@ -172,6 +172,7 @@ function TotpSection({ base, here, enrolPath, totpEnabled, totpRequired }: Omit<
             inputMode="numeric"
             autoComplete="one-time-code"
             pattern="[0-9 ]{6,7}"
+            placeholder="000000"
             aria-describedby="codesCodeHelp"
             required
           />
@@ -210,13 +211,13 @@ function TotpSection({ base, here, enrolPath, totpEnabled, totpRequired }: Omit<
           <label className={s.label} htmlFor="offPassword">
             Kata sandi
           </label>
-          <input className={s.input} id="offPassword" name="password" type="password" autoComplete="current-password" required />
+          <input className={s.input} id="offPassword" name="password" type="password" autoComplete="current-password" placeholder="Masukkan kata sandi" required />
         </div>
         <div className={s.field}>
           <label className={s.label} htmlFor="offCode">
             Kode 6 digit
           </label>
-          <input className={`${s.input} ${s.code}`} id="offCode" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" required />
+          <input className={`${s.input} ${s.code}`} id="offCode" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" placeholder="000000" required />
         </div>
         <button className={totpRequired ? s.secondaryButton : s.destructive} type="submit" aria-disabled={off.busy}>
           {off.busy ? "Memeriksa…" : totpRequired ? "Ganti Autentikator" : "Matikan Autentikator"}

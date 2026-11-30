@@ -9,6 +9,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ListPage } from "../../../components/templates/templates";
+import { LinkTabs } from "../../../components/ui/link-tabs";
 import { LoadingList } from "../../../components/ui/states";
 import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
 import { loadSatusehat, type SatusehatData } from "./data";
@@ -18,10 +19,10 @@ import { counter, LINK, OUTBOX, reason, resendable, shortId, TYPE, when } from "
 
 export const metadata: Metadata = { title: "SATUSEHAT — Clinic Dashboard" };
 const TITLE = "SATUSEHAT";
-const panel = "grid min-w-0 gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
-const card = "grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--bg-grouped)] p-3";
-const h2 = "m-0 text-[1.25rem] font-semibold";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const panel = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const card = "grid min-w-0 gap-2 rounded-lg border border-border/75 bg-muted/35 p-3";
+const h2 = "m-0 text-base font-semibold text-foreground";
+const muted = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 const link = "inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]";
 type SP = Record<string, string | string[] | undefined>;
 const DONE: Record<string, string> = {
@@ -84,12 +85,12 @@ async function Content({ sp }: { sp: SP }) {
     <ListPage as="section" title={TITLE} state={{ kind: "rows" }}>
       {done && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)]">{done}</p>}
       {d.branches.length > 1 && (
-        <nav aria-label="Pilih cabang" className="flex min-w-0 flex-wrap gap-2">
-          {d.branches.map((b) => (
-            <Link key={b.id} href={`/satusehat?cabang=${b.id}`} aria-current={b.id === d.branchId ? "page" : undefined}
-              className={`inline-flex min-h-[var(--target)] items-center rounded-full px-4 font-semibold ${b.id === d.branchId ? "bg-[var(--tint)] text-white" : "bg-[var(--surface)] text-[var(--tint)]"}`}>{b.name}</Link>
-          ))}
-        </nav>
+        <LinkTabs
+          as="nav"
+          label="Pilih cabang"
+          ariaCurrent="page"
+          items={d.branches.map((b) => ({ label: b.name, href: `/satusehat?cabang=${b.id}`, active: b.id === d.branchId }))}
+        />
       )}
       <p className={muted}>{`Lingkungan: ${p.environment === "production" ? "produksi" : "sandbox"}. Koneksi ke SATUSEHAT belum diuji; pengiriman memakai adapter uji.`}</p>
       {!p.credential_active && (

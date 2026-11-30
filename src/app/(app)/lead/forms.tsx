@@ -55,9 +55,9 @@ export function CreateLeadForm({ ctx, campaigns }: { ctx: RenderedContext; campa
     <Sheet label="Tambah Lead" open={!!s.error}>
       <form action={act} key={`c${s.n ?? 0}`} aria-label="Tambah lead" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key />
-        <F id={`${id}-n`} label="Nama kontak"><input id={`${id}-n`} name="contact_name" required maxLength={120} defaultValue={v.contact_name ?? ""} className={input} /></F>
+        <F id={`${id}-n`} label="Nama kontak"><input id={`${id}-n`} name="contact_name" required maxLength={120} defaultValue={v.contact_name ?? ""} placeholder="Masukkan nama kontak" className={input} /></F>
         <F id={`${id}-p`} label="Telepon (opsional)" help="Diawali +62, contoh +6281234567890.">
-          <input id={`${id}-p`} name="contact_phone" inputMode="tel" defaultValue={v.contact_phone ?? ""} aria-describedby={`${id}-p-h`} className={input} />
+          <input id={`${id}-p`} name="contact_phone" inputMode="tel" defaultValue={v.contact_phone ?? ""} placeholder="Contoh: +6281234567890" aria-describedby={`${id}-p-h`} className={input} />
         </F>
         <F id={`${id}-s`} label="Sumber">
           <select id={`${id}-s`} name="source" defaultValue={v.source ?? "walk_in"} className={input}>
@@ -117,7 +117,7 @@ export function StageForms({ ctx, lead, stage, next, ready, blocker }: {
           </select>
         </F>
         {reason === "lainnya" && (
-          <F id={`${id}-t`} label="Catatan"><textarea id={`${id}-t`} name="note" rows={2} maxLength={500} required className={`${input} py-2`} /></F>
+          <F id={`${id}-t`} label="Catatan"><textarea id={`${id}-t`} name="note" rows={2} maxLength={500} required placeholder="Tulis alasan lainnya" className={`${input} py-2`} /></F>
         )}
         <Notice s={ls} />
         <Button type="submit" variant="secondary" aria-disabled={lpending || !reason} className="justify-self-start">Tandai Hilang</Button>
@@ -191,9 +191,9 @@ export function CampaignForm({ ctx }: { ctx: RenderedContext }) {
     <Sheet label="Tambah Kampanye" open={!!s.error}>
       <form action={act} key={`m${s.n ?? 0}`} aria-label="Tambah kampanye" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key />
-        <F id={`${id}-n`} label="Nama"><input id={`${id}-n`} name="name" required maxLength={120} defaultValue={v.name ?? ""} className={input} /></F>
+        <F id={`${id}-n`} label="Nama"><input id={`${id}-n`} name="name" required maxLength={120} defaultValue={v.name ?? ""} placeholder="Contoh: Promo Akhir Tahun" className={input} /></F>
         <F id={`${id}-c`} label="Kode" help="Huruf kecil, angka, garis bawah atau tanda hubung, contoh promo-akhir-tahun.">
-          <input id={`${id}-c`} name="code" required maxLength={41} defaultValue={v.code ?? ""} aria-describedby={`${id}-c-h`} className={input} />
+          <input id={`${id}-c`} name="code" required maxLength={41} defaultValue={v.code ?? ""} placeholder="Contoh: promo-akhir-tahun" aria-describedby={`${id}-c-h`} className={input} />
         </F>
         <F id={`${id}-h`} label="Kanal">
           <select id={`${id}-h`} name="channel" defaultValue={v.channel ?? "instagram"} className={input}>

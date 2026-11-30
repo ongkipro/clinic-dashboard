@@ -64,14 +64,14 @@ function PriceFields({ ctx, itemId, branches, today, state, action, pending }: P
       </fieldset>
       {mode === "price" && (
         <Field label="Harga cabang (Rp)" hint="Minimal Rp1. Harga gratis hanya lewat diskon atau pembebasan.">
-          {(id, h) => <input id={id} aria-describedby={h} className={input} name="price" inputMode="numeric" defaultValue={v.price ?? ""} />}
+          {(id, h) => <input id={id} aria-describedby={h} className={input} name="price" inputMode="numeric" defaultValue={v.price ?? ""} placeholder="Contoh: 350000" />}
         </Field>
       )}
       <Field label="Berlaku mulai" hint={`Tanggal di zona waktu cabang (${branches.find((b) => b.id === branch)?.timezone.replace("Asia/", "") ?? ""}). Hari ini berarti langsung berlaku.`}>
         {(id, h) => <input id={id} aria-describedby={h} className={input} type="date" name="from" min={today[branch]} defaultValue={v.from ?? today[branch] ?? ""} key={branch} />}
       </Field>
       <Field label="Alasan">
-        {(id) => <input id={id} className={input} name="reason" defaultValue={v.reason ?? ""} />}
+        {(id) => <input id={id} className={input} name="reason" defaultValue={v.reason ?? ""} placeholder="Tulis alasan perubahan harga" />}
       </Field>
       {state.error && <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>}
       {state.ok && <p role="status" className="m-0 text-[var(--success)]">{state.ok}</p>}

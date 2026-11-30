@@ -113,13 +113,13 @@ function NewInvitation({ tenantId, busy, run }: { tenantId: string; busy: boolea
         <label className={s.label} htmlFor="ownerName">
           Nama Owner
         </label>
-        <input className={s.input} id="ownerName" name="ownerName" maxLength={120} required />
+        <input className={s.input} id="ownerName" name="ownerName" maxLength={120} placeholder="Masukkan nama lengkap Owner" required />
       </div>
       <div className={s.field}>
         <label className={s.label} htmlFor="ownerEmail">
           Email Owner
         </label>
-        <input className={s.input} id="ownerEmail" name="ownerEmail" type="email" maxLength={254} required />
+        <input className={s.input} id="ownerEmail" name="ownerEmail" type="email" maxLength={254} placeholder="Contoh: owner@klinik.id" required />
       </div>
       <button type="submit" className={s.primary} aria-disabled={busy}>
         Buat Undangan Owner
@@ -148,7 +148,7 @@ function OnboardingStart({ tenantId, enabled, busy, run }: { tenantId: string; e
         <label className={s.label} htmlFor="reason">
           Catatan
         </label>
-        <input className={s.input} id="reason" name="reason" defaultValue="Perjanjian pengolahan data disetujui Owner" minLength={10} maxLength={500} required />
+        <input className={s.input} id="reason" name="reason" defaultValue="Perjanjian pengolahan data disetujui Owner" placeholder="Tulis catatan mulai onboarding" minLength={10} maxLength={500} required />
       </div>
       <button type="submit" className={s.primary} aria-disabled={busy}>
         Mulai Onboarding

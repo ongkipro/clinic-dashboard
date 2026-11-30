@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { ListPage } from "../../../../components/templates/templates";
+import { LinkTabs } from "../../../../components/ui/link-tabs";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { loadItems } from "../data";
@@ -27,27 +28,32 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         state={d.items.length === 0 ? { kind: "empty", message: d.stock.can_edit_items ? "Belum ada item di Master Item. Tambahkan dari katalog bahan atau produk." : "Belum ada item di Master Item." }
           : rows.length === 0 ? { kind: "filtered-empty", message: "Tidak ada item dengan tanda ini.", clearHref: `/stok/item${wide ? `?cabang=${d.branch.id}` : ""}` } : { kind: "rows" }}>
         <div className="grid min-w-0 gap-3">
-          <div role="group" aria-label="Saring" className="flex min-w-0 flex-wrap gap-2">
-            {[["all", "Semua", ""], ["low", "Di bawah minimum", "rendah"], ["watch", "Perlu perhatian", "perhatian"]].map(([k, l, v]) => (
-              <Link key={k} href={`/stok/item?${v ? `tampil=${v}` : ""}${extra}`} aria-current={filter === k ? "true" : undefined}
-                className={`inline-flex min-h-[var(--target)] items-center rounded-full px-4 text-[0.94rem] no-underline ${filter === k ? "bg-[var(--surface)] font-semibold text-[var(--label)]" : "text-[var(--tint)]"}`}>{l}</Link>
-            ))}
-          </div>
+          <LinkTabs
+            label="Saring"
+            ariaCurrent="true"
+            variant="pills"
+            as="div"
+            items={[
+              { label: "Semua", href: `/stok/item?${extra}`, active: filter === "all" },
+              { label: "Di bawah minimum", href: `/stok/item?tampil=rendah${extra}`, active: filter === "low" },
+              { label: "Perlu perhatian", href: `/stok/item?tampil=perhatian${extra}`, active: filter === "watch" },
+            ]}
+          />
           <ul aria-label="Item stok" className="m-0 grid min-w-0 list-none gap-2 p-0">
             {rows.map((i) => (
-              <li key={i.id} className="min-w-0 rounded-[var(--radius-field)] bg-[var(--surface)]">
-                <Link href={`/stok/item/${i.id}${wide ? `?cabang=${d.branch.id}` : ""}`} className="grid min-h-[52px] min-w-0 gap-1 p-4 text-[var(--label)] no-underline">
+              <li key={i.id} className="min-w-0 rounded-[var(--radius-group)] border border-border bg-card shadow-xs transition-colors hover:border-primary/35">
+                <Link href={`/stok/item/${i.id}${wide ? `?cabang=${d.branch.id}` : ""}`} className="grid min-h-[52px] min-w-0 gap-1 p-4 text-foreground no-underline">
                   <span className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span className="font-semibold [overflow-wrap:anywhere]">{i.name}</span>
+                    <span className="text-sm font-semibold [overflow-wrap:anywhere]">{i.name}</span>
                     {!i.active && <StatusBadge tone="locked">Nonaktif</StatusBadge>}
                     {i.low && <StatusBadge tone="warning">Rendah</StatusBadge>}
                     {i.unfit > 0 && <StatusBadge tone="danger">Tak layak</StatusBadge>}
                     {i.near_expiry > 0 && <StatusBadge tone="warning">Hampir ED</StatusBadge>}
                   </span>
-                  <span className="text-[0.94rem] tabular-nums [overflow-wrap:anywhere]">
+                  <span className="text-sm tabular-nums text-foreground [overflow-wrap:anywhere]">
                     {`Layak pakai ${qty(i.fit_quantity, i.unit)} · Total ${qty(i.quantity, i.unit)}${i.min_qty !== null ? ` · Min ${qty(i.min_qty)}` : ""}`}
                   </span>
-                  <span className="text-[0.88rem] text-[var(--label-2)]">{`${KIND_LABEL[i.kind]} · ${i.code}${i.vial_size ? ` · Vial ${qty(i.vial_size, i.unit)}` : ""}`}</span>
+                  <span className="text-xs text-muted-foreground">{`${KIND_LABEL[i.kind]} · ${i.code}${i.vial_size ? ` · Vial ${qty(i.vial_size, i.unit)}` : ""}`}</span>
                 </Link>
               </li>
             ))}

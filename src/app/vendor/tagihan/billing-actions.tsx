@@ -41,12 +41,12 @@ export function FeeChangeForm({ tenantId, minMonth }: { tenantId: string; minMon
       {err && <p className={s.alert} role="alert">{err}</p>}
       <div className={s.row2}>
         <label className={s.field}><span className={s.label}>Biaya baru (Rp, tanpa PPN)</span>
-          <input className={s.input} name="amount" type="number" min={1} step={1} required inputMode="numeric" /></label>
+          <input className={s.input} name="amount" type="number" min={1} step={1} required inputMode="numeric" placeholder="Contoh: 1500000" /></label>
         <label className={s.field}><span className={s.label}>Berlaku mulai bulan</span>
           <input className={s.input} name="month" type="month" min={minMonth} required /></label>
       </div>
       <label className={s.field}><span className={s.label}>Alasan</span>
-        <input className={s.input} name="reason" required minLength={10} maxLength={500} /></label>
+        <input className={s.input} name="reason" required minLength={10} maxLength={500} placeholder="Tulis alasan perubahan biaya" /></label>
       <p className={s.help}>Berlaku setelah disetujui Pemilik Platform lain. Tagihan yang sudah terbit tidak berubah.</p>
       <div className={s.actions}><button type="submit" className={s.primary} aria-disabled={busy[0]}>Ajukan Perubahan Biaya</button></div>
     </form>
@@ -72,10 +72,10 @@ export function WaiverForm({ tenantId, invoices }: { tenantId: string; invoices:
             {invoices.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
           </select></label>
         <label className={s.field}><span className={s.label}>Nominal (Rp)</span>
-          <input className={s.input} name="amount" type="number" min={1} step={1} required inputMode="numeric" /></label>
+          <input className={s.input} name="amount" type="number" min={1} step={1} required inputMode="numeric" placeholder="Contoh: 500000" /></label>
       </div>
       <label className={s.field}><span className={s.label}>Alasan</span>
-        <input className={s.input} name="reason" required minLength={10} maxLength={500} /></label>
+        <input className={s.input} name="reason" required minLength={10} maxLength={500} placeholder="Tulis alasan pembebasan atau kredit" /></label>
       <p className={s.help}>Nominal sama dengan sisa tagihan = pembebasan; lebih kecil = kredit sebagian. Berlaku setelah disetujui Pemilik Platform lain.</p>
       <div className={s.actions}><button type="submit" className={s.primary} aria-disabled={busy[0]}>Ajukan Pembebasan</button></div>
     </form>
@@ -94,7 +94,7 @@ export function RequestActions({ requestId, canDecide, canCancel }: { requestId:
       {canDecide && (
         <>
           <label className={s.field}><span className={s.label}>Alasan (wajib bila menolak)</span>
-            <input className={s.input} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} /></label>
+            <input className={s.input} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="Tulis alasan keputusan" /></label>
           <div className={s.actions}>
             <button type="button" className={s.primary} aria-disabled={busy[0]} onClick={() => void run(go, "billing-decide", { requestId, approve: true, reason }, setErr, busy, "Pengajuan disetujui.")}>Setujui</button>
             <button type="button" className={s.danger} aria-disabled={busy[0]} onClick={() => void run(go, "billing-decide", { requestId, approve: false, reason }, setErr, busy, "Pengajuan ditolak.")}>Tolak</button>
@@ -123,9 +123,9 @@ export function NoteForm({ attemptId }: { attemptId: string }) {
       {err && <p className={s.alert} role="alert">{err}</p>}
       <div className={s.row2}>
         <label className={s.field}><span className={s.label}>Nomor tiket dukungan AutoLaris</span>
-          <input className={s.input} name="ref" required minLength={3} maxLength={120} /></label>
+          <input className={s.input} name="ref" required minLength={3} maxLength={120} placeholder="Contoh: TKT-2026-001" /></label>
         <label className={s.field}><span className={s.label}>Ringkasan jawaban</span>
-          <input className={s.input} name="reason" required minLength={10} maxLength={500} /></label>
+          <input className={s.input} name="reason" required minLength={10} maxLength={500} placeholder="Tulis ringkasan jawaban dukungan" /></label>
       </div>
       <p className={s.help}>Catatan hanya bukti. Status pembayaran tidak berubah dan pembayaran baru tetap menunggu keputusan pemilik.</p>
       <div className={s.actions}><button type="submit" className={s.plain} aria-disabled={busy[0]}>Catat Referensi</button></div>

@@ -16,7 +16,7 @@ export function UnlockForm() {
         <label className={s.label} htmlFor="password">
           Kata sandi
         </label>
-        <input className={s.input} id="password" name="password" type="password" autoComplete="current-password" required autoFocus />
+        <input className={s.input} id="password" name="password" type="password" autoComplete="current-password" placeholder="Masukkan kata sandi" required autoFocus />
       </div>
       <button className={s.primary} type="submit" aria-disabled={pending}>
         {pending ? "Memeriksa…" : "Buka Kunci"}

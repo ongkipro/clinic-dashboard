@@ -25,7 +25,7 @@ function Field({ s, name, label, value, prev }: { s: Spec; name: string; label: 
           <span className="font-semibold">{label}</span>
           <span className="flex min-w-0 items-center gap-2">
             {s.t === "rupiah" && <span aria-hidden="true">Rp</span>}
-            <input className={input} name={name} inputMode="numeric" defaultValue={pick(prev, name, value === null ? "" : String(value))} aria-describedby={s.t === "int" && s.unit ? `${uid}-u` : undefined} />
+            <input className={input} name={name} inputMode="numeric" defaultValue={pick(prev, name, value === null ? "" : String(value))} placeholder={s.t === "rupiah" ? "Contoh: 100000" : "Masukkan angka"} aria-describedby={s.t === "int" && s.unit ? `${uid}-u` : undefined} />
             {s.t === "int" && s.unit && <span id={`${uid}-u`} className="shrink-0 text-[var(--label-2)]">{s.unit}</span>}
           </span>
         </label>
@@ -59,7 +59,7 @@ function Field({ s, name, label, value, prev }: { s: Spec; name: string; label: 
       return (
         <label className="grid min-w-0 gap-1">
           <span className="font-semibold">{label}</span>
-          <input className={input} name={name} defaultValue={pick(prev, name, String(value ?? ""))} maxLength={s.t === "text" ? s.max : 7} autoComplete="off" />
+          <input className={input} name={name} defaultValue={pick(prev, name, String(value ?? ""))} maxLength={s.t === "text" ? s.max : 7} placeholder={s.t === "accent" ? "#0A6E86" : `Masukkan ${label.toLowerCase()}`} autoComplete="off" />
         </label>
       );
     case "obj":
@@ -92,7 +92,7 @@ function Field({ s, name, label, value, prev }: { s: Spec; name: string; label: 
             return (
               <label key={i} className="flex min-w-0 items-center gap-2">
                 <span className="sr-only">{`${label} ${i + 1}`}</span>
-                <input className={input} name={name} inputMode="numeric" defaultValue={v} />
+                <input className={input} name={name} inputMode="numeric" defaultValue={v} placeholder="Masukkan angka" />
                 <span className="shrink-0 text-[var(--label-2)]">{s.of.t === "int" ? s.of.unit : ""}</span>
               </label>
             );
@@ -204,7 +204,7 @@ export function SettingEditor({
           )}
           <label className="grid min-w-0 gap-1">
             <span className="font-semibold">Alasan</span>
-            <input className={input} name="reason" required minLength={3} maxLength={500} defaultValue={state.values?.reason?.[0] ?? ""} />
+            <input className={input} name="reason" required minLength={3} maxLength={500} defaultValue={state.values?.reason?.[0] ?? ""} placeholder="Tulis alasan perubahan pengaturan" />
           </label>
           {draftMode && !confirmRestore && <p className="m-0 text-[0.88rem] text-[var(--label-2)]">Usulan berlaku setelah disetujui {draftMode}.</p>}
           <div className="flex flex-wrap gap-2">

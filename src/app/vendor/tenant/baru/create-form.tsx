@@ -76,7 +76,7 @@ export function CreateTenantForm() {
       )}
       <fieldset className={s.fieldset}>
         <legend className={s.legend}>Badan usaha</legend>
-        {field("legalName", "Nama badan usaha", <input {...attrs("legalName")} autoComplete="organization" maxLength={160} required />, "Sesuai akta, misalnya PT Klinik Cantik Sejahtera.")}
+        {field("legalName", "Nama badan usaha", <input {...attrs("legalName")} autoComplete="organization" placeholder="Contoh: PT Klinik Cantik Sejahtera" maxLength={160} required />, "Sesuai akta, misalnya PT Klinik Cantik Sejahtera.")}
         <div className={s.field}>
           <label className={s.label} htmlFor="sak">
             Standar akuntansi
@@ -90,7 +90,7 @@ export function CreateTenantForm() {
       <fieldset className={s.fieldset}>
         <legend className={s.legend}>Cabang pertama</legend>
         <div className={s.row2}>
-          {field("branchCode", "Kode cabang", <input {...attrs("branchCode")} autoCapitalize="characters" maxLength={8} required />, "Misalnya PST.")}
+          {field("branchCode", "Kode cabang", <input {...attrs("branchCode")} autoCapitalize="characters" placeholder="Contoh: PST" maxLength={8} required />, "Misalnya PST.")}
           <div className={s.field}>
             <label className={s.label} htmlFor="timezone">
               Zona waktu
@@ -102,13 +102,13 @@ export function CreateTenantForm() {
             </select>
           </div>
         </div>
-        {field("branchName", "Nama cabang", <input {...attrs("branchName")} maxLength={120} required />)}
+        {field("branchName", "Nama cabang", <input {...attrs("branchName")} placeholder="Contoh: Cabang Jakarta Selatan" maxLength={120} required />)}
       </fieldset>
       <fieldset className={s.fieldset}>
         <legend className={s.legend}>Owner pertama</legend>
         <p className={s.help}>Orang yang menandatangani kontrak. Ia menerima tautan undangan, membuat kata sandi, lalu memasang autentikator.</p>
-        {field("ownerName", "Nama lengkap", <input {...attrs("ownerName")} autoComplete="off" maxLength={120} required />)}
-        {field("ownerEmail", "Email", <input {...attrs("ownerEmail")} type="email" autoComplete="off" maxLength={254} required />, "Undangan hanya bisa diterima dengan email ini.")}
+        {field("ownerName", "Nama lengkap", <input {...attrs("ownerName")} autoComplete="off" placeholder="Masukkan nama lengkap Owner" maxLength={120} required />)}
+        {field("ownerEmail", "Email", <input {...attrs("ownerEmail")} type="email" autoComplete="off" placeholder="Contoh: owner@klinik.id" maxLength={254} required />, "Undangan hanya bisa diterima dengan email ini.")}
       </fieldset>
       <div className={s.actions}>
         <button type="submit" className={s.primary} aria-disabled={busy}>

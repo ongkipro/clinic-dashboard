@@ -8,6 +8,8 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { KpiRow, ListPage } from "../../../../components/templates/templates";
+import { buttonVariants } from "../../../../components/ui/button";
+import { NativeSelect } from "../../../../components/ui/native-select";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { ACCOUNT_CLASSES, type Report } from "../../../../modules/accounting/ledger/ledger";
@@ -17,10 +19,10 @@ import { CLASS, day, eventLabel, KIND, rp, statusText } from "./labels";
 
 export const metadata: Metadata = { title: "Jurnal & Buku Besar — Clinic Dashboard" };
 const TITLE = "Jurnal & Buku Besar";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
-const row = "flex min-w-0 flex-wrap justify-between gap-x-3";
+const muted = "m-0 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]";
+const input = "h-9 max-md:min-h-[44px] w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base md:text-sm text-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25";
+const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const row = "flex min-w-0 flex-wrap justify-between gap-x-3 text-sm";
 
 const qs = (f: Filters) => {
   const p = new URLSearchParams({ dari: f.from, sampai: f.to });
@@ -79,16 +81,16 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         <p className={muted}>Laporan di halaman ini adalah ringkasan internal per kelas akun, belum disusun sebagai laporan keuangan standar akuntansi.</p>
         {r.status.locked_periods.length > 0 && <p className={muted}>{`Periode terkunci: ${r.status.locked_periods.join(", ")}`}</p>}
       </section>
-      <form method="get" action="/keuangan/buku-besar" aria-label="Filter periode" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-[repeat(3,minmax(0,1fr))_auto] min-[700px]:items-end">
-        <label className="grid min-w-0 gap-1">Dari<input name="dari" type="date" defaultValue={f.from} max={t} className={input} /></label>
-        <label className="grid min-w-0 gap-1">Sampai<input name="sampai" type="date" defaultValue={f.to} max={t} className={input} /></label>
-        <label className="grid min-w-0 gap-1">Cabang
-          <select name="cabang" defaultValue={f.branch ?? ""} className={input}>
+      <form method="get" action="/keuangan/buku-besar" aria-label="Filter periode" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs min-[700px]:grid-cols-[repeat(3,minmax(0,1fr))_auto] min-[700px]:items-end">
+        <label className="grid min-w-0 gap-1.5 text-sm font-medium">Dari<input name="dari" type="date" defaultValue={f.from} max={t} className={input} /></label>
+        <label className="grid min-w-0 gap-1.5 text-sm font-medium">Sampai<input name="sampai" type="date" defaultValue={f.to} max={t} className={input} /></label>
+        <label className="grid min-w-0 gap-1.5 text-sm font-medium">Cabang
+          <NativeSelect name="cabang" defaultValue={f.branch ?? ""}>
             <option value="">Semua Cabang</option>
             {x.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
+          </NativeSelect>
         </label>
-        <button type="submit" className="min-h-[var(--target)] rounded-full bg-[var(--secondary)] px-5 font-semibold text-[var(--label)]">Terapkan</button>
+        <button type="submit" className={buttonVariants({ variant: "secondary", size: "default" })}>Terapkan</button>
       </form>
       <KpiRow items={[
         { label: "Laba (rugi) periode", value: rp(r.net_income), basis: `${day(f.from)} – ${day(f.to)} · pratinjau` },

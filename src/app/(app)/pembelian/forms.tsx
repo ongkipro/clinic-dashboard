@@ -63,14 +63,14 @@ export function SupplierForm({ ctx, s0 }: { ctx: RenderedContext; s0?: { id: str
       <form action={act} key={`s${s.n ?? 0}`} aria-label={s0 ? `Ubah pemasok ${s0.name}` : "Tambah pemasok"} className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key />{s0 && <input type="hidden" name="supplier" value={s0.id} />}
         <div className={grid2}>
-          <F id={`${id}-n`} label="Nama pemasok"><input id={`${id}-n`} name="name" defaultValue={s0?.name} required minLength={2} maxLength={120} className={input} /></F>
-          <F id={`${id}-t`} label="Syarat bayar (hari)"><input id={`${id}-t`} name="terms" inputMode="numeric" defaultValue={s0?.payment_terms_days ?? 30} className={input} /></F>
-          <F id={`${id}-w`} label="NPWP (opsional)"><input id={`${id}-w`} name="npwp" inputMode="numeric" defaultValue={s0?.npwp ?? ""} className={input} /></F>
-          <F id={`${id}-c`} label="Kontak (opsional)"><input id={`${id}-c`} name="contact" defaultValue={s0?.contact_name ?? ""} className={input} /></F>
-          <F id={`${id}-p`} label="Telepon (opsional)"><input id={`${id}-p`} name="phone" inputMode="tel" defaultValue={s0?.phone ?? ""} className={input} /></F>
-          <F id={`${id}-e`} label="Email (opsional)"><input id={`${id}-e`} name="email" type="email" defaultValue={s0?.email ?? ""} className={input} /></F>
+          <F id={`${id}-n`} label="Nama pemasok"><input id={`${id}-n`} name="name" defaultValue={s0?.name} required minLength={2} maxLength={120} placeholder="Masukkan nama pemasok" className={input} /></F>
+          <F id={`${id}-t`} label="Syarat bayar (hari)"><input id={`${id}-t`} name="terms" inputMode="numeric" defaultValue={s0?.payment_terms_days ?? 30} placeholder="30" className={input} /></F>
+          <F id={`${id}-w`} label="NPWP (opsional)"><input id={`${id}-w`} name="npwp" inputMode="numeric" defaultValue={s0?.npwp ?? ""} placeholder="Contoh: 0123456789012345" className={input} /></F>
+          <F id={`${id}-c`} label="Kontak (opsional)"><input id={`${id}-c`} name="contact" defaultValue={s0?.contact_name ?? ""} placeholder="Masukkan nama narahubung" className={input} /></F>
+          <F id={`${id}-p`} label="Telepon (opsional)"><input id={`${id}-p`} name="phone" inputMode="tel" defaultValue={s0?.phone ?? ""} placeholder="Contoh: 081234567890" className={input} /></F>
+          <F id={`${id}-e`} label="Email (opsional)"><input id={`${id}-e`} name="email" type="email" defaultValue={s0?.email ?? ""} placeholder="Contoh: sales@pemasok.id" className={input} /></F>
         </div>
-        <F id={`${id}-a`} label="Alamat (opsional)"><input id={`${id}-a`} name="address" defaultValue={s0?.address ?? ""} className={input} /></F>
+        <F id={`${id}-a`} label="Alamat (opsional)"><input id={`${id}-a`} name="address" defaultValue={s0?.address ?? ""} placeholder="Masukkan alamat pemasok" className={input} /></F>
         {s0 && (
           <label className="flex min-h-[52px] items-center gap-3">
             <input type="checkbox" name="active" value="on" defaultChecked={s0.active} className="size-5" />
@@ -111,8 +111,8 @@ export function PoForm({ ctx, branch, suppliers, items, money }: { ctx: Rendered
                 {items.map((x) => <option key={x.id} value={x.id}>{`${x.name} (${x.unit})`}</option>)}
               </select>
             </F>
-            <F id={`${id}-q${i}`} label="Jumlah"><input id={`${id}-q${i}`} name={`qty:${i}`} inputMode="decimal" className={input} /></F>
-            <F id={`${id}-p${i}`} label="Harga satuan (Rp)"><input id={`${id}-p${i}`} name={`price:${i}`} inputMode="numeric" className={input} /></F>
+            <F id={`${id}-q${i}`} label="Jumlah"><input id={`${id}-q${i}`} name={`qty:${i}`} inputMode="decimal" placeholder="Contoh: 10" className={input} /></F>
+            <F id={`${id}-p${i}`} label="Harga satuan (Rp)"><input id={`${id}-p${i}`} name={`price:${i}`} inputMode="numeric" placeholder="Contoh: 75000" className={input} /></F>
           </fieldset>
         ))}
         {rows < 20 && <Button type="button" variant="plain" onClick={() => setRows(rows + 1)} className="justify-self-start">Tambah Baris</Button>}
@@ -131,7 +131,7 @@ export function PoActions({ ctx, po, state }: { ctx: RenderedContext; po: string
     <form action={act} key={`t${s.n ?? 0}`} aria-label="Status PO" className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="po" value={po} />
       {cancel && (
-        <F id={`${id}-r`} label="Alasan pembatalan"><input id={`${id}-r`} name="reason" required minLength={3} maxLength={300} className={input} /></F>
+        <F id={`${id}-r`} label="Alasan pembatalan"><input id={`${id}-r`} name="reason" required minLength={3} maxLength={300} placeholder="Tulis alasan pembatalan PO" className={input} /></F>
       )}
       <Notice s={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
@@ -164,7 +164,7 @@ export function ReceiveForm({ ctx, branch, supplier, suppliers, po, lines, items
             </select>
           </F>
         )}
-        <F id={`${id}-n`} label="Nomor surat jalan (opsional)"><input id={`${id}-n`} name="note" className={input} /></F>
+        <F id={`${id}-n`} label="Nomor surat jalan (opsional)"><input id={`${id}-n`} name="note" placeholder="Contoh: SJ-2026-001" className={input} /></F>
         {rows.map((l, i) => (
           <fieldset key={i} className="m-0 grid min-w-0 gap-2 border-0 border-t border-[var(--separator)] p-0 pt-3">
             <legend className="mb-1 font-semibold [overflow-wrap:anywhere]">{l.name ? `${l.name} · sisa PO ${l.open} ${l.unit}` : `Baris ${i + 1}`}</legend>
@@ -177,11 +177,11 @@ export function ReceiveForm({ ctx, branch, supplier, suppliers, po, lines, items
               </F>
             )}
             <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 min-[700px]:grid-cols-3">
-              <F id={`${id}-b${i}`} label="Nomor batch"><input id={`${id}-b${i}`} name={`batch:${i}`} className={input} /></F>
+              <F id={`${id}-b${i}`} label="Nomor batch"><input id={`${id}-b${i}`} name={`batch:${i}`} placeholder="Contoh: B260401" className={input} /></F>
               <F id={`${id}-e${i}`} label="Kedaluwarsa"><input id={`${id}-e${i}`} name={`expiry:${i}`} type="date" className={input} /></F>
-              <F id={`${id}-q${i}`} label="Jumlah diterima"><input id={`${id}-q${i}`} name={`qty:${i}`} inputMode="decimal" className={input} /></F>
+              <F id={`${id}-q${i}`} label="Jumlah diterima"><input id={`${id}-q${i}`} name={`qty:${i}`} inputMode="decimal" placeholder="Contoh: 10" className={input} /></F>
             </div>
-            {!po && <F id={`${id}-c${i}`} label="Harga satuan (Rp)"><input id={`${id}-c${i}`} name={`cost:${i}`} inputMode="numeric" className={input} /></F>}
+            {!po && <F id={`${id}-c${i}`} label="Harga satuan (Rp)"><input id={`${id}-c${i}`} name={`cost:${i}`} inputMode="numeric" placeholder="Contoh: 75000" className={input} /></F>}
           </fieldset>
         ))}
         {po && <p className={hint}>Harga satuan mengikuti PO.</p>}
@@ -215,7 +215,7 @@ export function ReturnForm({ ctx, branch, suppliers, batches }: { ctx: RenderedC
               {batches.filter((b) => b.supplier_id === sup).map((b) => <option key={b.batch_id} value={b.batch_id}>{`${b.label} · dapat diretur ${b.open}`}</option>)}
             </select>
           </F>
-          <F id={`${id}-q`} label="Jumlah"><input id={`${id}-q`} name="qty" inputMode="decimal" required className={input} /></F>
+          <F id={`${id}-q`} label="Jumlah"><input id={`${id}-q`} name="qty" inputMode="decimal" required placeholder="Contoh: 1" className={input} /></F>
           <F id={`${id}-r`} label="Alasan">
             <select id={`${id}-r`} name="reason" required defaultValue="" className={input}>
               <option value="" disabled>Pilih alasan</option>
@@ -223,7 +223,7 @@ export function ReturnForm({ ctx, branch, suppliers, batches }: { ctx: RenderedC
             </select>
           </F>
         </div>
-        <F id={`${id}-n`} label="Catatan"><input id={`${id}-n`} name="note" required minLength={3} maxLength={300} className={input} /></F>
+        <F id={`${id}-n`} label="Catatan"><input id={`${id}-n`} name="note" required minLength={3} maxLength={300} placeholder="Tulis catatan retur" className={input} /></F>
         <Notice s={s} />
         <Button type="submit" aria-disabled={pending} className="justify-self-start">Catat Retur</Button>
       </form>
@@ -259,7 +259,7 @@ export function TransferForm({ ctx, depots, branches, batches }: { ctx: Rendered
               {batches.filter((b) => b.depot_id === from).map((b) => <option key={b.batch_id} value={b.batch_id}>{b.label}</option>)}
             </select>
           </F>
-          <F id={`${id}-q`} label="Jumlah"><input id={`${id}-q`} name="qty" inputMode="decimal" required className={input} /></F>
+          <F id={`${id}-q`} label="Jumlah"><input id={`${id}-q`} name="qty" inputMode="decimal" required placeholder="Contoh: 5" className={input} /></F>
         </div>
         <Notice s={s} />
         <Button type="submit" aria-disabled={pending} className="justify-self-start">Kirim</Button>
@@ -306,7 +306,7 @@ export function InvoiceForm({ ctx, branch, suppliers, uninvoiced, today }: { ctx
               {suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </select>
           </F>
-          <F id={`${id}-n`} label="Nomor faktur"><input id={`${id}-n`} name="number" required maxLength={40} className={input} /></F>
+          <F id={`${id}-n`} label="Nomor faktur"><input id={`${id}-n`} name="number" required maxLength={40} placeholder="Contoh: INV-2026-001" className={input} /></F>
           <F id={`${id}-d`} label="Tanggal faktur"><input id={`${id}-d`} name="date" type="date" required defaultValue={today} className={input} /></F>
           <F id={`${id}-u`} label="Jatuh tempo (opsional)" help="Kosong: sesuai syarat bayar pemasok."><input id={`${id}-u`} name="due" type="date" className={input} /></F>
         </div>
@@ -336,12 +336,12 @@ export function PayForm({ ctx, branch, invoice, supplier, outstanding, today }: 
         <ContextFields ctx={ctx} /><Key /><BranchField branch={branch} />
         <input type="hidden" name="invoice" value={invoice} /><input type="hidden" name="supplier" value={supplier} />
         <div className={grid2}>
-          <F id={`${id}-a`} label="Jumlah (Rp)" help={`Sisa ${rp(outstanding)}`}><input id={`${id}-a`} name="amount" inputMode="numeric" required defaultValue={outstanding} className={input} /></F>
+          <F id={`${id}-a`} label="Jumlah (Rp)" help={`Sisa ${rp(outstanding)}`}><input id={`${id}-a`} name="amount" inputMode="numeric" required defaultValue={outstanding} placeholder="Masukkan jumlah bayar" className={input} /></F>
           <F id={`${id}-m`} label="Cara bayar">
             <select id={`${id}-m`} name="method" defaultValue="bank_transfer" className={input}><option value="bank_transfer">Transfer bank</option><option value="cash">Tunai</option></select>
           </F>
           <F id={`${id}-d`} label="Tanggal bayar"><input id={`${id}-d`} name="date" type="date" required defaultValue={today} className={input} /></F>
-          <F id={`${id}-r`} label="Referensi (opsional)"><input id={`${id}-r`} name="reference" maxLength={40} className={input} /></F>
+          <F id={`${id}-r`} label="Referensi (opsional)"><input id={`${id}-r`} name="reference" maxLength={40} placeholder="Contoh: TRF-20260401" className={input} /></F>
         </div>
         <Notice s={s} />
         <Button type="submit" aria-disabled={pending} className="justify-self-start">Simpan Pembayaran</Button>
@@ -358,8 +358,8 @@ export function CreditNoteForm({ ctx, branch, ret, supplier, amount, today }: { 
         <ContextFields ctx={ctx} /><Key /><BranchField branch={branch} />
         <input type="hidden" name="return" value={ret} /><input type="hidden" name="supplier" value={supplier} />
         <div className={grid2}>
-          <F id={`${id}-n`} label="Nomor nota kredit"><input id={`${id}-n`} name="number" required maxLength={40} className={input} /></F>
-          <F id={`${id}-a`} label="Jumlah (Rp)"><input id={`${id}-a`} name="amount" inputMode="numeric" required defaultValue={amount || ""} className={input} /></F>
+          <F id={`${id}-n`} label="Nomor nota kredit"><input id={`${id}-n`} name="number" required maxLength={40} placeholder="Contoh: CN-2026-001" className={input} /></F>
+          <F id={`${id}-a`} label="Jumlah (Rp)"><input id={`${id}-a`} name="amount" inputMode="numeric" required defaultValue={amount || ""} placeholder="Masukkan jumlah nota kredit" className={input} /></F>
           <F id={`${id}-d`} label="Tanggal"><input id={`${id}-d`} name="date" type="date" required defaultValue={today} className={input} /></F>
         </div>
         <Notice s={s} />

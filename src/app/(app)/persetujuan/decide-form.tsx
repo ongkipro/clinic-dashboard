@@ -30,6 +30,7 @@ export function DecideForm({ id, ctx }: { id: string; ctx: RenderedContext }) {
             maxLength={500}
             rows={3}
             defaultValue={state.reason}
+            placeholder="Tulis alasan penolakan"
             className="w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3 py-2"
           />
         </label>

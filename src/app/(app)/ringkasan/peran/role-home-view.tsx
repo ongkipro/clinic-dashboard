@@ -1,6 +1,7 @@
 // Ringkasan per peran (UX-60, 19 §2.1; T-107 slice 4): the Klinis, Marketing, Apotek, Pembelian and Audit homes. Presentational and
 // server-compatible: renders the dashboard_home payload it is given (counts, money, staff names, dates — no clinical text). Each widget
 // links only to a page that exists on disk; a widget whose source page is not built yet has no link.
+import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { KpiRow, PageTitle, Row, RowList } from "../../../../components/templates/templates";
 import type { ApotekHome, AuditHome, KlinisHome, MarketingHome, PembelianHome, RoleHome } from "../../../../modules/reporting/dashboards/dashboards";
@@ -10,46 +11,56 @@ const rp = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", cu
 const count = (n: number) => new Intl.NumberFormat("id-ID").format(n);
 const date = (d: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${d.slice(0, 10)}T12:00:00Z`));
 const dayLong = (d: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
-const muted = "m-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-4 text-[var(--label-2)]";
-const sub = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const muted = "m-0 rounded-[var(--radius-group)] border border-border bg-card p-4 text-sm text-muted-foreground shadow-xs";
+const sub = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 
 // "Keluhan klinis terbuka" → "keluhan klinis terbuka" inside a sentence; an acronym ("SATUSEHAT ditolak") keeps its case.
 const sentence = (label: string) => (/^[A-Z0-9]{2,}\b/.test(label) ? label : label[0].toLowerCase() + label.slice(1));
-// One count tile with its basis and, when the source page exists, a link to it.
+// One count tile with its basis and inline drill-down link inside the card footer.
 type Tile = { label: string; value: string; basis: string; href?: string };
 function Tiles({ items }: { items: Tile[] }) {
   return (
-    <div className="grid min-w-0 gap-2">
-      <KpiRow items={items.map(({ label, value, basis }) => ({ label, value, basis }))} />
-      {items.some((i) => i.href) && (
-        <nav aria-label="Buka halaman sumber" className="flex min-w-0 flex-wrap gap-x-4">
-          {items.filter((i) => i.href).map((i) => (
-            <Link key={i.label} href={i.href!} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">
-              {`Lihat ${sentence(i.label)}`}
-            </Link>
-          ))}
-        </nav>
-      )}
-    </div>
+    <dl className="m-0 grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3">
+      {items.map((i) => (
+        <div
+          key={i.label}
+          className="grid min-w-0 content-between gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs"
+        >
+          <div className="grid gap-1">
+            <dt className="text-xs font-medium text-muted-foreground">{i.label}</dt>
+            <dd className="tabular m-0 text-2xl font-bold leading-8 tracking-tight text-foreground [overflow-wrap:anywhere]">
+              {i.value}
+            </dd>
+            <dd className="m-0 text-xs text-muted-foreground">{i.basis}</dd>
+          </div>
+          {i.href && (
+            <dd className="m-0 border-t border-border/70 pt-2">
+              <Link
+                href={i.href}
+                className="inline-flex min-h-[28px] max-md:min-h-[44px] items-center gap-1 text-xs font-semibold text-primary no-underline hover:underline"
+              >
+                {`Lihat ${sentence(i.label)}`}
+                <ChevronRight aria-hidden="true" className="size-3.5" />
+              </Link>
+            </dd>
+          )}
+        </div>
+      ))}
+    </dl>
   );
 }
 
 function Section({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
   return (
-    <section aria-labelledby={id} className="grid min-w-0 gap-2">
-      <h2 id={id} className="m-0 text-[1.18rem] font-semibold">{title}</h2>
+    <section aria-labelledby={id} className="grid min-w-0 gap-2.5">
+      <h2 id={id} className="m-0 text-base font-semibold text-foreground">{title}</h2>
       {children}
     </section>
   );
 }
 
 function Header({ title, sub }: { title: string; sub: string }) {
-  return (
-    <div className="grid min-w-0 gap-1">
-      <PageTitle title={title} />
-      <p className="m-0 text-[var(--label-2)] [overflow-wrap:anywhere]">{sub}</p>
-    </div>
-  );
+  return <PageTitle title={title} subtitle={sub} />;
 }
 
 function Klinis({ d }: { d: KlinisHome }) {

@@ -56,7 +56,7 @@ export function DecideForm({ obligationKey, itemId, fileId, approved, ctx }: { o
       {mode !== "none" && (
         <label className="grid min-w-0 gap-1">
           <span className="font-semibold">{mode === "rejected" ? "Alasan penolakan" : "Alasan pencabutan"}</span>
-          <textarea name="reason" required minLength={3} maxLength={500} rows={3} className="w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3 py-2" />
+          <textarea name="reason" required minLength={3} maxLength={500} rows={3} placeholder={mode === "rejected" ? "Tulis alasan penolakan" : "Tulis alasan pencabutan"} className="w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3 py-2" />
         </label>
       )}
       {mode === "none" && !approved && (

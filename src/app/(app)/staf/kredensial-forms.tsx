@@ -64,7 +64,7 @@ export function RecordCredentialSheet({ staffId, branches, replaceable, ctx }: {
           </label>
           <label className={field}>
             <span className="font-semibold">Nomor</span>
-            <input className={input} name="number" required minLength={3} maxLength={60} autoComplete="off" />
+            <input className={input} name="number" required minLength={3} maxLength={60} placeholder="Masukkan nomor STR/SIP/SIPP/SIPA" autoComplete="off" />
           </label>
           <label className={field}>
             <span className="font-semibold">Penerbit</span>
@@ -89,7 +89,7 @@ export function RecordCredentialSheet({ staffId, branches, replaceable, ctx }: {
           </label>
           <label className={field}>
             <span className="font-semibold">Lingkup (opsional)</span>
-            <input className={input} name="scope" maxLength={200} />
+            <input className={input} name="scope" maxLength={200} placeholder="Contoh: Praktik umum / estetika medis" />
           </label>
           <label className={field}>
             <span className="font-semibold">Letak dokumen (opsional)</span>
@@ -131,7 +131,7 @@ export function DecideCredential({ id, staffId, ctx }: { id: string; staffId: st
         <>
           <label className={field}>
             <span className="font-semibold">Alasan penolakan</span>
-            <input className={input} name="reason" required minLength={3} maxLength={500} />
+            <input className={input} name="reason" required minLength={3} maxLength={500} placeholder="Tulis alasan penolakan kredensial" />
           </label>
           <div className="flex flex-wrap gap-2">
             <Button type="submit" name="verdict" value="rejected" variant="destructive" aria-disabled={pending}>Tolak Kredensial</Button>
@@ -177,7 +177,7 @@ export function EndCredential({ id, staffId, canSuspend, ctx }: { id: string; st
       </p>
       <label className={field}>
         <span className="font-semibold">Alasan</span>
-        <input className={input} name="reason" required minLength={3} maxLength={500} />
+        <input className={input} name="reason" required minLength={3} maxLength={500} placeholder="Tulis alasan penangguhan atau pencabutan" />
       </label>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="destructive" aria-disabled={pending}>{open === "suspended" ? "Tangguhkan Kredensial" : "Cabut Kredensial"}</Button>

@@ -1,26 +1,31 @@
-// Tenant list body (UX-40; the error state is error.tsx). Pure: rows in, markup out (tests render it with a hostile
-// tenant name to prove names are escaped, SEC-21). Tenant names are tenant-controlled
-// strings and are only ever React text children.
+// Tenant list body (UX-40; Hybrid shadcn/ui Admin Console). Pure: rows in, markup out
+// (tests render it with a hostile tenant name to prove names are escaped, SEC-21).
 import Link from "next/link";
+import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
 import s from "../_lib/console.module.css";
 
 export type TenantRow = { id: string; state: State; name: string | null; branches: number };
 export type State = "provisioning" | "onboarding" | "live" | "suspended" | "exit" | "closed";
 
-// TEN-12 states in Bahasa Indonesia.
-export const STATE: Record<State, { label: string; tone: string }> = {
-  provisioning: { label: "Penyiapan", tone: s.toneNeutral },
-  onboarding: { label: "Onboarding", tone: s.toneWarning },
-  live: { label: "Aktif", tone: s.toneSuccess },
-  suspended: { label: "Ditangguhkan", tone: s.toneDanger },
-  exit: { label: "Proses keluar", tone: s.toneWarning },
-  closed: { label: "Ditutup", tone: s.toneNeutral },
+// TEN-12 states in Bahasa Indonesia (UI-3: color + symbol + word).
+export const STATE: Record<State, { label: string; tone: string; badgeTone: StatusTone }> = {
+  provisioning: { label: "Penyiapan", tone: s.toneNeutral, badgeTone: "neutral" },
+  onboarding: { label: "Onboarding", tone: s.toneWarning, badgeTone: "warning" },
+  live: { label: "Aktif", tone: s.toneSuccess, badgeTone: "success" },
+  suspended: { label: "Ditangguhkan", tone: s.toneDanger, badgeTone: "danger" },
+  exit: { label: "Proses keluar", tone: s.toneWarning, badgeTone: "warning" },
+  closed: { label: "Ditutup", tone: s.toneNeutral, badgeTone: "neutral" },
 };
 
 const NO_NAME = "Belum ada nama badan usaha";
 const count = new Intl.NumberFormat("id-ID");
 
 export function TenantList({ rows }: { rows: TenantRow[] }) {
+  const activeCount = rows.filter((r) => r.state === "live").length;
+  const onboardingCount = rows.filter((r) => r.state === "onboarding" || r.state === "provisioning").length;
+  const suspendedCount = rows.filter((r) => r.state === "suspended").length;
+  const totalBranches = rows.reduce((acc, r) => acc + r.branches, 0);
+
   return (
     <>
       {rows.length === 0 ? (
@@ -29,6 +34,28 @@ export function TenantList({ rows }: { rows: TenantRow[] }) {
         </div>
       ) : (
         <>
+          <ul className={s.kpiGrid} aria-label="Ringkasan tenant">
+            <li className={s.kpiCard}>
+              <p className={s.kpiLabel}>Total Tenant</p>
+              <p className={s.kpiValue}>{count.format(rows.length)}</p>
+              <p className={s.kpiSub}>{count.format(totalBranches)} total cabang</p>
+            </li>
+            <li className={s.kpiCard}>
+              <p className={s.kpiLabel}>Aktif</p>
+              <p className={s.kpiValue}>{count.format(activeCount)}</p>
+              <p className={s.kpiSub}>Beroperasi normal</p>
+            </li>
+            <li className={s.kpiCard}>
+              <p className={s.kpiLabel}>Onboarding / Penyiapan</p>
+              <p className={s.kpiValue}>{count.format(onboardingCount)}</p>
+              <p className={s.kpiSub}>Menunggu kesiapan live</p>
+            </li>
+            <li className={s.kpiCard}>
+              <p className={s.kpiLabel}>Ditangguhkan</p>
+              <p className={s.kpiValue}>{count.format(suspendedCount)}</p>
+              <p className={s.kpiSub}>Akses dibatasi sementara</p>
+            </li>
+          </ul>
           <p className={s.lead}>{count.format(rows.length)} tenant</p>
           <div className={s.tableWrap} role="region" aria-label="Daftar tenant" tabIndex={0}>
             <table className={s.table}>
@@ -51,7 +78,7 @@ export function TenantList({ rows }: { rows: TenantRow[] }) {
                       </Link>
                     </th>
                     <td>
-                      <span className={`${s.badge} ${STATE[t.state].tone}`}>{STATE[t.state].label}</span>
+                      <StatusBadge tone={STATE[t.state].badgeTone}>{STATE[t.state].label}</StatusBadge>
                     </td>
                     <td className={s.num}>{count.format(t.branches)}</td>
                   </tr>
@@ -70,7 +97,7 @@ export function TenantList({ rows }: { rows: TenantRow[] }) {
                 <dl className={s.cardMeta}>
                   <dt>Status</dt>
                   <dd>
-                    <span className={`${s.badge} ${STATE[t.state].tone}`}>{STATE[t.state].label}</span>
+                    <StatusBadge tone={STATE[t.state].badgeTone}>{STATE[t.state].label}</StatusBadge>
                   </dd>
                 </dl>
                 <dl className={s.cardMeta}>

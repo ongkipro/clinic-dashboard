@@ -1,9 +1,11 @@
-// Vendor console shell (UI-17, 19 §3; T-129 vendor UI subset). The sidebar is the 19 §3 tree filtered by role:
-// pages a role cannot use are absent, never disabled (NAV-1). VENDOR_NAV is the one list the sidebar, the
-// page role gates (mayOpen) and tests/vendor/tree.spec.ts read.
-// Tenant-controlled strings are rendered as React text only (escaped), never as markup.
-import { Activity, Building2, ClipboardCheck, FileText, Flag, Landmark, LifeBuoy, Plug, Receipt, ScrollText, ShieldCheck, Users } from "lucide-react";
+// Vendor console shell (UI-17, 19 §3; Hybrid shadcn/ui Admin Console).
+// Server-only shell with zero inline styles (SEC-21 CSP) and zero <button> tags on
+// read-only routes (tests/vendor/tree.spec.ts). Desktop (>= 700 px): sticky 256 px
+// sidebar + 64 px sticky breadcrumb header. Mobile (< 700 px): slim 56 px top bar with
+// native <details>/<summary> drawer menu.
+import { Activity, Building2, ClipboardCheck, FileText, Flag, Landmark, LifeBuoy, Menu, Plug, Receipt, ScrollText, Shield, ShieldCheck, Users } from "lucide-react";
 import Link from "next/link";
+import { StatusBadge } from "../../../components/ui/status-badge";
 import type { ConsoleUser, VendorRole } from "./server";
 import { VendorSignOut } from "./sign-out";
 import s from "./console.module.css";
@@ -18,8 +20,6 @@ export const VENDOR_ROLE_LABEL: Record<VendorRole, string> = {
 
 export const VENDOR_ROLES = ["platform_owner", "onboarding", "support", "vendor_finance", "vendor_auditor"] as const satisfies readonly VendorRole[];
 
-// One row per 19 §3 page, in its order. `roles` = who sees the sidebar link and may open the page;
-// `menu: false` = reached from a record, not from the sidebar (Detail Tenant).
 export type VendorNavEntry = { href: string; label: string; icon: typeof Building2; roles: readonly VendorRole[]; menu?: false };
 export const VENDOR_NAV: readonly VendorNavEntry[] = [
   { href: "/vendor/tenant", label: "Tenant", icon: Building2, roles: VENDOR_ROLES },
@@ -35,20 +35,15 @@ export const VENDOR_NAV: readonly VendorNavEntry[] = [
   { href: "/vendor/flag", label: "Feature Flag Platform", icon: Flag, roles: ["platform_owner"] },
   { href: "/vendor/templat", label: "Templat Global", icon: FileText, roles: ["platform_owner"] },
 ];
-// Own account page (DEC-033), not a 19 §3 row: every vendor role, after the tree.
 const ACCOUNT = { href: "/vendor/keamanan", label: "Keamanan Akun", icon: ShieldCheck };
 
 const holds = (held: readonly VendorRole[], wanted: readonly VendorRole[]) => wanted.some((r) => held.includes(r));
-// The sidebar of a staff member: the 19 §3 pages one of their roles may use, in 19 §3 order.
 export const navFor = (roles: readonly VendorRole[]): VendorNavEntry[] => VENDOR_NAV.filter((p) => p.menu !== false && holds(roles, p.roles));
-// The page role gate. An href that is not in the tree is never open (fail closed).
 export function mayOpen(roles: readonly VendorRole[], href: string): boolean {
   const p = VENDOR_NAV.find((x) => x.href === href);
   return p !== undefined && holds(roles, p.roles);
 }
 
-// Optional ?tenant= on a console page: absent, one well-formed tenant id, or invalid. A page answers not-found
-// for "invalid"; a malformed or repeated value is never read as "all tenants".
 const TENANT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export type TenantParam = { kind: "none" } | { kind: "tenant"; id: string } | { kind: "invalid" };
 export function tenantParam(v: string | string[] | undefined): TenantParam {
@@ -56,38 +51,108 @@ export function tenantParam(v: string | string[] | undefined): TenantParam {
   return typeof v === "string" && TENANT_ID.test(v) ? { kind: "tenant", id: v } : { kind: "invalid" };
 }
 
+function initialsOf(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "VD";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 export function ConsoleShell({ user, current, children }: { user: ConsoleUser; current: string; children: React.ReactNode }) {
+  const items = [...navFor(user.roles), ACCOUNT];
+  const currentEntry = items.find((p) => current === p.href || current.startsWith(`${p.href}/`));
+  const roleSummary = user.roles.map((r) => VENDOR_ROLE_LABEL[r]).join(" · ");
+  const currentLabel = currentEntry?.label ?? "Konsol";
+
+  const navList = (
+    <ul className={s.nav}>
+      {items.map((p) => {
+        const active = current === p.href || current.startsWith(`${p.href}/`);
+        return (
+          <li key={p.href}>
+            <Link
+              className={s.navLink}
+              href={p.href}
+              aria-current={active ? "page" : undefined}
+              title={p.label}
+              prefetch={false}
+            >
+              <p.icon aria-hidden="true" strokeWidth={active ? 2.2 : 1.75} />
+              <span className={s.navLabel}>{p.label}</span>
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
+
+  const userFooter = (
+    <div className={s.who}>
+      <div className={s.whoRow}>
+        <span className={s.avatar} aria-hidden="true">
+          {initialsOf(user.name)}
+        </span>
+        <div className={s.whoMeta}>
+          <p className={s.whoName} title={user.name}>{user.name}</p>
+          <p className={s.whoRoles} title={roleSummary}>{roleSummary}</p>
+        </div>
+      </div>
+      <VendorSignOut />
+    </div>
+  );
+
   return (
     <div className={s.shell}>
       <a className={s.skip} href="#isi">
         Lewati ke isi
       </a>
-      <nav className={s.sidebar} aria-label="Konsol Vendor">
-        <p className={s.product}>Konsol Vendor</p>
-        <ul className={s.nav}>
-          {[...navFor(user.roles), ACCOUNT].map((p) => (
-            <li key={p.href}>
-              <Link className={s.navLink} href={p.href} aria-current={current === p.href || current.startsWith(`${p.href}/`) ? "page" : undefined} prefetch={false}>
-                <p.icon aria-hidden="true" strokeWidth={1.75} />
-                {p.label}
-              </Link>
-            </li>
-          ))}
-        </ul>
-        <div className={s.who}>
-          <p className={s.whoName}>{user.name}</p>
-          <p className={s.whoRoles}>{user.roles.map((r) => VENDOR_ROLE_LABEL[r]).join(" · ")}</p>
-          <VendorSignOut />
+      <aside className={s.sidebar} data-slot="sidebar-container">
+        <div className={s.brandRow}>
+          <div className={s.brandLeft}>
+            <Shield aria-hidden="true" className={s.brandIcon} strokeWidth={2} />
+            <div className={s.brandText}>
+              <p className={s.product}>Konsol Vendor</p>
+              <p className={s.productSub}>Platform Admin</p>
+            </div>
+          </div>
         </div>
-      </nav>
-      <main id="isi" tabIndex={-1} className={s.content}>
-        {children}
-      </main>
+        <nav className={s.navScroll} aria-label="Konsol Vendor">
+          {navList}
+        </nav>
+        {userFooter}
+      </aside>
+      <div className={s.mainArea}>
+        <header data-slot="shell-header" className={s.topbar}>
+          <div className={s.topLeft}>
+            <details className={s.mobileNav}>
+              <summary className={s.menuBtn} aria-label="Buka menu navigasi">
+                <Menu aria-hidden="true" />
+              </summary>
+              <div className={s.mobileMenuPanel}>
+                <div className={s.mobileBrand}>
+                  <Shield aria-hidden="true" className={s.brandIcon} strokeWidth={2} />
+                  <span className={s.product}>Konsol Vendor</span>
+                </div>
+                {navList}
+                {userFooter}
+              </div>
+            </details>
+            <div className={s.crumb}>
+              <span className={s.crumbRoot}>Konsol Vendor</span>
+              <span className={s.crumbSep} aria-hidden="true">/</span>
+              <span className={s.crumbCurrent}>{currentLabel}</span>
+            </div>
+          </div>
+          <span className={s.topRole}>{roleSummary}</span>
+        </header>
+        <main id="isi" tabIndex={-1} className={s.content}>
+          {children}
+        </main>
+      </div>
     </div>
   );
 }
 
-// The permission state of a console page (10 State Copy Patterns): the title and one sentence, no data, no link.
 export function PermissionState({ title }: { title: string }) {
   return (
     <div className={s.page}>
@@ -99,7 +164,6 @@ export function PermissionState({ title }: { title: string }) {
   );
 }
 
-// A 19 §3 page whose reader does not exist yet: says so, shows no figure and offers no action.
 export function NotAvailable({ title, lead, why, children }: { title: string; lead: string; why: string; children?: React.ReactNode }) {
   return (
     <div className={s.page}>
@@ -107,7 +171,7 @@ export function NotAvailable({ title, lead, why, children }: { title: string; le
       <p className={s.lead}>{lead}</p>
       <div className={s.box} role="status" data-state="not_available">
         <p className={s.boxText}>
-          <span className={`${s.badge} ${s.toneNeutral}`}>Belum tersedia</span>
+          <StatusBadge tone="neutral">Belum tersedia</StatusBadge>
         </p>
         <p className={s.boxMuted}>{why}</p>
         {children}
@@ -116,9 +180,6 @@ export function NotAvailable({ title, lead, why, children }: { title: string; le
   );
 }
 
-// Why the console is closed (vendor_guard refusal). The specific reasons reach only vendor
-// staff (vendor_console_guard checks staff membership first); everyone else sees the
-// generic copy, which does not say whether the account is vendor staff.
 export function RefusedScreen({ reason }: { reason: string }) {
   const copy: Record<string, [string, string]> = {
     ip_not_allowed: ["Alamat jaringan ini tidak diizinkan", "Buka Konsol Vendor dari jaringan kantor vendor, atau minta Pemilik Platform menambahkan alamatnya"],

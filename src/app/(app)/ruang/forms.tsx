@@ -166,7 +166,7 @@ export function FinishForm({ ctx, execution, lines }: { ctx: RenderedContext; ex
       {outcome && outcome !== "completed" && (
         <div className="grid min-w-0 gap-1">
           <label htmlFor={`${id}-r`} className="font-semibold">Alasan penghentian</label>
-          <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} className={input} />
+          <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} placeholder="Tulis alasan penghentian tindakan" className={input} />
         </div>
       )}
       {lines.length > 0 && (
@@ -216,7 +216,7 @@ export function ExtraMaterialForm({ ctx, visit, item, depots, stock }: { ctx: Re
         </div>
         <div className="grid min-w-0 gap-1">
           <label htmlFor={`${id}-q`}>Jumlah</label>
-          <input id={`${id}-q`} name="qty" inputMode="decimal" required className={input} />
+          <input id={`${id}-q`} name="qty" inputMode="decimal" required placeholder="Contoh: 1" className={input} />
         </div>
       </div>
       <Notice s={s} />

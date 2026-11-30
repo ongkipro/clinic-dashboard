@@ -1,4 +1,4 @@
-/* DESIGN.md tokens (D-14 full Apple style, D-15 light only, D-16 tenant accent).
+/* DESIGN.md tokens (Hybrid shadcn/ui Admin Dashboard, D-15 light only, D-16 tenant accent).
    Values mirror src/styles/tokens.ts; tests/ui/tokens.spec.ts keeps them equal.
    Tenant accent: a server-validated hex (checkAccent) may override --tint and
    --tint-soft on <html>; nothing else is tenant-overridable (UI-8). */
@@ -40,10 +40,10 @@
   --chart-3: #009E73;
   --chart-4: #B5568C;
 
-  /* Radius, spacing, motion (DESIGN.md). */
-  --radius-group: 12px;
+  /* Radius, spacing, motion (DESIGN.md + design/admin-contract.json). */
+  --radius-group: 10px;
   --radius-sheet: 16px;
-  --radius-field: 10px;
+  --radius-field: 8px;
   --radius-capsule: 999px;
   --space-1: 4px;
   --space-2: 8px;
@@ -52,13 +52,21 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
+  /* Touch target: 44 px on mobile/tablet, compact 36 px desktop precision via --control-h. */
   --target: 44px;
+  --control-h: 36px;
+  --control-h-sm: 32px;
   --target-clinical: 52px;
-  --button-primary: 50px;
+  --button-primary: 40px;
   --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
   --dur-sheet: 300ms;
   --dur-press: 120ms;
   --dur-fade: 200ms;
+
+  /* Sidebar geometry tokens (defined in CSS so Vendor CSP never requires inline style). */
+  --sidebar-width: 16rem;
+  --sidebar-width-icon: 3rem;
+  --sidebar-width-mobile: 18rem;
 
   /* shadcn/ui semantic names mapped onto the DESIGN.md tokens (UI-9). */
   --background: var(--bg);
@@ -76,10 +84,21 @@
   --accent: var(--tint-soft);
   --accent-foreground: var(--tint);
   --destructive: var(--danger);
-  --border: var(--separator);
+  --destructive-foreground: var(--on-tint);
+  --border: color-mix(in srgb, var(--separator) 72%, transparent);
   --input: var(--control-border);
   --ring: var(--tint);
   --radius: var(--radius-field);
+
+  /* shadcn/ui sidebar semantic tokens */
+  --sidebar: var(--surface);
+  --sidebar-foreground: var(--label);
+  --sidebar-primary: var(--tint);
+  --sidebar-primary-foreground: var(--on-tint);
+  --sidebar-accent: var(--tint-soft);
+  --sidebar-accent-foreground: var(--tint);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--tint);
 }
 
 /* Increased contrast (DESIGN.md). */
@@ -87,6 +106,7 @@
   :root {
     --label-2: #3A3A3C;
     --separator: var(--control-border);
+    --border: var(--control-border);
   }
 }
 
@@ -106,9 +126,22 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
   --color-tint-pressed: var(--tint-pressed);
   --color-grouped: var(--bg-grouped);
   --color-label-2: var(--label-2);
@@ -123,27 +156,62 @@
   --color-locked-soft: var(--locked-soft);
   --color-neutral: var(--neutral);
   --color-neutral-soft: var(--neutral-soft);
-  --radius-lg: var(--radius-group);
+  --radius-sm: 6px;
   --radius-md: var(--radius-field);
-  --radius-sm: 8px;
+  --radius-lg: var(--radius-group);
   --radius-xl: var(--radius-sheet);
   --font-sans: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
-/* Type: iOS Dynamic Type "Large (default)", Body = 17 px root (DESIGN.md, UI-12). */
+/* Standard 16 px root; desktop admin precision (14 px body), mobile touch ergonomics. */
 html {
-  font-size: 106.25%;
+  font-size: 100%;
   font-family: var(--font-sans);
   background: var(--bg);
   color: var(--label);
+  -webkit-font-smoothing: antialiased;
 }
-@supports (font: -apple-system-body) {
-  html {
-    font: -apple-system-body;
-    font-family: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  }
+body {
+  font-size: 0.875rem;
+  line-height: 1.5;
 }
 .tabular { font-variant-numeric: tabular-nums; }
+
+/* Placeholders use --label-2 (5.99:1 on white, WCAG 2.2 AA) and never replace a visible label (DESIGN.md). */
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--label-2);
+    opacity: 1;
+  }
+  select {
+    color: var(--label);
+  }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]):not([type="range"]),
+  textarea,
+  select {
+    transition: border-color var(--dur-press) ease, box-shadow var(--dur-press) ease;
+  }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]):not([type="range"]):focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: none;
+    border-color: var(--ring);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 20%, transparent);
+  }
+}
+
+/* Desktop precision for existing form controls using var(--target): keep >= 44 px on
+   touch/mobile (< 768 px) and clean 36 px (h-9) on desktop (>= 768 px). */
+@media (min-width: 768px) {
+  :root {
+    --target: 36px;
+    --button-primary: 40px;
+  }
+}
 
 /* Glass only on the floating functional layer (UI-14). */
 .bar-glass {
@@ -157,10 +225,7 @@ html {
 }
 html.reduce-transparency .bar-glass { background: #FFFFFF; backdrop-filter: none; }
 
-/* Sheets (vaul) use the DESIGN.md motion: 300 ms, cubic-bezier(0.32, 0.72, 0, 1). vaul
-   opens and closes with keyframe animations (and a transition on drag release), set
-   inline or in its own stylesheet, hence !important on both. Reduced motion: no slide,
-   a 200 ms cross-fade only. */
+/* Sheets (vaul) use the DESIGN.md motion: 300 ms, cubic-bezier(0.32, 0.72, 0, 1). */
 [data-vaul-drawer] {
   animation-duration: var(--dur-sheet) !important;
   animation-timing-function: var(--ease-sheet) !important;

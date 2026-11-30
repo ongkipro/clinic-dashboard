@@ -1,11 +1,11 @@
 // Staf & Undangan (UX-3, 19 §2.10): segments Staf · Undangan · Kredensial, plus Akses
 // (Pengguna & Akses). Owner and Admin Pusat manage; manager and facility head view.
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ROLE_LABEL } from "../../../components/shell/nav";
 import { ListPage, Row, RowList } from "../../../components/templates/templates";
+import { LinkTabs } from "../../../components/ui/link-tabs";
 import { LoadingList, PermissionState } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { credentialStatus, statusBadge, type CredentialStatus } from "../../../modules/org/licences/licences";
@@ -96,19 +96,15 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           : { kind: "rows" }
         }
       >
-        {/* Status filter: the template's segmented chips (same classes), labelled as a filter. */}
-        <div role="group" aria-label="Filter status kredensial" className="flex min-w-0 flex-wrap gap-1 justify-self-start rounded-[var(--radius-capsule)] bg-[var(--surface-2)] p-1">
-          {STATUS_FILTERS.map((x) => (
-            <Link
-              key={x.key}
-              href={`/staf?segmen=kredensial&status=${x.key}`}
-              aria-current={x.key === filter ? "true" : undefined}
-              className={`inline-flex min-h-[var(--target)] items-center rounded-full px-4 text-[0.94rem] text-[var(--label)] no-underline ${x.key === filter ? "bg-[var(--surface)] font-semibold shadow-[0_1px_3px_rgb(0_0_0/0.12)]" : "bg-transparent"}`}
-            >
-              {x.label}
-            </Link>
-          ))}
-        </div>
+        <LinkTabs
+          label="Filter status kredensial"
+          ariaCurrent="true"
+          items={STATUS_FILTERS.map((x) => ({
+            label: x.label,
+            href: `/staf?segmen=kredensial&status=${x.key}`,
+            active: x.key === filter,
+          }))}
+        />
         <RowList label="Status kredensial">
           {shown.map(({ s, st }) => {
             const b = statusBadge(st);

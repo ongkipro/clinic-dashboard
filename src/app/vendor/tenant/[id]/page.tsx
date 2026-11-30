@@ -4,6 +4,7 @@
 // (PR-60). Tenant-controlled strings are React text only.
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { StatusBadge } from "../../../../components/ui/status-badge";
 import { tenantDetail } from "../../../../modules/vendor/tenants/tenants";
 import { consoleGate, vendorPool } from "../../_lib/server";
 import { ConsoleShell, RefusedScreen } from "../../_lib/shell";
@@ -36,7 +37,7 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
         </Link>
         <div className={s.header}>
           <h1 className={s.title}>{t.name ?? "Belum ada nama badan usaha"}</h1>
-          <span className={`${s.badge} ${state.tone}`}>{state.label}</span>
+          <StatusBadge tone={state.badgeTone}>{state.label}</StatusBadge>
         </div>
         <TenantActions
           tenantId={t.id}

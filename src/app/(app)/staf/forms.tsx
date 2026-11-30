@@ -51,11 +51,11 @@ export function InviteSheet({ roles, branches, ctx }: { roles: { value: string; 
           <ContextFields ctx={ctx} />
           <label className={field}>
             <span className="font-semibold">Nama</span>
-            <input className={input} name="name" required minLength={2} maxLength={120} autoComplete="off" />
+            <input className={input} name="name" required minLength={2} maxLength={120} placeholder="Masukkan nama lengkap staf" autoComplete="off" />
           </label>
           <label className={field}>
             <span className="font-semibold">Email</span>
-            <input className={input} name="email" type="email" required autoComplete="off" />
+            <input className={input} name="email" type="email" required placeholder="Contoh: staf@klinik.id" autoComplete="off" />
           </label>
           <fieldset className="m-0 grid gap-1 border-0 p-0">
             <legend className="mb-1 font-semibold">Peran</legend>

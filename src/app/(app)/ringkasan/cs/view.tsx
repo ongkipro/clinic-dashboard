@@ -11,10 +11,10 @@ import { ListPage, Row, RowList } from "../../../../components/templates/templat
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { conversion, count, type Count, type CsSummaryData, type CsSummaryProps, inbox, minutes, mixText, qty, rate, sortFunnel, sourceLabel, UNAVAILABLE } from "./model";
 
-const panel = "grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
-const h2 = "m-0 text-[1.2rem] font-semibold";
-const link = "inline-flex min-h-[var(--target)] items-center gap-1 self-start font-semibold text-[var(--tint)] no-underline";
+const panel = "grid min-w-0 content-start gap-2.5 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const muted = "m-0 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]";
+const h2 = "m-0 text-base font-semibold text-foreground";
+const link = "inline-flex min-h-[var(--target)] items-center gap-1 self-start text-sm font-medium text-primary no-underline hover:underline";
 
 const LinkOrText = ({ href, className, children }: { href?: string; className: string; children: React.ReactNode }) =>
   href ? <Link href={href} className={className}>{children}</Link> : <div className={className}>{children}</div>;

@@ -8,6 +8,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PageTitle } from "../../../components/templates/templates";
+import { LinkTabs } from "../../../components/ui/link-tabs";
 import { EmptyState, LoadingList, PermissionState } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { VisitTrack } from "../../../components/visit-track/visit-track";
@@ -19,17 +20,17 @@ import { READERS } from "./ringkasan/load";
 
 export const metadata: Metadata = { title: "Hari Ini — Clinic Dashboard" };
 type Q = { cabang?: string; tampilan?: string };
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
-const link = "inline-flex min-h-[var(--target)] items-center rounded-[var(--radius-field)] px-3 text-[var(--primary)] hover:bg-[var(--accent)]";
-const card = "@container grid min-w-0 gap-2 rounded-[var(--radius-field)] border border-[var(--separator)] bg-white p-3";
+const muted = "m-0 text-xs text-muted-foreground";
+const link = "inline-flex min-h-[32px] max-md:min-h-[44px] items-center rounded-lg px-3 text-sm font-medium text-primary hover:bg-accent";
+const card = "@container grid min-w-0 gap-2.5 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">{children}</main>;
+  return <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">{children}</main>;
 }
 function Section({ id, title, count, children }: { id: string; title: string; count: number; children: React.ReactNode }) {
   return (
-    <section id={id} aria-labelledby={`${id}-h`} className="grid min-w-0 gap-2 scroll-mt-24">
-      <h2 id={`${id}-h`} className="m-0 text-[1.18rem] font-semibold">{title} <span className="font-normal text-[var(--label-2)]">({count})</span></h2>
+    <section id={id} aria-labelledby={`${id}-h`} className="grid min-w-0 gap-2.5 scroll-mt-20">
+      <h2 id={`${id}-h`} className="m-0 text-base font-semibold text-foreground">{title} <span className="font-normal text-muted-foreground">({count})</span></h2>
       {children}
     </section>
   );
@@ -78,17 +79,18 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
 
   return (
     <Shell>
-      <PageTitle title="Hari Ini" action={summary} />
-      <nav aria-label="Cabang dan tampilan" className="grid min-w-0 gap-2">
-        <p className="m-0 font-semibold">{p.branch.name} · {dayLabel(p.board.today)} · {zone}</p>
+      <PageTitle title="Hari Ini" subtitle={`${p.branch.name} · ${dayLabel(p.board.today)} · ${zone}`} action={summary} />
+      <nav aria-label="Cabang dan tampilan" className="flex min-w-0 flex-wrap items-center gap-3">
         {p.branches.length > 1 && (
-          <ul aria-label="Cabang" className="m-0 flex min-w-0 list-none flex-wrap gap-1 p-0">
-            {p.branches.map((b) => <li key={b.id}><Link className={link} aria-current={b.id === p.branch.id ? "page" : undefined} href={`/hari-ini?cabang=${b.id}`}>{b.name}</Link></li>)}
-          </ul>
+          <LinkTabs
+            label="Cabang"
+            items={p.branches.map((b) => ({ label: b.name, href: `/hari-ini?cabang=${b.id}`, active: b.id === p.branch.id }))}
+          />
         )}
-        <ul aria-label="Tampilan" className="m-0 flex min-w-0 list-none flex-wrap gap-1 p-0">
-          {(Object.keys(VIEWS) as View[]).map((v) => <li key={v}><Link className={link} aria-current={view === v ? "page" : undefined} href={href(v)}>{VIEWS[v]}</Link></li>)}
-        </ul>
+        <LinkTabs
+          label="Tampilan"
+          items={(Object.keys(VIEWS) as View[]).map((v) => ({ label: VIEWS[v], href: href(v), active: view === v }))}
+        />
       </nav>
       {nothingToday ? (
         <EmptyState message="Belum ada janji atau kunjungan hari ini." />

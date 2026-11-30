@@ -34,11 +34,11 @@ export function SetTargetForm({ ctx, staffId, staffName, period, current }: { ct
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-2">
         <div className="grid min-w-0 gap-1">
           <label htmlFor={`${id}-c`}>Target nilai closing (Rp)</label>
-          <input id={`${id}-c`} name="closing" inputMode="numeric" required defaultValue={current?.closing ?? ""} className={input} />
+          <input id={`${id}-c`} name="closing" inputMode="numeric" required defaultValue={current?.closing ?? ""} placeholder="Contoh: 50000000" className={input} />
         </div>
         <div className="grid min-w-0 gap-1">
           <label htmlFor={`${id}-p`}>Target rencana terpilih (opsional)</label>
-          <input id={`${id}-p`} name="plans" inputMode="numeric" defaultValue={current?.plans ?? ""} className={input} />
+          <input id={`${id}-p`} name="plans" inputMode="numeric" defaultValue={current?.plans ?? ""} placeholder="Contoh: 20" className={input} />
         </div>
       </div>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}

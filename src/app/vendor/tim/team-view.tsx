@@ -2,6 +2,7 @@
 // Tim Vendor body: members (table at regular width, cards at compact), open invitations,
 // and the Undang form. Writes go to the console JSON route; the database decides again.
 import { useState } from "react";
+import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
 import { post } from "../_lib/post";
 import { VENDOR_ROLE_LABEL } from "../_lib/shell";
 import type { VendorRole } from "../_lib/server";
@@ -11,10 +12,10 @@ type Member = { id: string; name: string; email: string; state: "active" | "susp
 type Invitation = { id: string; name: string; email: string; roles: VendorRole[]; invited_by: string; expires: string };
 
 const ROLES: VendorRole[] = ["platform_owner", "onboarding", "support", "vendor_finance", "vendor_auditor"];
-const STATE: Record<Member["state"], { label: string; tone: string }> = {
-  active: { label: "Aktif", tone: s.toneSuccess },
-  suspended: { label: "Nonaktif", tone: s.toneNeutral },
-  exited: { label: "Keluar", tone: s.toneNeutral },
+const STATE: Record<Member["state"], { label: string; tone: StatusTone }> = {
+  active: { label: "Aktif", tone: "success" },
+  suspended: { label: "Nonaktif", tone: "neutral" },
+  exited: { label: "Keluar", tone: "neutral" },
 };
 const roleList = (roles: VendorRole[]) => roles.map((r) => VENDOR_ROLE_LABEL[r]).join(", ");
 
@@ -100,7 +101,7 @@ export function TeamView({ me, staff, invitations }: { me: string; staff: Member
                   <td>{roleList(m.roles)}</td>
                   <td>{m.totp ? "Terpasang" : "Belum dipasang"}</td>
                   <td>
-                    <span className={`${s.badge} ${STATE[m.state].tone}`}>{STATE[m.state].label}</span>
+                    <StatusBadge tone={STATE[m.state].tone}>{STATE[m.state].label}</StatusBadge>
                   </td>
                   <td>{action(m)}</td>
                 </tr>
@@ -127,7 +128,7 @@ export function TeamView({ me, staff, invitations }: { me: string; staff: Member
               <dl className={s.cardMeta}>
                 <dt>Status</dt>
                 <dd>
-                  <span className={`${s.badge} ${STATE[m.state].tone}`}>{STATE[m.state].label}</span>
+                  <StatusBadge tone={STATE[m.state].tone}>{STATE[m.state].label}</StatusBadge>
                 </dd>
               </dl>
               {action(m)}
@@ -174,13 +175,13 @@ export function TeamView({ me, staff, invitations }: { me: string; staff: Member
             <label className={s.label} htmlFor="name">
               Nama lengkap
             </label>
-            <input className={s.input} id="name" name="name" maxLength={120} required autoComplete="off" />
+            <input className={s.input} id="name" name="name" maxLength={120} placeholder="Masukkan nama lengkap" required autoComplete="off" />
           </div>
           <div className={s.field}>
             <label className={s.label} htmlFor="email">
               Email
             </label>
-            <input className={s.input} id="email" name="email" type="email" maxLength={254} required autoComplete="off" />
+            <input className={s.input} id="email" name="email" type="email" maxLength={254} placeholder="Contoh: nama@platform.id" required autoComplete="off" />
             <p className={s.help}>Undangan hanya bisa diterima dengan email ini.</p>
           </div>
           <fieldset className={s.fieldset}>

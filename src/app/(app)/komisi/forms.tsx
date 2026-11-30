@@ -101,7 +101,7 @@ export function ReceivableForm({ ctx, id: rid, staff, amount }: { ctx: RenderedC
   return (
     <form action={act} key={`r${s.n ?? 0}`} aria-label={`Putuskan piutang ${staff}`} className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><input type="hidden" name="receivable" value={rid} />
-      <F id={`${id}-r`} label="Alasan"><textarea id={`${id}-r`} name="reason" rows={2} maxLength={500} defaultValue={s.values?.reason ?? ""} className={`${input} py-2`} /></F>
+      <F id={`${id}-r`} label="Alasan"><textarea id={`${id}-r`} name="reason" rows={2} maxLength={500} defaultValue={s.values?.reason ?? ""} placeholder="Tulis alasan keputusan piutang" className={`${input} py-2`} /></F>
       <Notice s={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" name="state" value="settled" aria-disabled={pending}>{`Tandai Lunas ${rp(amount)}`}</Button>
@@ -125,8 +125,8 @@ function ValueFields({ v, id }: { v: Record<string, string>; id: string }) {
       </fieldset>
       <div className={grid2}>
         {kind === "percent"
-          ? <F id={`${id}-pc`} label="Persen"><input id={`${id}-pc`} name="percent" inputMode="decimal" defaultValue={v.percent ?? ""} required className={input} /></F>
-          : <F id={`${id}-am`} label="Nominal (Rp)"><input id={`${id}-am`} name="amount" inputMode="numeric" defaultValue={v.amount ?? ""} required className={input} /></F>}
+          ? <F id={`${id}-pc`} label="Persen"><input id={`${id}-pc`} name="percent" inputMode="decimal" defaultValue={v.percent ?? ""} placeholder="Contoh: 5" required className={input} /></F>
+          : <F id={`${id}-am`} label="Nominal (Rp)"><input id={`${id}-am`} name="amount" inputMode="numeric" defaultValue={v.amount ?? ""} placeholder="Contoh: 50000" required className={input} /></F>}
         <F id={`${id}-ef`} label="Berlaku mulai (opsional)" help="Kosong: sejak diberlakukan. Penjualan sebelumnya tetap memakai versi lama.">
           <input id={`${id}-ef`} name="effective_from" type="date" defaultValue={v.effective_from ?? ""} aria-describedby={`${id}-ef-h`} className={input} />
         </F>
@@ -143,7 +143,7 @@ export function CreateRuleForm({ ctx, staff, items, open }: { ctx: RenderedConte
       <form action={act} key={`c${s.n ?? 0}`} aria-label="Siapkan aturan komisi" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key />
         <div className={grid2}>
-          <F id={`${id}-n`} label="Nama aturan"><input id={`${id}-n`} name="name" maxLength={80} defaultValue={v.name ?? ""} required className={input} /></F>
+          <F id={`${id}-n`} label="Nama aturan"><input id={`${id}-n`} name="name" maxLength={80} defaultValue={v.name ?? ""} placeholder="Contoh: Komisi BC Closing 5%" required className={input} /></F>
           <F id={`${id}-t`} label="Jenis kontribusi">
             <select id={`${id}-t`} name="contribution_type" defaultValue={v.contribution_type ?? "closing_bc"} className={input}>
               {Object.entries(TYPE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -167,7 +167,7 @@ export function CreateRuleForm({ ctx, staff, items, open }: { ctx: RenderedConte
               {items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </select>
           </F>
-          <F id={`${id}-p`} label="Prioritas (opsional)"><input id={`${id}-p`} name="priority" inputMode="numeric" defaultValue={v.priority ?? ""} className={input} /></F>
+          <F id={`${id}-p`} label="Prioritas (opsional)"><input id={`${id}-p`} name="priority" inputMode="numeric" defaultValue={v.priority ?? ""} placeholder="Contoh: 10" className={input} /></F>
         </div>
         <ValueFields v={v} id={id} />
         <Notice s={s} />
@@ -226,7 +226,7 @@ export function SimulatorForm({ ctx, items, staff }: { ctx: RenderedContext; ite
               {items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </select>
           </F>
-          <F id={`${id}-pr`} label="Harga (Rp)"><input id={`${id}-pr`} name="price" inputMode="numeric" defaultValue={v.price ?? ""} required className={input} /></F>
+          <F id={`${id}-pr`} label="Harga (Rp)"><input id={`${id}-pr`} name="price" inputMode="numeric" defaultValue={v.price ?? ""} placeholder="Contoh: 500000" required className={input} /></F>
           <F id={`${id}-at`} label="Tanggal penjualan (opsional)"><input id={`${id}-at`} name="at" type="date" defaultValue={v.at ?? ""} className={input} /></F>
           {staff.length > 0 && pick("closing", "BC closing")}
           {staff.length > 0 && pick("guiding", "BC pendamping")}

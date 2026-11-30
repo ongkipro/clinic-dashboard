@@ -41,7 +41,7 @@ export function DecideForm({ ctx, request, visit, prominent, open, label }: {
       {declining && (
         <div className="grid min-w-0 gap-1">
           <label htmlFor={`${id}-r`}>Alasan penolakan</label>
-          <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} className={input} />
+          <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} placeholder="Tulis alasan penolakan" className={input} />
         </div>
       )}
       <Notice s={s} />
@@ -121,18 +121,18 @@ export function NewRequestForm({ ctx, plans, catalog, preset, canDose }: {
       <div key={`${kind}:${target}`} className="grid min-w-0 grid-cols-2 gap-2">
         <div className="grid min-w-0 gap-1">
           <label htmlFor={`${id}-s`} className="font-semibold">Tahap</label>
-          <input id={`${id}-s`} name="stage" inputMode="numeric" required defaultValue={t?.stage ?? 1} className={input} />
+          <input id={`${id}-s`} name="stage" inputMode="numeric" required defaultValue={t?.stage ?? 1} placeholder="1" className={input} />
         </div>
         <div className="grid min-w-0 gap-1">
           <label htmlFor={`${id}-q`} className="font-semibold">Jumlah</label>
-          <input id={`${id}-q`} name="qty" inputMode="numeric" required defaultValue={t?.qty ?? 1} className={input} />
+          <input id={`${id}-q`} name="qty" inputMode="numeric" required defaultValue={t?.qty ?? 1} placeholder="1" className={input} />
         </div>
       </div>
       {canDose && (
         <div key={`d:${kind}:${target}`} className="grid min-w-0 grid-cols-2 gap-2">
           <div className="grid min-w-0 gap-1">
             <label htmlFor={`${id}-d`} className="font-semibold">Dosis (opsional)</label>
-            <input id={`${id}-d`} name="dose" inputMode="decimal" defaultValue={kind === "plan_change" && t?.dose_micro ? formatDose(t.dose_micro).replace(",", ".") : ""} className={input} />
+            <input id={`${id}-d`} name="dose" inputMode="decimal" defaultValue={kind === "plan_change" && t?.dose_micro ? formatDose(t.dose_micro).replace(",", ".") : ""} placeholder="Contoh: 0,5" className={input} />
           </div>
           <div className="grid min-w-0 gap-1">
             <label htmlFor={`${id}-u`} className="font-semibold">Satuan</label>
@@ -146,7 +146,7 @@ export function NewRequestForm({ ctx, plans, catalog, preset, canDose }: {
       {!canDose && <p className={hint}>Dosis ditentukan oleh dokter.</p>}
       <div className="grid min-w-0 gap-1">
         <label htmlFor={`${id}-r`} className="font-semibold">Alasan</label>
-        <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} className={input} />
+        <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} placeholder="Tulis alasan permintaan" className={input} />
       </div>
       <Notice s={s} />
       {s.id && <Link href={`/permintaan/${s.id}`} className="inline-flex min-h-[52px] items-center font-semibold text-[var(--tint)]">Lihat permintaan</Link>}

@@ -16,24 +16,30 @@ import {
   type Roll, rp, scopeHref, sum, termLabel, UNAVAILABLE,
 } from "./model";
 
-const panel = "grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
-const h2 = "m-0 text-[1.2rem] font-semibold";
-const link = "inline-flex min-h-[var(--target)] items-center gap-1 self-start font-semibold text-[var(--tint)] no-underline";
-const line = "flex min-w-0 flex-wrap items-baseline justify-between gap-x-3";
+const panel = "grid min-w-0 content-between gap-2.5 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const muted = "m-0 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]";
+const h2 = "m-0 text-base font-semibold text-foreground";
+const link = "inline-flex min-h-[var(--target)] items-center gap-1 self-start text-sm font-medium text-primary no-underline hover:underline";
+const line = "flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 text-sm";
 
 function Value({ a, big }: { a: Amount; big?: boolean }) {
-  if (a.state !== "value") return <><span data-kpi="unavailable" className="text-[1.05rem] font-semibold text-[var(--label-2)]">{UNAVAILABLE}</span><p className={muted}>{a.reason}</p></>;
-  return <span data-kpi="value" className={cn("tabular font-bold leading-tight [overflow-wrap:anywhere]", big ? "text-[1.65rem]" : "text-[1.3rem]")}>{rp(a.rp)}</span>;
+  if (a.state !== "value") return <><span data-kpi="unavailable" className="text-sm font-semibold text-muted-foreground">{UNAVAILABLE}</span><p className={muted}>{a.reason}</p></>;
+  return <span data-kpi="value" className={cn("tabular font-bold leading-tight tracking-tight text-foreground [overflow-wrap:anywhere]", big ? "text-2xl" : "text-xl")}>{rp(a.rp)}</span>;
 }
 
 function Card({ id, label, a, href, linkLabel = "Lihat rincian", big, children }: { id: string; label: string; a?: Amount; href?: string; linkLabel?: string; big?: boolean; children?: React.ReactNode }) {
   return (
-    <section aria-labelledby={`kpi-${id}`} className={panel}>
-      <h2 id={`kpi-${id}`} className="m-0 text-[0.94rem] font-normal text-[var(--label-2)]">{label}</h2>
-      {a && <Value a={a} big={big} />}
-      {children}
-      {href && <Link href={href} className={link}>{linkLabel}<span className="sr-only"> {label}</span><ChevronRight aria-hidden="true" className="size-4" /></Link>}
+    <section aria-labelledby={`kpi-${id}`} className={cn(panel, "h-full")}>
+      <div className="grid min-w-0 gap-1.5">
+        <h2 id={`kpi-${id}`} className="m-0 text-xs font-medium text-muted-foreground">{label}</h2>
+        {a && <Value a={a} big={big} />}
+        {children}
+      </div>
+      {href && (
+        <div className="border-t border-border/70 pt-2">
+          <Link href={href} className={link}>{linkLabel}<span className="sr-only"> {label}</span><ChevronRight aria-hidden="true" className="size-4" /></Link>
+        </div>
+      )}
     </section>
   );
 }

@@ -428,7 +428,7 @@ export function CloseDsrForm({ ctx, detail }: { ctx: RenderedContext; detail: Ds
 
       <label className={labelCls}>
         <span>Catatan operasional singkat (opsional, tanpa data klinis, maks. 300 huruf)</span>
-        <input name="outcome_note" type="text" maxLength={300} className={fieldCls} />
+        <input name="outcome_note" type="text" maxLength={300} placeholder="Tambahkan catatan operasional singkat (opsional)" className={fieldCls} />
       </label>
       <div>
         <Button type="submit" variant={detail.identityVerifiedAt ? "default" : "secondary"} disabled={pending}>{pending ? "Menutup..." : "Tutup Permintaan"}</Button>

@@ -39,7 +39,7 @@ export function OpenForm({ ctx, branches }: { ctx: RenderedContext; branches: { 
         </label>
       )}
       <label htmlFor={`${id}-f`} className="grid min-w-0 gap-1"><span>Modal awal (Rp)</span>
-        <input id={`${id}-f`} name="opening_float" inputMode="numeric" defaultValue={s.values?.opening_float ?? "0"} className={input} />
+        <input id={`${id}-f`} name="opening_float" inputMode="numeric" defaultValue={s.values?.opening_float ?? "0"} placeholder="0" className={input} />
       </label>
       <p className={hint}>Pembayaran pertama tanpa Buka Kasir membuka kasir otomatis dengan modal awal Rp0.</p>
       <Notice s={s} />
@@ -59,13 +59,13 @@ export function CountForm({ ctx, shift, expected, threshold, recount }: { ctx: R
     <form action={act} key={`c${s.n ?? 0}`} aria-label={recount ? "Hitung ulang" : "Tutup kasir"} className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="shift" value={shift} />
       <label htmlFor={`${id}-c`} className="grid min-w-0 gap-1"><span>Uang tunai di laci (Rp)</span>
-        <input id={`${id}-c`} name="counted_cash" inputMode="numeric" value={counted} onChange={(e) => setCounted(e.target.value)} aria-describedby={`${id}-d`} className={input} />
+        <input id={`${id}-c`} name="counted_cash" inputMode="numeric" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="Masukkan total tunai di laci" aria-describedby={`${id}-d`} className={input} />
       </label>
       <p id={`${id}-d`} aria-live="polite" className="m-0 font-semibold tabular-nums">{diff === null ? `Tunai yang diharapkan ${rp(expected)}` : signed(diff)}</p>
       {diff !== null && diff !== 0 && (
         <>
           <label htmlFor={`${id}-r`} className="grid min-w-0 gap-1"><span>Alasan selisih</span>
-            <textarea id={`${id}-r`} name="reason" rows={2} maxLength={500} defaultValue={s.values?.reason ?? ""} className={`${input} py-2`} />
+            <textarea id={`${id}-r`} name="reason" rows={2} maxLength={500} defaultValue={s.values?.reason ?? ""} placeholder="Tulis alasan selisih kas" className={`${input} py-2`} />
           </label>
           <p className={hint}>{Math.abs(diff) > threshold ? `Selisih di atas ${rp(threshold)} — diteruskan ke Owner.` : "Selisih menunggu persetujuan manajer."}</p>
         </>

@@ -2,7 +2,6 @@
 // never in a URL); marketing sees only its consented contacts (masked phone, no profile link); purchasing
 // and auditor get the permission state. Results carry no clinical content.
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PageTitle } from "../../../components/templates/templates";
@@ -39,10 +38,13 @@ async function Body() {
       </Shell>
     );
   }
+  const canCreate = ["fo_cashier", "central_cs"].includes(d.role);
   return (
     <Shell>
-      <PageTitle title="Daftar Pasien" />
-      {["fo_cashier", "central_cs"].includes(d.role) && <div><Link className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]" href="/pasien/baru">Daftarkan Pasien Baru</Link></div>}
+      <PageTitle
+        title="Daftar Pasien"
+        action={canCreate ? { label: "Daftarkan Pasien Baru", href: "/pasien/baru" } : undefined}
+      />
       <PatientList ctx={d.ctx} branches={d.branches.map((b) => ({ id: b.id, name: b.name }))} segments={d.segments} />
     </Shell>
   );

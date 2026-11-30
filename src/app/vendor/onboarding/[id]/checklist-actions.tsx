@@ -99,7 +99,7 @@ function Row({ tenantId, item, staff, editable }: { tenantId: string; item: Chec
             <label className={s.label} htmlFor={`${id}-note`}>
               Kendala atau catatan
             </label>
-            <textarea className={s.input} id={`${id}-note`} name="note" rows={2} maxLength={500} defaultValue={item.note ?? ""} aria-describedby={OPTIONAL.has(item.item) ? `${id}-help` : undefined} />
+            <textarea className={s.input} id={`${id}-note`} name="note" rows={2} maxLength={500} defaultValue={item.note ?? ""} placeholder="Tulis kendala atau catatan" aria-describedby={OPTIONAL.has(item.item) ? `${id}-help` : undefined} />
             {OPTIONAL.has(item.item) && (
               <p className={s.help} id={`${id}-help`}>
                 &quot;Tidak dipakai&quot; butuh alasan (3–500 karakter).
@@ -153,7 +153,7 @@ export function GoLive({ tenantId, ready }: { tenantId: string; ready: boolean }
         <label className={s.label} htmlFor="golive-reason">
           Catatan
         </label>
-        <input className={s.input} id="golive-reason" name="reason" defaultValue="Ceklis onboarding lengkap, klinik siap melayani" minLength={10} maxLength={500} required />
+        <input className={s.input} id="golive-reason" name="reason" defaultValue="Ceklis onboarding lengkap, klinik siap melayani" placeholder="Tulis catatan kesiapan live" minLength={10} maxLength={500} required />
       </div>
       <button type="submit" className={s.primary} aria-disabled={busy}>
         Tandai Siap Live

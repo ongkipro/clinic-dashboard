@@ -1,6 +1,7 @@
 // Konsol Vendor › Audit Vendor (UX-47, 19 §3; T-129 + HYG-024). Platform owner & vendor auditor only; masked client IP.
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { StatusBadge } from "../../../components/ui/status-badge";
 import { listVendorActions } from "../../../modules/vendor/console/console";
 import { consoleGate, vendorPool } from "../_lib/server";
 import { ConsoleShell, mayOpen, PermissionState, RefusedScreen, tenantParam } from "../_lib/shell";
@@ -104,9 +105,9 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                     )}
                   </td>
                   <td>
-                    <span className={`${s.badge} ${r.outcome === "success" ? s.toneSuccess : s.toneWarning}`}>
+                    <StatusBadge tone={r.outcome === "success" ? "success" : "warning"}>
                       {r.outcome === "success" ? "Berhasil" : "Ditolak"}
-                    </span>
+                    </StatusBadge>
                   </td>
                   <td>{r.clientIp ?? "—"}</td>
                 </tr>

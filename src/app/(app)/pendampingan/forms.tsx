@@ -55,7 +55,7 @@ export function IntakeForm({ ctx, visit, intake, draft, history }: { ctx: Render
       <input type="hidden" name="intake" value={intake} />
       <div className="grid min-w-0 gap-1.5">
         <label htmlFor={`${id}-c`} className="font-semibold">Keluhan utama</label>
-        <textarea id={`${id}-c`} name="complaint" rows={3} maxLength={1000} defaultValue={draft.complaint ?? ""} className={`${input} py-3`} />
+        <textarea id={`${id}-c`} name="complaint" rows={3} maxLength={1000} defaultValue={draft.complaint ?? ""} placeholder="Tulis keluhan utama dengan kata-kata pasien" className={`${input} py-3`} />
         <p className={hintCls}>Tulis dengan kata-kata pasien. Bukan diagnosis.</p>
       </div>
       <fieldset className="m-0 grid min-w-0 gap-3 border-0 p-0">
@@ -96,7 +96,7 @@ export function IntakeForm({ ctx, visit, intake, draft, history }: { ctx: Render
           ))}
         </div>
         <label htmlFor={`${id}-n`} className="font-semibold">Catatan observasi</label>
-        <textarea id={`${id}-n`} name="note" rows={2} maxLength={1000} defaultValue={draft.note ?? ""} className={`${input} py-3`} />
+        <textarea id={`${id}-n`} name="note" rows={2} maxLength={1000} defaultValue={draft.note ?? ""} placeholder="Tambahkan catatan observasi (opsional)" className={`${input} py-3`} />
       </fieldset>
       <Notice s={s} />
       <div className="flex min-w-0 flex-wrap gap-2">

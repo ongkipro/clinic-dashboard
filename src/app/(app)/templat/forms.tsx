@@ -72,7 +72,7 @@ export function TemplateForm({ ctx, template, kinds, body, paper, kind, required
           )}
           <div className="grid min-w-0 gap-1">
             <label htmlFor={`${id}-n`} className="font-semibold">Nama templat</label>
-            <input id={`${id}-n`} name="name" required minLength={3} maxLength={120} className={input} />
+            <input id={`${id}-n`} name="name" required minLength={3} maxLength={120} placeholder="Contoh: Surat Keterangan Kunjungan" className={input} />
           </div>
         </>
       )}
@@ -84,7 +84,7 @@ export function TemplateForm({ ctx, template, kinds, body, paper, kind, required
       </div>
       <div className="grid min-w-0 gap-1">
         <label htmlFor={`${id}-b`} className="font-semibold">Isi templat</label>
-        <textarea id={`${id}-b`} name="body" required minLength={10} maxLength={20000} defaultValue={body} className={area} />
+        <textarea id={`${id}-b`} name="body" required minLength={10} maxLength={20000} defaultValue={body} placeholder="Tulis isi templat menggunakan isian seperti {{pasien.nama}}" className={area} />
         <p className={hint}>Gunakan isian seperti {"{{pasien.nama}}"}; jangan menulis data pasien langsung.</p>
       </div>
       {required.length > 0 && <Placeholders required={required} allowed={allowed} />}
@@ -150,12 +150,12 @@ export function LetterBodyForm({ ctx, letter, body, mode }: { ctx: RenderedConte
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="letter" value={letter} />
       <div className="grid min-w-0 gap-1">
         <label htmlFor={`${id}-b`} className="font-semibold">{mode === "draft" ? "Isi surat" : "Isi surat yang dikoreksi"}</label>
-        <textarea id={`${id}-b`} name="body" required minLength={10} maxLength={40000} defaultValue={body} className={area} />
+        <textarea id={`${id}-b`} name="body" required minLength={10} maxLength={40000} defaultValue={body} placeholder="Tulis isi surat" className={area} />
       </div>
       {mode === "correct" && (
         <div className="grid min-w-0 gap-1">
           <label htmlFor={`${id}-r`} className="font-semibold">Alasan koreksi</label>
-          <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} className={input} />
+          <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} placeholder="Tulis alasan koreksi surat" className={input} />
         </div>
       )}
       <Notice s={s} />

@@ -2,11 +2,14 @@
 // (PR-84). Menunggu first (number large, Panggil with a room, Lewati), then Dipanggil, Dilewati, Selesai.
 // "Pasien Datang tanpa janji" opens a walk-in visit with the next number; Pendaftaran Pasien for a new
 // patient. Manager, Owner and Admin Pusat pair and revoke the branch's TV displays (numbers only).
+import { cn } from "cn";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PageTitle } from "../../../components/templates/templates";
+import { buttonVariants } from "../../../components/ui/button";
+import { LinkTabs } from "../../../components/ui/link-tabs";
 import { EmptyState, LoadingList, PermissionState } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import type { Ticket } from "../../../modules/visits/queue/queue";
@@ -16,17 +19,16 @@ import { STATE, time, ZONE } from "./labels";
 
 export const metadata: Metadata = { title: "Antrean — Clinic Dashboard" };
 type Q = { cabang?: string; aksi?: string };
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
-const link = "inline-flex min-h-[var(--target)] items-center rounded-[var(--radius-field)] px-3 text-[var(--primary)] hover:bg-[var(--accent)]";
-const card = "grid min-w-0 gap-2 rounded-[var(--radius-field)] border border-[var(--separator)] bg-white p-3";
+const muted = "m-0 text-xs text-muted-foreground";
+const card = "grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-3.5 shadow-xs";
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">{children}</main>;
+  return <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">{children}</main>;
 }
 function Section({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
   return (
-    <section id={id} aria-labelledby={`${id}-h`} className="grid min-w-0 gap-2 scroll-mt-24">
-      <h2 id={`${id}-h`} className="m-0 text-[1.18rem] font-semibold">{title}</h2>
+    <section id={id} aria-labelledby={`${id}-h`} className="grid min-w-0 gap-2.5 scroll-mt-24">
+      <h2 id={`${id}-h`} className="m-0 text-base font-semibold text-foreground">{title}</h2>
       {children}
     </section>
   );
@@ -56,20 +58,21 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const groups: [string, string, Ticket[]][] = [["menunggu", "Menunggu", by("waiting")], ["dipanggil", "Dipanggil", by("called")], ["dilewati", "Dilewati", by("skipped")], ["selesai", "Selesai", by("done")]];
   return (
     <Shell>
-      <PageTitle title="Antrean" />
-      <p className="m-0 font-semibold">{p.branch.name} · {zone}</p>
+      <PageTitle title="Antrean" subtitle={`${p.branch.name} · ${zone}`} />
       {p.pickBranch && p.branches.length > 1 && (
-        <ul aria-label="Cabang" className="m-0 flex min-w-0 list-none flex-wrap gap-1 p-0">
-          {p.branches.map((b) => <li key={b.id}><Link className={link} aria-current={b.id === p.branch.id ? "page" : undefined} href={`/antrean?cabang=${b.id}`}>{b.name}</Link></li>)}
-        </ul>
+        <LinkTabs
+          label="Cabang"
+          ariaCurrent="page"
+          items={p.branches.map((b) => ({ label: b.name, href: `/antrean?cabang=${b.id}`, active: b.id === p.branch.id }))}
+        />
       )}
       <Section id="datang" title="Pasien Datang tanpa janji">
-        <div className="grid min-w-0 gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+        <div className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
           <WalkIn ctx={p.ctx} branch={named} />
           <p className={muted}>Pasien baru? Daftarkan dulu di Pendaftaran Pasien. Pasien dengan janji dicatat datang di Hari Ini dan langsung mendapat nomor.</p>
-          <div className="flex min-w-0 flex-wrap gap-1">
-            <Link className={link} href="/pasien/baru">Pendaftaran Pasien</Link>
-            <Link className={link} href="/hari-ini">Hari Ini</Link>
+          <div className="flex min-w-0 flex-wrap gap-2">
+            <Link className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")} href="/pasien/baru">Pendaftaran Pasien</Link>
+            <Link className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")} href="/hari-ini">Hari Ini</Link>
           </div>
         </div>
       </Section>
@@ -82,7 +85,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
           ))}
       {DISPLAY.includes(p.role) && (
         <Section id="layar" title="Layar TV">
-          <div className="grid min-w-0 gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+          <div className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
             <p className={muted}>Layar menampilkan nomor dan ruang saja, tanpa nama pasien.</p>
             {p.board.displays.length > 0 && (
               <ul className="m-0 grid min-w-0 list-none gap-2 p-0">

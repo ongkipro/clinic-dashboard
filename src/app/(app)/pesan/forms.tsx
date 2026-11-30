@@ -48,7 +48,7 @@ export function Composer({ ctx, conversation, windowOpen, windowText, templates,
             </div>
           )}
           <label htmlFor={`${id}-b`}>Balasan</label>
-          <textarea id={`${id}-b`} key={draft ?? "none"} name="body" rows={3} maxLength={4096} required defaultValue={draft ?? s.values?.body ?? ""} aria-describedby={`${id}-w`} className={`${input} py-2`} />
+          <textarea id={`${id}-b`} key={draft ?? "none"} name="body" rows={3} maxLength={4096} required defaultValue={draft ?? s.values?.body ?? ""} placeholder="Tulis balasan pesan" aria-describedby={`${id}-w`} className={`${input} py-2`} />
           <p id={`${id}-w`} className={hint}>{windowText ? `Jendela layanan 24 jam: sisa ${windowText}.` : "Jendela layanan 24 jam terbuka."}</p>
           <Notice s={s} />
           <Button type="submit" aria-disabled={pending} className="justify-self-start">Kirim</Button>
@@ -71,7 +71,7 @@ export function Composer({ ctx, conversation, windowOpen, windowText, templates,
         {chosen && Array.from({ length: chosen.param_count }, (_, i) => (
           <div key={i} className="grid min-w-0 gap-1">
             <label htmlFor={`${id}-p${i}`}>{`Isian {{${i + 1}}}`}</label>
-            <input id={`${id}-p${i}`} name="param" required maxLength={200} className={input} />
+            <input id={`${id}-p${i}`} name="param" required maxLength={200} placeholder={`Isi parameter {{${i + 1}}}`} className={input} />
           </div>
         ))}
         <Notice s={ts} />
@@ -142,7 +142,7 @@ export function TemplateForms({ ctx }: { ctx: RenderedContext }) {
         <h2 className="m-0 text-[1.25rem] font-semibold">Draf Template</h2>
         <div className="grid min-w-0 gap-1">
           <label htmlFor={`${id}-n`}>Nama</label>
-          <input id={`${id}-n`} name="name" required maxLength={128} defaultValue={v.name ?? ""} aria-describedby={`${id}-n-h`} className={input} />
+          <input id={`${id}-n`} name="name" required maxLength={128} defaultValue={v.name ?? ""} placeholder="Contoh: pengingat_janji" aria-describedby={`${id}-n-h`} className={input} />
           <p id={`${id}-n-h`} className={hint}>Huruf kecil, angka dan garis bawah, contoh pengingat_janji.</p>
         </div>
         <div className="grid min-w-0 gap-1">
@@ -153,7 +153,7 @@ export function TemplateForms({ ctx }: { ctx: RenderedContext }) {
         </div>
         <div className="grid min-w-0 gap-1">
           <label htmlFor={`${id}-b`}>Isi</label>
-          <textarea id={`${id}-b`} name="body" rows={3} maxLength={1024} required defaultValue={v.body ?? ""} aria-describedby={`${id}-b-h`} className={`${input} py-2`} />
+          <textarea id={`${id}-b`} name="body" rows={3} maxLength={1024} required defaultValue={v.body ?? ""} placeholder="Tulis isi template pesan (tanpa data klinis)" aria-describedby={`${id}-b-h`} className={`${input} py-2`} />
           <p id={`${id}-b-h`} className={hint}>Tanpa diagnosis, tindakan, obat atau foto. Isian ditulis {"{{1}}"}, {"{{2}}"}, dan seterusnya.</p>
         </div>
         <Notice s={s} />

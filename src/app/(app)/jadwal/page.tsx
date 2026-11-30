@@ -7,6 +7,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PageTitle } from "../../../components/templates/templates";
+import { buttonVariants } from "../../../components/ui/button";
+import { LinkTabs } from "../../../components/ui/link-tabs";
 import { EmptyState, LoadingList, PermissionState } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import type { CalendarRow } from "../../../modules/scheduling/appointments/appointments";
@@ -16,8 +18,8 @@ import { dayLabel, localDate, STATE, time, ZONE } from "./labels";
 
 export const metadata: Metadata = { title: "Jadwal — Clinic Dashboard" };
 type Q = { cabang?: string; tampilan?: string; tanggal?: string; pasien?: string; aksi?: string; dokter?: string; ruang?: string; alat?: string };
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
-const link = "inline-flex min-h-[var(--target)] items-center rounded-[var(--radius-field)] px-3 text-[var(--primary)] hover:bg-[var(--accent)]";
+const muted = "m-0 text-xs text-muted-foreground";
+const link = "inline-flex min-h-[32px] max-md:min-h-[44px] items-center rounded-lg px-3 text-sm font-medium text-primary hover:bg-accent";
 const shift = (d: string, n: number) => {
   const x = new Date(`${d}T12:00:00Z`);
   x.setUTCDate(x.getUTCDate() + n);
@@ -92,34 +94,56 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   return (
     <Shell>
       <PageTitle title="Jadwal" action={p.write && !p.openNew ? { label: "Buat Janji", href: href({ aksi: "baru" }) } : undefined} />
-      <nav aria-label="Cabang, tampilan dan tanggal" className="grid min-w-0 gap-2">
-        {p.branches.length > 1 && (
-          <ul aria-label="Cabang" className="m-0 flex min-w-0 list-none flex-wrap gap-1 p-0">
-            {p.branches.map((b) => <li key={b.id}><Link className={link} aria-current={b.id === p.branch.id ? "page" : undefined} href={href({ cabang: b.id, dokter: "", ruang: "", alat: "" })}>{b.name}</Link></li>)}
-          </ul>
-        )}
-        <div role="group" aria-label="Tampilan" className="flex min-w-0 flex-wrap items-center gap-1">
-          <Link className={link} aria-current={p.view === "hari" ? "page" : undefined} href={href({ tampilan: "hari" })}>Hari Ini</Link>
-          <Link className={link} aria-current={p.view === "minggu" ? "page" : undefined} href={href({ tampilan: "minggu" })}>Minggu</Link>
-          <Link className={link} href={href({ tanggal: shift(p.day, -step) })}>‹ Sebelumnya</Link>
-          <span className="font-semibold">{p.view === "minggu" ? `${dayLabel(p.days[0])} – ${dayLabel(p.days[6])}` : dayLabel(p.day)}</span>
-          <Link className={link} href={href({ tanggal: shift(p.day, step) })}>Berikutnya ›</Link>
-          {p.day !== p.today && <Link className={link} href={href({ tanggal: p.today })}>Hari ini</Link>}
+      <nav aria-label="Cabang, tampilan dan tanggal" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-3.5 shadow-xs">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {p.branches.length > 1 && (
+              <LinkTabs
+                label="Cabang"
+                items={p.branches.map((b) => ({
+                  label: b.name,
+                  href: href({ cabang: b.id, dokter: "", ruang: "", alat: "" }),
+                  active: b.id === p.branch.id,
+                }))}
+              />
+            )}
+            <LinkTabs
+              label="Tampilan"
+              items={[
+                { label: "Hari Ini", href: href({ tampilan: "hari" }), active: p.view === "hari" },
+                { label: "Minggu", href: href({ tampilan: "minggu" }), active: p.view === "minggu" },
+              ]}
+            />
+          </div>
+          <div role="group" aria-label="Navigasi tanggal" className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <Link className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`} href={href({ tanggal: shift(p.day, -step) })}>‹ Sebelumnya</Link>
+            <span className="px-2 text-sm font-semibold text-foreground">{p.view === "minggu" ? `${dayLabel(p.days[0])} – ${dayLabel(p.days[6])}` : dayLabel(p.day)}</span>
+            <Link className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`} href={href({ tanggal: shift(p.day, step) })}>Berikutnya ›</Link>
+            {p.day !== p.today && <Link className={`${buttonVariants({ variant: "secondary", size: "sm" })} no-underline`} href={href({ tanggal: p.today })}>Hari ini</Link>}
+          </div>
         </div>
+        <section aria-labelledby="saring" className="grid min-w-0 gap-2 border-t border-border pt-2.5">
+          <h2 id="saring" className="sr-only">Saring</h2>
+          <LinkTabs
+            label="Saring dokter"
+            variant="pills"
+            items={[
+              { label: "Semua tenaga", href: href({ dokter: "" }), active: !q.dokter },
+              ...p.cal.performers.map((x) => ({ label: x.name, href: href({ dokter: x.id }), active: q.dokter === x.id })),
+            ]}
+          />
+          {(rooms.size > 0 || devices.size > 0) && (
+            <LinkTabs
+              label="Saring ruang dan alat"
+              variant="pills"
+              items={[
+                ...[...rooms].map(([id, name]) => ({ label: name, href: href({ ruang: q.ruang === id ? "" : id }), active: q.ruang === id })),
+                ...[...devices].map(([id, name]) => ({ label: name, href: href({ alat: q.alat === id ? "" : id }), active: q.alat === id })),
+              ]}
+            />
+          )}
+        </section>
       </nav>
-      <section aria-labelledby="saring" className="grid min-w-0 gap-2">
-        <h2 id="saring" className="sr-only">Saring</h2>
-        <ul aria-label="Saring dokter" className="m-0 flex min-w-0 list-none flex-wrap gap-1 p-0">
-          <li><Link className={link} aria-current={!q.dokter ? "page" : undefined} href={href({ dokter: "" })}>Semua tenaga</Link></li>
-          {p.cal.performers.map((x) => <li key={x.id}><Link className={link} aria-current={q.dokter === x.id ? "page" : undefined} href={href({ dokter: x.id })}>{x.name}</Link></li>)}
-        </ul>
-        {(rooms.size > 0 || devices.size > 0) && (
-          <ul aria-label="Saring ruang dan alat" className="m-0 flex min-w-0 list-none flex-wrap gap-1 p-0">
-            {[...rooms].map(([id, name]) => <li key={id}><Link className={link} aria-current={q.ruang === id ? "page" : undefined} href={href({ ruang: q.ruang === id ? "" : id })}>{name}</Link></li>)}
-            {[...devices].map(([id, name]) => <li key={id}><Link className={link} aria-current={q.alat === id ? "page" : undefined} href={href({ alat: q.alat === id ? "" : id })}>{name}</Link></li>)}
-          </ul>
-        )}
-      </section>
       {p.openNew && (
         <NewAppointment ctx={p.ctx} branch={p.branch.id} tz={tz} date={p.day} services={p.services} search={p.search}
           patient={p.patient && { id: p.patient.id, mrn: p.patient.mrn, fullName: p.patient.fullName, birthYear: p.patient.birthYear, maskedPhone: p.patient.maskedPhone }} />

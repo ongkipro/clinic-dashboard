@@ -30,7 +30,7 @@ export function SharingForm({ ctx, item, enabled, name }: { ctx: RenderedContext
         <form action={act} key={`s${s.n ?? 0}`} aria-label={`Berbagi keluarga ${name}`} className="grid min-w-0 gap-2">
           <ContextFields ctx={ctx} /><Key /><input type="hidden" name="item" value={item} />
           <input type="hidden" name="enabled" value={enabled ? "0" : "1"} />
-          <label htmlFor={id} className="grid gap-1"><span>Alasan</span><input id={id} name="reason" required minLength={3} maxLength={500} className={input} /></label>
+          <label htmlFor={id} className="grid gap-1"><span>Alasan</span><input id={id} name="reason" required minLength={3} maxLength={500} placeholder="Tulis alasan perubahan berbagi keluarga" className={input} /></label>
           <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">Simpan</Button>
         </form>
       )}

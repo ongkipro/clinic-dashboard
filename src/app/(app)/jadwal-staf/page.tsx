@@ -6,6 +6,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PageTitle } from "../../../components/templates/templates";
+import { buttonVariants } from "../../../components/ui/button";
+import { LinkTabs } from "../../../components/ui/link-tabs";
 import { EmptyState, LoadingList, PermissionState } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { mondayOf, loadJadwal, ROSTER_ROLES } from "./data";
@@ -14,8 +16,7 @@ import { DAY_SHORT, dayLabel, LEAVE_LABEL, ROLE_LABEL } from "./labels";
 
 export const metadata: Metadata = { title: "Jadwal Staf — Clinic Dashboard" };
 type Q = { cabang?: string; minggu?: string; peran?: string };
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
-const link = "inline-flex min-h-[var(--target)] items-center rounded-[var(--radius-field)] px-3 text-[var(--primary)] hover:bg-[var(--accent)]";
+const muted = "m-0 text-xs text-muted-foreground";
 const shift = (d: string, n: number) => {
   const x = new Date(`${d}T12:00:00Z`);
   x.setUTCDate(x.getUTCDate() + n);
@@ -45,42 +46,51 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   return (
     <Shell>
       <PageTitle title="Jadwal Staf" />
-      <nav aria-label="Pilih cabang, minggu dan peran" className="grid min-w-0 gap-3">
-        {p.branches.length > 1 && (
-          <ul aria-label="Cabang" className="m-0 flex min-w-0 list-none flex-wrap gap-1 p-0">
-            {p.branches.map((b) => (
-              <li key={b.id}><Link className={link} aria-current={b.id === p.branch.id ? "page" : undefined} href={href({ cabang: b.id })}>{b.name}</Link></li>
-            ))}
-          </ul>
-        )}
-        <div className="flex min-w-0 flex-wrap items-center gap-1">
-          <Link className={link} href={href({ minggu: shift(p.week, -7) })}>‹ Minggu sebelumnya</Link>
-          <span className="font-semibold">{dayLabel(p.days[0])} – {dayLabel(p.days[6])}</span>
-          <Link className={link} href={href({ minggu: shift(p.week, 7) })}>Minggu berikutnya ›</Link>
-          {p.week !== mondayOf(p.today) && <Link className={link} href={href({ minggu: "" })}>Minggu ini</Link>}
+      <nav aria-label="Pilih cabang, minggu dan peran" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-3.5 shadow-xs">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          {p.branches.length > 1 && (
+            <LinkTabs
+              label="Cabang"
+              items={p.branches.map((b) => ({ label: b.name, href: href({ cabang: b.id }), active: b.id === p.branch.id }))}
+            />
+          )}
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <Link className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`} href={href({ minggu: shift(p.week, -7) })}>‹ Minggu sebelumnya</Link>
+            <span className="px-2 text-sm font-semibold text-foreground">{dayLabel(p.days[0])} – {dayLabel(p.days[6])}</span>
+            <Link className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`} href={href({ minggu: shift(p.week, 7) })}>Minggu berikutnya ›</Link>
+            {p.week !== mondayOf(p.today) && <Link className={`${buttonVariants({ variant: "secondary", size: "sm" })} no-underline`} href={href({ minggu: "" })}>Minggu ini</Link>}
+          </div>
         </div>
-        <ul aria-label="Peran" className="m-0 flex min-w-0 list-none flex-wrap gap-1 p-0">
-          <li><Link className={link} aria-current={!role ? "page" : undefined} href={href({ peran: "" })}>Semua peran</Link></li>
-          {ROSTER_ROLES.map((r) => <li key={r}><Link className={link} aria-current={role === r ? "page" : undefined} href={href({ peran: r })}>{ROLE_LABEL[r]}</Link></li>)}
-        </ul>
+        <div className="border-t border-border pt-2.5">
+          <LinkTabs
+            label="Peran"
+            variant="pills"
+            items={[
+              { label: "Semua peran", href: href({ peran: "" }), active: !role },
+              ...ROSTER_ROLES.map((r) => ({ label: ROLE_LABEL[r], href: href({ peran: r }), active: role === r })),
+            ]}
+          />
+        </div>
       </nav>
 
-      <section aria-labelledby="jam-cabang" className="grid min-w-0 gap-2">
-        <h2 id="jam-cabang" className="m-0 text-[1.18rem] font-semibold">Jam buka & libur {p.branch.name}</h2>
+      <section aria-labelledby="jam-cabang" className="grid min-w-0 gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="jam-cabang" className="m-0 text-base font-semibold text-foreground">Jam buka & libur {p.branch.name}</h2>
+          <Link className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`} href={`/pengaturan/cabang/${p.branch.id}#jam`}>Ubah jam buka dan libur cabang</Link>
+        </div>
         <dl className="m-0 grid min-w-0 grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2">
           {hours.map(([d, h]) => (
-            <div key={d} className="rounded-[var(--radius-field)] bg-[var(--surface)] p-2">
+            <div key={d} className="rounded-lg border border-border bg-card p-3 shadow-xs">
               <dt className={muted}>{d}</dt>
-              <dd className="m-0 [overflow-wrap:anywhere]">{h}</dd>
+              <dd className="tabular m-0 mt-0.5 text-sm font-semibold text-foreground [overflow-wrap:anywhere]">{h}</dd>
             </div>
           ))}
         </dl>
         {p.closures.length > 0 && (
-          <ul aria-label="Libur minggu ini" className="m-0 grid list-none gap-1 p-0">
+          <ul aria-label="Libur minggu ini" className="m-0 flex list-none flex-wrap gap-2 p-0">
             {p.closures.map((c) => <li key={c.id}><StatusBadge tone="warning">{`${dayLabel(c.date)}${c.from ? ` ${c.from}–${c.until}` : ""}: ${c.reason}`}</StatusBadge></li>)}
           </ul>
         )}
-        <div><Link className={link} href={`/pengaturan/cabang/${p.branch.id}#jam`}>Ubah jam buka dan libur cabang</Link></div>
       </section>
 
       <section aria-labelledby="kisi" className="grid min-w-0 gap-2">

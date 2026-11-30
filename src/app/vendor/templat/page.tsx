@@ -2,6 +2,7 @@
 // Platform owner only; reads versioned plain-text vendor_legal_templates (WABA system-message templates live in the WABA module).
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { StatusBadge } from "../../../components/ui/status-badge";
 import { listLegalTemplates } from "../../../modules/vendor/console/console";
 import { consoleGate, vendorPool } from "../_lib/server";
 import { ConsoleShell, mayOpen, PermissionState, RefusedScreen, tenantParam } from "../_lib/shell";
@@ -81,9 +82,9 @@ export default async function TemplatPage({ searchParams }: { searchParams: Prom
                   <th scope="row">{KIND_LABEL[r.kind] ?? r.kind}</th>
                   <td>v{r.version}</td>
                   <td>
-                    <span className={`${s.badge} ${r.isActive ? s.toneSuccess : s.toneNeutral}`}>
+                    <StatusBadge tone={r.isActive ? "success" : "neutral"}>
                       {r.isActive ? "Aktif" : "Arsip"}
-                    </span>
+                    </StatusBadge>
                   </td>
                   <td>{r.sha256.slice(0, 12)}</td>
                 </tr>

@@ -39,7 +39,7 @@ export function WalkIn({ ctx, branch }: { ctx: RenderedContext; branch: string |
         <ContextFields ctx={ctx} />
         <label htmlFor={id} className="font-semibold">Cari pasien (nama, No. RM atau nomor HP)</label>
         <div className="flex min-w-0 flex-wrap gap-2">
-          <input id={id} name="q" className={`${input} flex-1 basis-56`} defaultValue={f.q ?? ""} autoComplete="off" />
+          <input id={id} name="q" className={`${input} flex-1 basis-56`} defaultValue={f.q ?? ""} placeholder="Cari nama, No. RM, atau nomor HP" autoComplete="off" />
           <Button type="submit" variant="secondary" aria-disabled={finding}>Cari</Button>
         </div>
         <Notice s={f} />

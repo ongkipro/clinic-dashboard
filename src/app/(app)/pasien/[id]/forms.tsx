@@ -97,7 +97,7 @@ export function WithdrawConsent({ ctx, patient, consent, label }: { ctx: Rendere
           <input type="hidden" name="patient" value={patient} />
           <input type="hidden" name="consent" value={consent} />
           <Channel value={s.values?.channel} />
-          <Field label="Alasan penarikan">{(id) => <input id={id} className={input} name="reason" defaultValue={s.values?.reason ?? ""} />}</Field>
+          <Field label="Alasan penarikan">{(id) => <input id={id} className={input} name="reason" defaultValue={s.values?.reason ?? ""} placeholder="Tulis alasan penarikan persetujuan" />}</Field>
           <Notice s={s} />
           <div className="flex flex-wrap gap-2">
             <Button type="submit" variant="destructive" aria-disabled={pending}>Tarik Persetujuan</Button>

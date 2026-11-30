@@ -1,3 +1,4 @@
+import { Stethoscope } from "lucide-react";
 import { Suspense } from "react";
 import { SignInForm } from "./sign-in-form";
 import s from "../auth.module.css";
@@ -16,8 +17,14 @@ export default function MasukPage({ searchParams }: { searchParams: Promise<Reco
   return (
     <main className={s.screen}>
       <div className={s.panel}>
-        <h1 className={s.title}>Masuk</h1>
-        <p className={s.lead}>Gunakan akun staf dari undangan klinik Anda.</p>
+        <div className={s.brandHead}>
+          <span className={s.brandMark}>
+            <Stethoscope aria-hidden="true" strokeWidth={2} />
+            Clinic Dashboard
+          </span>
+          <h1 className={s.title}>Masuk</h1>
+          <p className={s.lead}>Gunakan akun staf dari undangan klinik Anda.</p>
+        </div>
         <Suspense>
           <Accepted searchParams={searchParams} />
         </Suspense>

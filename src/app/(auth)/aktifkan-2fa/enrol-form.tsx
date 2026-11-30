@@ -125,7 +125,7 @@ export function EnrolForm({ base, home = "/" }: { base?: string; home?: string }
           <label className={s.label} htmlFor="password">
             Kata sandi
           </label>
-          <input className={s.input} id="password" name="password" type="password" autoComplete="current-password" required />
+          <input className={s.input} id="password" name="password" type="password" autoComplete="current-password" placeholder="Masukkan kata sandi" required />
           <p className={s.help}>Masukkan ulang kata sandi untuk memulai.</p>
         </div>
         <button className={s.primary} type="submit" aria-disabled={busy}>
@@ -198,7 +198,7 @@ export function EnrolForm({ base, home = "/" }: { base?: string; home?: string }
         <label className={s.label} htmlFor="code">
           3. Masukkan kode 6 digit
         </label>
-        <input className={`${s.input} ${s.code}`} id="code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" required />
+        <input className={`${s.input} ${s.code}`} id="code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" placeholder="000000" required />
       </div>
       <span className={s.srOnly} role="status" aria-live="polite">
         {copyNote ?? ""}

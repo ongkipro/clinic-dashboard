@@ -1,8 +1,7 @@
-// Shared page frame of Stok: the not-ok states and the segment/branch chips (UX-11 segments Item · Kartu · Batch ·
-// Hitung; a tenant-wide reader picks the branch).
-import Link from "next/link";
+// Shared page frame of Stok: the not-ok states and the segment/branch chips (UX-11).
 import { redirect } from "next/navigation";
 import { ListPage } from "../../../components/templates/templates";
+import { LinkTabs } from "../../../components/ui/link-tabs";
 import { PermissionState } from "../../../components/ui/states";
 import { SEGMENTS } from "./labels";
 
@@ -17,14 +16,15 @@ export function NotOkState({ d, title }: { d: NotOk; title: string }) {
 export function BranchChips({ path, branches, active, extra = "" }: { path: string; branches: { id: string; name: string }[]; active: string; extra?: string }) {
   if (branches.length < 2) return null;
   return (
-    <div role="group" aria-label="Cabang" className="flex min-w-0 flex-wrap gap-1 justify-self-start rounded-[var(--radius-capsule)] bg-[var(--surface-2)] p-1">
-      {branches.map((b) => (
-        <Link key={b.id} href={`${path}?cabang=${b.id}${extra}`} aria-current={b.id === active ? "true" : undefined}
-          className={`inline-flex min-h-[var(--target)] items-center rounded-full px-4 text-[0.94rem] text-[var(--label)] no-underline ${b.id === active ? "bg-[var(--surface)] font-semibold shadow-[0_1px_3px_rgb(0_0_0/0.12)]" : ""}`}>
-          {b.name}
-        </Link>
-      ))}
-    </div>
+    <LinkTabs
+      label="Cabang"
+      ariaCurrent="true"
+      items={branches.map((b) => ({
+        label: b.name,
+        href: `${path}?cabang=${b.id}${extra}`,
+        active: b.id === active,
+      }))}
+    />
   );
 }
 

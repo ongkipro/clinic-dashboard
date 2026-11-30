@@ -7,7 +7,10 @@ import { cn } from "cn";
 import { BookOpen, Download } from "lucide-react";
 import Link from "next/link";
 import { PageTitle } from "../../../../components/templates/templates";
+import { buttonVariants } from "../../../../components/ui/button";
+import { LinkTabs } from "../../../../components/ui/link-tabs";
 import { BlockedState, LoadingList, PermissionState } from "../../../../components/ui/states";
+import { Table as UiTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../../components/ui/table";
 import { BY_ID, definitionHref, type KpiId } from "../../../../modules/reporting/reports/dictionary";
 import { type Metric, show } from "../../../../modules/reporting/reports/metrics";
 
@@ -37,19 +40,9 @@ export type ReportState =
 const at = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 const cell = (c: Cell) => (typeof c === "string" ? c : show(c));
 const off = (c: Cell) => typeof c !== "string" && c.kind === "unavailable";
-const linkCls = "inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]";
 
 function Chips({ label, items }: { label: string; items: Chip[] }) {
-  return (
-    <div role="group" aria-label={label} className="flex min-w-0 flex-wrap gap-1 justify-self-start rounded-[var(--radius-capsule)] bg-[var(--surface-2)] p-1">
-      {items.map((c) => (
-        <Link key={c.href} href={c.href} aria-current={c.active ? "true" : undefined}
-          className={cn("inline-flex min-h-[var(--target)] items-center rounded-full px-4 text-[0.94rem] text-[var(--label)] no-underline", c.active ? "bg-[var(--surface)] font-semibold shadow-[0_1px_3px_rgb(0_0_0/0.12)]" : "bg-transparent")}>
-          {c.label}
-        </Link>
-      ))}
-    </div>
-  );
+  return <LinkTabs label={label} items={items} ariaCurrent="true" />;
 }
 
 // KPI header: value, basis, and "Definisi" → Kamus KPI anchor (Scenario PR-95: the definition of churn opens its dictionary entry).
@@ -60,12 +53,19 @@ export function KpiHeader({ items }: { items: ReportKpi[] }) {
         const name = k.label ?? BY_ID.get(k.id)!.label;
         const u = k.metric.kind === "unavailable";
         return (
-          <li key={k.id + name} data-kpi={k.id} data-state={u ? "unavailable" : "value"} className="grid min-w-0 content-start gap-1 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
-            <span className="text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]">{name}</span>
-            <span className={cn("[overflow-wrap:anywhere]", u ? "text-[1rem] font-semibold text-[var(--label-2)]" : "tabular text-[1.65rem] font-bold leading-tight")}>{show(k.metric)}</span>
-            <span className="text-[0.82rem] text-[var(--label-2)]">{k.basis}</span>
-            <Link href={definitionHref(k.id)} className="inline-flex min-h-[var(--target)] items-center gap-1 text-[0.88rem] font-semibold text-[var(--tint)]" aria-label={`Definisi ${name} (${k.id})`}>
-              <BookOpen aria-hidden="true" className="size-4" /> Definisi {k.id}
+          <li
+            key={k.id + name}
+            data-kpi={k.id}
+            data-state={u ? "unavailable" : "value"}
+            className="grid min-w-0 content-between gap-1.5 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs"
+          >
+            <div className="grid gap-1">
+              <span className="text-xs font-medium text-muted-foreground [overflow-wrap:anywhere]">{name}</span>
+              <span className={cn("[overflow-wrap:anywhere]", u ? "text-sm font-medium text-muted-foreground" : "tabular text-2xl font-bold leading-tight tracking-tight text-foreground")}>{show(k.metric)}</span>
+              <span className="text-xs text-muted-foreground">{k.basis}</span>
+            </div>
+            <Link href={definitionHref(k.id)} className="inline-flex min-h-[var(--target)] items-center gap-1.5 self-start text-xs font-semibold text-primary no-underline hover:underline" aria-label={`Definisi ${name} (${k.id})`}>
+              <BookOpen aria-hidden="true" className="size-3.5" /> Definisi {k.id}
             </Link>
           </li>
         );
@@ -78,33 +78,35 @@ function Table({ t }: { t: ReportTableData }) {
   const [first, ...rest] = t.columns;
   return (
     <section aria-label={t.caption} className="@container grid min-w-0 gap-3">
-      <div tabIndex={0} role="region" aria-label={t.caption} className="hidden min-w-0 overflow-x-auto rounded-[var(--radius-group)] bg-[var(--surface)] focus-visible:outline focus-visible:outline-3 focus-visible:outline-[var(--tint)] @min-[48em]:block">
-        <table className="w-full border-collapse text-left">
+      <div tabIndex={0} role="region" aria-label={t.caption} className="hidden min-w-0 overflow-hidden rounded-[var(--radius-group)] border border-border bg-card shadow-xs focus-visible:outline-2 focus-visible:outline-ring @min-[48em]:block">
+        <UiTable>
           <caption className="sr-only">{t.caption}</caption>
-          <thead>
-            <tr>{t.columns.map((c) => <th key={c.id} scope="col" className={cn("border-b border-[var(--separator)] px-4 py-3 text-[0.88rem] font-semibold text-[var(--label-2)]", c.numeric && "text-right")}>{c.label}</th>)}</tr>
-          </thead>
-          <tbody>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              {t.columns.map((c) => <TableHead key={c.id} scope="col" className={cn(c.numeric && "text-right")}>{c.label}</TableHead>)}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {t.rows.map((r, i) => (
-              <tr key={i} className="border-b border-[var(--separator)] last:border-b-0 [border-bottom-width:0.5px]">
-                <th scope="row" className="px-4 py-3 text-left font-semibold [overflow-wrap:anywhere]">{cell(r[first.id])}</th>
+              <TableRow key={i}>
+                <th scope="row" className="px-3 py-2.5 text-left text-sm font-medium text-foreground [overflow-wrap:anywhere]">{cell(r[first.id])}</th>
                 {rest.map((c) => (
-                  <td key={c.id} data-state={off(r[c.id]) ? "unavailable" : undefined} className={cn("px-4 py-3", c.numeric && "tabular text-right", off(r[c.id]) && "text-[var(--label-2)]")}>{cell(r[c.id])}</td>
+                  <TableCell key={c.id} data-state={off(r[c.id]) ? "unavailable" : undefined} className={cn(c.numeric && "tabular text-right", off(r[c.id]) && "text-muted-foreground")}>{cell(r[c.id])}</TableCell>
                 ))}
-              </tr>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </UiTable>
       </div>
-      <ul aria-label={t.caption} className="m-0 grid list-none gap-3 p-0 @min-[48em]:hidden">
+      <ul aria-label={t.caption} className="m-0 grid list-none gap-2.5 p-0 @min-[48em]:hidden">
         {t.rows.map((r, i) => (
-          <li key={i} className="grid gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
-            <p className="m-0 font-semibold [overflow-wrap:anywhere]">{cell(r[first.id])}</p>
+          <li key={i} className="grid gap-2 rounded-[var(--radius-group)] border border-border bg-card p-3.5 shadow-xs">
+            <p className="m-0 text-sm font-semibold text-foreground [overflow-wrap:anywhere]">{cell(r[first.id])}</p>
             <dl className="m-0 grid gap-y-1">
               {rest.map((c) => (
                 <div key={c.id} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3">
-                  <dt className="min-w-0 text-[0.88rem] text-[var(--label-2)]">{c.label}</dt>
-                  <dd className={cn("m-0 min-w-0 text-right [overflow-wrap:anywhere]", c.numeric && "tabular", off(r[c.id]) && "text-[var(--label-2)]")}>{cell(r[c.id])}</dd>
+                  <dt className="min-w-0 text-xs text-muted-foreground">{c.label}</dt>
+                  <dd className={cn("m-0 min-w-0 text-right text-sm [overflow-wrap:anywhere]", c.numeric && "tabular", off(r[c.id]) && "text-muted-foreground")}>{cell(r[c.id])}</dd>
                 </div>
               ))}
             </dl>
@@ -116,40 +118,42 @@ function Table({ t }: { t: ReportTableData }) {
 }
 
 export function ReportView({ props: p, state }: { props: ReportProps; state: ReportState }) {
-  const root = "mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4";
+  const root = "mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4";
   // No access: the title and the message only; no filter, export or data (NAV-1).
   if (state.kind === "permission") return <main className={root}><PageTitle title={p.title} /><PermissionState object={state.object} /></main>;
   return (
     <main className={root}>
-      <div className="flex min-w-0 flex-wrap items-end justify-between gap-3">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
         <PageTitle title={p.title} />
         {state.kind === "ok" && p.exportHref && (
-          <Link href={p.exportHref} className="inline-flex min-h-[var(--target)] items-center gap-2 rounded-full bg-[var(--surface)] px-4 text-[var(--tint)] no-underline">
-            <Download aria-hidden="true" className="size-[1.1rem]" /> Unduh
+          <Link href={p.exportHref} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")}>
+            <Download aria-hidden="true" className="size-4 text-muted-foreground" /> Unduh
           </Link>
         )}
       </div>
-      <p className="m-0 text-[var(--label-2)]">
+      <p className="m-0 text-sm text-muted-foreground">
         Periode {p.period.label}
         {p.generatedAt && <> · Terakhir dibuat <time dateTime={p.generatedAt}>{at.format(new Date(p.generatedAt))}</time></>}
       </p>
-      <Chips label="Periode" items={p.period.chips} />
-      {p.branches && p.branches.length > 0 && <Chips label="Cabang" items={p.branches} />}
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <Chips label="Periode" items={p.period.chips} />
+        {p.branches && p.branches.length > 0 && <Chips label="Cabang" items={p.branches} />}
+      </div>
       {state.kind === "loading" && <LoadingList rows={4} label={`Memuat ${p.title}`} />}
       {state.kind === "blocked" && <BlockedState reason={state.reason} unblock={state.unblock} />}
       {state.kind === "error" && (
-        <div role="alert" className="grid gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
-          <p className="m-0 text-[var(--danger)]">Laporan belum bisa dimuat.</p>
-          <Link href={state.retryHref} className={linkCls}>Coba Lagi</Link>
+        <div role="alert" className="grid justify-items-start gap-3 rounded-[var(--radius-group)] border border-destructive/30 bg-danger-soft/55 p-4 shadow-xs">
+          <p className="m-0 text-sm font-medium text-destructive">Laporan belum bisa dimuat.</p>
+          <Link href={state.retryHref} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")}>Coba Lagi</Link>
         </div>
       )}
       {state.kind === "empty" && (
-        <p role="status" className="m-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-4 text-[var(--label-2)]">Belum ada data untuk periode ini.</p>
+        <p role="status" className="m-0 rounded-[var(--radius-group)] border border-border bg-card p-4 text-sm text-muted-foreground shadow-xs">Belum ada data untuk periode ini.</p>
       )}
       {state.kind === "filtered-empty" && (
-        <div role="status" className="grid gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
-          <p className="m-0 text-[var(--label-2)]">Tidak ada data untuk filter ini.</p>
-          <Link href={p.clearHref} className={linkCls}>Hapus Filter</Link>
+        <div role="status" className="grid justify-items-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+          <p className="m-0 text-sm text-muted-foreground">Tidak ada data untuk filter ini.</p>
+          <Link href={p.clearHref} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")}>Hapus Filter</Link>
         </div>
       )}
       {state.kind === "ok" && (

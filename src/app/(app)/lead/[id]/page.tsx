@@ -90,6 +90,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
                   <form role="search" method="get" action={`/lead/${l.id}`} className="grid min-w-0 gap-2">
                     <label htmlFor="cari-pasien">Cari nama, No. RM atau telepon</label>
                     <input id="cari-pasien" name="cari" type="search" defaultValue={q} minLength={2} maxLength={80}
+                      placeholder="Cari nama, No. RM, atau nomor HP"
                       className="min-h-[52px] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3" />
                     <button type="submit" className="inline-flex min-h-[var(--target)] items-center justify-self-start rounded-full bg-[var(--surface-2)] px-4 font-semibold">Cari</button>
                   </form>

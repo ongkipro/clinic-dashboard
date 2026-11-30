@@ -78,7 +78,7 @@ export function FlagForm({ ctx, visits, preset, kinds, pharmacist, branch }: {
       {pharmacist && kind === "klinis" && <input type="hidden" name="source" value="pharmacist" />}
       <div className="grid min-w-0 gap-1">
         <label htmlFor={`${id}-s`} className="font-semibold">Ringkasan keluhan</label>
-        <textarea id={`${id}-s`} name="summary" required minLength={3} maxLength={1000} className={area} />
+        <textarea id={`${id}-s`} name="summary" required minLength={3} maxLength={1000} placeholder={kind === "klinis" ? "Tulis keluhan yang dirasakan pasien dan sejak kapan" : "Tulis ringkasan keluhan layanan"} className={area} />
         <p className={hint}>{kind === "klinis" ? "Tulis apa yang dirasakan pasien dan sejak kapan. Hanya tim klinis yang membaca isi ini." : "Tulis apa yang dikeluhkan pasien. Hanya manajer dan penanggung jawab klinik yang membaca isi ini."}</p>
       </div>
       <Notice s={s} />
@@ -130,7 +130,7 @@ export function NoteForm({ ctx, task }: { ctx: RenderedContext; task: string }) 
     <form action={act} key={`n${s.n ?? 0}`} aria-label="Tambah catatan" className="grid min-w-0 gap-2">
       <Hidden ctx={ctx} task={task} />
       <label htmlFor={`${id}-n`}>Catatan penanganan</label>
-      <textarea id={`${id}-n`} name="note" required minLength={3} maxLength={1000} className={area} />
+      <textarea id={`${id}-n`} name="note" required minLength={3} maxLength={1000} placeholder="Tulis catatan penanganan" className={area} />
       <Notice s={s} />
       <Button type="submit" variant="secondary" aria-disabled={pending}>Simpan Catatan</Button>
     </form>
@@ -152,7 +152,7 @@ export function ResolveForm({ ctx, task, kind, done }: { ctx: RenderedContext; t
         {outcomes.map((o) => <option key={o} value={o}>{OUTCOME_LABEL[o]}</option>)}
       </select>
       <label htmlFor={`${id}-n`}>Catatan penyelesaian</label>
-      <textarea id={`${id}-n`} name="note" required minLength={3} maxLength={1000} className={area} />
+      <textarea id={`${id}-n`} name="note" required minLength={3} maxLength={1000} placeholder="Tulis catatan penyelesaian keluhan" className={area} />
       <Notice s={s} />
       <Button type="submit" aria-disabled={pending}>{pending ? "Menyimpan…" : "Selesaikan"}</Button>
     </form>
@@ -169,7 +169,7 @@ export function ReopenForm({ ctx, task, open }: { ctx: RenderedContext; task: st
       <form action={act} key={`o${s.n ?? 0}`} aria-label="Buka kembali keluhan" className="grid min-w-0 gap-2 pt-2">
         <Hidden ctx={ctx} task={task} />
         <label htmlFor={`${id}-n`}>Alasan membuka kembali</label>
-        <input id={`${id}-n`} name="note" required minLength={3} maxLength={1000} className={input} />
+        <input id={`${id}-n`} name="note" required minLength={3} maxLength={1000} placeholder="Tulis alasan membuka kembali keluhan" className={input} />
         <Notice s={s} />
         <Button type="submit" variant="secondary" aria-disabled={pending}>Buka Kembali</Button>
       </form>

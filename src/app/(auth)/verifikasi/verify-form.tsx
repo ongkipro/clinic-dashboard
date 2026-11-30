@@ -40,6 +40,7 @@ export function VerifyForm({ base, home = "/" }: { base?: string; home?: string 
           inputMode={backup ? "text" : "numeric"}
           autoComplete="one-time-code"
           pattern={backup ? undefined : "[0-9 ]{6,7}"}
+          placeholder={backup ? "Masukkan kode cadangan" : "000000"}
           required
           key={backup ? "backup" : "totp"}
         />

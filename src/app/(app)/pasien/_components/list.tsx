@@ -7,13 +7,14 @@ import Link from "next/link";
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
+import { NativeSelect } from "../../../../components/ui/native-select";
 import { EmptyState } from "../../../../components/ui/states";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import type { Filters, Segment } from "../../../../modules/patients/search/search";
 import { deleteSegmentAction, saveSegmentAction, searchAction, type SearchState, type SegmentState } from "./actions";
 
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const input = "h-9 max-md:min-h-[44px] w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base md:text-sm text-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25";
+const muted = "m-0 text-xs text-muted-foreground";
 const date = (d: Date) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(d));
 const LAST: Record<string, string> = { "30d": "Datang 30 hari terakhir", "90d": "Datang 90 hari terakhir", never: "Belum pernah berkunjung" };
 
@@ -26,21 +27,21 @@ function FilterFields({ branches, f }: { branches: { id: string; name: string }[
   const l = useId();
   return (
     <div className="grid min-w-0 gap-3 @[44rem]:grid-cols-[1fr_1fr_auto] @[44rem]:items-end">
-      <div className="grid min-w-0 gap-1">
-        <label htmlFor={b} className="font-semibold">Cabang pendaftaran</label>
-        <select id={b} name="branch_id" className={input} defaultValue={f.branch_id ?? ""}>
+      <div className="grid min-w-0 gap-1.5">
+        <label htmlFor={b} className="text-sm font-medium text-foreground">Cabang pendaftaran</label>
+        <NativeSelect id={b} name="branch_id" defaultValue={f.branch_id ?? ""}>
           <option value="">Semua cabang</option>
           {branches.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-        </select>
+        </NativeSelect>
       </div>
-      <div className="grid min-w-0 gap-1">
-        <label htmlFor={l} className="font-semibold">Kunjungan terakhir</label>
-        <select id={l} name="last_visit" className={input} defaultValue={f.last_visit ?? ""}>
+      <div className="grid min-w-0 gap-1.5">
+        <label htmlFor={l} className="text-sm font-medium text-foreground">Kunjungan terakhir</label>
+        <NativeSelect id={l} name="last_visit" defaultValue={f.last_visit ?? ""}>
           <option value="">Kapan saja</option>
           {Object.entries(LAST).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </select>
+        </NativeSelect>
       </div>
-      <label className="flex min-h-[var(--target)] items-center gap-2"><input type="checkbox" name="visiting_now" defaultChecked={Boolean(f.visiting_now)} /> Sedang berkunjung</label>
+      <label className="flex h-9 max-md:min-h-[44px] cursor-pointer items-center gap-2 text-sm text-foreground"><input type="checkbox" name="visiting_now" className="size-4 accent-primary" defaultChecked={Boolean(f.visiting_now)} /> Sedang berkunjung</label>
     </div>
   );
 }
@@ -62,12 +63,12 @@ export function PatientList({ ctx, branches, segments }: { ctx: RenderedContext;
   const apply = (f: Filters) => setOverride((p) => ({ base: n, seq: (p?.seq ?? 0) + 1, filters: f }));
   return (
     <div className="@container grid min-w-0 gap-4">
-      <form action={act} aria-label="Cari pasien" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4" key={`f-${n}-${active?.seq ?? 0}`}>
+      <form action={act} aria-label="Cari pasien" className="grid min-w-0 gap-4 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs" key={`f-${n}-${active?.seq ?? 0}`}>
         <ContextFields ctx={ctx} />
         <div className="grid min-w-0 gap-1">
           <label htmlFor={q} className="font-semibold">Cari nama, No. RM atau nomor HP</label>
           <div className="flex min-w-0 flex-wrap gap-2">
-            <input id={q} name="q" className={`${input} flex-1 basis-56`} defaultValue={query} autoComplete="off" />
+            <input id={q} name="q" className={`${input} flex-1 basis-56`} defaultValue={query} placeholder="Cari nama, No. RM, atau nomor HP" autoComplete="off" />
             <Button type="submit" aria-disabled={pending}>Cari</Button>
           </div>
         </div>

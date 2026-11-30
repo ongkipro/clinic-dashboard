@@ -55,7 +55,7 @@ export function PublishText({ ctx }: { ctx: RenderedContext }) {
         </select>
       )}</Field>
       <Field label="Teks persetujuan" hint="Versi lama tetap tersimpan; persetujuan yang sudah dicatat tetap merujuk teks yang ditunjukkan saat itu.">
-        {(id) => <textarea id={id} name="body" className={area} defaultValue={v.body ?? ""} />}
+        {(id) => <textarea id={id} name="body" className={area} defaultValue={v.body ?? ""} placeholder="Tulis teks persetujuan untuk pasien" />}
       </Field>
       <Notice s={s} />
       <div><Button type="submit" variant="secondary" aria-disabled={pending}>Terbitkan Versi Baru</Button></div>
@@ -72,21 +72,21 @@ export function ProcessorForm({ ctx, p }: { ctx: RenderedContext; p?: Processor 
     <form action={act} key={`p${s.n ?? 0}`} aria-label={p ? `Ubah pemroses ${p.name}` : "Tambah pemroses"} className={box}>
       <Hidden ctx={ctx} id={p?.id} />
       <div className="grid min-w-0 gap-3 @[40rem]:grid-cols-2">
-        <Field label="Nama">{(id) => <input id={id} name="name" className={input} defaultValue={val("name", p?.name)} />}</Field>
+        <Field label="Nama">{(id) => <input id={id} name="name" className={input} defaultValue={val("name", p?.name)} placeholder="Contoh: PT Penyedia Cloud Indonesia" />}</Field>
         <Field label="Peran">{(id) => (
           <select id={id} name="role" className={input} defaultValue={val("role", p?.role ?? "processor")}>
             <option value="processor">Pemroses</option><option value="sub_processor">Sub-pemroses</option>
           </select>
         )}</Field>
-        <Field label="Layanan">{(id) => <input id={id} name="service" className={input} defaultValue={val("service", p?.service)} />}</Field>
-        <Field label="Kategori data">{(id) => <input id={id} name="data_categories" className={input} defaultValue={val("data_categories", p?.dataCategories)} />}</Field>
-        <Field label="Lokasi pemrosesan">{(id) => <input id={id} name="location" className={input} defaultValue={val("location", p?.location)} />}</Field>
-        <Field label="Referensi perjanjian (opsional)">{(id) => <input id={id} name="agreement_ref" className={input} defaultValue={val("agreement_ref", p?.agreementRef)} />}</Field>
+        <Field label="Layanan">{(id) => <input id={id} name="service" className={input} defaultValue={val("service", p?.service)} placeholder="Contoh: Hosting aplikasi & basis data" />}</Field>
+        <Field label="Kategori data">{(id) => <input id={id} name="data_categories" className={input} defaultValue={val("data_categories", p?.dataCategories)} placeholder="Contoh: Data identitas & kunjungan pasien" />}</Field>
+        <Field label="Lokasi pemrosesan">{(id) => <input id={id} name="location" className={input} defaultValue={val("location", p?.location)} placeholder="Contoh: Jakarta, Indonesia" />}</Field>
+        <Field label="Referensi perjanjian (opsional)">{(id) => <input id={id} name="agreement_ref" className={input} defaultValue={val("agreement_ref", p?.agreementRef)} placeholder="Contoh: DPA-2026-001" />}</Field>
       </div>
       <label className="flex min-h-[var(--target)] items-center gap-2">
         <input type="checkbox" name="cross_border" checked={cross} onChange={(e) => setCross(e.target.checked)} /> Data dikirim ke luar negeri
       </label>
-      {cross && <Field label="Dasar transfer">{(id) => <input id={id} name="transfer_basis" className={input} defaultValue={val("transfer_basis", p?.transferBasis)} />}</Field>}
+      {cross && <Field label="Dasar transfer">{(id) => <input id={id} name="transfer_basis" className={input} defaultValue={val("transfer_basis", p?.transferBasis)} placeholder="Contoh: Persetujuan eksplisit / klausul standar" />}</Field>}
       <Notice s={s} />
       <div><Button type="submit" variant="secondary" aria-disabled={pending}>{p ? "Simpan" : "Tambah"}</Button></div>
     </form>
@@ -112,10 +112,10 @@ export function RecordBreach({ ctx }: { ctx: RenderedContext }) {
       <Hidden ctx={ctx} />
       <div className="grid min-w-0 gap-3 @[40rem]:grid-cols-2">
         <Field label="Waktu diketahui (WIB)" hint="Batas 3×24 jam dihitung dari waktu ini.">{(id) => <input id={id} type="datetime-local" name="aware_at" className={input} defaultValue={v.aware_at ?? ""} />}</Field>
-        <Field label="Perkiraan jumlah terdampak (opsional)">{(id) => <input id={id} type="number" min={0} name="affected_count" className={input} defaultValue={v.affected_count ?? ""} />}</Field>
+        <Field label="Perkiraan jumlah terdampak (opsional)">{(id) => <input id={id} type="number" min={0} name="affected_count" className={input} defaultValue={v.affected_count ?? ""} placeholder="Contoh: 10" />}</Field>
       </div>
-      <Field label="Kategori data">{(id) => <input id={id} name="data_categories" className={input} defaultValue={v.data_categories ?? ""} />}</Field>
-      <Field label="Uraian">{(id) => <textarea id={id} name="description" className={area} defaultValue={v.description ?? ""} />}</Field>
+      <Field label="Kategori data">{(id) => <input id={id} name="data_categories" className={input} defaultValue={v.data_categories ?? ""} placeholder="Contoh: Nama, nomor HP, jadwal kunjungan" />}</Field>
+      <Field label="Uraian">{(id) => <textarea id={id} name="description" className={area} defaultValue={v.description ?? ""} placeholder="Tulis uraian kejadian kebocoran data" />}</Field>
       <Notice s={s} />
       <div><Button type="submit" aria-disabled={pending}>Catat Kebocoran</Button></div>
     </form>
@@ -147,7 +147,7 @@ export function BreachStep({ ctx, id, state, label }: { ctx: RenderedContext; id
         {no && (
           <form action={conclude} key={`n${c.n ?? 0}`} aria-label={`Tidak wajib diberitahukan ${label}`} className={box}>
             <Hidden ctx={ctx} id={id} /><input type="hidden" name="notifiable" value="no" />
-            <Field label="Alasan">{(fid) => <textarea id={fid} name="reason" className={area} defaultValue={c.values?.reason ?? ""} />}</Field>
+            <Field label="Alasan">{(fid) => <textarea id={fid} name="reason" className={area} defaultValue={c.values?.reason ?? ""} placeholder="Tulis alasan tidak wajib diberitahukan" />}</Field>
             <div><Button type="submit" variant="secondary" aria-disabled={pc}>Simpan Alasan</Button></div>
           </form>
         )}
@@ -177,11 +177,11 @@ export function AddNotice({ ctx, id, label }: { ctx: RenderedContext; id: string
             {Object.entries(RECIPIENT).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
         )}</Field>
-        <Field label="Nama penerima">{(fid) => <input id={fid} name="recipient" className={input} defaultValue={v.recipient ?? ""} />}</Field>
+        <Field label="Nama penerima">{(fid) => <input id={fid} name="recipient" className={input} defaultValue={v.recipient ?? ""} placeholder="Masukkan nama penerima pemberitahuan" />}</Field>
         <Field label="Waktu kirim (WIB)">{(fid) => <input id={fid} type="datetime-local" name="sent_at" className={input} defaultValue={v.sent_at ?? ""} />}</Field>
         <Field label="Saluran">{(fid) => <input id={fid} name="channel" className={input} defaultValue={v.channel ?? ""} placeholder="Surat tertulis" />}</Field>
       </div>
-      <Field label="Ringkasan isi">{(fid) => <textarea id={fid} name="content_summary" className={area} defaultValue={v.content_summary ?? ""} />}</Field>
+      <Field label="Ringkasan isi">{(fid) => <textarea id={fid} name="content_summary" className={area} defaultValue={v.content_summary ?? ""} placeholder="Tulis ringkasan isi pemberitahuan" />}</Field>
       <Field label="Bukti (PDF, PNG atau JPEG, maks. 5 MB)">{(fid) => <input id={fid} type="file" name="file" accept="application/pdf,image/png,image/jpeg" className={input} />}</Field>
       <Notice s={s} />
       <div><Button type="submit" variant="secondary" aria-disabled={pending}>Simpan Pemberitahuan</Button></div>

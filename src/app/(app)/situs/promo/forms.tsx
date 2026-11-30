@@ -37,6 +37,7 @@ export function CreatePromoForm({
             type="number"
             min={1}
             defaultValue={50}
+            placeholder="Contoh: 50"
             required
             className="min-h-[var(--target)] rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3"
           />
@@ -74,6 +75,7 @@ export function CreatePromoForm({
             type="number"
             min={1}
             defaultValue={10}
+            placeholder="Contoh: 10"
             required
             className="min-h-[var(--target)] rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3"
           />

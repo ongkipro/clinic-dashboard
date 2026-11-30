@@ -15,24 +15,24 @@ export function SwitchForm({ kind, label, options, ctx }: { kind: "clinic" | "ro
     <form action={action} aria-label={label} className="grid gap-3">
       <input type="hidden" name="kind" value={kind} />
       <ContextFields ctx={ctx} />
-      <ul className="m-0 grid list-none overflow-hidden rounded-[var(--radius-group)] bg-[var(--surface)] p-0">
+      <ul className="m-0 grid list-none divide-y divide-border overflow-hidden rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
         {options.map((o) => (
-          <li key={o.value} className="border-b border-[var(--separator)] last:border-b-0 [border-bottom-width:0.5px]">
+          <li key={o.value}>
             <button
               type="submit"
               name="value"
               value={o.value}
               disabled={pending || o.current}
               aria-current={o.current ? "true" : undefined}
-              className="flex min-h-[var(--target)] w-full items-center gap-3 border-0 bg-transparent px-4 py-[11px] text-left text-[var(--label)] hover:bg-[var(--surface-2)] disabled:hover:bg-transparent"
+              className="flex min-h-[var(--target)] w-full items-center gap-3 border-0 bg-transparent px-4 py-2.5 text-left text-sm text-foreground transition-colors hover:bg-muted/50 disabled:hover:bg-transparent"
             >
               <span className="grid min-w-0 flex-1 gap-0.5">
                 <span className={o.current ? "font-semibold [overflow-wrap:anywhere]" : "[overflow-wrap:anywhere]"}>{o.label}</span>
-                {o.detail && <span className="text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]">{o.detail}</span>}
+                {o.detail && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{o.detail}</span>}
               </span>
               {o.current && (
                 <>
-                  <Check aria-hidden="true" className="size-5 shrink-0 text-[var(--tint)]" />
+                  <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />
                   <span className="sr-only">(aktif)</span>
                 </>
               )}

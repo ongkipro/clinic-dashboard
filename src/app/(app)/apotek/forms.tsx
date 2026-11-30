@@ -5,14 +5,15 @@
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
+import { NativeSelect } from "../../../components/ui/native-select";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { CHECKS } from "../../../modules/pharmacy/checks";
 import type { ItemRef } from "../../../modules/pharmacy/pharmacy";
 import { cancelAction, handOverAction, labelAction, mapAction, type PharmacyFormState, prepareAction, prepareMaterialsAction } from "./actions";
 import { CHECK_LABEL, DEPOT_KIND } from "./labels";
 
-const input = "min-h-[52px] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const hint = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const input = "h-9 max-md:min-h-[44px] w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base md:text-sm text-foreground shadow-xs";
+const hint = "m-0 text-xs text-muted-foreground";
 
 function Notice({ s }: { s: PharmacyFormState }) {
   return (
@@ -48,7 +49,7 @@ export function MapForm({ ctx, version, row, material, items }: { ctx: RenderedC
         </div>
         <div className="grid min-w-0 gap-1">
           <label htmlFor={`${id}-q`}>Per tindakan</label>
-          <input id={`${id}-q`} name="qty" inputMode="decimal" required className={input} />
+          <input id={`${id}-q`} name="qty" inputMode="decimal" placeholder="Contoh: 1" required className={input} />
         </div>
       </div>
       <Notice s={s} />
@@ -70,11 +71,11 @@ export function PrepareMaterialsForm({ ctx, item, name, depots }: { ctx: Rendere
   return (
     <form action={act} key={`b${s.n ?? 0}`} aria-label={`Siapkan bahan ${name}`} className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="item" value={item} />
-      <div className="grid min-w-0 gap-1">
-        <label htmlFor={`${id}-f`}>Keluarkan dari</label>
-        <select id={`${id}-f`} name="from" required defaultValue={sources[0]?.id ?? ""} className={input}>
+      <div className="grid min-w-0 max-w-md gap-1">
+        <label htmlFor={`${id}-f`} className="text-xs font-medium text-muted-foreground">Keluarkan dari</label>
+        <NativeSelect id={`${id}-f`} name="from" required defaultValue={sources[0]?.id ?? ""}>
           {sources.map((d) => <option key={d.id} value={d.id}>{`${d.name} (${DEPOT_KIND[d.kind] ?? d.kind})`}</option>)}
-        </select>
+        </NativeSelect>
       </div>
       <Notice s={s} />
       <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">{pending ? "Menyiapkan…" : "Siapkan Bahan"}</Button>
@@ -91,11 +92,11 @@ export function PrepareForm({ ctx, dispensing, name, depots, depot }: { ctx: Ren
   return (
     <form action={act} key={`p${s.n ?? 0}`} aria-label={`Siapkan ${name}`} className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="dispensing" value={dispensing} />
-      <div className="grid min-w-0 gap-1">
-        <label htmlFor={`${id}-d`}>Ambil dari</label>
-        <select id={`${id}-d`} name="depot" defaultValue={depot ?? ""} className={input}>
+      <div className="grid min-w-0 max-w-md gap-1">
+        <label htmlFor={`${id}-d`} className="text-xs font-medium text-muted-foreground">Ambil dari</label>
+        <NativeSelect id={`${id}-d`} name="depot" defaultValue={depot ?? ""}>
           {sources.map((d) => <option key={d.id} value={d.id}>{`${d.name} (${DEPOT_KIND[d.kind] ?? d.kind})`}</option>)}
-        </select>
+        </NativeSelect>
       </div>
       <Notice s={s} />
       <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">{pending ? "Menyiapkan…" : "Siapkan"}</Button>
@@ -140,7 +141,7 @@ export function HandOverForm({ ctx, dispensing, blocked }: { ctx: RenderedContex
       {missing && (
         <div className="grid min-w-0 gap-1">
           <label htmlFor={`${id}-n`} className="font-semibold">Catatan pengecualian</label>
-          <textarea id={`${id}-n`} name="note" rows={2} maxLength={500} className={`${input} py-2`} />
+          <textarea id={`${id}-n`} name="note" rows={2} maxLength={500} placeholder="Tulis alasan pengecualian cek" className={`${input} py-2`} />
           <p className={hint}>Wajib bila ada cek yang tidak dicentang: tulis alasannya.</p>
         </div>
       )}
@@ -161,7 +162,7 @@ export function CancelForm({ ctx, dispensing }: { ctx: RenderedContext; dispensi
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="dispensing" value={dispensing} />
       <div className="grid min-w-0 gap-1">
         <label htmlFor={`${id}-r`}>Alasan pembatalan</label>
-        <input id={`${id}-r`} name="reason" required minLength={3} maxLength={300} className={input} />
+        <input id={`${id}-r`} name="reason" required minLength={3} maxLength={300} placeholder="Tulis alasan pembatalan" className={input} />
       </div>
       <Notice s={s} />
       <div className="flex min-w-0 flex-wrap gap-2">

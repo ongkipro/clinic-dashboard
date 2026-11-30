@@ -61,6 +61,7 @@ export function SiteSettingsForm({
           <input
             name="slug"
             defaultValue={site?.slug ?? suggestedSlug}
+            placeholder="Contoh: klinik-estetika"
             readOnly={slugLocked}
             required
             className="min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3 text-[0.9375rem] read-only:bg-[var(--surface-2)] read-only:text-[var(--label-2)]"
@@ -77,6 +78,7 @@ export function SiteSettingsForm({
           <input
             name="brandName"
             defaultValue={site?.brandName ?? ""}
+            placeholder="Contoh: Klinik Estetika Anda"
             required
             className="min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3 text-[0.9375rem]"
           />
@@ -253,6 +255,7 @@ export function ServiceWebFieldCard({
             <input
               name="publicSlug"
               defaultValue={wf?.publicSlug ?? service.code.toLowerCase()}
+              placeholder="Contoh: facial-acne"
               required
               className="min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3 text-[0.9375rem]"
             />
@@ -263,6 +266,7 @@ export function ServiceWebFieldCard({
             <input
               name="performedBy"
               defaultValue={wf?.performedBy ?? "Dokter atau tenaga medis berwenang"}
+              placeholder="Contoh: Dokter atau tenaga medis berwenang"
               required
               className="min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3 text-[0.9375rem]"
             />
@@ -275,6 +279,7 @@ export function ServiceWebFieldCard({
             name="purpose"
             rows={2}
             defaultValue={wf?.purpose ?? ""}
+            placeholder="Tulis tujuan tindakan dengan bahasa netral tanpa janji hasil"
             required
             className="w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] p-3 text-[0.9375rem]"
           />
@@ -286,6 +291,7 @@ export function ServiceWebFieldCard({
             <input
               name="downtime"
               defaultValue={wf?.downtime ?? ""}
+              placeholder="Contoh: Kemerahan ringan 1–2 hari"
               className="min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3 text-[0.9375rem]"
             />
           </label>
@@ -297,6 +303,7 @@ export function ServiceWebFieldCard({
               min={1}
               max={50}
               defaultValue={wf?.sessions ?? ""}
+              placeholder="Contoh: 3"
               className="min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3 text-[0.9375rem]"
             />
           </label>
@@ -305,6 +312,7 @@ export function ServiceWebFieldCard({
             <input
               name="priceNote"
               defaultValue={wf?.priceNote ?? ""}
+              placeholder="Contoh: Mulai dari Rp350.000 per sesi"
               className="min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3 text-[0.9375rem]"
             />
           </label>

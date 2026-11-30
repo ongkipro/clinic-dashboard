@@ -70,7 +70,7 @@ export function SearchFirst({ ctx }: { ctx: RenderedContext }) {
           )}
         </Field>
         <Field label="Kata pencarian">
-          {(id) => <input id={id} className={input} name="q" autoComplete="off" />}
+          {(id) => <input id={id} className={input} name="q" placeholder="Masukkan nomor HP, nama, No. RM, atau NIK" autoComplete="off" />}
         </Field>
       </div>
       {state.error && <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>}
@@ -154,7 +154,7 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, pending }: 
             )}
           </Field>
         )}
-        <Field label="Nama lengkap">{(id) => <input id={id} className={input} name="full_name" defaultValue={v.full_name ?? ""} autoComplete="off" />}</Field>
+        <Field label="Nama lengkap">{(id) => <input id={id} className={input} name="full_name" defaultValue={v.full_name ?? ""} placeholder="Masukkan nama lengkap pasien" autoComplete="off" />}</Field>
         <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2">
           <Field label="Tanggal lahir">{(id) => <input id={id} className={input} type="date" name="birth_date" value={birth} onChange={(e) => setBirth(e.target.value)} />}</Field>
           <Field label="Jenis kelamin">
@@ -168,7 +168,7 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, pending }: 
           </Field>
         </div>
         <Field label="Nomor HP (WhatsApp)" hint="Satu nomor boleh dipakai beberapa pasien (misalnya keluarga).">
-          {(id, h) => <input id={id} aria-describedby={h} className={input} name="phone" inputMode="tel" defaultValue={v.phone ?? ""} autoComplete="off" />}
+          {(id, h) => <input id={id} aria-describedby={h} className={input} name="phone" inputMode="tel" defaultValue={v.phone ?? ""} placeholder="Contoh: 081234567890" autoComplete="off" />}
         </Field>
         <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2">
           <Field label="Jenis identitas">
@@ -184,14 +184,14 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, pending }: 
             </Field>
           ) : (
             <Field label={type === "nik" ? "NIK (16 digit)" : "Nomor identitas"} hint="Disimpan terenkripsi.">
-              {(id, h) => <input id={id} aria-describedby={h} className={input} name="identity_number" inputMode={type === "nik" ? "numeric" : "text"} autoComplete="off" />}
+              {(id, h) => <input id={id} aria-describedby={h} className={input} name="identity_number" inputMode={type === "nik" ? "numeric" : "text"} placeholder={type === "nik" ? "Contoh: 3171012345670001" : "Masukkan nomor identitas"} autoComplete="off" />}
             </Field>
           ))}
         </div>
         {type !== "nik" && (
-          <Field label="Alasan tanpa NIK">{(id) => <input id={id} className={input} name="no_identity_reason" defaultValue={v.no_identity_reason ?? ""} />}</Field>
+          <Field label="Alasan tanpa NIK">{(id) => <input id={id} className={input} name="no_identity_reason" defaultValue={v.no_identity_reason ?? ""} placeholder="Tulis alasan tanpa NIK" />}</Field>
         )}
-        <Field label="Alamat">{(id) => <input id={id} className={input} name="address" defaultValue={v.address ?? ""} autoComplete="off" />}</Field>
+        <Field label="Alamat">{(id) => <input id={id} className={input} name="address" defaultValue={v.address ?? ""} placeholder="Masukkan alamat lengkap" autoComplete="off" />}</Field>
       </Group>
       <Group title="Data sosial" note="Wajib menurut Permenkes 24/2022 Pasal 14 ayat (4).">
         <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2">
@@ -203,7 +203,7 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, pending }: 
               </select>
             )}
           </Field>
-          <Field label="Pekerjaan">{(id) => <input id={id} className={input} name="occupation" defaultValue={v.occupation ?? ""} />}</Field>
+          <Field label="Pekerjaan">{(id) => <input id={id} className={input} name="occupation" defaultValue={v.occupation ?? ""} placeholder="Contoh: Karyawan swasta" />}</Field>
           <Field label="Pendidikan">
             {(id) => (
               <select id={id} className={input} name="education" defaultValue={v.education ?? ""}>
@@ -224,7 +224,7 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, pending }: 
       </Group>
       {showGuardian && (
         <Group title="Wali" note={minor || type === "newborn_via_guardian" ? "Wajib untuk pasien di bawah 18 tahun dan bayi baru lahir." : "Opsional."}>
-          <Field label="Nama wali">{(id) => <input id={id} className={input} name="g_name" defaultValue={v.g_name ?? ""} autoComplete="off" />}</Field>
+          <Field label="Nama wali">{(id) => <input id={id} className={input} name="g_name" defaultValue={v.g_name ?? ""} placeholder="Masukkan nama lengkap wali" autoComplete="off" />}</Field>
           <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2">
             <Field label="Hubungan">
               {(id) => (
@@ -233,7 +233,7 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, pending }: 
                 </select>
               )}
             </Field>
-            <Field label="HP wali (opsional)">{(id) => <input id={id} className={input} name="g_phone" inputMode="tel" defaultValue={v.g_phone ?? ""} autoComplete="off" />}</Field>
+            <Field label="HP wali (opsional)">{(id) => <input id={id} className={input} name="g_phone" inputMode="tel" defaultValue={v.g_phone ?? ""} placeholder="Contoh: 081234567890" autoComplete="off" />}</Field>
           </div>
         </Group>
       )}

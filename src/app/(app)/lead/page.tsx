@@ -6,6 +6,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ListPage, Row, RowList } from "../../../components/templates/templates";
+import { LinkTabs } from "../../../components/ui/link-tabs";
 import { LoadingList } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { loadCampaigns, loadLeads } from "./data";
@@ -14,19 +15,14 @@ import { CHANNEL, SCOPE_FILTERS, SEGMENTS, SOURCE, STAGE, STAGE_FILTERS, when } 
 
 export const metadata: Metadata = { title: "Lead & Pipeline — Clinic Dashboard" };
 const TITLE = "Lead & Pipeline";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
-const panel = "grid min-w-0 gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
+const muted = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
+const panel = "grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 const STAGES = new Set(STAGE_FILTERS.map(([k]) => k as string));
 const SCOPES = new Set(SCOPE_FILTERS.map(([k]) => k as string));
 type SP = Record<string, string | string[] | undefined>;
 
 function SegmentBar({ segment }: { segment: string }) {
-  return (
-    <nav aria-label="Bagian Lead" className="flex min-w-0 flex-wrap gap-2">
-      {SEGMENTS(segment).map((s) => <a key={s.href} href={s.href} aria-current={s.active ? "page" : undefined}
-        className={`inline-flex min-h-[var(--target)] items-center rounded-full px-4 font-semibold ${s.active ? "bg-[var(--tint)] text-white" : "bg-[var(--surface)] text-[var(--label)]"}`}>{s.label}</a>)}
-    </nav>
-  );
+  return <LinkTabs as="nav" label="Bagian Lead" ariaCurrent="page" items={SEGMENTS(segment)} />;
 }
 
 async function Leads({ sp }: { sp: SP }) {
@@ -46,10 +42,13 @@ async function Leads({ sp }: { sp: SP }) {
   const campaigns = (d.campaigns?.campaigns ?? []).filter((c) => c.active).map((c) => ({ id: c.id, name: c.name }));
   return (
     <ListPage as="section" title={TITLE} filters={chips} state={l.can_write ? { kind: "rows" } : state}>
-      <nav aria-label="Lingkup" className="flex min-w-0 flex-wrap gap-2">
-        {SCOPE_FILTERS.map(([k, label]) => <a key={k} href={q("lingkup", k)} aria-current={scope === k ? "page" : undefined}
-          className={`inline-flex min-h-[var(--target)] items-center rounded-full px-3 text-[0.94rem] ${scope === k ? "bg-[var(--tint-soft)] font-semibold" : "text-[var(--label-2)]"}`}>{label}</a>)}
-      </nav>
+      <LinkTabs
+        as="nav"
+        label="Lingkup"
+        variant="pills"
+        ariaCurrent="page"
+        items={SCOPE_FILTERS.map(([k, label]) => ({ label, href: q("lingkup", k), active: scope === k }))}
+      />
       {l.can_write && <CreateLeadForm ctx={d.ctx} campaigns={campaigns} />}
       {(l.role === "marketing" || l.role === "auditor") && <p className={muted}>Mode baca: identitas tampil hanya bila diizinkan (persetujuan promosi untuk Marketing).</p>}
       {l.role === "owner" && <p className={muted}>Mode baca: Owner melihat pipeline tanpa mengubahnya.</p>}

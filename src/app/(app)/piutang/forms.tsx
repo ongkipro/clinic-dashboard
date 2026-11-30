@@ -48,7 +48,7 @@ export function RefundForm({ ctx, lines, cashApprover }: { ctx: RenderedContext;
         </select>
       </label>
       <label htmlFor={`${id}-a`} className={field}><span>Jumlah</span>
-        <input id={`${id}-a`} name="amount" inputMode="numeric" defaultValue={sel ? String(sel.room) : ""} key={line} className={input} />
+        <input id={`${id}-a`} name="amount" inputMode="numeric" defaultValue={sel ? String(sel.room) : ""} placeholder="Masukkan nominal refund" key={line} className={input} />
       </label>
       <fieldset className="grid min-w-0 gap-2 border-0 p-0">
         <legend className="mb-1">Tujuan</legend>
@@ -57,12 +57,12 @@ export function RefundForm({ ctx, lines, cashApprover }: { ctx: RenderedContext;
         {dest === "cash" && <p className={hint}>{`Refund tunai perlu persetujuan ${cashApprover}.`}</p>}
       </fieldset>
       <label htmlFor={`${id}-r`} className={field}><span>Alasan</span>
-        <textarea id={`${id}-r`} name="reason" rows={2} maxLength={500} className={`${input} py-2`} />
+        <textarea id={`${id}-r`} name="reason" rows={2} maxLength={500} placeholder="Tulis alasan refund" className={`${input} py-2`} />
       </label>
       {sel?.delivered && (
         <div className="grid min-w-0 gap-2">
           <label className="flex min-h-[44px] items-center gap-2"><input type="checkbox" name="returned" checked={ret} onChange={(e) => setRet(e.target.checked)} />Barang kembali utuh dan layak jual</label>
-          {ret && <label htmlFor={`${id}-q`} className={field}><span>Jumlah barang kembali</span><input id={`${id}-q`} name="qty" inputMode="numeric" defaultValue="1" className={input} /></label>}
+          {ret && <label htmlFor={`${id}-q`} className={field}><span>Jumlah barang kembali</span><input id={`${id}-q`} name="qty" inputMode="numeric" defaultValue="1" placeholder="1" className={input} /></label>}
         </div>
       )}
       <Notice s={s} />
@@ -85,8 +85,8 @@ export function PayRefundForm({ ctx, refund }: { ctx: RenderedContext; refund: s
       </label>
       {method === "transfer" && (
         <>
-          <label htmlFor={`${id}-b`} className={field}><span>Bank</span><input id={`${id}-b`} name="bank" maxLength={60} className={input} /></label>
-          <label htmlFor={`${id}-f`} className={field}><span>No. referensi</span><input id={`${id}-f`} name="reference" maxLength={60} className={input} /></label>
+          <label htmlFor={`${id}-b`} className={field}><span>Bank</span><input id={`${id}-b`} name="bank" maxLength={60} placeholder="Contoh: BCA" className={input} /></label>
+          <label htmlFor={`${id}-f`} className={field}><span>No. referensi</span><input id={`${id}-f`} name="reference" maxLength={60} placeholder="Masukkan nomor referensi transfer" className={input} /></label>
         </>
       )}
       <Notice s={s} />
@@ -119,9 +119,9 @@ export function CollectForm({ ctx, receivable, open }: { ctx: RenderedContext; r
         </select>
       </label>
       <label htmlFor={`${id}-a`} className={field}><span>{`Jumlah (sisa ${rp(open)})`}</span>
-        <input id={`${id}-a`} name="amount" inputMode="numeric" defaultValue={String(open)} className={input} />
+        <input id={`${id}-a`} name="amount" inputMode="numeric" defaultValue={String(open)} placeholder="Masukkan jumlah pembayaran" className={input} />
       </label>
-      {method === "cash" && <label htmlFor={`${id}-u`} className={field}><span>Uang diterima</span><input id={`${id}-u`} name="tendered" inputMode="numeric" className={input} /></label>}
+      {method === "cash" && <label htmlFor={`${id}-u`} className={field}><span>Uang diterima</span><input id={`${id}-u`} name="tendered" inputMode="numeric" placeholder="Kosongkan jika uang pas" className={input} /></label>}
       <Notice s={s} />
       <Button type="submit" aria-disabled={pending} className="justify-self-start">Terima Pembayaran</Button>
     </form>
@@ -135,7 +135,7 @@ export function WriteOffForm({ ctx, receivable, open, owner }: { ctx: RenderedCo
     <form action={act} key={`w${s.n ?? 0}`} aria-label={owner ? "Hapus buku piutang" : "Ajukan hapus buku"} className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="receivable" value={receivable} />
       <label htmlFor={`${id}-r`} className={field}><span>{owner ? "Alasan (minimal 10 karakter)" : "Alasan"}</span>
-        <textarea id={`${id}-r`} name="reason" rows={2} maxLength={500} className={`${input} py-2`} />
+        <textarea id={`${id}-r`} name="reason" rows={2} maxLength={500} placeholder="Tulis alasan hapus buku" className={`${input} py-2`} />
       </label>
       <Notice s={s} />
       <Button type="submit" variant={owner ? "destructive" : undefined} aria-disabled={pending} className="justify-self-start">

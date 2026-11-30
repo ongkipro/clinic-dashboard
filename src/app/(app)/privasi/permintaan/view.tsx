@@ -3,6 +3,7 @@
 // requester + MRN only (never patient name or clinical content), 72h deadline, and state.
 import Link from "next/link";
 import { RowList } from "../../../../components/templates/templates";
+import { LinkTabs } from "../../../../components/ui/link-tabs";
 import { BlockedState, EmptyState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import {
@@ -40,26 +41,15 @@ const q = (f: Filter, o: Partial<{ status: string; hak: string | null }> = {}) =
 
 export function Segments({ active }: { active: "privasi" | "permintaan" }) {
   return (
-    <nav aria-label="Privasi dan permintaan" className="flex flex-wrap gap-2">
-      {(
-        [
-          ["privasi", "Privasi", "/privasi"],
-          ["permintaan", "Permintaan", "/privasi/permintaan"],
-        ] as const
-      ).map(([id, label, href]) => (
-        <Link
-          key={id}
-          href={href}
-          prefetch={false}
-          aria-current={active === id ? "page" : undefined}
-          className={`inline-flex min-h-[var(--target)] items-center rounded-full px-4 no-underline ${
-            active === id ? "bg-[var(--label)] text-[var(--surface)]" : "bg-[var(--surface-2)] text-[var(--label)]"
-          }`}
-        >
-          {label}
-        </Link>
-      ))}
-    </nav>
+    <LinkTabs
+      as="nav"
+      label="Privasi dan permintaan"
+      ariaCurrent="page"
+      items={[
+        { label: "Privasi", href: "/privasi", active: active === "privasi" },
+        { label: "Permintaan", href: "/privasi/permintaan", active: active === "permintaan" },
+      ]}
+    />
   );
 }
 
@@ -69,27 +59,50 @@ export function RequestListView({ rows, filter, now }: { rows: DsrListRow[]; fil
   return (
     <div className="grid min-w-0 gap-4">
       <Segments active="permintaan" />
-      <p className="m-0 text-[var(--label-2)]" data-counts="">
+      <p className="m-0 text-sm text-muted-foreground" data-counts="">
         {`${c.open} terbuka · ${c.overdue} lewat tenggat · ${c.unverified} belum diverifikasi`}
       </p>
-      <nav aria-label="Saring permintaan" className="flex flex-wrap gap-x-4 gap-y-1">
+      <nav aria-label="Saring permintaan" className="flex flex-wrap items-center gap-1.5">
         {(["open", "closed", "all"] as const).map((s) => (
           <Link
             key={s}
             prefetch={false}
             href={q(filter, { status: s })}
             aria-current={filter.state === s ? "true" : undefined}
-            className="inline-flex min-h-[var(--target)] items-center"
+            className={`inline-flex h-8 max-md:min-h-[40px] items-center rounded-lg border px-3 text-sm no-underline transition-colors ${
+              filter.state === s
+                ? "border-primary/30 bg-accent font-semibold text-accent-foreground shadow-xs"
+                : "border-border bg-card text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+            }`}
           >
             {s === "open" ? "Terbuka" : s === "closed" ? "Ditutup" : "Semua"}
           </Link>
         ))}
-        <span aria-hidden="true" className="self-center text-[var(--label-3)]">|</span>
-        <Link prefetch={false} href={q(filter, { hak: null })} aria-current={!filter.right ? "true" : undefined} className="inline-flex min-h-[var(--target)] items-center">
+        <span aria-hidden="true" className="px-1 text-border">|</span>
+        <Link
+          prefetch={false}
+          href={q(filter, { hak: null })}
+          aria-current={!filter.right ? "true" : undefined}
+          className={`inline-flex h-8 max-md:min-h-[40px] items-center rounded-lg border px-3 text-sm no-underline transition-colors ${
+            !filter.right
+              ? "border-primary/30 bg-accent font-semibold text-accent-foreground shadow-xs"
+              : "border-border bg-card text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+          }`}
+        >
           Semua hak
         </Link>
         {RIGHTS.map((r) => (
-          <Link key={r} prefetch={false} href={q(filter, { hak: r })} aria-current={filter.right === r ? "true" : undefined} className="inline-flex min-h-[var(--target)] items-center">
+          <Link
+            key={r}
+            prefetch={false}
+            href={q(filter, { hak: r })}
+            aria-current={filter.right === r ? "true" : undefined}
+            className={`inline-flex h-8 max-md:min-h-[40px] items-center rounded-lg border px-3 text-sm no-underline transition-colors ${
+              filter.right === r
+                ? "border-primary/30 bg-accent font-semibold text-accent-foreground shadow-xs"
+                : "border-border bg-card text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+            }`}
+          >
             {RIGHT_LABEL[r]}
           </Link>
         ))}
@@ -152,7 +165,7 @@ export function RequestDetailView({ detail }: { detail: DsrDetail }) {
         )}
       </div>
 
-      <dl className="m-0 grid gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4 sm:grid-cols-2">
+      <dl className="m-0 grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs sm:grid-cols-2">
         <div>
           <dt className="font-semibold">Hak</dt>
           <dd className="m-0">
@@ -235,8 +248,8 @@ export function RequestDetailView({ detail }: { detail: DsrDetail }) {
       )}
 
       {detail.right === "restriction" && detail.restrictionStatuses.length > 0 && (
-        <section aria-labelledby="status-pembatasan" className="grid gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
-          <h2 id="status-pembatasan" className="m-0 text-[1.05rem] font-semibold">Status persetujuan tujuan yang dibatasi</h2>
+        <section aria-labelledby="status-pembatasan" className="grid gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+          <h2 id="status-pembatasan" className="m-0 text-base font-semibold">Status persetujuan tujuan yang dibatasi</h2>
           <ul className="m-0 grid list-none gap-2 p-0">
             {detail.restrictionStatuses.map((s) => (
               <li key={s.purpose} className="flex flex-wrap items-center justify-between gap-2">
@@ -251,13 +264,13 @@ export function RequestDetailView({ detail }: { detail: DsrDetail }) {
       )}
 
       {plan && detail.state !== "closed" && (
-        <section aria-labelledby="hapus-rencana" className="grid gap-1 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
-          <h2 id="hapus-rencana" className="m-0 text-[1.05rem] font-semibold">Ketentuan penghapusan data</h2>
-          <p className="m-0">{plan.basis}</p>
+        <section aria-labelledby="hapus-rencana" className="grid gap-1 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+          <h2 id="hapus-rencana" className="m-0 text-base font-semibold">Ketentuan penghapusan data</h2>
+          <p className="m-0 text-sm">{plan.basis}</p>
         </section>
       )}
 
-      <section aria-labelledby="bukti-tertaut" className="grid gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+      <section aria-labelledby="bukti-tertaut" className="grid gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
         <h2 id="bukti-tertaut" className="m-0 text-[1.05rem] font-semibold">{`Bukti pemenuhan tertaut (${detail.links.length})`}</h2>
         {detail.links.length === 0 ? (
           <p className="m-0 text-[var(--label-2)]">Belum ada bukti pemenuhan yang ditautkan.</p>

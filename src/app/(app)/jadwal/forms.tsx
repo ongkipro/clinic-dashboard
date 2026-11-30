@@ -139,7 +139,7 @@ export function NewAppointment({ ctx, branch, tz, date, services, patient, searc
                   </select>
                 )}
               </Field>
-              <Field label="Catatan (opsional)">{(id) => <input id={id} className={input} name="note" defaultValue={s.values?.note ?? ""} />}</Field>
+              <Field label="Catatan (opsional)">{(id) => <input id={id} className={input} name="note" defaultValue={s.values?.note ?? ""} placeholder="Tambahkan catatan (opsional)" />}</Field>
               <Notice s={s} />
               <div><Button type="submit" aria-disabled={pending || !picked}>Simpan Janji</Button></div>
             </form>
@@ -184,7 +184,7 @@ export function RowActions({ ctx, branch, tz, id, versionId, state, label, noSho
         <form action={actX} key={`x${x.n ?? 0}`} aria-label={`Batalkan ${label}`} className="grid min-w-0 gap-2 rounded-[var(--radius-field)] border border-[var(--separator)] p-3">
           <ContextFields ctx={ctx} /><Key /><input type="hidden" name="id" value={id} />
           <p className="m-0 text-[0.88rem]">Aturan DP berlaku saat modul kasir aktif; janji ini belum memakai DP.</p>
-          <Field label="Alasan pembatalan">{(fid) => <input id={fid} className={input} name="reason" defaultValue={x.values?.reason ?? ""} />}</Field>
+          <Field label="Alasan pembatalan">{(fid) => <input id={fid} className={input} name="reason" defaultValue={x.values?.reason ?? ""} placeholder="Tulis alasan pembatalan" />}</Field>
           <Notice s={x} />
           <div className="flex flex-wrap gap-2">
             <Button type="submit" variant="destructive" aria-disabled={pX}>Batalkan Janji</Button>

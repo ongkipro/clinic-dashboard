@@ -142,7 +142,7 @@ export function AddLeaveForm({ ctx, branch, staff, today }: { ctx: RenderedConte
         <Field label="Dari tanggal">{(id) => <input id={id} type="date" className={input} name="from" min={today} defaultValue={v.from ?? ""} />}</Field>
         <Field label="Sampai tanggal">{(id) => <input id={id} type="date" className={input} name="to" min={today} defaultValue={v.to ?? ""} />}</Field>
       </div>
-      <Field label="Alasan">{(id) => <input id={id} className={input} name="reason" defaultValue={v.reason ?? ""} />}</Field>
+      <Field label="Alasan">{(id) => <input id={id} className={input} name="reason" defaultValue={v.reason ?? ""} placeholder="Tulis alasan ketidakhadiran" />}</Field>
       <Notice s={state} />
       <div><Button type="submit" variant="secondary" aria-disabled={pending}>Catat</Button></div>
     </form>
@@ -158,7 +158,7 @@ export function CancelLeave({ ctx, id, label }: { ctx: RenderedContext; id: stri
       <input type="hidden" name="id" value={id} />
       <div className="grid min-w-0 gap-1">
         <label htmlFor={rid} className="text-[0.88rem]">Alasan pembatalan</label>
-        <input id={rid} className={input} name="reason" defaultValue={state.error ? state.values?.reason ?? "" : ""} />
+        <input id={rid} className={input} name="reason" defaultValue={state.error ? state.values?.reason ?? "" : ""} placeholder="Tulis alasan pembatalan" />
       </div>
       <div><Button type="submit" variant="secondary" aria-disabled={pending}>Batalkan</Button></div>
       <div className="@[30rem]:col-span-2"><Notice s={state} /></div>

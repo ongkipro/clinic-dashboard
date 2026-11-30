@@ -7,6 +7,7 @@
 // Tenant names are tenant-controlled: rendered as React text (escaped, SEC-21).
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
 import { listSessions } from "../../../modules/vendor/support/support";
 import { call, type Caller, consoleGate, vendorPool } from "../_lib/server";
 import { ConsoleShell, mayOpen, PermissionState, RefusedScreen, tenantParam } from "../_lib/shell";
@@ -18,12 +19,12 @@ const HREF = "/vendor/sesi";
 const TITLE = "Sesi Dukungan";
 const LEAD = "Klinik, status, lingkup dan waktu tiap sesi. Tujuan sesi tidak ditampilkan di daftar ini; pengajuan dan perpanjangan sesi belum tersedia di halaman ini.";
 
-const STATE: Record<Row["state"], { label: string; tone: string }> = {
+const STATE: Record<Row["state"], { label: string; tone: StatusTone }> = {
   // Short on purpose: a badge does not wrap, and the longer wording overflowed the card at 390 px with 200 % text.
-  pending_approval: { label: "Menunggu Owner", tone: s.toneWarning },
-  active: { label: "Aktif", tone: s.toneSuccess },
-  expired: { label: "Kedaluwarsa", tone: s.toneNeutral },
-  ended: { label: "Selesai", tone: s.toneNeutral },
+  pending_approval: { label: "Menunggu Owner", tone: "warning" },
+  active: { label: "Aktif", tone: "success" },
+  expired: { label: "Kedaluwarsa", tone: "neutral" },
+  ended: { label: "Selesai", tone: "neutral" },
 };
 
 type Read = { kind: "ok"; rows: Row[]; names: Map<string, string | null> } | { kind: "permission" } | { kind: "error" } | { kind: "not-found" };
@@ -69,7 +70,7 @@ function Sessions({ rows, names }: { rows: Row[]; names: Map<string, string | nu
       {name(r)}
     </Link>
   );
-  const badge = (r: Row) => <span className={`${s.badge} ${STATE[r.state].tone}`}>{STATE[r.state].label}</span>;
+  const badge = (r: Row) => <StatusBadge tone={STATE[r.state].tone}>{STATE[r.state].label}</StatusBadge>;
   return (
     <>
       <div className={s.tableWrap} role="region" aria-label="Daftar sesi dukungan" tabIndex={0}>

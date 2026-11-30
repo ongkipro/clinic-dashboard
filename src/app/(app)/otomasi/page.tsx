@@ -7,6 +7,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ListPage } from "../../../components/templates/templates";
+import { LinkTabs } from "../../../components/ui/link-tabs";
 import { LoadingList } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { loadOtomasi } from "./data";
@@ -15,9 +16,9 @@ import { AFTERCARE_PENDING, CAPPED, day, DELIVERY, SCENARIO_LABEL, SCENARIOS, SK
 
 export const metadata: Metadata = { title: "Otomasi, Pengingat & Aftercare — Clinic Dashboard" };
 const TITLE = "Otomasi, Pengingat & Aftercare";
-const panel = "grid min-w-0 gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
-const h2 = "m-0 text-[1.25rem] font-semibold";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const panel = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const h2 = "m-0 text-base font-semibold text-foreground";
+const muted = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 const SC = new Set(["pengingat", "aftercare", "kepuasan", "rencana", "belum_jadwal", "isi_ulang", "ulang_tahun"]);
 const ST = new Set(STATE_FILTERS.map(([k]) => k));
 type SP = Record<string, string | string[] | undefined>;
@@ -85,13 +86,23 @@ async function Content({ sp }: { sp: SP }) {
       {d.log && (
         <section id="log" aria-labelledby="log-h" className={panel}>
           <h2 id="log-h" className={h2}>Log Pengiriman</h2>
-          <nav aria-label="Saring skenario" className="flex min-w-0 flex-wrap gap-2">
-            <a href={q("skenario", null)} aria-current={!scenario ? "page" : undefined} className={chip(!scenario)}>Semua skenario</a>
-            {[...SCENARIOS.map(([k]) => k), "ulang_tahun"].map((k) => <a key={k} href={q("skenario", k)} aria-current={scenario === k ? "page" : undefined} className={chip(scenario === k)}>{SCENARIO_LABEL[k]}</a>)}
-          </nav>
-          <nav aria-label="Saring status" className="flex min-w-0 flex-wrap gap-2">
-            {STATE_FILTERS.map(([k, l]) => <a key={k} href={q("status", k)} aria-current={state === k ? "page" : undefined} className={chip(state === k)}>{l}</a>)}
-          </nav>
+          <LinkTabs
+            as="nav"
+            label="Saring skenario"
+            variant="pills"
+            ariaCurrent="page"
+            items={[
+              { label: "Semua skenario", href: q("skenario", null), active: !scenario },
+              ...[...SCENARIOS.map(([k]) => k), "ulang_tahun"].map((k) => ({ label: SCENARIO_LABEL[k], href: q("skenario", k), active: scenario === k })),
+            ]}
+          />
+          <LinkTabs
+            as="nav"
+            label="Saring status"
+            variant="pills"
+            ariaCurrent="page"
+            items={STATE_FILTERS.map(([k, l]) => ({ label: l, href: q("status", k), active: state === k }))}
+          />
           {d.log.length === 0 ? (scenario || state !== "all" ? (
             <div className="grid gap-2 rounded-[var(--radius-field)] bg-[var(--bg-grouped)] p-3">
               <p className="m-0">Tidak ada pengiriman untuk saringan ini.</p>
@@ -117,8 +128,6 @@ async function Content({ sp }: { sp: SP }) {
     </ListPage>
   );
 }
-const chip = (on: boolean) => `inline-flex min-h-[var(--target)] items-center rounded-full px-4 font-semibold ${on ? "bg-[var(--tint)] text-white" : "bg-[var(--surface-2)] text-[var(--label)]"}`;
-
 export default async function Page({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
   // the page owns the one main landmark (shell.tsx:177; as lead/page.tsx): content, permission and loading all render inside it

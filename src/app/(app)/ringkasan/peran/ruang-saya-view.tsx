@@ -46,7 +46,7 @@ export type RuangSayaViewProps = {
   commission: Widget<OwnCommission>;
 };
 
-const muted = "m-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-4 text-[var(--label-2)]";
+const muted = "m-0 rounded-[var(--radius-group)] border border-border bg-card p-4 text-sm text-muted-foreground shadow-xs";
 
 function NotOk({ w }: { w: Exclude<Widget<unknown>, { kind: "ok" }> }) {
   switch (w.kind) {

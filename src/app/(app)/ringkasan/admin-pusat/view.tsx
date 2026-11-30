@@ -9,9 +9,9 @@ import { ListPage, Row, RowList } from "../../../../components/templates/templat
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { type AdminHomeProps, type BranchSetup, type Pending, TZ } from "./model";
 
-const panel = "grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
-const h2 = "m-0 text-[1.2rem] font-semibold";
+const panel = "grid min-w-0 content-start gap-2.5 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const muted = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
+const h2 = "m-0 text-base font-semibold text-foreground";
 
 function BranchCard({ b }: { b: BranchSetup }) {
   const done = b.issues.length === 0;

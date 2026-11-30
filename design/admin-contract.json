@@ -1,0 +1,25 @@
+{
+  "name": "clinic-dashboard-hybrid-shadcn-admin",
+  "source": "Hybrid shadcn/ui Admin Dashboard (volum-default desktop precision + touch-friendly mobile/iPad >= 44px), approved by owner 2026-11-28",
+  "surface": "admin",
+  "settleMs": 1500,
+  "checks": [
+    { "id": "root-font", "selector": "html", "prop": "fontSize", "allowed": [16], "viewports": "all" },
+    { "id": "text-floor", "selector": "body *:not(nav[aria-label='Tab'] *)", "prop": "textSize", "min": 12, "viewports": "all" },
+    { "id": "button-height", "selector": "[data-slot=button]", "prop": "height", "allowed": [28, 32, 36, 40], "viewports": "desktop" },
+    { "id": "input-height", "selector": "[data-slot=input], input[data-slot=form-control], [data-slot=select-trigger], [data-slot=native-select]", "prop": "height", "allowed": [32, 36], "viewports": "desktop" },
+    { "id": "input-font-desktop", "selector": "[data-slot=input], input[data-slot=form-control], [data-slot=native-select], textarea", "prop": "fontSize", "allowed": [14], "viewports": "desktop" },
+    { "id": "input-font-mobile", "selector": "[data-slot=input], [data-slot=native-select], textarea, select", "prop": "fontSize", "allowed": [16], "viewports": "mobile" },
+    { "id": "sidebar-width", "selector": "[data-slot=sidebar-container]", "prop": "width", "allowed": [256, 48], "viewports": "desktop" },
+    { "id": "header-height", "selector": "header[data-slot=shell-header]", "prop": "height", "allowed": [56, 64], "viewports": "desktop" },
+    { "id": "table-head-height", "selector": "[data-slot=table-head]", "prop": "height", "allowed": [40], "viewports": "desktop" },
+    { "id": "table-cell-font", "selector": "[data-slot=table-cell]", "prop": "fontSize", "allowed": [14], "viewports": "all" },
+    { "id": "radius", "selector": "body *", "prop": "borderRadius", "allowed": [4, 6, 8, 10, 12], "allowPill": true, "ignore": "[data-slot=sidebar-inset]", "viewports": "desktop" },
+    { "id": "shadow", "selector": "body *", "prop": "shadowBlur", "max": 3, "ignore": "[role=dialog], [role=menu], [role=listbox], [data-slot=popover-content], [data-slot=tooltip-content], [data-slot=sheet-content], [data-slot=dialog-content]", "viewports": "desktop" },
+    { "id": "gradient", "selector": "body *", "prop": "gradient", "forbid": true, "viewports": "all" },
+    { "id": "icon-tile", "selector": "body *", "prop": "iconTile", "forbid": true, "viewports": "all" },
+    { "id": "accent-surfaces", "selector": "body *", "prop": "accentSurface", "distinctMax": 5, "viewports": "desktop" },
+    { "id": "touch-target", "selector": "[data-slot=button], [data-slot=input], [data-slot=select-trigger], [data-slot=native-select]", "prop": "minSide", "warnBelow": 44, "viewports": "mobile" },
+    { "id": "touch-target-toggle", "selector": "[role=checkbox], [role=switch], input[type=checkbox], input[type=radio]", "prop": "labelTarget", "warnBelow": 44, "viewports": "mobile" }
+  ]
+}

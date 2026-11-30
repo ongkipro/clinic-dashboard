@@ -111,7 +111,7 @@ function CaptureFields({ s, act, pending, ctx, visit, plan, hash, guardianRequir
       {signer === "guardian" && (
         <div className="grid min-w-0 gap-3 sm:grid-cols-2">
           <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-g`}>Nama wali</label>
-            <input id={`${id}-g`} name="guardian_name" required minLength={2} maxLength={120} className={input} /></div>
+            <input id={`${id}-g`} name="guardian_name" required minLength={2} maxLength={120} placeholder="Masukkan nama lengkap wali" className={input} /></div>
           <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-r`}>Hubungan</label>
             <select id={`${id}-r`} name="guardian_relation" required defaultValue="" className={input}>
               <option value="" disabled>Pilih hubungan</option>
@@ -137,7 +137,7 @@ export function WithdrawForm({ ctx, visit, consent }: { ctx: RenderedContext; vi
       <form action={act} key={`w${s.n ?? 0}`} aria-label="Tarik persetujuan" className="grid min-w-0 gap-2 pt-2">
         <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} /><input type="hidden" name="consent" value={consent} />
         <label htmlFor={`${id}-r`}>Alasan penarikan</label>
-        <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} className={input} />
+        <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} placeholder="Tulis alasan penarikan persetujuan" className={input} />
         <Notice s={s} />
         <Button type="submit" variant="destructive" aria-disabled={pending}>Tarik Persetujuan</Button>
       </form>
@@ -153,7 +153,7 @@ export function ReviewForm({ ctx, visit, exam, item, name }: { ctx: RenderedCont
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} />
       <input type="hidden" name="exam" value={exam} /><input type="hidden" name="item" value={item} />
       <label htmlFor={`${id}-r`} className={hint}>Catatan (wajib bila ditahan)</label>
-      <input id={`${id}-r`} name="reason" maxLength={500} className={input} />
+      <input id={`${id}-r`} name="reason" maxLength={500} placeholder="Tulis catatan peninjauan (wajib bila ditahan)" className={input} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" name="decision" value="cleared" variant="secondary" aria-disabled={pending}>Aman Dilakukan</Button>
         <Button type="submit" name="decision" value="blocked" variant="destructive" aria-disabled={pending}>Tahan</Button>

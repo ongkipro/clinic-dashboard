@@ -58,7 +58,7 @@ export function SterilizationForm({ ctx, branch, today, devices, rooms }: { ctx:
         <Hidden ctx={ctx} branch={branch} /><input type="hidden" name="kind" value="sterilization" />
         <div className={grid2}>
           <F id={`${id}-d`} label="Tanggal"><input id={`${id}-d`} name="performed_on" type="date" defaultValue={today} max={today} required className={input} /></F>
-          <F id={`${id}-c`} label="Nomor siklus (opsional)"><input id={`${id}-c`} name="cycle_no" maxLength={40} className={input} /></F>
+          <F id={`${id}-c`} label="Nomor siklus (opsional)"><input id={`${id}-c`} name="cycle_no" maxLength={40} placeholder="Contoh: S-01" className={input} /></F>
           <F id={`${id}-m`} label="Metode">
             <select id={`${id}-m`} name="method" required defaultValue="" className={input}>
               <option value="" disabled>Pilih metode</option>
@@ -89,8 +89,8 @@ export function SterilizationForm({ ctx, branch, today, devices, rooms }: { ctx:
             </F>
           )}
         </div>
-        <F id={`${id}-i`} label="Alat atau set yang disterilkan"><input id={`${id}-i`} name="items" required minLength={2} maxLength={500} className={input} /></F>
-        <F id={`${id}-n`} label="Catatan (opsional)"><input id={`${id}-n`} name="note" maxLength={500} className={input} /></F>
+        <F id={`${id}-i`} label="Alat atau set yang disterilkan"><input id={`${id}-i`} name="items" required minLength={2} maxLength={500} placeholder="Contoh: Set ekstraksi komedo, pinset steril" className={input} /></F>
+        <F id={`${id}-n`} label="Catatan (opsional)"><input id={`${id}-n`} name="note" maxLength={500} placeholder="Tambahkan catatan (opsional)" className={input} /></F>
         <Notice s={s} />
         <Button type="submit" disabled={pending} className="justify-self-start">Simpan</Button>
       </form>
@@ -128,10 +128,10 @@ export function DeviceEntryForm({ ctx, branch, today, devices, device }: { ctx: 
               {Object.entries(RESULT).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
             </select>
           </F>
-          <F id={`${id}-p`} label="Teknisi atau vendor"><input id={`${id}-p`} name="performer_name" required minLength={2} maxLength={120} className={input} /></F>
-          <F id={`${id}-c`} label="Nomor sertifikat (opsional)"><input id={`${id}-c`} name="certificate_no" maxLength={80} className={input} /></F>
+          <F id={`${id}-p`} label="Teknisi atau vendor"><input id={`${id}-p`} name="performer_name" required minLength={2} maxLength={120} placeholder="Masukkan nama teknisi atau vendor" className={input} /></F>
+          <F id={`${id}-c`} label="Nomor sertifikat (opsional)"><input id={`${id}-c`} name="certificate_no" maxLength={80} placeholder="Contoh: KAL-2026-001" className={input} /></F>
         </div>
-        <F id={`${id}-n`} label="Catatan (opsional)"><input id={`${id}-n`} name="note" maxLength={500} className={input} /></F>
+        <F id={`${id}-n`} label="Catatan (opsional)"><input id={`${id}-n`} name="note" maxLength={500} placeholder="Tambahkan catatan (opsional)" className={input} /></F>
         <Notice s={s} />
         <Button type="submit" disabled={pending} className="justify-self-start">Simpan</Button>
       </form>
@@ -154,11 +154,11 @@ export function WasteForm({ ctx, branch, today }: { ctx: RenderedContext; branch
               {Object.entries(WASTE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
           </F>
-          <F id={`${id}-q`} label="Jumlah (gram)"><input id={`${id}-q`} name="quantity_grams" inputMode="numeric" required className={input} /></F>
-          <F id={`${id}-h`} label="Pengangkut berizin"><input id={`${id}-h`} name="handler_name" required minLength={2} maxLength={120} className={input} /></F>
-          <F id={`${id}-r`} label="Nomor bukti serah (manifes)"><input id={`${id}-r`} name="handover_ref" required maxLength={80} className={input} /></F>
+          <F id={`${id}-q`} label="Jumlah (gram)"><input id={`${id}-q`} name="quantity_grams" inputMode="numeric" required placeholder="Contoh: 1500" className={input} /></F>
+          <F id={`${id}-h`} label="Pengangkut berizin"><input id={`${id}-h`} name="handler_name" required minLength={2} maxLength={120} placeholder="Contoh: PT Pengelola Limbah Medis" className={input} /></F>
+          <F id={`${id}-r`} label="Nomor bukti serah (manifes)"><input id={`${id}-r`} name="handover_ref" required maxLength={80} placeholder="Contoh: MNF-2026-001" className={input} /></F>
         </div>
-        <F id={`${id}-n`} label="Catatan (opsional)"><input id={`${id}-n`} name="note" maxLength={500} className={input} /></F>
+        <F id={`${id}-n`} label="Catatan (opsional)"><input id={`${id}-n`} name="note" maxLength={500} placeholder="Tambahkan catatan (opsional)" className={input} /></F>
         <Notice s={s} />
         <Button type="submit" disabled={pending} className="justify-self-start">Simpan</Button>
       </form>
@@ -178,7 +178,7 @@ export function ScheduleForm({ ctx, branch, device, label, kind, s0, today }: {
       <form action={act} key={`sc${s.n ?? 0}`} aria-label={`Jadwal ${what.toLowerCase()} ${label}`} className="grid min-w-0 gap-3">
         <Hidden ctx={ctx} branch={branch} /><input type="hidden" name="device" value={device} /><input type="hidden" name="kind" value={kind} /><input type="hidden" name="existing" value={s0 ? "1" : "0"} />
         <div className={grid2}>
-          <F id={`${id}-i`} label="Interval (hari)"><input id={`${id}-i`} name="interval_days" inputMode="numeric" required defaultValue={s0?.interval_days ?? (kind === "calibration" ? 180 : 30)} className={input} /></F>
+          <F id={`${id}-i`} label="Interval (hari)"><input id={`${id}-i`} name="interval_days" inputMode="numeric" required defaultValue={s0?.interval_days ?? (kind === "calibration" ? 180 : 30)} placeholder={kind === "calibration" ? "180" : "30"} className={input} /></F>
           <F id={`${id}-d`} label="Jatuh tempo berikutnya"><input id={`${id}-d`} name="next_due_on" type="date" required defaultValue={s0?.next_due_on ?? today} className={input} /></F>
         </div>
         {s0 && (

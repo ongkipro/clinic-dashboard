@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
 
 // UI is Bahasa Indonesia and light only (DESIGN.md, D-15). Screens set their own titles.
@@ -13,7 +14,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="id">
       {/* No inline style: the vendor console CSP (SEC-21) refuses style attributes;
           Tailwind preflight already sets margin 0. */}
-      <body>{children}</body>
+      <body>
+        <TooltipProvider delayDuration={300}>{children}</TooltipProvider>
+      </body>
     </html>
   );
 }
