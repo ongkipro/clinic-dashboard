@@ -2,6 +2,7 @@
 // Checklist rows with their edit form (UX-41) and Tandai Siap Live (PR-59). Buttons appear only for
 // roles that may use them; the database decides again and names a go-live blocker when it refuses.
 import { useState } from "react";
+import { NativeSelect } from "../../../../components/ui/native-select";
 import type { ChecklistItem } from "../../../../modules/vendor/checklist/checklist";
 import { ITEM_LABEL } from "../../../../modules/vendor/checklist/labels";
 import { post } from "../../_lib/post";
@@ -76,24 +77,24 @@ function Row({ tenantId, item, staff, editable }: { tenantId: string; item: Chec
             <label className={s.label} htmlFor={`${id}-status`}>
               Status
             </label>
-            <select className={s.input} id={`${id}-status`} name="status" defaultValue={item.status}>
+            <NativeSelect id={`${id}-status`} name="status" defaultValue={item.status}>
               <option value="open">Belum selesai</option>
               <option value="done">Selesai</option>
               {OPTIONAL.has(item.item) && <option value="not_applicable">Tidak dipakai klinik ini</option>}
-            </select>
+            </NativeSelect>
           </div>
           <div className={s.field}>
             <label className={s.label} htmlFor={`${id}-owner`}>
               Penanggung jawab
             </label>
-            <select className={s.input} id={`${id}-owner`} name="owner" defaultValue={item.owner_id ?? ""}>
+            <NativeSelect id={`${id}-owner`} name="owner" defaultValue={item.owner_id ?? ""}>
               <option value="">Belum ditentukan</option>
               {staff.map((x) => (
                 <option key={x.id} value={x.id}>
                   {x.name}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
           <div className={s.field}>
             <label className={s.label} htmlFor={`${id}-note`}>

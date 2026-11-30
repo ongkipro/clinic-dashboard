@@ -17,7 +17,7 @@ import { FIXED_RULES, matrix } from "./model";
 export const metadata: Metadata = { title: "Matriks Persetujuan — Clinic Dashboard" };
 const TITLE = "Matriks Persetujuan";
 const READERS = ["owner", "admin_pusat"];
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 
 async function Body() {
   const rc = await requestContext();
@@ -37,24 +37,24 @@ async function Body() {
       {/* WCAG 1.4.10: the table only when the container holds 40 em of its own text (≈ 640 px at 100 %); enlarged text or a narrow container
           gets the stacked list, never a two-dimensional scroll (Panel 2, 2026-11-19). em in a container query follows the container's font. */}
       <div className="@container min-w-0">
-      <div tabIndex={0} role="region" aria-label="Matriks persetujuan" className="hidden min-w-0 overflow-x-auto rounded-[var(--radius-group)] bg-[var(--surface)] focus-visible:outline focus-visible:outline-3 focus-visible:outline-[var(--tint)] @min-[40em]:block">
-        <table className="w-full border-collapse text-left">
+      <div tabIndex={0} role="region" aria-label="Matriks persetujuan" className="hidden min-w-0 overflow-x-auto rounded-[var(--radius-group)] border border-border bg-card focus-visible:outline focus-visible:outline-3 focus-visible:outline-[var(--tint)] @min-[40em]:block shadow-xs">
+        <table className="w-full border-collapse text-left text-sm">
           <caption className="sr-only">Jenis persetujuan, penyetuju dan pengaturan yang berlaku</caption>
-          <thead><tr>
-            {["Jenis", "Penyetuju", "Pengaturan berlaku"].map((c) => <th key={c} scope="col" className="px-4 py-3 text-[0.88rem] font-semibold text-[var(--label-2)]">{c}</th>)}
+          <thead><tr className="h-10 border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground">
+            {["Jenis", "Penyetuju", "Pengaturan berlaku"].map((c) => <th key={c} scope="col" className="px-4 py-2 font-semibold">{c}</th>)}
           </tr></thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.type} data-type={r.type} className="border-t border-[var(--separator)] [border-top-width:0.5px]">
-                <th scope="row" className="px-4 py-3 font-semibold">{r.label}</th>
-                <td className="px-4 py-3">{r.approvers}</td>
-                <td className="px-4 py-3 text-[var(--label-2)]">{r.setting ? shown(r.setting) : "—"}</td>
+              <tr key={r.type} data-type={r.type} className="border-b border-border transition-colors hover:bg-muted/35 last:border-b-0">
+                <th scope="row" className="px-4 py-2.5 font-semibold">{r.label}</th>
+                <td className="px-4 py-2.5">{r.approvers}</td>
+                <td className="px-4 py-2.5 text-muted-foreground">{r.setting ? shown(r.setting) : "—"}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <ul aria-label="Matriks persetujuan" className="m-0 grid list-none gap-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-0 @min-[40em]:hidden">
+      <ul aria-label="Matriks persetujuan" className="m-0 grid list-none gap-0 rounded-[var(--radius-group)] border border-border bg-card p-0 @min-[40em]:hidden shadow-xs">
         {rows.map((r) => (
           <li key={r.type} className="grid min-w-0 gap-0.5 border-b border-[var(--separator)] px-4 py-3 last:border-b-0 [border-bottom-width:0.5px]">
             <span className="font-semibold">{r.label}</span>
@@ -65,7 +65,7 @@ async function Body() {
       </ul>
       </div>
       <section aria-labelledby="aturan-tetap" className="grid min-w-0 gap-2">
-        <h2 id="aturan-tetap" className="m-0 text-[1.18rem] font-semibold">Aturan tetap</h2>
+        <h2 id="aturan-tetap" className="m-0 text-base font-semibold text-foreground">Aturan tetap</h2>
         <ul className="m-0 grid list-disc gap-1 pl-5">{FIXED_RULES.map((t) => <li key={t}>{t}</li>)}</ul>
       </section>
     </ListPage>
@@ -74,7 +74,7 @@ async function Body() {
 
 export default function MatriksPage() {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={5} label="Memuat matriks" />}><Body /></Suspense>
     </main>
   );

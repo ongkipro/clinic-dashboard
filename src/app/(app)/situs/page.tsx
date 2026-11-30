@@ -46,8 +46,8 @@ async function Body() {
   return (
     <div className="grid min-w-0 gap-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="grid min-w-0 gap-1">
-          <h1 className="m-0 text-[1.75rem] font-bold tracking-tight [overflow-wrap:anywhere]">Situs Klinik</h1>
+        <div className="grid min-w-0 content-start gap-1">
+          <h1 className="m-0 text-2xl font-bold leading-8 tracking-[-0.02em] text-foreground tracking-tight [overflow-wrap:anywhere]">Situs Klinik</h1>
           <p className="m-0 text-[0.9375rem] text-[var(--label-2)] [overflow-wrap:anywhere]">
             Atur halaman publik klinik dari data cabang dan katalog terverifikasi sesuai Permenkes 1787/2010.
           </p>
@@ -62,7 +62,7 @@ async function Body() {
           </StatusBadge>
           <Link
             href="/situs/promo"
-            className="inline-flex min-h-[var(--target)] items-center rounded-full bg-[var(--surface-2)] px-4 text-[0.875rem] font-semibold text-[var(--label)] no-underline"
+            className="inline-flex min-h-[var(--target)] items-center rounded-lg border border-border bg-background px-4 text-sm font-medium text-foreground shadow-xs no-underline hover:bg-muted"
           >
             Kode Promo &amp; Voucher
           </Link>
@@ -98,9 +98,9 @@ async function Body() {
       />
 
       <section className="grid gap-3">
-        <h2 className="m-0 text-[1.25rem] font-semibold">Konten Publik Perawatan</h2>
+        <h2 className="m-0 text-base font-semibold text-foreground">Konten Publik Perawatan</h2>
         {view.services.length === 0 ? (
-          <p className="m-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-5 text-[0.9375rem] text-[var(--label-2)]">
+          <p className="m-0 rounded-[var(--radius-group)] border border-border bg-card p-5 text-[0.9375rem] text-[var(--label-2)] shadow-xs">
             Belum ada layanan aktif di katalog.
           </p>
         ) : (
@@ -122,7 +122,7 @@ async function Body() {
 
 export default function SitusPage() {
   return (
-    <main className="mx-auto grid w-full max-w-[1040px] min-w-0 gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 gap-4">
       <Suspense fallback={<LoadingList rows={5} />}>
         <Body />
       </Suspense>

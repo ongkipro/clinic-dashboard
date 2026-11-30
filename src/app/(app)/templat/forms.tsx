@@ -9,16 +9,18 @@ import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { correctLetterAction, createLetterAction, type DocFormState, retireTemplateAction, saveLetterAction, saveTemplateAction } from "./actions";
 import { KIND_LABEL, LETTER_TYPE_LABEL, PAPER_LABEL, PLACEHOLDER_HINT } from "./labels";
+import { NativeSelect } from "../../../components/ui/native-select";
+import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 
-const input = "min-h-[52px] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const area = "min-h-[240px] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white p-3 font-mono text-[0.94rem]";
-const hint = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const input = FIELD_INPUT;
+const area = `${FIELD_TEXTAREA} min-h-[240px] font-mono text-sm`;
+const hint = "m-0 text-xs text-muted-foreground";
 
 function Notice({ s }: { s: DocFormState }) {
   return (
     <>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)]">{s.ok}</p>}
+      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
     </>
   );
 }
@@ -56,33 +58,33 @@ export function TemplateForm({ ctx, template, kinds, body, paper, kind, required
       {used && <p role="note" className="m-0 rounded-[var(--radius-field)] bg-[var(--warning-soft)] px-3 py-2 text-[var(--warning)]">Versi sudah dipakai — buat versi baru. Versi lama tetap tersimpan.</p>}
       {!template && (
         <>
-          <div className="grid min-w-0 gap-1">
+          <div className="grid min-w-0 content-start gap-1">
             <label htmlFor={`${id}-k`} className="font-semibold">Jenis</label>
-            <select id={`${id}-k`} name="kind" value={k} onChange={(e) => setK(e.target.value)} className={input}>
+            <NativeSelect id={`${id}-k`} name="kind" value={k} onChange={(e) => setK(e.target.value)}>
               {kinds.map((x) => <option key={x} value={x}>{KIND_LABEL[x]}</option>)}
-            </select>
+            </NativeSelect>
           </div>
           {k === "letter" && (
-            <div className="grid min-w-0 gap-1">
+            <div className="grid min-w-0 content-start gap-1">
               <label htmlFor={`${id}-l`} className="font-semibold">Jenis surat</label>
-              <select id={`${id}-l`} name="letter_type" defaultValue="surat_keterangan" className={input}>
+              <NativeSelect id={`${id}-l`} name="letter_type" defaultValue="surat_keterangan">
                 {Object.entries(LETTER_TYPE_LABEL).map(([x, l]) => <option key={x} value={x}>{l}</option>)}
-              </select>
+              </NativeSelect>
             </div>
           )}
-          <div className="grid min-w-0 gap-1">
+          <div className="grid min-w-0 content-start gap-1">
             <label htmlFor={`${id}-n`} className="font-semibold">Nama templat</label>
             <input id={`${id}-n`} name="name" required minLength={3} maxLength={120} placeholder="Contoh: Surat Keterangan Kunjungan" className={input} />
           </div>
         </>
       )}
-      <div className="grid min-w-0 gap-1">
+      <div className="grid min-w-0 content-start gap-1">
         <label htmlFor={`${id}-p`} className="font-semibold">Ukuran kertas</label>
-        <select id={`${id}-p`} name="paper" defaultValue={paper} className={input}>
+        <NativeSelect id={`${id}-p`} name="paper" defaultValue={paper}>
           {Object.entries(PAPER_LABEL).filter(([x]) => k === "receipt" || x === "a4").map(([x, l]) => <option key={x} value={x}>{l}</option>)}
-        </select>
+        </NativeSelect>
       </div>
-      <div className="grid min-w-0 gap-1">
+      <div className="grid min-w-0 content-start gap-1">
         <label htmlFor={`${id}-b`} className="font-semibold">Isi templat</label>
         <textarea id={`${id}-b`} name="body" required minLength={10} maxLength={20000} defaultValue={body} placeholder="Tulis isi templat menggunakan isian seperti {{pasien.nama}}" className={area} />
         <p className={hint}>Gunakan isian seperti {"{{pasien.nama}}"}; jangan menulis data pasien langsung.</p>
@@ -120,19 +122,19 @@ export function NewLetterForm({ ctx, visits, templates, preset }: {
   return (
     <form action={act} key={`c${s.n ?? 0}`} aria-label="Buat surat" className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key />
-      <div className="grid min-w-0 gap-1">
+      <div className="grid min-w-0 content-start gap-1">
         <label htmlFor={`${id}-v`} className="font-semibold">Pasien</label>
-        <select id={`${id}-v`} name="visit" required defaultValue={preset ?? ""} className={input}>
+        <NativeSelect id={`${id}-v`} name="visit" required defaultValue={preset ?? ""}>
           <option value="" disabled>Pilih pasien kunjungan hari ini</option>
           {visits.map((v) => <option key={v.visit_id} value={v.visit_id} disabled={v.disabled}>{v.label}</option>)}
-        </select>
+        </NativeSelect>
       </div>
-      <div className="grid min-w-0 gap-1">
+      <div className="grid min-w-0 content-start gap-1">
         <label htmlFor={`${id}-t`} className="font-semibold">Templat</label>
-        <select id={`${id}-t`} name="template_version" required defaultValue="" className={input}>
+        <NativeSelect id={`${id}-t`} name="template_version" required defaultValue="">
           <option value="" disabled>Pilih templat surat</option>
           {templates.map((t) => <option key={t.version_id} value={t.version_id}>{t.label}</option>)}
-        </select>
+        </NativeSelect>
       </div>
       <Notice s={s} />
       {s.id && <Link href={`/templat/surat/${s.id}`} className="inline-flex min-h-[44px] items-center font-semibold text-[var(--tint)]">Buka draf surat</Link>}
@@ -148,12 +150,12 @@ export function LetterBodyForm({ ctx, letter, body, mode }: { ctx: RenderedConte
   return (
     <form action={act} key={`b${s.n ?? 0}`} aria-label={mode === "draft" ? "Ubah draf surat" : "Koreksi surat"} className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="letter" value={letter} />
-      <div className="grid min-w-0 gap-1">
+      <div className="grid min-w-0 content-start gap-1">
         <label htmlFor={`${id}-b`} className="font-semibold">{mode === "draft" ? "Isi surat" : "Isi surat yang dikoreksi"}</label>
         <textarea id={`${id}-b`} name="body" required minLength={10} maxLength={40000} defaultValue={body} placeholder="Tulis isi surat" className={area} />
       </div>
       {mode === "correct" && (
-        <div className="grid min-w-0 gap-1">
+        <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-r`} className="font-semibold">Alasan koreksi</label>
           <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} placeholder="Tulis alasan koreksi surat" className={input} />
         </div>

@@ -56,8 +56,13 @@
   --target: 44px;
   --control-h: 36px;
   --control-h-sm: 32px;
+  --control-text: 1rem;
   --target-clinical: 52px;
   --button-primary: 40px;
+  /* Canonical 3-tier page container widths (Narrow form · Standard workspace · Wide matrix). */
+  --page-narrow: 760px;
+  --page-standard: 1200px;
+  --page-wide: 1280px;
   --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
   --dur-sheet: 300ms;
   --dur-press: 120ms;
@@ -193,6 +198,9 @@ body {
   input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]):not([type="range"]),
   textarea,
   select {
+    font-size: var(--control-text);
+    line-height: 1.4286;
+    color: var(--label);
     transition: border-color var(--dur-press) ease, box-shadow var(--dur-press) ease;
   }
   input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]):not([type="range"]):focus-visible,
@@ -209,6 +217,7 @@ body {
 @media (min-width: 768px) {
   :root {
     --target: 36px;
+    --control-text: 0.875rem;
     --button-primary: 40px;
   }
 }

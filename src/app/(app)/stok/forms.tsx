@@ -11,16 +11,18 @@ import {
   type StockFormState,
 } from "./actions";
 import { STORAGE_LABEL } from "./labels";
+import { NativeSelect } from "../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
-const input = "min-h-[52px] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const hint = "m-0 text-[0.88rem] text-[var(--label-2)]";
-const field = "grid min-w-0 gap-1";
+const input = FIELD_INPUT;
+const hint = "m-0 text-xs text-muted-foreground";
+const field = "grid min-w-0 content-start gap-1";
 
 function Notice({ s }: { s: StockFormState }) {
   return (
     <>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)]">{s.ok}</p>}
+      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
     </>
   );
 }
@@ -49,14 +51,14 @@ export function ItemForm({ ctx, options, value }: { ctx: RenderedContext; option
       {!v && (
         <div className={field}>
           <label htmlFor={`${id}-c`}>Item katalog</label>
-          <select id={`${id}-c`} name="catalog_item" required className={input} defaultValue="">
+          <NativeSelect id={`${id}-c`} name="catalog_item" required defaultValue="">
             <option value="" disabled>Pilih bahan atau produk</option>
             {(options ?? []).map((o) => <option key={o.catalog_item_id} value={o.catalog_item_id}>{`${o.name} (${o.code})`}</option>)}
-          </select>
+          </NativeSelect>
           <p className={hint}>Hanya bahan (BHP) dan produk katalog yang belum ada di Master Item.</p>
         </div>
       )}
-      <div className="grid min-w-0 gap-3 min-[820px]:grid-cols-2">
+      <div className="grid min-w-0 gap-3 min-[820px]:grid-cols-2 items-start">
         <div className={field}>
           <label htmlFor={`${id}-u`}>Satuan pakai</label>
           <input id={`${id}-u`} name="unit" required maxLength={12} defaultValue={v?.unit ?? ""} placeholder="Contoh: ml, U, pcs" className={input} />
@@ -64,9 +66,9 @@ export function ItemForm({ ctx, options, value }: { ctx: RenderedContext; option
         </div>
         <div className={field}>
           <label htmlFor={`${id}-s`}>Suhu simpan</label>
-          <select id={`${id}-s`} name="storage" defaultValue={v?.storage ?? "ruang"} className={input}>
+          <NativeSelect id={`${id}-s`} name="storage" defaultValue={v?.storage ?? "ruang"}>
             {Object.entries(STORAGE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </select>
+          </NativeSelect>
         </div>
         <div className={field}>
           <label htmlFor={`${id}-v`}>Ukuran vial (satuan pakai)</label>
@@ -82,8 +84,8 @@ export function ItemForm({ ctx, options, value }: { ctx: RenderedContext; option
           <input id={`${id}-r`} name="registration_no" maxLength={40} defaultValue={v?.registration_no ?? ""} placeholder="Contoh: NA18240100001" className={input} />
         </div>
       </div>
-      <label className="flex min-h-[52px] items-center gap-3"><input type="checkbox" name="high_value" defaultChecked={v?.high_value ?? false} className="size-5" /> Nilai tinggi (dihitung lebih sering)</label>
-      {v && <label className="flex min-h-[52px] items-center gap-3"><input type="checkbox" name="active" defaultChecked={v.active} className="size-5" /> Aktif</label>}
+      <label className="flex min-h-[var(--target)] items-center gap-3"><input type="checkbox" name="high_value" defaultChecked={v?.high_value ?? false} className="size-5" /> Nilai tinggi (dihitung lebih sering)</label>
+      {v && <label className="flex min-h-[var(--target)] items-center gap-3"><input type="checkbox" name="active" defaultChecked={v.active} className="size-5" /> Aktif</label>}
       <Notice s={s} />
       <Button type="submit" aria-disabled={pending} className="justify-self-start">{v ? "Simpan Item" : "Tambah Item"}</Button>
     </form>
@@ -97,13 +99,13 @@ export function ReceiveForm({ ctx, item, branch, unit, prominent }: { ctx: Rende
     <Sheet label="Terima Stok" prominent={prominent}>
       <form action={act} key={`r${s.n ?? 0}`} aria-label="Terima stok" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key /><input type="hidden" name="item" value={item} /><input type="hidden" name="branch" value={branch} />
-        <div className="grid min-w-0 gap-3 min-[820px]:grid-cols-2">
+        <div className="grid min-w-0 gap-3 min-[820px]:grid-cols-2 items-start">
           <div className={field}><label htmlFor={`${id}-b`}>Nomor batch</label><input id={`${id}-b`} name="batch_no" required maxLength={40} placeholder="Contoh: B260401" className={input} /></div>
           <div className={field}><label htmlFor={`${id}-e`}>Kedaluwarsa</label><input id={`${id}-e`} name="expiry" type="date" required className={input} /></div>
           <div className={field}><label htmlFor={`${id}-q`}>{`Jumlah (${unit})`}</label><input id={`${id}-q`} name="quantity" inputMode="decimal" required placeholder="Contoh: 10" className={input} /></div>
           <div className={field}>
             <label htmlFor={`${id}-a`}>Asal</label>
-            <select id={`${id}-a`} name="reason" defaultValue="penerimaan" className={input}><option value="penerimaan">Penerimaan</option><option value="stok_awal">Stok awal</option></select>
+            <NativeSelect id={`${id}-a`} name="reason" defaultValue="penerimaan"><option value="penerimaan">Penerimaan</option><option value="stok_awal">Stok awal</option></NativeSelect>
           </div>
         </div>
         <Notice s={s} />
@@ -120,7 +122,7 @@ export function LevelForm({ ctx, item, branch, min, target, unit }: { ctx: Rende
     <Sheet label="Atur Min/Target">
       <form action={act} key={`l${s.n ?? 0}`} aria-label="Atur batas stok" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key /><input type="hidden" name="item" value={item} /><input type="hidden" name="branch" value={branch} />
-        <div className="grid min-w-0 gap-3 min-[820px]:grid-cols-2">
+        <div className="grid min-w-0 gap-3 min-[820px]:grid-cols-2 items-start">
           <div className={field}><label htmlFor={`${id}-m`}>{`Minimum (${unit})`}</label><input id={`${id}-m`} name="min" inputMode="decimal" required defaultValue={min ?? ""} placeholder="Contoh: 5" className={input} /></div>
           <div className={field}><label htmlFor={`${id}-t`}>{`Target (${unit})`}</label><input id={`${id}-t`} name="target" inputMode="decimal" required defaultValue={target ?? ""} placeholder="Contoh: 20" className={input} /></div>
         </div>
@@ -193,7 +195,7 @@ export function StartCountForm({ ctx, items }: { ctx: RenderedContext; items: { 
             <label key={i.id} className="flex min-h-[44px] min-w-0 items-center gap-3 [overflow-wrap:anywhere]"><input type="checkbox" name="items" value={i.id} className="size-5 shrink-0" />{i.name}</label>
           ))}
         </fieldset>
-        <label className="flex min-h-[52px] items-center gap-3"><input type="checkbox" name="blind" defaultChecked className="size-5" /> Hitung buta (jumlah sistem disembunyikan)</label>
+        <label className="flex min-h-[var(--target)] items-center gap-3"><input type="checkbox" name="blind" defaultChecked className="size-5" /> Hitung buta (jumlah sistem disembunyikan)</label>
         <Notice s={s} />
         <Button type="submit" aria-disabled={pending} className="justify-self-start">Mulai Hitung</Button>
       </form>

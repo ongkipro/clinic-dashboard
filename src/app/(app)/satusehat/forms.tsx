@@ -9,9 +9,11 @@ import type { RenderedContext } from "../../../modules/org/context/context";
 import { codeMapAction, credentialAction, lookupAction, practitionerAction, resendAction, resolveAction, revokeAction, roomAction, type SatusehatState } from "./actions";
 import { NikLookupForm } from "./nik-lookup";
 import { RESEND } from "./labels";
+import { NativeSelect } from "../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const hint = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const input = FIELD_INPUT;
+const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 type Base = { ctx: RenderedContext; cabang: string };
 
 function Notice({ s }: { s: SatusehatState }) {
@@ -32,10 +34,10 @@ export function ResendForm({ ctx, cabang, visit, label }: Base & { visit: string
     <form action={act} key={`r${visit}${s.n ?? 0}`} aria-label={`Kirim ulang ${label}`} className="grid min-w-0 gap-2 min-[700px]:grid-cols-[minmax(0,1fr)_auto] min-[700px]:items-end">
       <Hidden ctx={ctx} cabang={cabang} /><input type="hidden" name="visit" value={visit} />
       <label className="grid gap-1">Alasan kirim ulang
-        <select name="reason" required defaultValue="" className={input}>
+        <NativeSelect name="reason" required defaultValue="">
           <option value="" disabled>Pilih alasan</option>
           {Object.entries(RESEND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </select>
+        </NativeSelect>
       </label>
       <Button type="submit" variant="secondary" aria-disabled={pending}>Kirim Ulang</Button>
       <div className="min-[700px]:col-span-2"><Notice s={s} /></div>
@@ -70,10 +72,10 @@ export function RoomForm({ ctx, cabang, visit, rooms }: Base & { visit: string; 
     <form action={act} key={`m${visit}${s.n ?? 0}`} aria-label="Pilih ruang periksa" className="grid min-w-0 gap-2 min-[700px]:grid-cols-[minmax(0,1fr)_auto] min-[700px]:items-end">
       <Hidden ctx={ctx} cabang={cabang} /><input type="hidden" name="visit" value={visit} />
       <label className="grid gap-1">Ruang periksa
-        <select name="room" required defaultValue="" className={input}>
+        <NativeSelect name="room" required defaultValue="">
           <option value="" disabled>Pilih ruang</option>
           {rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-        </select>
+        </NativeSelect>
       </label>
       <Button type="submit" variant="secondary" aria-disabled={pending}>Simpan Ruang</Button>
       <div className="min-[700px]:col-span-2"><Notice s={s} /></div>
@@ -131,7 +133,7 @@ export function CredentialForm({ ctx, cabang, environment }: Base & { environmen
   return (
     <form action={act} key={`k${s.n ?? 0}`} aria-label="Kredensial cabang" className="grid min-w-0 gap-3" autoComplete="off">
       <Hidden ctx={ctx} cabang={cabang} /><Key /><input type="hidden" name="environment" value={environment} />
-      <div className="grid min-w-0 gap-3 min-[820px]:grid-cols-3">
+      <div className="grid min-w-0 gap-3 min-[820px]:grid-cols-3 items-start">
         <label className="grid gap-1">ID organisasi<input name="organization" required pattern="[A-Za-z0-9\-]{3,64}" placeholder="Masukkan ID organisasi SATUSEHAT" className={input} /></label>
         <label className="grid gap-1">Client ID<input name="client" required minLength={3} maxLength={200} placeholder="Masukkan Client ID" className={input} /></label>
         <label className="grid gap-1">Client secret<input name="secret" type="password" required minLength={8} maxLength={500} placeholder="Masukkan Client Secret" autoComplete="new-password" className={input} /></label>

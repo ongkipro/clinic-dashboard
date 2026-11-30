@@ -6,12 +6,13 @@ import type { RenderedContext } from "../../../modules/org/context/context";
 import { useActionState, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { decideAction, type EvidenceState, uploadAction } from "./actions";
+import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
+const input = FIELD_INPUT;
 
 function Message({ state }: { state: EvidenceState }) {
   if (state.error) return <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>;
-  if (state.ok) return <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)]">{state.ok}</p>;
+  if (state.ok) return <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{state.ok}</p>;
   return null;
 }
 
@@ -23,15 +24,15 @@ export function UploadForm({ obligationKey, ctx }: { obligationKey: string; ctx:
     <form action={action} className="grid min-w-0 gap-4">
       <input type="hidden" name="key" value={obligationKey} />
       <ContextFields ctx={ctx} />
-      <label className="grid min-w-0 gap-1">
+      <label className="grid min-w-0 content-start gap-1">
         <span className="font-semibold">Berkas (PDF, PNG atau JPEG, maks. 5 MB)</span>
         <input className={`${input} py-2`} type="file" name="file" accept="application/pdf,image/png,image/jpeg" required />
       </label>
-      <label className="grid min-w-0 gap-1">
+      <label className="grid min-w-0 content-start gap-1">
         <span className="font-semibold">Disusun oleh</span>
         <input className={input} name="expert" required minLength={2} maxLength={120} placeholder="Nama konsultan, akuntan atau penasihat" />
       </label>
-      <label className="grid min-w-0 gap-1">
+      <label className="grid min-w-0 content-start gap-1">
         <span className="font-semibold">Tanggal dokumen</span>
         <input className={input} type="date" name="date" required />
       </label>
@@ -54,13 +55,13 @@ export function DecideForm({ obligationKey, itemId, fileId, approved, ctx }: { o
       <input type="hidden" name="item" value={itemId} />
       <input type="hidden" name="file" value={fileId} />
       {mode !== "none" && (
-        <label className="grid min-w-0 gap-1">
-          <span className="font-semibold">{mode === "rejected" ? "Alasan penolakan" : "Alasan pencabutan"}</span>
-          <textarea name="reason" required minLength={3} maxLength={500} rows={3} placeholder={mode === "rejected" ? "Tulis alasan penolakan" : "Tulis alasan pencabutan"} className="w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3 py-2" />
+        <label className="grid min-w-0 max-w-xl gap-1">
+          <span className="text-sm font-medium text-foreground">{mode === "rejected" ? "Alasan penolakan" : "Alasan pencabutan"}</span>
+          <textarea name="reason" required minLength={3} maxLength={500} rows={3} placeholder={mode === "rejected" ? "Tulis alasan penolakan" : "Tulis alasan pencabutan"} className={FIELD_TEXTAREA} />
         </label>
       )}
       {mode === "none" && !approved && (
-        <label className="grid min-w-0 gap-1">
+        <label className="grid min-w-0 content-start gap-1">
           <span className="font-semibold">Berlaku sampai (opsional)</span>
           <input className={input} type="date" name="valid" aria-describedby={`${itemId}-valid`} />
           <span id={`${itemId}-valid`} className="text-[0.88rem] text-[var(--label-2)]">Kosongkan untuk masa berlaku bawaan kewajiban ini.</span>

@@ -18,7 +18,7 @@ function Entry({ k }: { k: KpiEntry }) {
   return (
     <article id={anchor(k.id)} aria-labelledby={`${anchor(k.id)}-h`} data-kpi={k.id} className="@container grid min-w-0 gap-2 scroll-mt-24 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       <header className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
-        <h2 id={`${anchor(k.id)}-h`} className="m-0 text-[1.18rem] font-semibold [overflow-wrap:anywhere]">
+        <h2 id={`${anchor(k.id)}-h`} className="m-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">
           <span className="tabular text-[var(--label-2)]">{k.id}</span> {k.label}
         </h2>
         <span className="text-[0.82rem] text-[var(--label-2)]">Versi {k.version}</span>
@@ -62,7 +62,7 @@ function Entry({ k }: { k: KpiEntry }) {
 }
 
 export function KamusKpiView({ state }: { state: KamusState }) {
-  const root = "mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4";
+  const root = "mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4";
   if (state.kind === "loading") return <main className={root}><PageTitle title="Kamus KPI" /><LoadingList rows={6} label="Memuat Kamus KPI" /></main>;
   if (state.kind === "permission") return <main className={root}><PageTitle title="Kamus KPI" /><PermissionState object="Kamus KPI" /></main>;
   const shown = state.report ? DICTIONARY.filter((k) => REPORTS[state.report!].kpis.includes(k.id)) : DICTIONARY;
@@ -81,7 +81,7 @@ export function KamusKpiView({ state }: { state: KamusState }) {
       />
       {/* One column; two when the page's own text column holds them (a container query: 200 % text at 1180 px must not squeeze two columns, WCAG 1.4.10). */}
       <div className="@container grid min-w-0 gap-3">
-        <div className="grid min-w-0 gap-3 @min-[48em]:grid-cols-2">
+        <div className="grid min-w-0 gap-3 @min-[48em]:grid-cols-2 items-start">
           {shown.map((k) => <Entry key={k.id} k={k} />)}
         </div>
       </div>

@@ -110,7 +110,7 @@ export function RequestListView({ rows, filter, now }: { rows: DsrListRow[]; fil
       {rows.length === 0 ? (
         <EmptyState message="Belum ada permintaan data pasien." />
       ) : list.length === 0 ? (
-        <div role="status" className="grid justify-items-start gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+        <div role="status" className="grid justify-items-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
           <p className="m-0 text-[var(--label-2)]">Tidak ada permintaan untuk filter ini.</p>
           <Link prefetch={false} href="/privasi/permintaan?status=all" className="inline-flex min-h-[var(--target)] items-center font-semibold text-primary">
             Hapus Filter
@@ -271,7 +271,7 @@ export function RequestDetailView({ detail }: { detail: DsrDetail }) {
       )}
 
       <section aria-labelledby="bukti-tertaut" className="grid gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-        <h2 id="bukti-tertaut" className="m-0 text-[1.05rem] font-semibold">{`Bukti pemenuhan tertaut (${detail.links.length})`}</h2>
+        <h2 id="bukti-tertaut" className="m-0 text-base font-semibold text-foreground">{`Bukti pemenuhan tertaut (${detail.links.length})`}</h2>
         {detail.links.length === 0 ? (
           <p className="m-0 text-[var(--label-2)]">Belum ada bukti pemenuhan yang ditautkan.</p>
         ) : (

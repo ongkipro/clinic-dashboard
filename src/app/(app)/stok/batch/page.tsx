@@ -26,11 +26,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         <div className="grid min-w-0 gap-5">
           {w.vials.length > 0 && (
             <section aria-labelledby="vial-h" className="grid min-w-0 gap-2">
-              <h2 id="vial-h" className="m-0 text-[1.18rem] font-semibold">Vial Terbuka (Batas Pakai)</h2>
+              <h2 id="vial-h" className="m-0 text-base font-semibold text-foreground">Vial Terbuka (Batas Pakai)</h2>
               <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
                 {w.vials.map((v) => (
-                  <li key={v.id} className="min-w-0 rounded-[var(--radius-field)] bg-[var(--surface)]">
-                    <Link href={link(v.item_id)} className="grid min-h-[52px] min-w-0 gap-1 p-4 text-[var(--label)] no-underline">
+                  <li key={v.id} className="min-w-0 rounded-[var(--radius-group)] border border-border bg-card shadow-xs">
+                    <Link href={link(v.item_id)} className="grid min-h-[var(--target)] min-w-0 gap-1 p-4 text-[var(--label)] no-underline">
                       <span className="flex min-w-0 flex-wrap items-center gap-2"><span className="font-semibold [overflow-wrap:anywhere]">{v.name}</span>
                         {v.lapsed ? <StatusBadge tone="danger">Lewat batas pakai</StatusBadge> : <StatusBadge tone="warning">Terbuka</StatusBadge>}</span>
                       <span className="text-[0.94rem] tabular-nums">{`Batch ${v.batch_no} · sisa ${qty(v.remaining, v.unit)} · batas ${when(v.use_by)}`}</span>
@@ -42,11 +42,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           )}
           {w.batches.length > 0 && (
             <section aria-labelledby="batch-h" className="grid min-w-0 gap-2">
-              <h2 id="batch-h" className="m-0 text-[1.18rem] font-semibold">{`Batch perlu perhatian (≤ ${w.near_expiry_days} hari)`}</h2>
+              <h2 id="batch-h" className="m-0 text-base font-semibold text-foreground">{`Batch perlu perhatian (≤ ${w.near_expiry_days} hari)`}</h2>
               <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
                 {w.batches.map((b) => (
-                  <li key={b.id} className="min-w-0 rounded-[var(--radius-field)] bg-[var(--surface)]">
-                    <Link href={link(b.item_id)} className="grid min-h-[52px] min-w-0 gap-1 p-4 text-[var(--label)] no-underline">
+                  <li key={b.id} className="min-w-0 rounded-[var(--radius-group)] border border-border bg-card shadow-xs">
+                    <Link href={link(b.item_id)} className="grid min-h-[var(--target)] min-w-0 gap-1 p-4 text-[var(--label)] no-underline">
                       <span className="flex min-w-0 flex-wrap items-center gap-2"><span className="font-semibold [overflow-wrap:anywhere]">{b.name}</span>
                         {b.unfit ? <StatusBadge tone="danger">{UNFIT_LABEL[b.unfit]}</StatusBadge> : <StatusBadge tone={b.state === "active" ? "warning" : BATCH_STATE[b.state].tone}>{b.state === "active" ? `${b.days_left} hari lagi` : BATCH_STATE[b.state].label}</StatusBadge>}</span>
                       <span className="text-[0.94rem] tabular-nums">{`Batch ${b.batch_no} · ED ${date(b.expiry)} · ${qty(b.quantity, b.unit)}`}</span>
@@ -66,7 +66,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function BatchPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={5} />}><Body searchParams={searchParams} /></Suspense>
     </main>
   );

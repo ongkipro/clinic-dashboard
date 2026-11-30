@@ -16,8 +16,8 @@ import { formatDose, KIND_LABEL, ROLE_LABEL, rupiah, STATE, UNIT_LABEL } from ".
 export const metadata: Metadata = { title: "Permintaan Klinis — Clinic Dashboard" };
 
 const when = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso));
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
-const card = "grid min-w-0 gap-3 rounded-[var(--radius-field)] bg-[var(--surface)] p-4";
+const muted = "m-0 text-sm text-muted-foreground";
+const card = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 const dose = (m?: number | null, u?: string | null) => (m && u ? ` · ${formatDose(m)} ${UNIT_LABEL[u] ?? u}` : "");
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
@@ -50,7 +50,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         </dl>
       </section>
       {r.state === "approved" && r.consent && r.consent !== "active" && (
-        <Link href={`/persetujuan-tindakan/${r.visit_id}`} className="inline-flex min-h-[52px] items-center font-semibold text-[var(--tint)]">Buka Persetujuan Tindakan</Link>
+        <Link href={`/persetujuan-tindakan/${r.visit_id}`} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Buka Persetujuan Tindakan</Link>
       )}
       {/* Kept mounted after a decision or cancellation (the forms show their result; T-054 lesson). */}
       {(r.state === "pending" || decider || r.requested_by === d.staffId) && (
@@ -63,14 +63,14 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
           <CancelForm ctx={d.ctx} request={r.id} open={r.can_cancel} />
         </section>
       )}
-      <Link href="/permintaan" className="inline-flex min-h-[52px] items-center font-semibold text-[var(--tint)]">Kembali ke Permintaan Klinis</Link>
+      <Link href="/permintaan" className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Kembali ke Permintaan Klinis</Link>
     </>
   );
 }
 
 export default function PermintaanDetailPage({ params }: { params: Promise<{ id: string }> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[900px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body params={params} />
       </Suspense>

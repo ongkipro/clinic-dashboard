@@ -25,7 +25,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         <div className="grid min-w-0 gap-6">
           {q.ready.length > 0 && (
             <section aria-label="Siap ditagih" className="grid min-w-0 gap-2">
-              <h2 className="m-0 text-[1.25rem] font-semibold">Siap ditagih</h2>
+              <h2 className="m-0 text-base font-semibold text-foreground">Siap ditagih</h2>
               <RowList label="Siap ditagih">
                 {q.ready.map((r) => (
                   <Row key={r.visit_id} href={r.draft_id ? `/kasir/${r.draft_id}` : `/kasir/kunjungan/${r.visit_id}`} title={patientLabel(r.patient)}
@@ -36,7 +36,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           )}
           {q.recent.length > 0 && (
             <section aria-label="Selesai hari ini" className="grid min-w-0 gap-2">
-              <h2 className="m-0 text-[1.25rem] font-semibold">Baru selesai</h2>
+              <h2 className="m-0 text-base font-semibold text-foreground">Baru selesai</h2>
               <RowList label="Baru selesai">
                 {q.recent.map((r) => {
                   const st = payState(r.total, r.outstanding, r.state);

@@ -10,9 +10,11 @@ import {
   cancelAction, confirmAction, createAction, type FindState, findPatientAction, type JadwalState, noShowAction, rescheduleAction, type SlotState, slotsAction,
 } from "./actions";
 import { CHANNEL } from "./labels";
+import { NativeSelect } from "../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const hintCls = "text-[0.88rem] text-[var(--label-2)]";
+const input = FIELD_INPUT;
+const hintCls = "text-xs text-muted-foreground";
 
 function Notice({ s }: { s: { error?: string; ok?: string } }) {
   return (
@@ -25,7 +27,7 @@ function Notice({ s }: { s: { error?: string; ok?: string } }) {
 function Field({ label, children }: { label: string; children: (id: string) => React.ReactNode }) {
   const id = useId();
   return (
-    <div className="grid min-w-0 gap-1">
+    <div className="grid min-w-0 content-start gap-1">
       <label htmlFor={id} className="font-semibold">{label}</label>
       {children(id)}
     </div>
@@ -109,8 +111,8 @@ export function NewAppointment({ ctx, branch, tz, date, services, patient, searc
   const [s, act, pending] = useActionState<JadwalState, FormData>(createAction, {});
   const target = "jadwal-baru";
   return (
-    <section aria-labelledby="buat-janji" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
-      <h2 id="buat-janji" className="m-0 text-[1.18rem] font-semibold">Buat Janji</h2>
+    <section aria-labelledby="buat-janji" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+      <h2 id="buat-janji" className="m-0 text-base font-semibold text-foreground">Buat Janji</h2>
       {picked
         ? <p className="m-0">Pasien: <strong>{picked.fullName}</strong> <span className={hintCls}>· {picked.mrn} · {picked.birthYear}</span></p>
         : search ? <FindPatient ctx={ctx} onPick={setPicked} /> : <p className="m-0">Buka pasien di menu Pasien lalu pilih Buat Janji.</p>}
@@ -120,9 +122,9 @@ export function NewAppointment({ ctx, branch, tz, date, services, patient, searc
           <>
             <Field label="Layanan">
               {(id) => (
-                <select id={id} className={input} value={version} onChange={(e) => setVersion(e.target.value)}>
+                <NativeSelect id={id} value={version} onChange={(e) => setVersion(e.target.value)}>
                   {services.map((x) => <option key={x.versionId} value={x.versionId}>{x.name}</option>)}
-                </select>
+                </NativeSelect>
               )}
             </Field>
             <SlotPicker key={version} ctx={ctx} branch={branch} tz={tz} version={version} date={date} target={target} />
@@ -134,9 +136,9 @@ export function NewAppointment({ ctx, branch, tz, date, services, patient, searc
               <input type="hidden" name="patient" value={picked?.id ?? ""} />
               <Field label="Saluran">
                 {(id) => (
-                  <select id={id} className={input} name="channel" defaultValue={s.values?.channel ?? "walk_in"}>
+                  <NativeSelect id={id} name="channel" defaultValue={s.values?.channel ?? "walk_in"}>
                     {Object.entries(CHANNEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                  </select>
+                  </NativeSelect>
                 )}
               </Field>
               <Field label="Catatan (opsional)">{(id) => <input id={id} className={input} name="note" defaultValue={s.values?.note ?? ""} placeholder="Tambahkan catatan (opsional)" />}</Field>

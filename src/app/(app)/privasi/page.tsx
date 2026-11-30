@@ -89,7 +89,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
           <section aria-labelledby="ledger" className="grid min-w-0 gap-2">
             <H2 id="ledger">Catatan persetujuan terbaru</H2>
             {o.recent.length === 0 ? <EmptyState message="Belum ada persetujuan tercatat." /> : (
-              <ul className="m-0 grid min-w-0 list-none gap-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-0">
+              <ul className="m-0 grid min-w-0 list-none gap-0 rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
                 {o.recent.map((e) => (
                   <li key={e.id} className="grid min-w-0 gap-1 border-b border-[var(--separator)] px-4 py-3 last:border-b-0 [border-bottom-width:0.5px]">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -157,7 +157,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
                     <p className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{b.description}</p>
                     <p className={muted}>Data: {b.dataCategories}{b.affectedCount !== null ? ` · perkiraan terdampak ${b.affectedCount}` : ""}</p>
                     {b.notNotifiableReason && <p className={muted}>Tidak wajib diberitahukan: {b.notNotifiableReason}</p>}
-                    <div className="grid min-w-0 gap-1">
+                    <div className="grid min-w-0 content-start gap-1">
                       <h3 className="m-0 text-[1rem] font-semibold">Bukti pemberitahuan ({b.notices.length})</h3>
                       {b.notices.length === 0 ? <p className={muted}>Belum ada pemberitahuan.</p> : (
                         <ul className="m-0 grid min-w-0 list-none gap-2 p-0">

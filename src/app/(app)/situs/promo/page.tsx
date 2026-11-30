@@ -43,14 +43,14 @@ async function Body() {
     <div className="grid gap-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="grid gap-1">
-          <h1 className="m-0 text-[1.75rem] font-bold tracking-tight">Kode Promo &amp; Voucher</h1>
+          <h1 className="m-0 text-2xl font-bold leading-8 tracking-[-0.02em] text-foreground tracking-tight">Kode Promo &amp; Voucher</h1>
           <p className="m-0 text-[0.9375rem] text-[var(--label-2)]">
             Hanya berlaku di kasir dan pesan langsung berpersetujuan (tidak ditampilkan di situs publik sesuai Permenkes 1787/2010).
           </p>
         </div>
         <Link
           href="/situs"
-          className="inline-flex min-h-[var(--target)] items-center rounded-full bg-[var(--surface-2)] px-4 text-[0.875rem] font-semibold text-[var(--label)] no-underline"
+          className="inline-flex min-h-[var(--target)] items-center rounded-lg border border-border bg-background px-4 text-sm font-medium text-foreground shadow-xs no-underline hover:bg-muted"
         >
           Kembali ke Situs Klinik
         </Link>
@@ -59,9 +59,9 @@ async function Body() {
       <CreatePromoForm ctx={ctx} services={services} />
 
       <section className="grid gap-3">
-        <h2 className="m-0 text-[1.25rem] font-semibold">Daftar Kode Promo</h2>
+        <h2 className="m-0 text-base font-semibold text-foreground">Daftar Kode Promo</h2>
         {promos.length === 0 ? (
-          <p className="m-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-5 text-[0.9375rem] text-[var(--label-2)]">
+          <p className="m-0 rounded-[var(--radius-group)] border border-border bg-card p-5 text-[0.9375rem] text-[var(--label-2)] shadow-xs">
             Belum ada kode promo yang dibuat.
           </p>
         ) : (
@@ -69,7 +69,7 @@ async function Body() {
             {promos.map((p) => (
               <li
                 key={p.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-group)] border border-[var(--separator)] bg-[var(--surface)] p-4"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-group)] border border-[var(--separator)] bg-card p-4 shadow-xs"
               >
                 <div className="grid gap-0.5">
                   <div className="flex items-center gap-2">
@@ -94,7 +94,7 @@ async function Body() {
 
 export default function SitusPromoPage() {
   return (
-    <main className="mx-auto grid w-full max-w-[1040px] min-w-0 gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body />
       </Suspense>

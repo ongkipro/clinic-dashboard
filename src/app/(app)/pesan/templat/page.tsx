@@ -13,7 +13,7 @@ import { CATEGORY, SEGMENTS, TEMPLATE_STATUS, when } from "../labels";
 
 export const metadata: Metadata = { title: "Templat WhatsApp — Clinic Dashboard" };
 const TITLE = "Templat WhatsApp";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 
 async function Body() {
   const d = await loadTemplates();
@@ -43,7 +43,7 @@ async function Body() {
 
 export default function TemplatPage() {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} label="Memuat templat" />}>
         <Body />
       </Suspense>

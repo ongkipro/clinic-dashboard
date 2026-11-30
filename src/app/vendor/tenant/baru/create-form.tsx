@@ -5,6 +5,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { NativeSelect } from "../../../../components/ui/native-select";
 import { post } from "../../_lib/post";
 import s from "../../_lib/console.module.css";
 
@@ -81,10 +82,10 @@ export function CreateTenantForm() {
           <label className={s.label} htmlFor="sak">
             Standar akuntansi
           </label>
-          <select id="sak" name="sak" className={s.input} defaultValue="emkm">
+          <NativeSelect id="sak" name="sak" defaultValue="emkm" wrapperClassName="max-w-xs">
             <option value="emkm">SAK EMKM</option>
             <option value="ep">SAK EP</option>
-          </select>
+          </NativeSelect>
         </div>
       </fieldset>
       <fieldset className={s.fieldset}>
@@ -95,11 +96,11 @@ export function CreateTenantForm() {
             <label className={s.label} htmlFor="timezone">
               Zona waktu
             </label>
-            <select id="timezone" name="timezone" className={s.input} defaultValue="Asia/Jakarta">
+            <NativeSelect id="timezone" name="timezone" defaultValue="Asia/Jakarta">
               <option value="Asia/Jakarta">WIB (Asia/Jakarta)</option>
               <option value="Asia/Makassar">WITA (Asia/Makassar)</option>
               <option value="Asia/Jayapura">WIT (Asia/Jayapura)</option>
-            </select>
+            </NativeSelect>
           </div>
         </div>
         {field("branchName", "Nama cabang", <input {...attrs("branchName")} placeholder="Contoh: Cabang Jakarta Selatan" maxLength={120} required />)}

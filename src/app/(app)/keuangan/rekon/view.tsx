@@ -12,8 +12,8 @@ import { StatusBadge } from "../../../../components/ui/status-badge";
 import { METRIC_LABEL, METRICS, type ReconReport, type Row } from "../../../../modules/accounting/recon/recon";
 import { amount, day, explain, KIND, type RekonProps, scopeHref, signed, STATUS, UNAVAILABLE, VERDICT } from "./model";
 
-const panel = "grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const panel = "grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 const h2 = "m-0 text-[1.2rem] font-semibold";
 const link = "inline-flex min-h-[var(--target)] items-center gap-1 self-start font-semibold text-[var(--tint)] no-underline";
 
@@ -30,7 +30,7 @@ function Items({ d, p }: { d: ReconReport; p: RekonProps }) {
   return (
     <section aria-labelledby="rincian" className="grid min-w-0 gap-2">
       <h2 id="rincian" className={h2}>{`Rincian (${d.items.length})`}</h2>
-      <ul aria-label="Rincian selisih" className="m-0 grid list-none overflow-hidden rounded-[var(--radius-group)] bg-[var(--surface)] p-0">
+      <ul aria-label="Rincian selisih" className="m-0 grid list-none overflow-hidden rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
         {d.items.map((i, n) => {
           const href = p.hrefFor(i.ref);
           const body = (
@@ -65,20 +65,20 @@ function Table({ d, p }: { d: ReconReport; p: RekonProps }) {
       <p className={muted}>Angka operasional / buku besar; satu angka berarti keduanya sama.</p>
       {rows.length === 0 ? <p role="status" className={cn(panel, "text-[var(--label-2)]")}>Belum ada transaksi pada periode ini.</p> : (
         <>
-          <div tabIndex={0} role="region" aria-label="Rekonsiliasi per hari dan cabang" className="hidden min-w-0 overflow-x-auto rounded-[var(--radius-group)] @min-[48em]:block bg-[var(--surface)] focus-visible:outline focus-visible:outline-3 focus-visible:outline-[var(--tint)]">
-            <table className="w-full border-collapse text-left">
+          <div tabIndex={0} role="region" aria-label="Rekonsiliasi per hari dan cabang" className="hidden min-w-0 overflow-x-auto rounded-[var(--radius-group)] @min-[48em]:block border border-border bg-card focus-visible:outline focus-visible:outline-3 focus-visible:outline-[var(--tint)] shadow-xs">
+            <table className="w-full border-collapse text-left text-sm">
               <caption className="sr-only">KPI operasional dibanding buku besar per hari dan cabang</caption>
-              <thead><tr>
-                <th scope="col" className="px-4 py-3 text-[0.88rem] font-semibold text-[var(--label-2)]">Hari · Cabang</th>
-                {METRICS.map((m) => <th key={m} scope="col" className="px-4 py-3 text-right text-[0.88rem] font-semibold text-[var(--label-2)]">{METRIC_LABEL[m]}</th>)}
-                <th scope="col" className="px-4 py-3 text-[0.88rem] font-semibold text-[var(--label-2)]">Status</th>
+              <thead><tr className="h-10 border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground">
+                <th scope="col" className="px-4 py-2 font-semibold">Hari · Cabang</th>
+                {METRICS.map((m) => <th key={m} scope="col" className="px-4 py-2 text-right font-semibold">{METRIC_LABEL[m]}</th>)}
+                <th scope="col" className="px-4 py-2 font-semibold">Status</th>
               </tr></thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={`${r.day}-${r.branchId}`} data-row={`${r.day}:${r.branchId}`} data-status={r.status} className="border-t border-[var(--separator)] [border-top-width:0.5px]">
-                    <th scope="row" className="px-4 py-3 font-normal">{`${day(r.day)} · ${name(r.branchId)}`}</th>
-                    {r.cells.map((c) => <td key={c.metric} data-cell={c.status} className={cn("tabular px-4 py-3 text-right", c.status === "selisih" && "font-semibold")}>{cellText(c)}</td>)}
-                    <td className="px-4 py-3"><StatusBadge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</StatusBadge></td>
+                  <tr key={`${r.day}-${r.branchId}`} data-row={`${r.day}:${r.branchId}`} data-status={r.status} className="border-b border-border transition-colors hover:bg-muted/35 last:border-b-0">
+                    <th scope="row" className="px-4 py-2.5 font-normal">{`${day(r.day)} · ${name(r.branchId)}`}</th>
+                    {r.cells.map((c) => <td key={c.metric} data-cell={c.status} className={cn("tabular px-4 py-2.5 text-right", c.status === "selisih" && "font-semibold")}>{cellText(c)}</td>)}
+                    <td className="px-4 py-2.5"><StatusBadge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</StatusBadge></td>
                   </tr>
                 ))}
               </tbody>
@@ -134,7 +134,7 @@ export function Rekon(p: RekonProps) {
 
       <Items d={d} p={p} />
 
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[900px]:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[900px]:grid-cols-2 items-start">
         <section aria-labelledby="kliring" className={panel}>
           <h2 id="kliring" className={h2}>Kliring antarcabang</h2>
           {d.clearing.length === 0 ? <p className={muted}>Tidak ada transaksi antarcabang.</p> : (

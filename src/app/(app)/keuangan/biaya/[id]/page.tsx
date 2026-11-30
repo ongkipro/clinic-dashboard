@@ -11,7 +11,7 @@ import { ReverseForm } from "../forms";
 import { day, FUNDING, PAYABLE, ROLE, rp } from "../labels";
 
 export const metadata: Metadata = { title: "Biaya — Clinic Dashboard" };
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 // Label above value: a fixed label column squeezes the value at 200 % text inside the detail's two-column layout.
 const dl = "m-0 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-y-3";
 
@@ -50,7 +50,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
           </div>
         ) },
         ...(e.payable ? [{ id: "utang", label: "Utang pemasok", content: (
-          <div className="grid min-w-0 gap-1">
+          <div className="grid min-w-0 content-start gap-1">
             <p className="m-0 [overflow-wrap:anywhere]">{`Faktur ${e.payable.number} · jatuh tempo ${day(e.payable.due_date)}`}</p>
             <p className={muted}>{`Dibayar ${rp(Number(e.payable.paid))} dari ${rp(Number(e.amount))}`}</p>
             {d.role !== "auditor" && <Link href="/pembelian/utang" className="inline-flex min-h-[var(--target)] items-center self-start text-[var(--tint)]">Bayar di Pembelian › Utang</Link>}
@@ -71,5 +71,5 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
 }
 
 export default function ExpensePage(props: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  return <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4"><Suspense fallback={<LoadingList rows={4} />}><Body {...props} /></Suspense></main>;
+  return <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4"><Suspense fallback={<LoadingList rows={4} />}><Body {...props} /></Suspense></main>;
 }

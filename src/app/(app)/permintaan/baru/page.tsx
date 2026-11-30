@@ -25,10 +25,10 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       <PageTitle title="Usul Permintaan" />
       <p className="m-0 text-[0.94rem] text-[var(--label-2)]">{d.options.branch_name} · pasien hari ini dengan rencana tindakan</p>
       {plans.length === 0 && <p role="status" className="m-0 text-[var(--label-2)]">Belum ada pasien hari ini dengan pemeriksaan dan rencana tindakan aktif.</p>}
-      <section aria-label="Permintaan baru" className="grid min-w-0 gap-3 rounded-[var(--radius-field)] bg-[var(--surface)] p-4">
+      <section aria-label="Permintaan baru" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
         <NewRequestForm ctx={d.ctx} plans={plans} catalog={d.options.catalog} preset={visit ? plans.find((p) => p.visit_id === visit)?.plan_id ?? null : null} canDose={d.options.role !== "bc"} />
       </section>
-      <Link href="/permintaan" className="inline-flex min-h-[52px] items-center font-semibold text-[var(--tint)]">Kembali ke Permintaan Klinis</Link>
+      <Link href="/permintaan" className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Kembali ke Permintaan Klinis</Link>
     </>
   );
 }

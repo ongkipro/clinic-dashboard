@@ -2,10 +2,10 @@
 // head (owner and auditor read, picking the branch); other clinical roles and the manager see the incidents they
 // reported and their state. Open first, newest first. Catat Insiden for reporters at their active branch.
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ListPage, Row, RowList } from "../../../../components/templates/templates";
+import { LinkTabs } from "../../../../components/ui/link-tabs";
 import { LoadingList, PermissionState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { loadIncidents } from "./data";
@@ -45,14 +45,15 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           </RowList>
         )}
         {d.wide && d.branches.length > 1 && (
-          <div role="group" aria-label="Cabang" className="flex min-w-0 flex-wrap gap-1 justify-self-start rounded-[var(--radius-capsule)] bg-[var(--surface-2)] p-1">
-            {d.branches.map((b) => (
-              <Link key={b.id} href={`/keluhan/insiden?cabang=${b.id}`} aria-current={b.id === d.branch.id ? "true" : undefined}
-                className={`inline-flex min-h-[var(--target)] items-center rounded-full px-4 text-[0.94rem] text-[var(--label)] no-underline ${b.id === d.branch.id ? "bg-[var(--surface)] font-semibold shadow-[0_1px_3px_rgb(0_0_0/0.12)]" : ""}`}>
-                {b.name}
-              </Link>
-            ))}
-          </div>
+          <LinkTabs
+            label="Cabang"
+            ariaCurrent="true"
+            items={d.branches.map((b) => ({
+              label: b.name,
+              href: `/keluhan/insiden?cabang=${b.id}`,
+              active: b.id === d.branch.id,
+            }))}
+          />
         )}
       </div>
     </ListPage>
@@ -61,7 +62,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function InsidenPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body searchParams={searchParams} />
       </Suspense>

@@ -9,15 +9,16 @@ import type { Fact } from "../../../modules/clinical/intake/intake";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { type IntakeState, openAction, saveAction } from "./actions";
 import { CHIP_LABEL, CHIP_ORDER, FACT_LABEL, FACT_ORDER } from "./labels";
+import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
-const input = "min-h-[52px] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const hintCls = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const input = FIELD_INPUT;
+const hintCls = "m-0 text-xs text-muted-foreground";
 
 function Notice({ s }: { s: IntakeState }) {
   return (
     <>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)]">{s.ok}</p>}
+      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
     </>
   );
 }
@@ -53,13 +54,13 @@ export function IntakeForm({ ctx, visit, intake, draft, history }: { ctx: Render
       <Key key={`k${s.n ?? 0}`} /><Key key={`s${s.n ?? 0}`} name="send_key" />
       <input type="hidden" name="visit" value={visit} />
       <input type="hidden" name="intake" value={intake} />
-      <div className="grid min-w-0 gap-1.5">
+      <div className="grid min-w-0 content-start gap-1.5">
         <label htmlFor={`${id}-c`} className="font-semibold">Keluhan utama</label>
         <textarea id={`${id}-c`} name="complaint" rows={3} maxLength={1000} defaultValue={draft.complaint ?? ""} placeholder="Tulis keluhan utama dengan kata-kata pasien" className={`${input} py-3`} />
         <p className={hintCls}>Tulis dengan kata-kata pasien. Bukan diagnosis.</p>
       </div>
       <fieldset className="m-0 grid min-w-0 gap-3 border-0 p-0">
-        <legend className="mb-1 text-[1.06rem] font-semibold">Riwayat dan kondisi</legend>
+        <legend className="mb-1 text-sm font-semibold text-foreground">Riwayat dan kondisi</legend>
         {FACT_ORDER.map((kind) => {
           const h = prior.get(kind);
           const isSame = !!same[kind];
@@ -85,23 +86,23 @@ export function IntakeForm({ ctx, visit, intake, draft, history }: { ctx: Render
         })}
       </fieldset>
       <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0">
-        <legend className="mb-1 text-[1.06rem] font-semibold">Observasi Kulit</legend>
+        <legend className="mb-1 text-sm font-semibold text-foreground">Observasi Kulit</legend>
         <p className={hintCls}>Pilih yang terlihat. Tanpa nilai, skor atau tipe kulit; dokter yang menilai.</p>
         <div className="flex min-w-0 flex-wrap gap-2">
           {CHIP_ORDER.map((c) => (
-            <label key={c} className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-full border border-[var(--control-border)] bg-white px-4 has-[:checked]:border-[var(--tint)] has-[:checked]:bg-[var(--accent)]">
-              <input type="checkbox" name="chip" value={c} defaultChecked={draft.chips.includes(c)} className="size-5" />
+            <label key={c} className="inline-flex min-h-[var(--target)] cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3.5 text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-muted/50 has-[:checked]:border-primary has-[:checked]:bg-accent has-[:checked]:text-accent-foreground">
+              <input type="checkbox" name="chip" value={c} defaultChecked={draft.chips.includes(c)} className="size-4 accent-primary" />
               {CHIP_LABEL[c]}
             </label>
           ))}
         </div>
-        <label htmlFor={`${id}-n`} className="font-semibold">Catatan observasi</label>
-        <textarea id={`${id}-n`} name="note" rows={2} maxLength={1000} defaultValue={draft.note ?? ""} placeholder="Tambahkan catatan observasi (opsional)" className={`${input} py-3`} />
+        <label htmlFor={`${id}-n`} className="text-sm font-medium text-foreground">Catatan observasi</label>
+        <textarea id={`${id}-n`} name="note" rows={2} maxLength={1000} defaultValue={draft.note ?? ""} placeholder="Tambahkan catatan observasi (opsional)" className={`${input} py-2`} />
       </fieldset>
       <Notice s={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
-        <Button type="submit" name="intent" value="send" size="lg" aria-disabled={pending}>{pending ? "Mengirim…" : "Kirim ke Dokter"}</Button>
-        <Button type="submit" name="intent" value="save" variant="secondary" aria-disabled={pending}>Simpan Draf</Button>
+        <Button type="submit" name="intent" value="send" aria-disabled={pending}>{pending ? "Mengirim…" : "Kirim ke Dokter"}</Button>
+        <Button type="submit" name="intent" value="save" variant="outline" aria-disabled={pending}>Simpan Draf</Button>
       </div>
     </form>
   );

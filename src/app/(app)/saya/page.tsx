@@ -73,7 +73,7 @@ async function SayaBody() {
 
 export default function SayaPage() {
   return (
-    <main className="mx-auto grid w-full max-w-[680px] min-w-0 gap-4">
+    <main className="mx-auto grid w-full max-w-[760px] min-w-0 gap-4">
       <PageTitle title="Saya" />
       <Suspense fallback={<LoadingList rows={5} label="Memuat" />}>
         <SayaBody />

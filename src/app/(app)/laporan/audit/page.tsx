@@ -15,13 +15,15 @@ import {
   STOCK_COUNT_WINDOW_NOTE,
 } from "../../audit/internal/labels";
 import { loadAuditInternalPage } from "../../audit/internal/server";
+import { NativeSelect } from "../../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 export const metadata: Metadata = { title: "Laporan Audit — Clinic Dashboard" };
 const TITLE = "Laporan Audit";
 
-const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const input = FIELD_INPUT;
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 
 async function Body({
   searchParams,
@@ -51,28 +53,28 @@ async function Body({
         aria-label="Filter periode laporan audit"
         className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[44em]:grid-cols-[repeat(3,minmax(0,1fr))_auto] @min-[44em]:items-end"
       >
-        <label className="grid min-w-0 gap-1">
+        <label className="grid min-w-0 content-start gap-1">
           Dari
           <input name="dari" type="date" defaultValue={d.from} max={today} className={input} />
         </label>
-        <label className="grid min-w-0 gap-1">
+        <label className="grid min-w-0 content-start gap-1">
           Sampai
           <input name="sampai" type="date" defaultValue={d.to} max={today} className={input} />
         </label>
-        <label className="grid min-w-0 gap-1">
+        <label className="grid min-w-0 content-start gap-1">
           Cabang
-          <select name="cabang" defaultValue={d.branchId ?? ""} className={input}>
+          <NativeSelect name="cabang" defaultValue={d.branchId ?? ""}>
             <option value="">Semua Cabang</option>
             {d.branches.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </label>
         <button
           type="submit"
-          className="min-h-[var(--target)] rounded-full bg-[var(--secondary)] px-5 font-semibold text-[var(--label)]"
+          className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg border border-border bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs hover:bg-secondary-pressed"
         >
           Terapkan
         </button>
@@ -88,43 +90,43 @@ async function Body({
       />
 
       <section aria-labelledby="h-ringkasan-audit" className={panel}>
-        <h2 id="h-ringkasan-audit" className="m-0 text-[1.15rem] font-semibold">
+        <h2 id="h-ringkasan-audit" className="m-0 text-base font-semibold text-foreground">
           Rekap sumber audit ({d.from} – {d.to})
         </h2>
-        <div className="w-full overflow-x-auto">
-          <table className="w-full border-collapse text-left text-[0.9rem]">
+        <div className="w-full overflow-x-auto rounded-lg border border-border">
+          <table className="w-full border-collapse text-left text-sm">
             <thead>
-              <tr className="border-b border-[var(--separator)] text-[var(--label-2)]">
-                <th className="py-2 pr-3 font-medium">Kategori</th>
-                <th className="py-2 pr-3 text-right font-medium">Jumlah</th>
-                <th className="py-2 text-right font-medium">Nilai / Catatan</th>
+              <tr className="h-10 border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground">
+                <th className="px-3 py-2 font-semibold">Kategori</th>
+                <th className="px-3 py-2 text-right font-semibold">Jumlah</th>
+                <th className="px-3 py-2 text-right font-semibold">Nilai / Catatan</th>
               </tr>
             </thead>
             <tbody>
-              <tr className="border-b border-[var(--separator)]">
-                <td className="py-2 pr-3">Diskon manual</td>
-                <td className="py-2 pr-3 text-right tabular-nums">{d.manualDiscounts.length}</td>
-                <td className="py-2 text-right tabular-nums">{rp(discountSum)}</td>
+              <tr className="border-b border-border transition-colors hover:bg-muted/35">
+                <td className="px-3 py-2.5">Diskon manual</td>
+                <td className="px-3 py-2.5 text-right tabular-nums">{d.manualDiscounts.length}</td>
+                <td className="px-3 py-2.5 text-right tabular-nums">{rp(discountSum)}</td>
               </tr>
-              <tr className="border-b border-[var(--separator)]">
-                <td className="py-2 pr-3">Tagihan batal (void)</td>
-                <td className="py-2 pr-3 text-right tabular-nums">{d.voids.length}</td>
-                <td className="py-2 text-right tabular-nums">{rp(voidSum)}</td>
+              <tr className="border-b border-border transition-colors hover:bg-muted/35">
+                <td className="px-3 py-2.5">Tagihan batal (void)</td>
+                <td className="px-3 py-2.5 text-right tabular-nums">{d.voids.length}</td>
+                <td className="px-3 py-2.5 text-right tabular-nums">{rp(voidSum)}</td>
               </tr>
-              <tr className="border-b border-[var(--separator)]">
-                <td className="py-2 pr-3">Refund</td>
-                <td className="py-2 pr-3 text-right tabular-nums">{d.refunds.length}</td>
-                <td className="py-2 text-right tabular-nums">{rp(refundSum)}</td>
+              <tr className="border-b border-border transition-colors hover:bg-muted/35">
+                <td className="px-3 py-2.5">Refund</td>
+                <td className="px-3 py-2.5 text-right tabular-nums">{d.refunds.length}</td>
+                <td className="px-3 py-2.5 text-right tabular-nums">{rp(refundSum)}</td>
               </tr>
-              <tr className="border-b border-[var(--separator)]">
-                <td className="py-2 pr-3">Hapus buku piutang</td>
-                <td className="py-2 pr-3 text-right tabular-nums">{d.writeOffs.length}</td>
-                <td className="py-2 text-right tabular-nums">{rp(writeOffSum)}</td>
+              <tr className="border-b border-border transition-colors hover:bg-muted/35">
+                <td className="px-3 py-2.5">Hapus buku piutang</td>
+                <td className="px-3 py-2.5 text-right tabular-nums">{d.writeOffs.length}</td>
+                <td className="px-3 py-2.5 text-right tabular-nums">{rp(writeOffSum)}</td>
               </tr>
-              <tr className="border-b border-[var(--separator)]">
-                <td className="py-2 pr-3">Selisih hitung stok</td>
-                <td className="py-2 pr-3 text-right tabular-nums">{d.stockVariances.length}</td>
-                <td className="py-2 text-right text-[var(--label-2)]">{STOCK_COUNT_WINDOW_NOTE}</td>
+              <tr className="border-b border-border transition-colors hover:bg-muted/35">
+                <td className="px-3 py-2.5">Selisih hitung stok</td>
+                <td className="px-3 py-2.5 text-right tabular-nums">{d.stockVariances.length}</td>
+                <td className="px-3 py-2.5 text-right text-muted-foreground">{STOCK_COUNT_WINDOW_NOTE}</td>
               </tr>
               <tr>
                 <td className="py-2 pr-3">Selisih kas shift</td>
@@ -144,17 +146,17 @@ async function Body({
         </div>
       </section>
 
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[56em]:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[56em]:grid-cols-2 items-start">
         <section aria-labelledby="h-lap-persetujuan" className={panel}>
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-            <h2 id="h-lap-persetujuan" className="m-0 text-[1.15rem] font-semibold">Persetujuan</h2>
+            <h2 id="h-lap-persetujuan" className="m-0 text-base font-semibold text-foreground">Persetujuan</h2>
             <StatusBadge tone="neutral">Belum tersedia</StatusBadge>
           </div>
           <p role="status" className={muted}>{APPROVALS_UNAVAILABLE}</p>
         </section>
         <section aria-labelledby="h-lap-ekspor" className={panel}>
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-            <h2 id="h-lap-ekspor" className="m-0 text-[1.15rem] font-semibold">Ekspor</h2>
+            <h2 id="h-lap-ekspor" className="m-0 text-base font-semibold text-foreground">Ekspor</h2>
             <StatusBadge tone="neutral">Belum tersedia</StatusBadge>
           </div>
           <p role="status" className={muted}>{EXPORT_UNAVAILABLE}</p>
@@ -170,7 +172,7 @@ export default function LaporanAuditPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={5} />}>
         <Body searchParams={searchParams} />
       </Suspense>

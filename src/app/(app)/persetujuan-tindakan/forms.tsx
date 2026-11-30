@@ -8,15 +8,17 @@ import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { captureAction, type ConsentFormState, reviewAction, withdrawAction } from "./actions";
 import { RELATION_LABEL } from "./labels";
+import { NativeSelect } from "../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
-const input = "min-h-[52px] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const hint = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const input = FIELD_INPUT;
+const hint = "m-0 text-xs text-muted-foreground";
 
 function Notice({ s }: { s: ConsentFormState }) {
   return (
     <>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)]">{s.ok}</p>}
+      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
     </>
   );
 }
@@ -101,22 +103,22 @@ function CaptureFields({ s, act, pending, ctx, visit, plan, hash, guardianRequir
         {guardianRequired && <p className={hint}>Pasien di bawah 18 tahun atau bayi: wali yang menandatangani.</p>}
         <div className="flex min-w-0 flex-wrap gap-2">
           {(guardianRequired ? ["guardian"] : ["patient", "guardian"]).map((v) => (
-            <label key={v} className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-full border border-[var(--control-border)] bg-white px-4 has-[:checked]:border-[var(--tint)] has-[:checked]:bg-[var(--accent)]">
-              <input type="radio" name="signer" value={v} checked={signer === v} onChange={() => setSigner(v)} className="size-5" />
+            <label key={v} className="inline-flex min-h-[var(--target)] cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3.5 text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-muted/50 has-[:checked]:border-primary has-[:checked]:bg-accent has-[:checked]:text-accent-foreground">
+              <input type="radio" name="signer" value={v} checked={signer === v} onChange={() => setSigner(v)} className="size-4 accent-primary" />
               {v === "patient" ? "Pasien" : "Wali"}
             </label>
           ))}
         </div>
       </fieldset>
       {signer === "guardian" && (
-        <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-          <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-g`}>Nama wali</label>
+        <div className="grid min-w-0 gap-3 sm:grid-cols-2 items-start">
+          <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-g`}>Nama wali</label>
             <input id={`${id}-g`} name="guardian_name" required minLength={2} maxLength={120} placeholder="Masukkan nama lengkap wali" className={input} /></div>
-          <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-r`}>Hubungan</label>
-            <select id={`${id}-r`} name="guardian_relation" required defaultValue="" className={input}>
+          <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-r`}>Hubungan</label>
+            <NativeSelect id={`${id}-r`} name="guardian_relation" required defaultValue="">
               <option value="" disabled>Pilih hubungan</option>
               {Object.entries(RELATION_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select></div>
+            </NativeSelect></div>
         </div>
       )}
       <SignaturePad onChange={setSig} />

@@ -101,6 +101,8 @@ Blur is capped at 10 px (house gate `dotuiux` D4: > 10 px fails); the 92% fill k
 ## Layout
 
 - Size classes by available width: **compact < 700 px**, **regular ≥ 700 px**, **regular-wide ≥ 1180 px**.
+- Canonical 3-tier page container widths: **Narrow form / account (`760 px`)** for single-entity creation & Saya pages, **Standard workspace (`1200 px`)** for operational lists, details, dashboards, reports, and settings, **Wide matrix / 3-pane (`1280 px`)** for multi-column schedules, 3-pane doctor examination, and Vendor Console tables. Standalone inline form cards inside `1200 px` pages stay constrained to an ergonomic `768 px` (`max-w-3xl`) measure so single-column inputs and dropdowns never stretch awkwardly across desktop monitors.
+- Form & dropdown precision: all `<select>` controls use shadcn `<NativeSelect>` (custom Lucide chevron, zero OS-default arrows, zero `data:` URI for strict vendor CSP), and all inputs/selects/textareas share `var(--target)` (36 px desktop / 44 px mobile) and `var(--control-text)` (14 px desktop / 16 px mobile), while clinical-room checklists in Ruang Tindakan retain `52 px` (`--target-clinical`) for gloved hands.
 - Compact: bottom tab bar (≤ 5 tabs, glass, labels ≤ 2 words and ≤ 13 characters, filled icon when selected, safe-area padding), push navigation, sheets with grabber and medium/large detents.
 - Regular: same tabs as a leading sidebar (max two levels) + content; list/detail split view.
 - Regular-wide: optional third pane (history, inspector) that collapses into a sheet below 1180 px without losing edits.

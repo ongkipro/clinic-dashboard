@@ -4,9 +4,10 @@
 import Link from "next/link";
 import { useId, useState } from "react";
 import { filterHouseholds, type Household } from "./model";
+import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
+const muted = "m-0 text-sm text-muted-foreground";
+const input = FIELD_INPUT;
 export const RELATION: Record<string, string> = { ayah: "Ayah", ibu: "Ibu", wali: "Wali", lainnya: "Lainnya" };
 
 export function Households({ all }: { all: Household[] }) {
@@ -21,14 +22,14 @@ export function Households({ all }: { all: Household[] }) {
           placeholder="Saring nama wali, nama pasien atau No. RM" autoComplete="off" />
       </div>
       {shown.length === 0 ? (
-        <div role="status" className="grid gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+        <div role="status" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
           <p className="m-0 text-[var(--label-2)]">Tidak ada wali untuk filter ini.</p>
           <button type="button" onClick={() => setQ("")} className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Hapus Filter</button>
         </div>
       ) : (
         <ul aria-label="Wali dan pasien" className="m-0 grid min-w-0 list-none gap-3 p-0 min-[1180px]:grid-cols-2">
           {shown.map((h) => (
-            <li key={h.key} className="grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+            <li key={h.key} className="grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
               <div className="grid gap-0.5">
                 <span className="font-semibold [overflow-wrap:anywhere]">{h.guardianName}</span>
                 <span className={muted}>{h.phone ?? "Tanpa nomor HP"}{h.guardianPatientId ? " · juga terdaftar sebagai pasien" : ""}</span>

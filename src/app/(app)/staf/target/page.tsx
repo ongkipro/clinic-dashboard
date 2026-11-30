@@ -17,7 +17,7 @@ import { SetTargetForm } from "./forms";
 export const metadata: Metadata = { title: "Target & Scorecard Staf — Clinic Dashboard" };
 const TITLE = "Target & Scorecard Staf";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
@@ -51,9 +51,9 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         {d.rows.map((r) => {
           const a = attainment(r);
           return (
-            <li key={r.staff_id} className="grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+            <li key={r.staff_id} className="grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
               <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
-                <h2 className="m-0 min-w-0 text-[1.05rem] font-semibold [overflow-wrap:anywhere]">{r.staff}</h2>
+                <h2 className="m-0 min-w-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">{r.staff}</h2>
                 <span className="font-semibold">{a.text}</span>
               </div>
               <dl className="m-0 grid min-w-0 gap-1">
@@ -75,7 +75,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function TargetStafPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} label="Memuat target staf" />}><Body searchParams={searchParams} /></Suspense>
     </main>
   );

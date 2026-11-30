@@ -23,7 +23,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         state={d.receipts.length === 0 ? { kind: "empty", message: "Belum ada penerimaan barang di cabang ini." } : { kind: "rows" }}>
         <ul aria-label="Daftar penerimaan" className="m-0 grid min-w-0 list-none gap-2 p-0">
           {d.receipts.map((r) => (
-            <li key={r.id} className="grid min-w-0 gap-1 rounded-[var(--radius-field)] bg-[var(--surface)] p-4">
+            <li key={r.id} className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
               <span className="flex min-w-0 flex-wrap items-center gap-2">
                 <span className="font-semibold [overflow-wrap:anywhere]">{r.supplier_name}</span>
                 <StatusBadge tone="neutral">{r.po_number ?? "Tanpa PO"}</StatusBadge>

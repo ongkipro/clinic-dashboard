@@ -16,7 +16,7 @@ import { CancelScheduled, PriceForm } from "../forms";
 export const metadata: Metadata = { title: "Harga Cabang — Clinic Dashboard" };
 const when = (d: Date, tz: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: tz }).format(d);
 const today = (tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const muted = "m-0 text-sm text-muted-foreground";
 
 async function Body({ params }: { params: Promise<{ item: string }> }) {
   const { item: id } = await params;
@@ -46,7 +46,7 @@ async function Body({ params }: { params: Promise<{ item: string }> }) {
                 const scheduled = r.state === "active" && r.effectiveFrom > now;
                 const label = `${r.price === null ? "harga normal" : rupiah(r.price)} mulai ${when(r.effectiveFrom, b.timezone)}`;
                 return (
-                  <li key={r.id} className="grid min-w-0 gap-1">
+                  <li key={r.id} className="grid min-w-0 content-start gap-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold tabular-nums">{r.price === null ? "Kembali ke harga normal" : rupiah(r.price)}</span>
                       <StatusBadge tone={r.state === "cancelled" ? "neutral" : scheduled ? "warning" : "success"}>{r.state === "cancelled" ? "Dibatalkan" : scheduled ? "Terjadwal" : "Berlaku"}</StatusBadge>

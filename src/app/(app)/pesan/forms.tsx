@@ -7,15 +7,17 @@ import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { conversationAction, type PesanState, replyAction, saveTemplateAction, syncTemplatesAction, templateSendAction } from "./actions";
 import { CATEGORY } from "./labels";
+import { NativeSelect } from "../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
-const input = "min-h-[52px] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const hint = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const input = FIELD_INPUT;
+const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 
 function Notice({ s }: { s: PesanState }) {
   return (
     <>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)] [overflow-wrap:anywhere]">{s.ok}</p>}
+      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
     </>
   );
 }
@@ -38,38 +40,38 @@ export function Composer({ ctx, conversation, windowOpen, windowText, templates,
   const id = useId();
   const chosen = templates.find((t) => t.id === pick);
   return (
-    <section aria-label="Balas" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+    <section aria-label="Balas" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       {windowOpen ? (
-        <form action={act} key={`r${s.n ?? 0}`} aria-label="Balas pesan" className="grid min-w-0 gap-2">
+        <form action={act} key={`r${s.n ?? 0}`} aria-label="Balas pesan" className="grid min-w-0 gap-2.5">
           <ContextFields ctx={ctx} /><Key /><input type="hidden" name="conversation" value={conversation} />
           {shortcuts.length > 0 && (
             <div role="group" aria-label="Balasan cepat" className="flex min-w-0 flex-wrap gap-2">
-              {shortcuts.map((q) => <Button key={q.label} type="button" variant="secondary" onClick={() => setDraft(q.text)}>{q.label}</Button>)}
+              {shortcuts.map((q) => <Button key={q.label} type="button" variant="outline" size="sm" onClick={() => setDraft(q.text)}>{q.label}</Button>)}
             </div>
           )}
-          <label htmlFor={`${id}-b`}>Balasan</label>
+          <label htmlFor={`${id}-b`} className="text-sm font-medium text-foreground">Balasan</label>
           <textarea id={`${id}-b`} key={draft ?? "none"} name="body" rows={3} maxLength={4096} required defaultValue={draft ?? s.values?.body ?? ""} placeholder="Tulis balasan pesan" aria-describedby={`${id}-w`} className={`${input} py-2`} />
           <p id={`${id}-w`} className={hint}>{windowText ? `Jendela layanan 24 jam: sisa ${windowText}.` : "Jendela layanan 24 jam terbuka."}</p>
           <Notice s={s} />
           <Button type="submit" aria-disabled={pending} className="justify-self-start">Kirim</Button>
         </form>
       ) : (
-        <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--warning-soft)] px-3 py-2 text-[var(--label)]">Jendela 24 jam habis — pilih template.</p>
+        <p role="status" className="m-0 rounded-lg border border-warning/30 bg-warning-soft px-3.5 py-2.5 text-sm font-medium text-warning">Jendela 24 jam habis — pilih template.</p>
       )}
       <form action={tact} key={`t${ts.n ?? 0}`} aria-label="Kirim template" className="grid min-w-0 gap-2">
         <ContextFields ctx={ctx} /><Key /><input type="hidden" name="conversation" value={conversation} />
         <label htmlFor={`${id}-t`}>Pilih Template</label>
-        <select id={`${id}-t`} name="template" value={pick} onChange={(e) => setPick(e.target.value)} className={input}>
+        <NativeSelect id={`${id}-t`} name="template" value={pick} onChange={(e) => setPick(e.target.value)}>
           <option value="">Pilih template yang disetujui</option>
           {templates.map((t) => (
             <option key={t.id} value={t.id} disabled={t.category === "marketing" && marketingBlocked}>
               {`${t.name} · ${CATEGORY[t.category] ?? t.category}${t.category === "marketing" && marketingBlocked ? " (pasien tidak setuju promosi)" : ""}`}
             </option>
           ))}
-        </select>
+        </NativeSelect>
         {chosen && <p className={hint}>{chosen.body}</p>}
         {chosen && Array.from({ length: chosen.param_count }, (_, i) => (
-          <div key={i} className="grid min-w-0 gap-1">
+          <div key={i} className="grid min-w-0 content-start gap-1">
             <label htmlFor={`${id}-p${i}`}>{`Isian {{${i + 1}}}`}</label>
             <input id={`${id}-p${i}`} name="param" required maxLength={200} placeholder={`Isi parameter {{${i + 1}}}`} className={input} />
           </div>
@@ -91,12 +93,12 @@ export function ConversationActions({ ctx, conversation, assigned, state, branch
     <form action={act} key={`c${s.n ?? 0}`} aria-label="Kelola percakapan" className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><input type="hidden" name="conversation" value={conversation} />
       {unrouted && branchOptions.length > 0 && (
-        <div className="grid min-w-0 gap-1">
+        <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-b`}>Arahkan ke cabang</label>
-          <select id={`${id}-b`} name="target" defaultValue="" className={input}>
+          <NativeSelect id={`${id}-b`} name="target" defaultValue="">
             <option value="">Pilih cabang</option>
             {branchOptions.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
+          </NativeSelect>
         </div>
       )}
       <Notice s={s} />
@@ -137,21 +139,21 @@ export function TemplateForms({ ctx }: { ctx: RenderedContext }) {
         <Notice s={ss} />
         <Button type="submit" variant="secondary" aria-disabled={spending} className="justify-self-start">Sinkronkan dari Meta</Button>
       </form>
-      <form action={act} key={`d${s.n ?? 0}`} aria-label="Draf template" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+      <form action={act} key={`d${s.n ?? 0}`} aria-label="Draf template" className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
         <ContextFields ctx={ctx} /><Key />
-        <h2 className="m-0 text-[1.25rem] font-semibold">Draf Template</h2>
-        <div className="grid min-w-0 gap-1">
+        <h2 className="m-0 text-base font-semibold text-foreground">Draf Template</h2>
+        <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-n`}>Nama</label>
           <input id={`${id}-n`} name="name" required maxLength={128} defaultValue={v.name ?? ""} placeholder="Contoh: pengingat_janji" aria-describedby={`${id}-n-h`} className={input} />
           <p id={`${id}-n-h`} className={hint}>Huruf kecil, angka dan garis bawah, contoh pengingat_janji.</p>
         </div>
-        <div className="grid min-w-0 gap-1">
+        <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-c`}>Kategori</label>
-          <select id={`${id}-c`} name="category" defaultValue={v.category ?? "utility"} className={input}>
+          <NativeSelect id={`${id}-c`} name="category" defaultValue={v.category ?? "utility"}>
             {Object.entries(CATEGORY).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </select>
+          </NativeSelect>
         </div>
-        <div className="grid min-w-0 gap-1">
+        <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-b`}>Isi</label>
           <textarea id={`${id}-b`} name="body" rows={3} maxLength={1024} required defaultValue={v.body ?? ""} placeholder="Tulis isi template pesan (tanpa data klinis)" aria-describedby={`${id}-b-h`} className={`${input} py-2`} />
           <p id={`${id}-b-h`} className={hint}>Tanpa diagnosis, tindakan, obat atau foto. Isian ditulis {"{{1}}"}, {"{{2}}"}, dan seterusnya.</p>

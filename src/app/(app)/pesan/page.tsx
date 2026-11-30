@@ -13,7 +13,7 @@ import { FILTERS, phone, SEGMENTS, when } from "./labels";
 
 export const metadata: Metadata = { title: "Pesan — Clinic Dashboard" };
 const TITLE = "Pesan";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 const FILTER = /^(all|unassigned|mine|closed|label:[a-z][a-z0-9_]{1,30})$/;
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -62,7 +62,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function PesanPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={5} label="Memuat percakapan" />}>
         <Body searchParams={searchParams} />
       </Suspense>

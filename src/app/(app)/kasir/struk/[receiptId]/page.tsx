@@ -22,7 +22,7 @@ async function Body({ params }: { params: Promise<{ receiptId: string }> }) {
         <pre className="m-0 whitespace-pre-wrap font-[inherit] [overflow-wrap:anywhere]">{r.body}</pre>
       </section>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <a href={`/kasir/struk/${r.id}/pdf`} className="inline-flex min-h-[52px] items-center rounded-full bg-[var(--tint)] px-5 font-semibold text-white no-underline">Cetak Struk</a>
+        <a href={`/kasir/struk/${r.id}/pdf`} className="inline-flex min-h-[var(--target)] items-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs no-underline hover:bg-tint-pressed">Cetak Struk</a>
         {r.invoice_id && <Link href={`/kasir/${r.invoice_id}`} className="inline-flex min-h-[var(--target)] items-center px-1 font-semibold text-[var(--tint)]">Ke tagihan</Link>}
       </div>
       <p className={muted}>Kirim WhatsApp belum tersedia: WhatsApp klinik belum terhubung.</p>

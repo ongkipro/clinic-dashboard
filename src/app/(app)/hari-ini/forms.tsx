@@ -8,7 +8,7 @@ import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { checkInAction, closeVisitAction, type VisitState } from "./actions";
 
-const hintCls = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const hintCls = "m-0 text-xs text-muted-foreground";
 
 function Notice({ s }: { s: VisitState }) {
   return (
@@ -26,7 +26,7 @@ function Key() {
 export function CheckIn({ ctx, id, label, ready, from }: { ctx: RenderedContext; id: string; label: string; ready: boolean; from: string }) {
   const [s, act, pending] = useActionState<VisitState, FormData>(checkInAction, {});
   return (
-    <div className="grid min-w-0 gap-1">
+    <div className="grid min-w-0 content-start gap-1">
       <form action={act} key={`d${s.n ?? 0}`} aria-label={`Pasien datang ${label}`}>
         <ContextFields ctx={ctx} /><Key /><input type="hidden" name="id" value={id} />
         <Button type="submit" variant="secondary" disabled={!ready} aria-disabled={pending || !ready}>Pasien Datang</Button>
@@ -40,7 +40,7 @@ export function CheckIn({ ctx, id, label, ready, from }: { ctx: RenderedContext;
 export function CloseVisit({ ctx, id, label, blocker }: { ctx: RenderedContext; id: string; label: string; blocker: string | null }) {
   const [s, act, pending] = useActionState<VisitState, FormData>(closeVisitAction, {});
   return (
-    <div className="grid min-w-0 gap-1">
+    <div className="grid min-w-0 content-start gap-1">
       <form action={act} key={`t${s.n ?? 0}`} aria-label={`Tutup kunjungan ${label}`}>
         <ContextFields ctx={ctx} /><Key /><input type="hidden" name="id" value={id} />
         <Button type="submit" variant="plain" disabled={blocker !== null} aria-disabled={pending || blocker !== null}

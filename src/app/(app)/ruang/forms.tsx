@@ -9,9 +9,11 @@ import type { RenderedContext } from "../../../modules/org/context/context";
 import type { Outcome, Stage } from "../../../modules/treatment/treatment";
 import { extraMaterialAction, finishAction, type RoomFormState, startAction, timerAction } from "./actions";
 import { OUTCOME_LABEL, OUTCOME_NOTE, STAGE_LABEL } from "./labels";
+import { NativeSelect } from "../../../components/ui/native-select";
+import { FIELD_INPUT_CLINICAL } from "../../../components/ui/form-styles";
 
-const input = "min-h-[52px] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const hint = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const input = FIELD_INPUT_CLINICAL;
+const hint = "m-0 text-xs text-muted-foreground";
 const row = "flex min-h-[52px] min-w-0 items-center gap-3";
 
 function Notice({ s }: { s: RoomFormState }) {
@@ -23,7 +25,7 @@ function Notice({ s }: { s: RoomFormState }) {
           {s.blockers && s.blockers.length > 0 && <ul className="m-0 grid gap-1 pl-5">{s.blockers.map((b) => <li key={b}>{b}</li>)}</ul>}
         </div>
       )}
-      {s.ok && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)]">{s.ok}</p>}
+      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
     </>
   );
 }
@@ -78,37 +80,37 @@ export function StartForm({ ctx, visit, item, performers, supervisors, assistant
           <span className="min-w-0 [overflow-wrap:anywhere]">{requests.length > 0 ? "Bahan sudah dikeluarkan apoteker" : "Tanpa bahan dari apotek (minta lewat Bahan Tambahan bila perlu)"}</span>
         </li>
       </ul>
-      <div className="grid min-w-0 gap-1">
+      <div className="grid min-w-0 content-start gap-1">
         <label htmlFor={`${id}-p`} className="font-semibold">Pelaksana</label>
-        <select id={`${id}-p`} name="performer" value={performer} onChange={(e) => setPerformer(e.target.value)} required className={input}>
+        <NativeSelect id={`${id}-p`} name="performer" value={performer} onChange={(e) => setPerformer(e.target.value)} required clinical>
           <option value="" disabled>Pilih pelaksana</option>
           {performers.map((p) => <option key={p.staff_id} value={p.staff_id}>{`${p.name}${p.mode === "supervised" ? " (perlu supervisi dokter)" : ""}${p.credential_ok ? "" : " — STR/SIP belum berlaku"}`}</option>)}
-        </select>
+        </NativeSelect>
         {performers.length === 0 && <p className={hint}>Belum ada staf yang berwenang untuk tindakan ini di cabang ini.</p>}
       </div>
       {chosen?.mode === "supervised" && (
-        <div className="grid min-w-0 gap-1">
+        <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-sv`} className="font-semibold">Dokter supervisi</label>
-          <select id={`${id}-sv`} name="supervisor" required defaultValue="" className={input}>
+          <NativeSelect id={`${id}-sv`} name="supervisor" required defaultValue="" clinical>
             <option value="" disabled>Pilih dokter</option>
             {supervisors.filter((x) => x.staff_id !== performer).map((x) => <option key={x.staff_id} value={x.staff_id}>{x.name}</option>)}
-          </select>
+          </NativeSelect>
         </div>
       )}
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 min-[700px]:grid-cols-2">
-        <div className="grid min-w-0 gap-1">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 min-[700px]:grid-cols-2 items-start">
+        <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-a`} className="font-semibold">Asisten (opsional)</label>
-          <select id={`${id}-a`} name="assistant" defaultValue="" className={input}>
+          <NativeSelect id={`${id}-a`} name="assistant" defaultValue="" clinical>
             <option value="">Tanpa asisten</option>
             {assistants.filter((x) => x.staff_id !== performer).map((x) => <option key={x.staff_id} value={x.staff_id}>{x.name}</option>)}
-          </select>
+          </NativeSelect>
         </div>
-        <div className="grid min-w-0 gap-1">
+        <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-r`} className="font-semibold">Ruang</label>
-          <select id={`${id}-r`} name="room" defaultValue="" className={input}>
+          <NativeSelect id={`${id}-r`} name="room" defaultValue="" clinical>
             <option value="">{requests.length > 0 ? "Ikuti depot bahan" : "Belum ditentukan"}</option>
             {rooms.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-          </select>
+          </NativeSelect>
         </div>
       </div>
       {requests.length > 0 && <input type="hidden" name="request" value={requests[0].id} />}
@@ -151,20 +153,20 @@ export function FinishForm({ ctx, execution, lines }: { ctx: RenderedContext; ex
   if (s.ok) return <Notice s={s} />;
   if (!open) return <Button type="button" size="lg" onClick={() => setOpen(true)}>Selesai Tindakan</Button>;
   return (
-    <form action={act} key={`f${s.n ?? 0}`} aria-label="Selesai tindakan" className="grid min-w-0 gap-3 rounded-[var(--radius-field)] border border-[var(--control-border)] p-4">
+    <form action={act} key={`f${s.n ?? 0}`} aria-label="Selesai tindakan" className="grid w-full max-w-2xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="execution" value={execution} />
       <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0">
-        <legend className="mb-1 text-[1.25rem] font-semibold">Hasil tindakan</legend>
+        <legend className="mb-1 text-sm font-semibold text-foreground">Hasil tindakan</legend>
         {(Object.keys(OUTCOME_LABEL) as Outcome[]).map((o) => (
-          <label key={o} className={`grid min-h-[64px] min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 rounded-[var(--radius-field)] border px-4 py-2 ${outcome === o ? "border-[var(--tint)]" : "border-[var(--control-border)]"}`}>
-            <input type="radio" name="outcome" value={o} checked={outcome === o} onChange={() => setOutcome(o)} className="row-span-2 size-5" />
-            <span className="font-semibold">{OUTCOME_LABEL[o]}</span>
+          <label key={o} className={`grid min-h-[64px] min-w-0 cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 rounded-lg border px-4 py-2.5 transition-colors ${outcome === o ? "border-primary bg-accent/60" : "border-border bg-background hover:bg-muted/40"}`}>
+            <input type="radio" name="outcome" value={o} checked={outcome === o} onChange={() => setOutcome(o)} className="row-span-2 size-5 accent-primary" />
+            <span className="text-sm font-semibold text-foreground">{OUTCOME_LABEL[o]}</span>
             <span className={hint}>{OUTCOME_NOTE[o]}</span>
           </label>
         ))}
       </fieldset>
       {outcome && outcome !== "completed" && (
-        <div className="grid min-w-0 gap-1">
+        <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-r`} className="font-semibold">Alasan penghentian</label>
           <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} placeholder="Tulis alasan penghentian tindakan" className={input} />
         </div>
@@ -201,20 +203,20 @@ export function ExtraMaterialForm({ ctx, visit, item, depots, stock }: { ctx: Re
     <form action={act} key={`x${s.n ?? 0}`} aria-label="Bahan tambahan" className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} /><input type="hidden" name="item" value={item} />
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 min-[700px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_8rem]">
-        <div className="grid min-w-0 gap-1">
+        <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-s`}>Bahan</label>
-          <select id={`${id}-s`} name="stock" required defaultValue="" className={input}>
+          <NativeSelect id={`${id}-s`} name="stock" required defaultValue="" clinical>
             <option value="" disabled>Pilih bahan</option>
             {stock.map((x) => <option key={x.id} value={x.id}>{`${x.name} (${x.unit})`}</option>)}
-          </select>
+          </NativeSelect>
         </div>
-        <div className="grid min-w-0 gap-1">
+        <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-d`}>Depot ruang</label>
-          <select id={`${id}-d`} name="depot" required defaultValue={depots[0]?.id ?? ""} className={input}>
+          <NativeSelect id={`${id}-d`} name="depot" required defaultValue={depots[0]?.id ?? ""} clinical>
             {depots.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-          </select>
+          </NativeSelect>
         </div>
-        <div className="grid min-w-0 gap-1">
+        <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-q`}>Jumlah</label>
           <input id={`${id}-q`} name="qty" inputMode="decimal" required placeholder="Contoh: 1" className={input} />
         </div>

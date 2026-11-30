@@ -5,6 +5,7 @@
 // the executor worker does.
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { NativeSelect } from "../../../components/ui/native-select";
 import { post } from "../_lib/post";
 import s from "../_lib/console.module.css";
 
@@ -67,10 +68,10 @@ export function WaiverForm({ tenantId, invoices }: { tenantId: string; invoices:
       {err && <p className={s.alert} role="alert">{err}</p>}
       <div className={s.row2}>
         <label className={s.field}><span className={s.label}>Tagihan</span>
-          <select className={s.input} name="invoice" required defaultValue="">
+          <NativeSelect name="invoice" required defaultValue="">
             <option value="" disabled>Pilih tagihan</option>
             {invoices.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
-          </select></label>
+          </NativeSelect></label>
         <label className={s.field}><span className={s.label}>Nominal (Rp)</span>
           <input className={s.input} name="amount" type="number" min={1} step={1} required inputMode="numeric" placeholder="Contoh: 500000" /></label>
       </div>

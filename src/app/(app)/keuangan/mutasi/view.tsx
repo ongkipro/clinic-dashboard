@@ -11,10 +11,12 @@ import {
   SETTLEMENT_UNAVAILABLE,
   sourceLabel,
 } from "./labels";
+import { NativeSelect } from "../../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
-const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const input = FIELD_INPUT;
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 
 export function MutasiView({ data, today }: { data: MutasiData; today: string }) {
   const hasRows = data.rows.length > 0;
@@ -26,28 +28,28 @@ export function MutasiView({ data, today }: { data: MutasiData; today: string })
         aria-label="Filter periode mutasi"
         className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-[repeat(3,minmax(0,1fr))_auto] min-[700px]:items-end"
       >
-        <label className="grid min-w-0 gap-1">
+        <label className="grid min-w-0 content-start gap-1">
           Dari
           <input name="dari" type="date" defaultValue={data.from} max={today} className={input} />
         </label>
-        <label className="grid min-w-0 gap-1">
+        <label className="grid min-w-0 content-start gap-1">
           Sampai
           <input name="sampai" type="date" defaultValue={data.to} max={today} className={input} />
         </label>
-        <label className="grid min-w-0 gap-1">
+        <label className="grid min-w-0 content-start gap-1">
           Cabang
-          <select name="cabang" defaultValue={data.branchId ?? ""} className={input}>
+          <NativeSelect name="cabang" defaultValue={data.branchId ?? ""}>
             <option value="">Semua Cabang</option>
             {data.branches.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </label>
         <button
           type="submit"
-          className="min-h-[var(--target)] rounded-full bg-[var(--secondary)] px-5 font-semibold text-[var(--label)]"
+          className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg border border-border bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs hover:bg-secondary-pressed"
         >
           Terapkan
         </button>
@@ -74,9 +76,9 @@ export function MutasiView({ data, today }: { data: MutasiData; today: string })
         </div>
       ) : (
         <>
-          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[900px]:grid-cols-2">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[900px]:grid-cols-2 items-start">
             <section aria-labelledby="h-per-metode" className={panel}>
-              <h2 id="h-per-metode" className="m-0 text-[1.15rem] font-semibold">
+              <h2 id="h-per-metode" className="m-0 text-base font-semibold text-foreground">
                 Ringkasan per metode
               </h2>
               <dl className="m-0 grid min-w-0 gap-1.5">
@@ -97,7 +99,7 @@ export function MutasiView({ data, today }: { data: MutasiData; today: string })
             </section>
 
             <section aria-labelledby="h-per-cabang" className={panel}>
-              <h2 id="h-per-cabang" className="m-0 text-[1.15rem] font-semibold">
+              <h2 id="h-per-cabang" className="m-0 text-base font-semibold text-foreground">
                 Ringkasan per cabang
               </h2>
               <dl className="m-0 grid min-w-0 gap-1.5">
@@ -112,33 +114,33 @@ export function MutasiView({ data, today }: { data: MutasiData; today: string })
           </div>
 
           <section aria-labelledby="h-rincian-mutasi" className={panel}>
-            <h2 id="h-rincian-mutasi" className="m-0 text-[1.15rem] font-semibold">
+            <h2 id="h-rincian-mutasi" className="m-0 text-base font-semibold text-foreground">
               Rincian baris mutasi
             </h2>
-            <div className="w-full overflow-x-auto">
-              <table className="w-full border-collapse text-left text-[0.9rem]">
+            <div className="w-full overflow-x-auto rounded-lg border border-border">
+              <table className="w-full border-collapse text-left text-sm">
                 <thead>
-                  <tr className="border-b border-[var(--separator)] text-[var(--label-2)]">
-                    <th className="py-2 pr-3 font-medium">Tanggal</th>
-                    <th className="py-2 pr-3 font-medium">Cabang</th>
-                    <th className="py-2 pr-3 font-medium">Jenis</th>
-                    <th className="py-2 pr-3 font-medium">Metode</th>
-                    <th className="py-2 pr-3 font-medium">Referensi</th>
-                    <th className="py-2 text-right font-medium">Nominal</th>
+                  <tr className="h-10 border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground">
+                    <th className="px-3 py-2 font-semibold">Tanggal</th>
+                    <th className="px-3 py-2 font-semibold">Cabang</th>
+                    <th className="px-3 py-2 font-semibold">Jenis</th>
+                    <th className="px-3 py-2 font-semibold">Metode</th>
+                    <th className="px-3 py-2 font-semibold">Referensi</th>
+                    <th className="px-3 py-2 text-right font-semibold">Nominal</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.rows.map((row) => (
                     <tr
                       key={`${row.sourceKind}-${row.sourceRef}-${row.day}-${row.dim}`}
-                      className="border-b border-[var(--separator)] last:border-b-0"
+                      className="border-b border-border transition-colors hover:bg-muted/35 last:border-b-0"
                     >
-                      <td className="py-2 pr-3 whitespace-nowrap tabular-nums">{formatDay(row.day)}</td>
-                      <td className="py-2 pr-3">{row.branchName}</td>
-                      <td className="py-2 pr-3">{sourceLabel(row.sourceKind)}</td>
-                      <td className="py-2 pr-3">{methodLabel(row.dim)}</td>
-                      <td className="py-2 pr-3 font-mono text-[0.82rem] text-[var(--label-2)]">{row.sourceRef}</td>
-                      <td className="py-2 text-right font-medium tabular-nums">{rp(row.amount)}</td>
+                      <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">{formatDay(row.day)}</td>
+                      <td className="px-3 py-2.5">{row.branchName}</td>
+                      <td className="px-3 py-2.5">{sourceLabel(row.sourceKind)}</td>
+                      <td className="px-3 py-2.5">{methodLabel(row.dim)}</td>
+                      <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground">{row.sourceRef}</td>
+                      <td className="px-3 py-2.5 text-right font-medium tabular-nums">{rp(row.amount)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -150,7 +152,7 @@ export function MutasiView({ data, today }: { data: MutasiData; today: string })
 
       <section aria-labelledby="h-settlement" className={panel}>
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <h2 id="h-settlement" className="m-0 text-[1.15rem] font-semibold">
+          <h2 id="h-settlement" className="m-0 text-base font-semibold text-foreground">
             Settlement gateway
           </h2>
           <StatusBadge tone="neutral">Belum tersedia</StatusBadge>

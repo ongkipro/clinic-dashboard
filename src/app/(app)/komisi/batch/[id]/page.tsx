@@ -11,7 +11,7 @@ import { MarkPaidForm, SubmitBatchForm } from "../../forms";
 import { BATCH, day, month, rp, TYPE } from "../../labels";
 
 export const metadata: Metadata = { title: "Batch Komisi — Clinic Dashboard" };
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 
 export default async function BatchPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { id } = await params;

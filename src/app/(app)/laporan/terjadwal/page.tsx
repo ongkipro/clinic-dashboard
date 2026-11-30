@@ -14,8 +14,8 @@ import { loadTerjadwalIn } from "./data";
 export const metadata: Metadata = { title: "Kirim Laporan Terjadwal — Clinic Dashboard" };
 const TITLE = "Kirim Laporan Terjadwal";
 
-const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 
 const RECIPIENT_LABELS: Record<string, string> = {
   owner: "Owner",
@@ -79,7 +79,7 @@ async function Body() {
 
       <section aria-labelledby="h-jadwal-set37" className={panel}>
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <h2 id="h-jadwal-set37" className="m-0 text-[1.15rem] font-semibold">
+          <h2 id="h-jadwal-set37" className="m-0 text-base font-semibold text-foreground">
             Konfigurasi ringkasan harian (SET-37)
           </h2>
           <StatusBadge tone={activeOpt ? "success" : "neutral"}>
@@ -112,9 +112,9 @@ async function Body() {
         </Link>
       </section>
 
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[56em]:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[56em]:grid-cols-2 items-start">
         <section aria-labelledby="h-isi-ringkasan" className={panel}>
-          <h2 id="h-isi-ringkasan" className="m-0 text-[1.15rem] font-semibold">
+          <h2 id="h-isi-ringkasan" className="m-0 text-base font-semibold text-foreground">
             Isi ringkasan agregat
           </h2>
           <p className={muted}>
@@ -128,7 +128,7 @@ async function Body() {
         </section>
 
         <section aria-labelledby="h-saluran-riwayat" className={panel}>
-          <h2 id="h-saluran-riwayat" className="m-0 text-[1.15rem] font-semibold">
+          <h2 id="h-saluran-riwayat" className="m-0 text-base font-semibold text-foreground">
             Saluran & riwayat pengiriman
           </h2>
           <p className={muted}>
@@ -146,7 +146,7 @@ async function Body() {
 
 export default function LaporanTerjadwalPage() {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body />
       </Suspense>

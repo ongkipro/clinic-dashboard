@@ -9,7 +9,7 @@ import { DownloadExportForm, StartExportForm } from "./forms";
 import { instant, remaining, ROUTE, size, STATE_LABEL, type EksporModel, type Job } from "./model";
 
 const TITLE = "Ekspor Data Klinik";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 
 function JobRow({ j, now, ctx }: { j: Job; now: string; ctx: RenderedContext | null }) {
   const st = STATE_LABEL[j.state];
@@ -53,12 +53,12 @@ function JobRow({ j, now, ctx }: { j: Job; now: string; ctx: RenderedContext | n
 
 export function EksporView({ model, ctx = null }: { model: EksporModel; ctx?: RenderedContext | null }) {
   return (
-    <div className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
+    <div className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
       <PageTitle title={TITLE} />
       {model.kind === "blocked" ? (
         <BlockedState reason={model.reason} unblock={model.unblock} />
       ) : model.kind === "error" ? (
-        <div role="alert" className="grid gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+        <div role="alert" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
           <p className="m-0 text-destructive">Daftar ekspor belum dapat ditampilkan. Tidak ada yang berubah.</p>
           <Link href={ROUTE} className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-primary">
             Coba Lagi
@@ -66,8 +66,8 @@ export function EksporView({ model, ctx = null }: { model: EksporModel; ctx?: Re
         </div>
       ) : (
         <>
-          <section aria-labelledby="ekspor-mulai" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
-            <h2 id="ekspor-mulai" className="m-0 text-[1.18rem] font-semibold">Ekspor semua data klinik</h2>
+          <section aria-labelledby="ekspor-mulai" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+            <h2 id="ekspor-mulai" className="m-0 text-base font-semibold text-foreground">Ekspor semua data klinik</h2>
             <p className={muted}>
               Rekam medis sebagai bundle FHIR dan PDF per rekam, media klinis terpisah, serta data keuangan dan CRM sebagai CSV, dengan manifest SHA-256 setiap berkas.
               Berkas dapat diunduh selama 24 jam setelah selesai, lalu dihapus otomatis.
@@ -79,13 +79,13 @@ export function EksporView({ model, ctx = null }: { model: EksporModel; ctx?: Re
             )}
           </section>
           <section aria-labelledby="ekspor-daftar" className="grid min-w-0 gap-2">
-            <h2 id="ekspor-daftar" className="m-0 text-[1.18rem] font-semibold">Riwayat ekspor</h2>
+            <h2 id="ekspor-daftar" className="m-0 text-base font-semibold text-foreground">Riwayat ekspor</h2>
             {model.jobs.length === 0 ? (
-              <p role="status" className="m-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-4 text-[var(--label-2)]">
+              <p role="status" className="m-0 rounded-[var(--radius-group)] border border-border bg-card p-4 text-[var(--label-2)] shadow-xs">
                 Belum ada ekspor.
               </p>
             ) : (
-              <ul aria-label="Riwayat ekspor" className="m-0 grid list-none overflow-hidden rounded-[var(--radius-group)] bg-[var(--surface)] p-0">
+              <ul aria-label="Riwayat ekspor" className="m-0 grid list-none overflow-hidden rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
                 {model.jobs.map((j) => (
                   <JobRow key={j.id} j={j} now={model.now} ctx={ctx} />
                 ))}

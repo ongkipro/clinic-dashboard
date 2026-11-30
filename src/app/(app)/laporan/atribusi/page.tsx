@@ -10,14 +10,16 @@ import { CommandError } from "../../../../lib/command";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { definitionHref } from "../../../../modules/reporting/reports/dictionary";
 import { loadAtribusiIn, parseAtribusiFilters, todayJakarta, type NamedFunnel } from "./data";
+import { NativeSelect } from "../../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 export const metadata: Metadata = { title: "Atribusi & Sumber Rujukan — Clinic Dashboard" };
 const TITLE = "Atribusi & Sumber Rujukan";
 const ROLES = new Set(["marketing", "owner"]);
 
-const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const input = FIELD_INPUT;
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 
 function pct(num: number, den: number): string {
   if (den <= 0) return "Belum ada data";
@@ -27,33 +29,33 @@ function pct(num: number, den: number): string {
 function FunnelTable({ id, title, rows }: { id: string; title: string; rows: NamedFunnel[] }) {
   return (
     <section aria-labelledby={id} className={panel}>
-      <h2 id={id} className="m-0 text-[1.15rem] font-semibold">
+      <h2 id={id} className="m-0 text-base font-semibold text-foreground">
         {title}
       </h2>
       {rows.length === 0 ? (
         <p className={muted}>Belum ada data atribusi pada periode ini.</p>
       ) : (
-        <div className="w-full overflow-x-auto">
-          <table className="w-full border-collapse text-left text-[0.9rem]">
+        <div className="w-full overflow-x-auto rounded-lg border border-border">
+          <table className="w-full border-collapse text-left text-sm">
             <thead>
-              <tr className="border-b border-[var(--separator)] text-[var(--label-2)]">
-                <th className="py-2 pr-3 font-medium">Kelompok</th>
-                <th className="py-2 pr-3 text-right font-medium">Lead</th>
-                <th className="py-2 pr-3 text-right font-medium">Janji</th>
-                <th className="py-2 pr-3 text-right font-medium">Datang</th>
-                <th className="py-2 pr-3 text-right font-medium">Bayar</th>
-                <th className="py-2 text-right font-medium">Konversi</th>
+              <tr className="h-10 border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground">
+                <th className="px-3 py-2 font-semibold">Kelompok</th>
+                <th className="px-3 py-2 text-right font-semibold">Lead</th>
+                <th className="px-3 py-2 text-right font-semibold">Janji</th>
+                <th className="px-3 py-2 text-right font-semibold">Datang</th>
+                <th className="px-3 py-2 text-right font-semibold">Bayar</th>
+                <th className="px-3 py-2 text-right font-semibold">Konversi</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.key} className="border-b border-[var(--separator)] last:border-b-0">
-                  <td className="py-2 pr-3">{r.label}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{r.lead}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{r.booked}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{r.arrived}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{r.paid}</td>
-                  <td className="py-2 text-right font-medium tabular-nums">{pct(r.paid, r.lead)}</td>
+                <tr key={r.key} className="border-b border-border transition-colors hover:bg-muted/35 last:border-b-0">
+                  <td className="px-3 py-2.5">{r.label}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums">{r.lead}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums">{r.booked}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums">{r.arrived}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums">{r.paid}</td>
+                  <td className="px-3 py-2.5 text-right font-medium tabular-nums">{pct(r.paid, r.lead)}</td>
                 </tr>
               ))}
             </tbody>
@@ -99,28 +101,28 @@ async function Body({
         aria-label="Filter periode atribusi"
         className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[44em]:grid-cols-[repeat(3,minmax(0,1fr))_auto] @min-[44em]:items-end"
       >
-        <label className="grid min-w-0 gap-1">
+        <label className="grid min-w-0 content-start gap-1">
           Dari
           <input name="dari" type="date" defaultValue={data.from} max={today} className={input} />
         </label>
-        <label className="grid min-w-0 gap-1">
+        <label className="grid min-w-0 content-start gap-1">
           Sampai
           <input name="sampai" type="date" defaultValue={data.to} max={today} className={input} />
         </label>
-        <label className="grid min-w-0 gap-1">
+        <label className="grid min-w-0 content-start gap-1">
           Cabang
-          <select name="cabang" defaultValue={data.branchId ?? ""} className={input}>
+          <NativeSelect name="cabang" defaultValue={data.branchId ?? ""}>
             <option value="">Semua Cabang</option>
             {data.branches.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </label>
         <button
           type="submit"
-          className="min-h-[var(--target)] rounded-full bg-[var(--secondary)] px-5 font-semibold text-[var(--label)]"
+          className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg border border-border bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs hover:bg-secondary-pressed"
         >
           Terapkan
         </button>
@@ -152,7 +154,7 @@ async function Body({
       </div>
 
       <FunnelTable id="h-sumber" title="Per sumber & rujukan" rows={data.bySource} />
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[56em]:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[56em]:grid-cols-2 items-start">
         <FunnelTable id="h-cabang" title="Per cabang" rows={data.byBranch} />
         <FunnelTable id="h-petugas" title="Per petugas" rows={data.byAssignee} />
       </div>
@@ -166,7 +168,7 @@ export default function LaporanAtribusiPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={5} />}>
         <Body searchParams={searchParams} />
       </Suspense>

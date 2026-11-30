@@ -27,8 +27,8 @@ const STATE: Record<string, { label: string; tone: "success" | "warning" | "lock
   pending: { label: "Menunggu", tone: "warning" }, paid: { label: "Lunas", tone: "success" }, expired: { label: "Kedaluwarsa", tone: "locked" },
   failed: { label: "Gagal", tone: "danger" }, cancelled: { label: "Dibatalkan", tone: "locked" },
 };
-const card = "grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--surface)] p-4";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const card = "grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 
 async function Body() {
   if (deployEnv() === "production") notFound();
@@ -79,7 +79,7 @@ async function Body() {
 
 export default function SimulasiPage() {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={3} />}><Body /></Suspense>
     </main>
   );

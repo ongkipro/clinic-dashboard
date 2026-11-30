@@ -10,9 +10,11 @@ import type { RenderedContext } from "../../../modules/org/context/context";
 import type { Leave, ShiftRow } from "../../../modules/scheduling/rosters/rosters";
 import { addLeaveAction, cancelLeaveAction, type JadwalState, saveWeekAction } from "./actions";
 import { dayLabel, LEAVE_LABEL, ROLE_LABEL } from "./labels";
+import { NativeSelect } from "../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-2";
-const hintCls = "text-[0.88rem] text-[var(--label-2)]";
+const input = `${FIELD_INPUT} px-2`;
+const hintCls = "text-xs text-muted-foreground";
 
 function Notice({ s }: { s: JadwalState }) {
   return (
@@ -40,7 +42,7 @@ function Cell({ staff, date, v, past, onLeave }: { staff: Staff; date: string; v
     return <span className={hintCls}>{v.starts ? `${v.starts}–${v.ends}${v.bstart ? ` (istirahat ${v.bstart}–${v.bend})` : ""}` : "—"}</span>;
   }
   return (
-    <div className="grid min-w-0 gap-1">
+    <div className="grid min-w-0 content-start gap-1">
       {onLeave && <span className="text-[0.88rem] font-semibold text-[var(--warning)]">Tidak hadir</span>}
       <div className="grid grid-cols-2 gap-1">
         <input aria-label={`Mulai kerja ${who}`} className={input} name={n("starts")} defaultValue={v.starts} inputMode="numeric" placeholder="09:00" />
@@ -78,7 +80,7 @@ export function WeekForm({ ctx, branch, week, days, today, staff, shifts, leave 
       <input type="hidden" name="week" value={week} />
       {staff.map((s) => <input key={s.id} type="hidden" name="staff" value={s.id} />)}
       <div role="region" aria-label={`Kisi jadwal, minggu mulai ${dayLabel(week)}`} tabIndex={0}
-        className="grid min-w-0 gap-4 @[52rem]:max-w-full @[52rem]:grid-cols-[minmax(10rem,auto)_repeat(7,minmax(9.5rem,1fr))] @[52rem]:gap-x-2 @[52rem]:gap-y-3 @[52rem]:overflow-x-auto @[52rem]:rounded-[var(--radius-group)] @[52rem]:bg-[var(--surface)] @[52rem]:p-3">
+        className="grid min-w-0 gap-4 @[52rem]:max-w-full @[52rem]:grid-cols-[minmax(10rem,auto)_repeat(7,minmax(9.5rem,1fr))] @[52rem]:gap-x-2 @[52rem]:gap-y-3 @[52rem]:overflow-x-auto @[52rem]:rounded-[var(--radius-group)] @[52rem]:border border-border bg-card @[52rem]:p-3 shadow-xs">
         {/* Regular widths only: the staff column (text, no inputs). */}
         <span aria-hidden="true" className="hidden font-semibold @[52rem]:block" style={at(1, 1)}>Staf</span>
         {staff.map((s, j) => (
@@ -88,7 +90,7 @@ export function WeekForm({ ctx, branch, week, days, today, staff, shifts, leave 
           </div>
         ))}
         {days.map((d, i) => (
-          <section key={d} aria-label={dayLabel(d)} className="grid min-w-0 gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-3 @[52rem]:contents">
+          <section key={d} aria-label={dayLabel(d)} className="grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-3 @[52rem]:contents shadow-xs">
             <h3 className={`m-0 text-[1.05rem] font-semibold ${place}`} style={at(1, i + 2)}>{dayLabel(d)}</h3>
             {staff.map((s, j) => (
               <div key={s.id} className={`grid min-w-0 gap-1 border-t border-[var(--separator)] pt-2 @[52rem]:border-0 @[52rem]:pt-0 ${place}`} style={at(j + 2, i + 2)}>
@@ -109,7 +111,7 @@ export function WeekForm({ ctx, branch, week, days, today, staff, shifts, leave 
 function Field({ label, children }: { label: string; children: (id: string) => React.ReactNode }) {
   const id = useId();
   return (
-    <div className="grid min-w-0 gap-1">
+    <div className="grid min-w-0 content-start gap-1">
       <label htmlFor={id} className="font-semibold">{label}</label>
       {children(id)}
     </div>
@@ -123,20 +125,20 @@ export function AddLeaveForm({ ctx, branch, staff, today }: { ctx: RenderedConte
     <form action={act} aria-label="Catat ketidakhadiran" className="@container grid min-w-0 gap-3" key={state.n ?? 0}>
       <ContextFields ctx={ctx} />
       <input type="hidden" name="branch" value={branch} />
-      <div className="grid min-w-0 gap-3 @[40rem]:grid-cols-2">
+      <div className="grid min-w-0 gap-3 @[40rem]:grid-cols-2 items-start">
         <Field label="Staf">
           {(id) => (
-            <select id={id} className={input} name="staff" defaultValue={v.staff ?? ""}>
+            <NativeSelect id={id} name="staff" defaultValue={v.staff ?? ""}>
               <option value="">Pilih staf</option>
               {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
+            </NativeSelect>
           )}
         </Field>
         <Field label="Jenis">
           {(id) => (
-            <select id={id} className={input} name="kind" defaultValue={v.kind ?? "leave"}>
+            <NativeSelect id={id} name="kind" defaultValue={v.kind ?? "leave"}>
               {Object.entries(LEAVE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select>
+            </NativeSelect>
           )}
         </Field>
         <Field label="Dari tanggal">{(id) => <input id={id} type="date" className={input} name="from" min={today} defaultValue={v.from ?? ""} />}</Field>
@@ -156,7 +158,7 @@ export function CancelLeave({ ctx, id, label }: { ctx: RenderedContext; id: stri
     <form action={act} aria-label={`Batalkan ${label}`} className="grid min-w-0 gap-2 @[30rem]:grid-cols-[minmax(0,1fr)_auto] @[30rem]:items-end" key={state.n ?? 0}>
       <ContextFields ctx={ctx} />
       <input type="hidden" name="id" value={id} />
-      <div className="grid min-w-0 gap-1">
+      <div className="grid min-w-0 content-start gap-1">
         <label htmlFor={rid} className="text-[0.88rem]">Alasan pembatalan</label>
         <input id={rid} className={input} name="reason" defaultValue={state.error ? state.values?.reason ?? "" : ""} placeholder="Tulis alasan pembatalan" />
       </div>

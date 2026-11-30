@@ -11,13 +11,13 @@ export function OwnerGrant({ id, grantedBy, at, ctx }: { id: string; grantedBy: 
   const [state, action, pending] = useActionState<OwnerGrantState, FormData>(answerOwnerGrantAction, {});
   if (state.ok) {
     return (
-      <p role="status" className="m-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+      <p role="status" className="m-0 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
         {state.ok}
       </p>
     );
   }
   return (
-    <form action={action} className="grid gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4" aria-label="Penunjukan Owner">
+    <form action={action} className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs" aria-label="Penunjukan Owner">
       <input type="hidden" name="id" value={id} />
       <ContextFields ctx={ctx} />
       <p className="m-0">

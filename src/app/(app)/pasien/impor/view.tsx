@@ -16,6 +16,8 @@ import {
   type RollbackBatchState,
 } from "./actions";
 import { BATCH_STATE_LABEL, ENTITY_LABEL, ISSUE_LABEL, ROLLBACK_REASON_LABEL } from "./labels";
+import { FIELD_TEXTAREA } from "../../../../components/ui/form-styles";
+import { NativeSelect } from "../../../../components/ui/native-select";
 
 function formatRp(idrStr: string): string {
   try {
@@ -47,15 +49,15 @@ export function ImportWorkspaceView({
       {gateBlockers.length > 0 && (
         <section
           role="alert"
-          className="min-w-0 rounded-2xl border border-[#FF3B30]/30 bg-[#FF3B30]/5 p-5 [overflow-wrap:anywhere]"
+          className="min-w-0 rounded-[var(--radius-group)] border border-destructive/30 bg-danger-soft/60 p-5 [overflow-wrap:anywhere]"
         >
-          <h2 className="text-[17px] font-semibold text-[#1D1D1F]">
+          <h2 className="m-0 text-base font-semibold text-foreground">
             Impor data pasien nyata belum dapat dijalankan
           </h2>
-          <p className="mt-1 text-[14px] text-[#6E6E73]">
+          <p className="mt-1 text-sm text-muted-foreground">
             Lengkapi prasyarat kepatuhan dan residensi data berikut sebelum mengimpor data pasien:
           </p>
-          <ul className="mt-3 list-disc space-y-1 pl-5 text-[14px] text-[#1D1D1F]">
+          <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-foreground">
             {gateBlockers.map((b) => (
               <li key={b.code}>{b.label}</li>
             ))}
@@ -63,57 +65,57 @@ export function ImportWorkspaceView({
         </section>
       )}
 
-      <section className="rounded-2xl border border-[#D2D2D7]/70 bg-white p-6 shadow-xs">
-        <h2 className="text-[19px] font-semibold tracking-tight text-[#1D1D1F]">
+      <section className="rounded-[var(--radius-group)] border border-border bg-card p-5 shadow-xs">
+        <h2 className="m-0 text-base font-semibold text-foreground">
           Uji Coba Impor (Dry-Run &amp; Rekonsiliasi)
         </h2>
-        <p className="mt-1 text-[14px] text-[#6E6E73]">
+        <p className="mt-1 text-sm text-muted-foreground">
           Validasi berkas data awal tanpa menulis ke basis data. Seluruh total saldo, paket, DP janji, dan piutang dihitung dalam rupiah bulat.
         </p>
 
-        <form action={dryAction} className="mt-4 grid gap-4">
+        <form action={dryAction} className="mt-4 grid max-w-3xl gap-4">
           <ContextFields ctx={ctx} />
-          <label className="grid gap-1.5 text-[14px] font-medium text-[#1D1D1F]">
+          <label className="grid gap-1.5 text-sm font-medium text-foreground">
             Data Awal (JSON Terstruktur)
             <textarea
               name="payload_json"
               rows={7}
               required
               placeholder='{"cutoverDate":"2026-10-31","sourceSystem":"legacy_clinic_system","patients":[],"packages":[],"balances":[],"receivables":[],"bookingDps":[]}'
-              className="w-full rounded-xl border border-[#D2D2D7] bg-[#F5F5F7]/50 p-3 font-mono text-[13px] text-[#1D1D1F] focus:border-[#007AFF] focus:outline-none"
+              className={`${FIELD_TEXTAREA} font-mono text-xs`}
             />
           </label>
           <div className="flex items-center gap-3">
-            <Button type="submit" disabled={dryPending} className="min-h-[44px]">
+            <Button type="submit" disabled={dryPending}>
               {dryPending ? "Memvalidasi..." : "Jalankan Uji Coba"}
             </Button>
           </div>
         </form>
 
         {dryState.error && (
-          <p role="alert" className="mt-4 rounded-xl bg-[#FF3B30]/10 px-4 py-3 text-[14px] text-[#D70015]">
+          <p role="alert" className="mt-4 rounded-lg border border-destructive/25 bg-danger-soft px-4 py-3 text-sm font-medium text-destructive">
             {dryState.error}
           </p>
         )}
 
         {dryState.issues && dryState.issues.length > 0 && (
-          <div className="mt-4 overflow-x-auto rounded-xl border border-[#D2D2D7]/70">
-            <table className="w-full text-left text-[13px]">
-              <thead className="bg-[#F5F5F7] text-[#6E6E73]">
-                <tr>
-                  <th className="px-3 py-2 font-medium">Entitas</th>
-                  <th className="px-3 py-2 font-medium">Baris</th>
-                  <th className="px-3 py-2 font-medium">Kode</th>
-                  <th className="px-3 py-2 font-medium">Keterangan</th>
+          <div className="mt-4 overflow-x-auto rounded-lg border border-border">
+            <table className="w-full border-collapse text-left text-sm">
+              <thead>
+                <tr className="h-10 border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground">
+                  <th className="px-3 py-2 font-semibold">Entitas</th>
+                  <th className="px-3 py-2 font-semibold">Baris</th>
+                  <th className="px-3 py-2 font-semibold">Kode</th>
+                  <th className="px-3 py-2 font-semibold">Keterangan</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#D2D2D7]/50">
+              <tbody className="divide-y divide-border">
                 {dryState.issues.slice(0, 50).map((iss, idx) => (
-                  <tr key={`${iss.entity}-${iss.rowNo}-${iss.code}-${idx}`}>
-                    <td className="px-3 py-2 font-medium text-[#1D1D1F]">{ENTITY_LABEL[iss.entity] ?? iss.entity}</td>
+                  <tr key={`${iss.entity}-${iss.rowNo}-${iss.code}-${idx}`} className="transition-colors hover:bg-muted/35">
+                    <td className="px-3 py-2 font-medium text-foreground">{ENTITY_LABEL[iss.entity] ?? iss.entity}</td>
                     <td className="px-3 py-2 tabular-nums">{iss.rowNo}</td>
-                    <td className="px-3 py-2 font-mono text-[12px] text-[#6E6E73]">{iss.code}</td>
-                    <td className="px-3 py-2 text-[#1D1D1F]">{ISSUE_LABEL[iss.code] ?? iss.code}</td>
+                    <td className="px-3 py-2 font-mono text-xs text-muted-foreground">{iss.code}</td>
+                    <td className="px-3 py-2 text-foreground">{ISSUE_LABEL[iss.code] ?? iss.code}</td>
                   </tr>
                 ))}
               </tbody>
@@ -122,38 +124,38 @@ export function ImportWorkspaceView({
         )}
 
         {dryState.summary && (
-          <div className="mt-5 grid gap-4 rounded-xl border border-[#34C759]/40 bg-[#34C759]/5 p-5">
+          <div className="mt-5 grid gap-4 rounded-[var(--radius-group)] border border-success/30 bg-success-soft/50 p-5">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h3 className="text-[16px] font-semibold text-[#1D1D1F]">
+              <h3 className="m-0 text-sm font-semibold text-foreground">
                 Hasil Rekonsiliasi Dry-Run (Cutover {dryState.summary.cutoverDate})
               </h3>
-              <span className="font-mono text-[12px] text-[#6E6E73]">
+              <span className="font-mono text-xs text-muted-foreground">
                 Manifest: {dryState.summary.validatedManifestSha256.slice(0, 16)}…
               </span>
             </div>
 
             <div className="grid grid-cols-2 gap-3 @min-[44em]:grid-cols-4">
-              <div className="rounded-xl bg-white p-3.5 shadow-2xs">
-                <div className="text-[12px] text-[#6E6E73]">Sisa Paket</div>
-                <div className="mt-1 text-[16px] font-semibold tabular-nums text-[#1D1D1F]">
+              <div className="rounded-lg border border-border bg-card p-3.5 shadow-xs">
+                <div className="text-xs text-muted-foreground">Sisa Paket</div>
+                <div className="mt-1 text-base font-semibold tabular-nums text-foreground">
                   {formatRp(dryState.summary.totalsIdr.packagesPaidRemaining)}
                 </div>
               </div>
-              <div className="rounded-xl bg-white p-3.5 shadow-2xs">
-                <div className="text-[12px] text-[#6E6E73]">Saldo Pasien</div>
-                <div className="mt-1 text-[16px] font-semibold tabular-nums text-[#1D1D1F]">
+              <div className="rounded-lg border border-border bg-card p-3.5 shadow-xs">
+                <div className="text-xs text-muted-foreground">Saldo Pasien</div>
+                <div className="mt-1 text-base font-semibold tabular-nums text-foreground">
                   {formatRp(dryState.summary.totalsIdr.balances)}
                 </div>
               </div>
-              <div className="rounded-xl bg-white p-3.5 shadow-2xs">
-                <div className="text-[12px] text-[#6E6E73]">DP Janji</div>
-                <div className="mt-1 text-[16px] font-semibold tabular-nums text-[#1D1D1F]">
+              <div className="rounded-lg border border-border bg-card p-3.5 shadow-xs">
+                <div className="text-xs text-muted-foreground">DP Janji</div>
+                <div className="mt-1 text-base font-semibold tabular-nums text-foreground">
                   {formatRp(dryState.summary.totalsIdr.bookingDps)}
                 </div>
               </div>
-              <div className="rounded-xl bg-white p-3.5 shadow-2xs">
-                <div className="text-[12px] text-[#6E6E73]">Piutang Awal</div>
-                <div className="mt-1 text-[16px] font-semibold tabular-nums text-[#1D1D1F]">
+              <div className="rounded-lg border border-border bg-card p-3.5 shadow-xs">
+                <div className="text-xs text-muted-foreground">Piutang Awal</div>
+                <div className="mt-1 text-base font-semibold tabular-nums text-foreground">
                   {formatRp(dryState.summary.totalsIdr.receivables)}
                 </div>
               </div>
@@ -162,41 +164,41 @@ export function ImportWorkspaceView({
         )}
       </section>
 
-      <section className="rounded-2xl border border-[#D2D2D7]/70 bg-white p-6 shadow-xs">
-        <h2 className="text-[19px] font-semibold tracking-tight text-[#1D1D1F]">
+      <section className="rounded-[var(--radius-group)] border border-border bg-card p-5 shadow-xs">
+        <h2 className="m-0 text-base font-semibold text-foreground">
           Riwayat Batch Impor
         </h2>
         {(appState.error || rbState.error) && (
-          <p role="alert" className="mt-3 rounded-xl bg-[#FF3B30]/10 px-4 py-3 text-[14px] text-[#D70015]">
+          <p role="alert" className="mt-3 rounded-lg border border-destructive/25 bg-danger-soft px-4 py-3 text-sm font-medium text-destructive">
             {appState.error || rbState.error}
           </p>
         )}
         {(appState.ok || rbState.ok) && (
-          <p role="status" className="mt-3 rounded-xl bg-[#34C759]/10 px-4 py-3 text-[14px] text-[#1D7A36]">
+          <p role="status" className="mt-3 rounded-lg border border-success/25 bg-success-soft px-4 py-3 text-sm font-medium text-success">
             {appState.ok || rbState.ok}
           </p>
         )}
 
         {batches.length === 0 ? (
-          <p className="mt-3 text-[14px] text-[#6E6E73]">
+          <p className="mt-3 text-sm text-muted-foreground">
             Belum ada batch impor yang tercatat pada klinik ini.
           </p>
         ) : (
-          <div className="mt-4 overflow-x-auto rounded-xl border border-[#D2D2D7]/70">
-            <table className="w-full text-left text-[13px]">
-              <thead className="bg-[#F5F5F7] text-[#6E6E73]">
-                <tr>
-                  <th className="px-3 py-2 font-medium">Sumber</th>
-                  <th className="px-3 py-2 font-medium">Cutover</th>
-                  <th className="px-3 py-2 font-medium">Baris</th>
-                  <th className="px-3 py-2 font-medium">Status</th>
-                  <th className="px-3 py-2 font-medium">Aksi</th>
+          <div className="mt-4 overflow-x-auto rounded-lg border border-border">
+            <table className="w-full border-collapse text-left text-sm">
+              <thead>
+                <tr className="h-10 border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground">
+                  <th className="px-3 py-2 font-semibold">Sumber</th>
+                  <th className="px-3 py-2 font-semibold">Cutover</th>
+                  <th className="px-3 py-2 font-semibold">Baris</th>
+                  <th className="px-3 py-2 font-semibold">Status</th>
+                  <th className="px-3 py-2 font-semibold">Aksi</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#D2D2D7]/50">
+              <tbody className="divide-y divide-border">
                 {batches.map((b) => (
-                  <tr key={b.batchId}>
-                    <td className="px-3 py-2.5 font-medium text-[#1D1D1F]">{b.sourceSystem}</td>
+                  <tr key={b.batchId} className="transition-colors hover:bg-muted/35">
+                    <td className="px-3 py-2.5 font-medium text-foreground">{b.sourceSystem}</td>
                     <td className="px-3 py-2.5 tabular-nums">{b.cutoverDate}</td>
                     <td className="px-3 py-2.5 tabular-nums">{b.rowCount}</td>
                     <td className="px-3 py-2.5">{BATCH_STATE_LABEL[b.state] ?? b.state}</td>
@@ -207,7 +209,7 @@ export function ImportWorkspaceView({
                           <input type="hidden" name="batch_id" value={b.batchId} />
                           <input type="hidden" name="validation_revision" value={String(b.validationRevision)} />
                           <input type="hidden" name="manifest_sha256" value={b.validatedManifestSha256} />
-                          <Button type="submit" disabled={appPending} className="min-h-[44px]">
+                          <Button type="submit" size="sm" disabled={appPending}>
                             Setujui Batch
                           </Button>
                         </form>
@@ -215,24 +217,24 @@ export function ImportWorkspaceView({
                         <form action={rbAction} className="flex flex-wrap items-center gap-2">
                           <ContextFields ctx={ctx} />
                           <input type="hidden" name="batch_id" value={b.batchId} />
-                          <select
+                          <NativeSelect
                             name="rollback_reason"
                             required
                             defaultValue="cutover_correction"
-                            className="min-h-[44px] rounded-lg border border-[#D2D2D7] bg-white px-2.5 text-[13px]"
+                            wrapperClassName="w-52"
                           >
                             {Object.entries(ROLLBACK_REASON_LABEL).map(([code, label]) => (
                               <option key={code} value={code}>
                                 {label}
                               </option>
                             ))}
-                          </select>
-                          <Button type="submit" variant="outline" disabled={rbPending} className="min-h-[44px]">
+                          </NativeSelect>
+                          <Button type="submit" variant="outline" size="sm" disabled={rbPending}>
                             Batalkan Batch
                           </Button>
                         </form>
                       ) : (
-                        <span className="text-[#6E6E73]">—</span>
+                        <span className="text-muted-foreground">—</span>
                       )}
                     </td>
                   </tr>

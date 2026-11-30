@@ -169,7 +169,7 @@ export function CsSummary(p: CsSummaryProps) {
     <ListPage as={p.as} title={title} state={{ kind: "rows" }}>
       <p className={muted}>{`${p.scope} · Lead baru hari ini: ${qty(d.newToday)}`}</p>
       <Attention d={d} />
-      <div className="@container grid min-w-0 gap-3"><div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[64em]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+      <div className="@container grid min-w-0 gap-3"><div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[64em]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-start">
         <K14 d={d} />
         <K13 d={d} />
       </div></div>

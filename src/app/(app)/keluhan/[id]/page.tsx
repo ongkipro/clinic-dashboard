@@ -15,8 +15,8 @@ import { CATEGORY_LABEL, EVENT_LABEL, KIND_LABEL, OUTCOME_LABEL, ROLE_LABEL, SOU
 export const metadata: Metadata = { title: "Keluhan — Clinic Dashboard" };
 
 const when = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso));
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
-const card = "grid min-w-0 gap-3 rounded-[var(--radius-field)] bg-[var(--surface)] p-4";
+const muted = "m-0 text-sm text-muted-foreground";
+const card = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -50,7 +50,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       </section>
       {t.handler && (
         <section aria-label="Penanganan" className={card}>
-          <h2 className="m-0 text-[1.06rem] font-semibold">Penanganan</h2>
+          <h2 className="m-0 text-base font-semibold text-foreground">Penanganan</h2>
           {/* Forms stay mounted across state changes so each result shows (T-054 lesson). */}
           <TakeForm ctx={d.ctx} task={t.id} open={t.state === "open"} />
           {t.kind === "klinis" && <TriageForm ctx={d.ctx} task={t.id} current={t.triage!} open={t.state !== "resolved"} />}
@@ -60,10 +60,10 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         </section>
       )}
       <section aria-label="Riwayat" className={card}>
-        <h2 className="m-0 text-[1.06rem] font-semibold">Riwayat</h2>
+        <h2 className="m-0 text-base font-semibold text-foreground">Riwayat</h2>
         <ol className="m-0 grid min-w-0 list-none gap-3 p-0">
           {t.events.map((e) => (
-            <li key={e.id} className="grid min-w-0 gap-1">
+            <li key={e.id} className="grid min-w-0 content-start gap-1">
               <span className="font-semibold">{EVENT_LABEL[e.kind]}</span>
               <span className={muted}>{`${when(e.created_at)}${e.actor_name ? ` · ${e.actor_name}` : " · sistem"}`}</span>
               {e.note && <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{e.note}</span>}
@@ -78,7 +78,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
 
 export default function KeluhanDetailPage({ params }: { params: Promise<{ id: string }> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[900px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body params={params} />
       </Suspense>

@@ -33,7 +33,7 @@ function Reason({ a }: { a: Amount }) {
 function KpiCard({ id, label, a, href, sub, children, big }: { id: string; label: string; a: Amount; href?: string; sub?: string; children?: React.ReactNode; big?: boolean }) {
   return (
     <section aria-labelledby={`kpi-${id}`} className={cn(panel, "h-full content-between gap-3")}>
-      <div className="grid min-w-0 gap-1.5">
+      <div className="grid min-w-0 content-start gap-1.5">
         <h3 id={`kpi-${id}`} className="m-0 text-xs font-medium text-muted-foreground">{label}</h3>
         <Value a={a} big={big} />
         <Reason a={a} />
@@ -185,7 +185,7 @@ function SummaryBody({ d, period, league, leagueHref }: { d: OwnerSummaryData; p
         </section>
       )}
 
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-2 min-[1180px]:grid-cols-3">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-2 min-[1180px]:grid-cols-3 items-start">
         <div className="min-w-0 min-[700px]:col-span-2 min-[1180px]:col-span-1">
           <KpiCard id="k1" big label={`Uang masuk ${period.label.toLowerCase()} (K1)`} a={d.k1.amount} href={d.k1.href} sub={period.basis}>
             <DeltaLine cur={d.k1.amount} prev={d.k1.previous} period={period} />
@@ -234,7 +234,7 @@ function SummaryBody({ d, period, league, leagueHref }: { d: OwnerSummaryData; p
         </section>
       )}
 
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[900px]:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[900px]:grid-cols-2 items-start">
         <section aria-labelledby="mix" className={panel}>
           <h2 id="mix" className={h2}>Mix perawatan</h2>
           {d.mix.state === "unavailable" ? (
@@ -242,7 +242,7 @@ function SummaryBody({ d, period, league, leagueHref }: { d: OwnerSummaryData; p
           ) : mixRows.length === 0 ? <p role="status" className={muted}>Belum ada layanan selesai pada periode ini.</p> : (
             <ul className="m-0 grid list-none gap-3 p-0">
               {mixRows.map((m) => (
-                <li key={m.category} className="grid min-w-0 gap-1">
+                <li key={m.category} className="grid min-w-0 content-start gap-1">
                   {m.href ? (
                     <Link href={m.href} className="flex min-h-[var(--target)] min-w-0 flex-wrap items-center justify-between gap-x-3 text-[var(--label)] no-underline">
                       <span className="font-semibold [overflow-wrap:anywhere]">{m.category}</span>
@@ -287,7 +287,7 @@ function FunnelSources({ s }: { s: Extract<OwnerSummaryData["funnel"], { state: 
   if (s.state === "unavailable") return <p data-funnel-sources="unavailable" className={muted}>{`Per sumber: ${UNAVAILABLE}. ${s.reason}`}</p>;
   if (s.rows.length === 0) return <p role="status" data-funnel-sources="empty" className={muted}>Belum ada lead pada periode ini.</p>;
   return (
-    <section aria-labelledby="funnel-sumber" data-funnel-sources="rows" className="grid min-w-0 gap-1">
+    <section aria-labelledby="funnel-sumber" data-funnel-sources="rows" className="grid min-w-0 content-start gap-1">
       <h3 id="funnel-sumber" className="m-0 text-[0.94rem] font-normal text-[var(--label-2)]">Per sumber</h3>
       <ul aria-label="Funnel lead per sumber" className="m-0 grid list-none gap-2 p-0">
         {s.rows.map((r) => (

@@ -15,7 +15,7 @@ import { GrantConsent, WithdrawConsent } from "./forms";
 import { CHANNEL, EDUCATION, IDENTITY, MARITAL, PURPOSE, RELATION, RELIGION, SEX } from "./labels";
 
 export const metadata: Metadata = { title: "Profil Pasien — Clinic Dashboard" };
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const muted = "m-0 text-sm text-muted-foreground";
 const day = (d: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${d.slice(0, 10)}T00:00:00Z`));
 const at = (d: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(d));
 
@@ -39,7 +39,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   if (d.kind === "redirect") redirect(d.to);
   if (d.kind === "forbidden") {
     return (
-      <main className="mx-auto grid w-full max-w-[1100px] min-w-0 gap-5">
+      <main className="mx-auto grid w-full max-w-[1200px] min-w-0 gap-5">
         <PageTitle title="Profil Pasien" />
         <PermissionState object="profil pasien" />
       </main>
@@ -121,7 +121,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
 
 export default function Page({ params }: { params: Promise<{ id: string }> }) {
   return (
-    <Suspense fallback={<main className="mx-auto grid w-full max-w-[1100px] gap-5"><PageTitle title="Profil Pasien" /><LoadingList label="Memuat profil pasien" /></main>}>
+    <Suspense fallback={<main className="mx-auto grid w-full max-w-[1200px] gap-5"><PageTitle title="Profil Pasien" /><LoadingList label="Memuat profil pasien" /></main>}>
       <Body params={params} />
     </Suspense>
   );

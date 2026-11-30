@@ -8,9 +8,11 @@ import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { type KatalogState, publishAction, withdrawAction } from "./actions";
 import { KIND_LABEL, SCOPE_LABEL, TAX_LABEL } from "./labels";
+import { NativeSelect } from "../../../components/ui/native-select";
+import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const area = "min-h-[6rem] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3 py-2";
+const input = FIELD_INPUT;
+const area = FIELD_TEXTAREA;
 
 export type Initial = {
   name: string; tax_category: string; tax_basis: string; normal_price: string; control_count: string; control_validity_days: string;
@@ -23,7 +25,7 @@ const norm = (s: string) => s.trim();
 function Text({ name, label, value, hint, numeric, placeholder }: { name: string; label: string; value: string; hint?: string; numeric?: boolean; placeholder?: string }) {
   const id = useId();
   return (
-    <label className="grid min-w-0 gap-1">
+    <label className="grid min-w-0 content-start gap-1">
       <span className="font-semibold">{label}</span>
       <input className={input} name={name} defaultValue={value} inputMode={numeric ? "numeric" : undefined} placeholder={placeholder ?? `Masukkan ${label.toLowerCase()}`} aria-describedby={hint ? `${id}-h` : undefined} />
       {hint && <span id={`${id}-h`} className="text-[0.88rem] text-[var(--label-2)]">{hint}</span>}
@@ -44,43 +46,43 @@ export function VersionForm({ ctx, itemId, initial, clinicalActive, canSeeClinic
       {itemId ? (
         <input type="hidden" name="item" value={itemId} />
       ) : (
-        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2">
-          <label className="grid min-w-0 gap-1">
+        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
+          <label className="grid min-w-0 content-start gap-1">
             <span className="font-semibold">Jenis</span>
-            <select className={input} name="kind" defaultValue={state.values?.kind ?? "service"}>
+            <NativeSelect name="kind" defaultValue={state.values?.kind ?? "service"}>
               {Object.entries(KIND_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select>
+            </NativeSelect>
           </label>
           <Text name="code" label="Kode" value={state.values?.code ?? ""} placeholder="Contoh: FACIAL-ACNE" hint="Huruf besar, angka, tanda hubung; tidak bisa diubah." />
         </div>
       )}
       <fieldset className="grid min-w-0 gap-3 border-0 p-0">
-        <legend className="mb-2 text-[1.1rem] font-semibold">Umum & harga</legend>
+        <legend className="mb-2 text-sm font-semibold text-foreground">Umum & harga</legend>
         <Text name="name" label="Nama" value={v("name")} placeholder="Masukkan nama item katalog" />
-        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2">
+        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
           <Text name="normal_price" label="Harga normal (Rp)" value={v("normal_price")} placeholder="Contoh: 350000" numeric />
-          <label className="grid min-w-0 gap-1">
+          <label className="grid min-w-0 content-start gap-1">
             <span className="font-semibold">Kategori pajak</span>
-            <select className={input} name="tax_category" defaultValue={v("tax_category")}>
+            <NativeSelect name="tax_category" defaultValue={v("tax_category")}>
               <option value="">Pilih</option>
               {Object.entries(TAX_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select>
+            </NativeSelect>
           </label>
         </div>
         <Text name="tax_basis" label="Dasar kategori pajak" value={v("tax_basis")} placeholder="Contoh: Jasa kesehatan medis dibebaskan PPN" hint="Mengapa kategori ini berlaku (dicatat untuk penasihat pajak)." />
-        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-3">
+        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-3 items-start">
           <Text name="control_count" label="Kontrol gratis (kali)" value={v("control_count")} placeholder="0" numeric />
           <Text name="control_validity_days" label="Berlaku kontrol (hari)" value={v("control_validity_days")} placeholder="0" numeric />
           <Text name="validity_days" label="Masa berlaku paket (hari)" value={v("validity_days")} placeholder="Contoh: 180" numeric hint="Untuk paket: 30–1095 hari." />
         </div>
-        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2">
+        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
           <label className="flex min-h-[var(--target)] items-center gap-3">
             <input type="checkbox" name="booking_dp_enabled" value="1" className="size-5" defaultChecked={state.values ? state.values.booking_dp_enabled === "1" : initial.booking_dp_enabled} />
             <span className="font-semibold">DP booking</span>
           </label>
           <Text name="booking_dp_amount" label="Nominal DP booking (Rp)" value={v("booking_dp_amount")} placeholder="Contoh: 100000" numeric />
         </div>
-        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2">
+        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
           <Text name="min_dp_pct" label="DP minimal paket (%)" value={v("min_dp_pct")} placeholder="Contoh: 30" numeric />
           <label className="flex min-h-[var(--target)] items-center gap-3">
             <input type="checkbox" name="installments_allowed" value="1" className="size-5" defaultChecked={state.values ? state.values.installments_allowed === "1" : initial.installments_allowed} />
@@ -101,10 +103,10 @@ export function VersionForm({ ctx, itemId, initial, clinicalActive, canSeeClinic
       </fieldset>
       {canSeeClinical && (
         <fieldset className="grid min-w-0 gap-3 border-0 p-0">
-          <legend className="mb-1 text-[1.1rem] font-semibold">Data klinis</legend>
+          <legend className="mb-1 text-sm font-semibold text-foreground">Data klinis</legend>
           <p className="m-0 text-[var(--label-2)]">Perubahan di bagian ini aktif setelah direview Penanggung Jawab Klinik. Versi aktif tetap berlaku sampai disetujui.</p>
           {([["indications", "Indikasi"], ["contraindications", "Kontraindikasi"], ["consent_template", "Templat persetujuan tindakan"], ["delegation", "Delegasi"]] as const).map(([k, l]) => (
-            <label key={k} className="grid min-w-0 gap-1">
+            <label key={k} className="grid min-w-0 content-start gap-1">
               <span className="font-semibold">{l}</span>
               <textarea className={area} name={k} value={clinical[k]} placeholder={`Tulis ${l.toLowerCase()}`} onChange={(e) => setClinical((c) => ({ ...c, [k]: e.target.value }))} />
             </label>
@@ -112,7 +114,7 @@ export function VersionForm({ ctx, itemId, initial, clinicalActive, canSeeClinic
         </fieldset>
       )}
       {!canSeeClinical && CLINICAL.map((k) => <input key={k} type="hidden" name={k} value={clinical[k]} />)}
-      <label className="grid min-w-0 gap-1">
+      <label className="grid min-w-0 content-start gap-1">
         <span className="font-semibold">Alasan perubahan</span>
         <input className={input} name="reason" defaultValue={state.values?.reason ?? ""} placeholder="Tulis alasan perubahan" />
       </label>

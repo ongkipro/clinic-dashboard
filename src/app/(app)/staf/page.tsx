@@ -154,7 +154,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function StafPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body searchParams={searchParams} />
       </Suspense>

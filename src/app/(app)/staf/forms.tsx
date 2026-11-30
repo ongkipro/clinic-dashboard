@@ -24,15 +24,16 @@ import {
   removeRoleAction,
   revokeSessionAction,
 } from "../../../modules/org/staff/actions";
+import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
 function Message({ state }: { state: ActionState }) {
   if (state.error) return <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>;
-  if (state.ok) return <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)]">{state.ok}</p>;
+  if (state.ok) return <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{state.ok}</p>;
   return null;
 }
 
 const field = "grid min-w-0 gap-1.5";
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
+const input = FIELD_INPUT;
 
 export function InviteSheet({ roles, branches, ctx }: { roles: { value: string; label: string; branch: boolean }[]; branches: { id: string; name: string }[]; ctx: RenderedContext }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(inviteAction, {});

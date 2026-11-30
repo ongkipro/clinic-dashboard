@@ -30,11 +30,11 @@ async function Body() {
     <main className="mx-auto grid w-full max-w-[760px] min-w-0 gap-5">
       <PageTitle title="Pendaftaran Pasien" />
       <section aria-labelledby="cari-dulu" className="grid min-w-0 gap-2">
-        <h2 id="cari-dulu" className="m-0 text-[1.18rem] font-semibold">Cari dulu</h2>
-        <div className="rounded-[var(--radius-group)] bg-[var(--surface)] p-4"><SearchFirst ctx={ctx} /></div>
+        <h2 id="cari-dulu" className="m-0 text-base font-semibold text-foreground">Cari dulu</h2>
+        <div className="rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs"><SearchFirst ctx={ctx} /></div>
       </section>
       <section aria-labelledby="pasien-baru" className="grid min-w-0 gap-2">
-        <h2 id="pasien-baru" className="m-0 text-[1.18rem] font-semibold">Pasien baru</h2>
+        <h2 id="pasien-baru" className="m-0 text-base font-semibold text-foreground">Pasien baru</h2>
         <RegisterForm ctx={ctx} branches={rc.active.branches} needsBranch={needsBranch} />
       </section>
     </main>

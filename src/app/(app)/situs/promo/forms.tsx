@@ -4,6 +4,7 @@ import { useActionState, useId } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { createPromoAction, togglePromoAction, type PromoActionState } from "./actions";
+import { NativeSelect } from "../../../../components/ui/native-select";
 
 export function CreatePromoForm({
   ctx,
@@ -15,10 +16,10 @@ export function CreatePromoForm({
   const [state, action, pending] = useActionState<PromoActionState, FormData>(createPromoAction, {});
   const key = useId();
   return (
-    <form action={action} className="grid gap-4 rounded-[var(--radius-group)] bg-[var(--surface)] p-5">
+    <form action={action} className="grid w-full max-w-3xl gap-4 rounded-[var(--radius-group)] border border-border bg-card p-5 shadow-xs">
       <ContextFields ctx={ctx} />
       <input type="hidden" name="idempotencyKey" value={`promo-create-${key}`} />
-      <h2 className="m-0 text-[1.125rem] font-semibold">Buat Kode Promo Baru</h2>
+      <h2 className="m-0 text-base font-semibold text-foreground">Buat Kode Promo Baru</h2>
 
       <div className="grid gap-3 min-[700px]:grid-cols-3">
         <label className="grid gap-1 text-[0.875rem]">
@@ -44,10 +45,9 @@ export function CreatePromoForm({
         </label>
         <label className="grid gap-1 text-[0.875rem]">
           <span className="font-medium">Layanan Berlaku</span>
-          <select
+          <NativeSelect
             name="itemId"
             required
-            className="min-h-[var(--target)] rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3"
           >
             <option value="">Pilih layanan</option>
             {services.map((s) => (
@@ -55,18 +55,17 @@ export function CreatePromoForm({
                 {s.code} — {s.name}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </label>
         <label className="grid gap-1 text-[0.875rem]">
           <span className="font-medium">Jenis Potongan</span>
-          <select
+          <NativeSelect
             name="discountKind"
             defaultValue="percent"
-            className="min-h-[var(--target)] rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3"
           >
             <option value="percent">Persen (%)</option>
             <option value="rupiah">Rupiah (Rp)</option>
-          </select>
+          </NativeSelect>
         </label>
         <label className="grid gap-1 text-[0.875rem]">
           <span className="font-medium">Nilai Potongan</span>
@@ -119,7 +118,7 @@ export function CreatePromoForm({
         <button
           type="submit"
           disabled={pending}
-          className="inline-flex min-h-[var(--target)] items-center rounded-full bg-[var(--tint)] px-5 text-[0.9375rem] font-semibold text-white disabled:opacity-45"
+          className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs hover:bg-tint-pressed disabled:opacity-45"
         >
           {pending ? "Menyimpan..." : "Simpan Kode Promo"}
         </button>
@@ -146,7 +145,7 @@ export function TogglePromoButton({
       <button
         type="submit"
         disabled={pending}
-        className="inline-flex min-h-[36px] items-center rounded-full bg-[var(--surface-2)] px-3.5 text-[0.8125rem] font-semibold text-[var(--label)] disabled:opacity-45"
+        className="inline-flex min-h-8 cursor-pointer items-center justify-center rounded-lg border border-border bg-secondary px-3 text-xs font-medium text-secondary-foreground hover:bg-secondary-pressed disabled:opacity-45"
       >
         {pending ? "..." : active ? "Nonaktifkan" : "Aktifkan"}
       </button>

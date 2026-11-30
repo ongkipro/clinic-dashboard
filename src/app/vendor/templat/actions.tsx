@@ -3,6 +3,7 @@
 // Platform owner only; posts JSON to /vendor/api/console/template-save with 10-minute step-up & refusal states.
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { NativeSelect } from "../../../components/ui/native-select";
 import { post } from "../_lib/post";
 import s from "../_lib/console.module.css";
 
@@ -45,11 +46,11 @@ export function TemplateSaveForm() {
     <form className={s.form} onSubmit={onSubmit} aria-label="Simpan versi templat legal global">
       <div className={s.field}>
         <label className={s.label} htmlFor="tpl-kind">Jenis dokumen</label>
-        <select id="tpl-kind" className={s.input} value={kind} onChange={(e) => setKind(e.target.value)}>
+        <NativeSelect id="tpl-kind" value={kind} onChange={(e) => setKind(e.target.value)} wrapperClassName="max-w-xs">
           {KINDS.map((k) => (
             <option key={k.value} value={k.value}>{k.label}</option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
       <div className={s.field}>
         <label className={s.label} htmlFor="tpl-body">Isi templat (teks polos)</label>

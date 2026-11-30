@@ -7,16 +7,18 @@ import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { entryAction, type LogFormState, scheduleAction } from "./actions";
 import { METHOD, RESULT, WASTE } from "./labels";
+import { NativeSelect } from "../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
-const input = "min-h-[52px] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const hint = "m-0 text-[0.88rem] text-[var(--label-2)]";
-const grid2 = "grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-2";
+const input = FIELD_INPUT;
+const hint = "m-0 text-xs text-muted-foreground";
+const grid2 = "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-3 min-[700px]:grid-cols-2";
 
 function Notice({ s }: { s: LogFormState }) {
   return (
     <>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)]">{s.ok}</p>}
+      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
     </>
   );
 }
@@ -28,9 +30,9 @@ function Sheet({ label, prominent, children }: { label: string; prominent?: bool
   const [open, setOpen] = useState(false);
   if (!open) return <Button type="button" variant={prominent ? "default" : "secondary"} onClick={() => setOpen(true)} className="justify-self-start">{label}</Button>;
   return (
-    <section aria-label={label} className="grid min-w-0 gap-3 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-[var(--surface)] p-4">
+    <section aria-label={label} className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       <div className="flex min-w-0 items-center justify-between gap-2">
-        <h2 className="m-0 text-[1.25rem] font-semibold">{label}</h2>
+        <h2 className="m-0 text-base font-semibold text-foreground">{label}</h2>
         <Button type="button" variant="plain" onClick={() => setOpen(false)}>Tutup</Button>
       </div>
       {children}
@@ -39,7 +41,7 @@ function Sheet({ label, prominent, children }: { label: string; prominent?: bool
 }
 function F({ id, label, children, help }: { id: string; label: string; children: React.ReactNode; help?: string }) {
   return (
-    <div className="grid min-w-0 gap-1">
+    <div className="grid min-w-0 content-start gap-1">
       <label htmlFor={id}>{label}</label>
       {children}
       {help && <p className={hint}>{help}</p>}
@@ -60,32 +62,32 @@ export function SterilizationForm({ ctx, branch, today, devices, rooms }: { ctx:
           <F id={`${id}-d`} label="Tanggal"><input id={`${id}-d`} name="performed_on" type="date" defaultValue={today} max={today} required className={input} /></F>
           <F id={`${id}-c`} label="Nomor siklus (opsional)"><input id={`${id}-c`} name="cycle_no" maxLength={40} placeholder="Contoh: S-01" className={input} /></F>
           <F id={`${id}-m`} label="Metode">
-            <select id={`${id}-m`} name="method" required defaultValue="" className={input}>
+            <NativeSelect id={`${id}-m`} name="method" required defaultValue="">
               <option value="" disabled>Pilih metode</option>
               {Object.entries(METHOD).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
+            </NativeSelect>
           </F>
           <F id={`${id}-p`} label="Hasil indikator">
-            <select id={`${id}-p`} name="passed" required defaultValue="" className={input}>
+            <NativeSelect id={`${id}-p`} name="passed" required defaultValue="">
               <option value="" disabled>Pilih hasil</option>
               <option value="yes">Lulus</option>
               <option value="no">Gagal</option>
-            </select>
+            </NativeSelect>
           </F>
           {devices.length > 0 && (
             <F id={`${id}-v`} label="Alat sterilisator (opsional)">
-              <select id={`${id}-v`} name="device" defaultValue="" className={input}>
+              <NativeSelect id={`${id}-v`} name="device" defaultValue="">
                 <option value="">Tanpa alat</option>
                 {devices.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
+              </NativeSelect>
             </F>
           )}
           {rooms.length > 0 && (
             <F id={`${id}-r`} label="Ruang (opsional)">
-              <select id={`${id}-r`} name="room" defaultValue="" className={input}>
+              <NativeSelect id={`${id}-r`} name="room" defaultValue="">
                 <option value="">Tanpa ruang</option>
                 {rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-              </select>
+              </NativeSelect>
             </F>
           )}
         </div>
@@ -108,25 +110,25 @@ export function DeviceEntryForm({ ctx, branch, today, devices, device }: { ctx: 
         <Hidden ctx={ctx} branch={branch} />
         <div className={grid2}>
           <F id={`${id}-k`} label="Jenis">
-            <select id={`${id}-k`} name="kind" required defaultValue="calibration" className={input}>
+            <NativeSelect id={`${id}-k`} name="kind" required defaultValue="calibration">
               <option value="calibration">Kalibrasi</option>
               <option value="maintenance">Perawatan</option>
-            </select>
+            </NativeSelect>
           </F>
           <F id={`${id}-d`} label="Tanggal"><input id={`${id}-d`} name="performed_on" type="date" defaultValue={today} max={today} required className={input} /></F>
           {one ? <input type="hidden" name="device" value={one.id} /> : (
             <F id={`${id}-v`} label="Alat">
-              <select id={`${id}-v`} name="device" required defaultValue="" className={input}>
+              <NativeSelect id={`${id}-v`} name="device" required defaultValue="">
                 <option value="" disabled>Pilih alat</option>
                 {devices.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
+              </NativeSelect>
             </F>
           )}
           <F id={`${id}-r`} label="Hasil">
-            <select id={`${id}-r`} name="result" required defaultValue="" className={input}>
+            <NativeSelect id={`${id}-r`} name="result" required defaultValue="">
               <option value="" disabled>Pilih hasil</option>
               {Object.entries(RESULT).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-            </select>
+            </NativeSelect>
           </F>
           <F id={`${id}-p`} label="Teknisi atau vendor"><input id={`${id}-p`} name="performer_name" required minLength={2} maxLength={120} placeholder="Masukkan nama teknisi atau vendor" className={input} /></F>
           <F id={`${id}-c`} label="Nomor sertifikat (opsional)"><input id={`${id}-c`} name="certificate_no" maxLength={80} placeholder="Contoh: KAL-2026-001" className={input} /></F>
@@ -149,10 +151,10 @@ export function WasteForm({ ctx, branch, today }: { ctx: RenderedContext; branch
         <div className={grid2}>
           <F id={`${id}-d`} label="Tanggal serah"><input id={`${id}-d`} name="performed_on" type="date" defaultValue={today} max={today} required className={input} /></F>
           <F id={`${id}-c`} label="Kategori">
-            <select id={`${id}-c`} name="waste_category" required defaultValue="" className={input}>
+            <NativeSelect id={`${id}-c`} name="waste_category" required defaultValue="">
               <option value="" disabled>Pilih kategori</option>
               {Object.entries(WASTE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
+            </NativeSelect>
           </F>
           <F id={`${id}-q`} label="Jumlah (gram)"><input id={`${id}-q`} name="quantity_grams" inputMode="numeric" required placeholder="Contoh: 1500" className={input} /></F>
           <F id={`${id}-h`} label="Pengangkut berizin"><input id={`${id}-h`} name="handler_name" required minLength={2} maxLength={120} placeholder="Contoh: PT Pengelola Limbah Medis" className={input} /></F>
@@ -182,7 +184,7 @@ export function ScheduleForm({ ctx, branch, device, label, kind, s0, today }: {
           <F id={`${id}-d`} label="Jatuh tempo berikutnya"><input id={`${id}-d`} name="next_due_on" type="date" required defaultValue={s0?.next_due_on ?? today} className={input} /></F>
         </div>
         {s0 && (
-          <label className="flex min-h-[52px] items-center gap-3">
+          <label className="flex min-h-[var(--target)] items-center gap-3">
             <input type="checkbox" name="active" value="on" defaultChecked={s0.active} className="size-5" />
             <span>Jadwal aktif</span>
           </label>

@@ -20,9 +20,9 @@ import { FACT_LABEL, formatDose, ICD10, SECTION_LABEL, TEMPLATE_FIELDS, TEMPLATE
 export const metadata: Metadata = { title: "Lembar Pemeriksaan — Clinic Dashboard" };
 
 const date = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(iso));
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
-const h2 = "m-0 text-[1.18rem] font-semibold";
-const card = "grid min-w-0 gap-3 rounded-[var(--radius-field)] bg-[var(--surface)] p-4";
+const muted = "m-0 text-sm text-muted-foreground";
+const h2 = "m-0 text-base font-semibold text-foreground";
+const card = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 
 function Timeline({ earlier }: { earlier: Sheet["earlier"] }) {
   if (earlier.length === 0) return <p className={muted}>Belum ada kunjungan sebelumnya.</p>;
@@ -68,22 +68,26 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   const timeline = <Timeline earlier={earlier} />;
   return (
     <>
-      <PageTitle title={patient.name} />
-      <div className="grid min-w-0 gap-2">
-        <p className="m-0 font-semibold">{patient.mrn}{exam ? ` · Dokter ${exam.author_name}` : ""}</p>
-        <div className="flex min-w-0 flex-wrap items-center gap-2" aria-label="Peringatan dan rencana aktif">
-          {cautions.length === 0 ? <StatusBadge tone="neutral">Tidak ada alergi tercatat</StatusBadge>
-            : cautions.map((c) => <StatusBadge key={c.fact_id} tone="danger">{`Alergi: ${c.value}${c.provenance === "clinician_verified" ? " (diverifikasi)" : " (belum diverifikasi)"}`}</StatusBadge>)}
-          {plans.map((p) => <StatusBadge key={p.id} tone="success">{`Rencana aktif: ${p.title}`}</StatusBadge>)}
-        </div>
+      <PageTitle title={patient.name} subtitle={`${patient.mrn}${exam ? ` · Dokter ${exam.author_name}` : ""}`} />
+      <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-[var(--radius-group)] border border-border bg-card px-4 py-3 shadow-xs" aria-label="Peringatan dan rencana aktif">
+        {cautions.length === 0 ? (
+          <StatusBadge tone="neutral">Tidak ada alergi tercatat</StatusBadge>
+        ) : (
+          cautions.map((c) => (
+            <StatusBadge key={c.fact_id} tone="danger">
+              {`Alergi: ${c.value}${c.provenance === "clinician_verified" ? " (diverifikasi)" : " (belum diverifikasi)"}`}
+            </StatusBadge>
+          ))
+        )}
+        {plans.map((p) => <StatusBadge key={p.id} tone="success">{`Rencana aktif: ${p.title}`}</StatusBadge>)}
       </div>
       <div className="grid min-w-0 gap-5 min-[1180px]:grid-cols-[260px_minmax(0,1fr)_340px]">
         <aside aria-labelledby="riwayat-h" className={`hidden content-start ${card} min-[1180px]:grid`}>
-          <h2 id="riwayat-h" className="m-0 text-[1.06rem] font-semibold">Riwayat</h2>
+          <h2 id="riwayat-h" className="m-0 text-base font-semibold text-foreground">Riwayat</h2>
           {timeline}
         </aside>
         <div className="grid min-w-0 content-start gap-5">
-          <details className="min-w-0 rounded-[var(--radius-field)] bg-[var(--surface)] p-3 min-[1180px]:hidden">
+          <details className="min-w-0 rounded-[var(--radius-group)] border border-border bg-card p-3 min-[1180px]:hidden shadow-xs">
             <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold">Riwayat ({earlier.length} kunjungan)</summary>
             <div className="pt-2">{timeline}</div>
           </details>
@@ -135,7 +139,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
           )}
           {exam && (
             <section aria-labelledby="lanjut-h" className={card}>
-              <h2 id="lanjut-h" className="m-0 text-[1.06rem] font-semibold">Langkah berikutnya</h2>
+              <h2 id="lanjut-h" className="m-0 text-base font-semibold text-foreground">Langkah berikutnya</h2>
               <p className={muted}>Persetujuan tindakan: tampil di sini setelah formulir persetujuan aktif.</p>
               <p className={muted}>Resep, Buat Surat dan Kirim ke Kasir tersedia di tahap berikutnya.</p>
               <Button type="button" size="lg" aria-disabled="true" aria-describedby="ttd-why">Tanda Tangani</Button>
@@ -158,7 +162,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
 
 export default function LembarPemeriksaanPage({ params }: { params: Promise<{ visitId: string }> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1440px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1280px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body params={params} />
       </Suspense>

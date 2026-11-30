@@ -43,7 +43,7 @@ export async function SwitchBody({ kind }: { kind: "clinic" | "role" | "branch" 
         <OwnerGrant key={g.requestId} id={g.requestId} grantedBy={g.grantedBy} at={when.format(g.at)} ctx={ctx} />
       ))}
       {nothingToSwitch ? (
-        <p role="status" className="m-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-4 text-[var(--label-2)]">
+        <p role="status" className="m-0 rounded-[var(--radius-group)] border border-border bg-card p-4 text-[var(--label-2)] shadow-xs">
           {kind === "branch" ? "Anda hanya punya satu cabang." : kind === "role" ? "Anda hanya punya satu peran." : "Anda hanya terdaftar di satu klinik."}
         </p>
       ) : (

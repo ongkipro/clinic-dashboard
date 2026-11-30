@@ -25,7 +25,7 @@ async function Body() {
       state={empty ? { kind: "empty", message: `Belum ada yang siap diserahkan di ${l.branch_name}.`, action: "Buka Siapkan", actionHref: "/apotek/siapkan" } : { kind: "rows" }}>
       <div className="grid min-w-0 gap-6">
         <section aria-label="Siap diserahkan" className="grid min-w-0 gap-2">
-          <h2 className="m-0 text-[1.25rem] font-semibold">Siap diserahkan</h2>
+          <h2 className="m-0 text-base font-semibold text-foreground">Siap diserahkan</h2>
           {l.prepared.length === 0 ? <p role="status" className="m-0 text-[var(--label-2)]">Tidak ada yang menunggu diserahkan.</p> : (
             <RowList label="Siap diserahkan">
               {l.prepared.map((x) => (
@@ -41,7 +41,7 @@ async function Body() {
         </section>
         {l.handed_today.length > 0 && (
           <section aria-label="Diserahkan hari ini" className="grid min-w-0 gap-2">
-            <h2 className="m-0 text-[1.25rem] font-semibold">Diserahkan hari ini</h2>
+            <h2 className="m-0 text-base font-semibold text-foreground">Diserahkan hari ini</h2>
             <RowList label="Diserahkan hari ini">
               {l.handed_today.map((x) => (
                 <Row key={x.id} href={`/apotek/serahkan/${x.id}`} title={x.patient.name}
@@ -60,7 +60,7 @@ async function Body() {
 
 export default function SerahkanPage() {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body />
       </Suspense>

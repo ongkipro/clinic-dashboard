@@ -27,7 +27,7 @@ async function Body() {
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-8">
       <section aria-labelledby="sesi-judul" className="grid gap-3">
-        <h2 id="sesi-judul" className="m-0 text-[1.18rem] font-semibold">Sesi per staf</h2>
+        <h2 id="sesi-judul" className="m-0 text-base font-semibold text-foreground">Sesi per staf</h2>
         <p className="m-0 text-[var(--label-2)]">Buka staf untuk melihat perangkatnya, atau cabut semua sesinya sekaligus. Perangkat yang dicabut keluar pada permintaan berikutnya.</p>
         <RowList label="Staf dan sesi">
           {p.staff.filter((s) => s.active).map((s) => (
@@ -43,9 +43,9 @@ async function Body() {
       </section>
 
       <section aria-labelledby="tugas-judul" className="grid gap-3">
-        <h2 id="tugas-judul" className="m-0 text-[1.18rem] font-semibold">Tugas</h2>
+        <h2 id="tugas-judul" className="m-0 text-base font-semibold text-foreground">Tugas</h2>
         <p className="m-0 text-[var(--label-2)]">Tugas pelindungan data dan admin IT diberikan Owner kepada Owner atau Admin Pusat.</p>
-        <ul className="m-0 grid list-none gap-0 overflow-hidden rounded-[var(--radius-group)] bg-[var(--surface)] p-0">
+        <ul className="m-0 grid list-none gap-0 overflow-hidden rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
           {admins.map((s) => (
             <li key={s.staffId} className="grid gap-2 border-b border-[var(--separator)] px-4 py-3 last:border-b-0 [border-bottom-width:0.5px]">
               <span className="font-semibold [overflow-wrap:anywhere]">{s.name}</span>
@@ -65,11 +65,11 @@ async function Body() {
       </section>
 
       <section aria-labelledby="log-judul" className="grid gap-3">
-        <h2 id="log-judul" className="m-0 text-[1.18rem] font-semibold">Log perubahan akses</h2>
+        <h2 id="log-judul" className="m-0 text-base font-semibold text-foreground">Log perubahan akses</h2>
         {p.log.length === 0 ? (
-          <p role="status" className="m-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-4 text-[var(--label-2)]">Belum ada perubahan akses.</p>
+          <p role="status" className="m-0 rounded-[var(--radius-group)] border border-border bg-card p-4 text-[var(--label-2)] shadow-xs">Belum ada perubahan akses.</p>
         ) : (
-          <ol className="m-0 grid list-none gap-0 overflow-hidden rounded-[var(--radius-group)] bg-[var(--surface)] p-0">
+          <ol className="m-0 grid list-none gap-0 overflow-hidden rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
             {p.log.map((l, i) => (
               <li key={i} className="grid gap-0.5 border-b border-[var(--separator)] px-4 py-3 last:border-b-0 [border-bottom-width:0.5px]">
                 <span className="font-semibold">{l.label}</span>
@@ -87,27 +87,27 @@ async function Body() {
       </section>
 
       <section aria-labelledby="matriks-judul" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
-        <h2 id="matriks-judul" className="m-0 text-[1.18rem] font-semibold">Matriks hak akses</h2>
+        <h2 id="matriks-judul" className="m-0 text-base font-semibold text-foreground">Matriks hak akses</h2>
         <p className="m-0 text-[var(--label-2)]">Hanya baca. ● penuh · ◐ terbatas · – tidak ada.</p>
-        <div tabIndex={0} role="region" aria-label="Matriks hak akses per peran" className="relative w-full max-w-full min-w-0 overflow-x-auto rounded-[var(--radius-group)] bg-[var(--surface)] focus-visible:outline focus-visible:outline-3 focus-visible:outline-[var(--tint)]">
-          <table className="border-collapse text-left text-[0.88rem]">
+        <div tabIndex={0} role="region" aria-label="Matriks hak akses per peran" className="relative w-full max-w-full min-w-0 overflow-x-auto rounded-[var(--radius-group)] border border-border bg-card focus-visible:outline focus-visible:outline-3 focus-visible:outline-[var(--tint)] shadow-xs">
+          <table className="w-full border-collapse text-left text-sm">
             <caption className="sr-only">Hak akses per peran</caption>
             <thead>
-              <tr>
-                <th scope="col" className="sticky left-0 min-w-56 bg-[var(--surface)] px-3 py-2">Kemampuan</th>
+              <tr className="h-10 border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground">
+                <th scope="col" className="sticky left-0 min-w-56 bg-card px-3 py-2 font-semibold">Kemampuan</th>
                 {m.roles.map((r) => (
-                  <th key={r} scope="col" className="px-2 py-2 font-semibold whitespace-nowrap">{ROLE_LABEL[r]}</th>
+                  <th key={r} scope="col" className="px-2.5 py-2 font-semibold whitespace-nowrap">{ROLE_LABEL[r]}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {m.capabilities.map((c) => (
-                <tr key={c} className="border-t border-[var(--separator)] [border-top-width:0.5px]">
-                  <th scope="row" className="sticky left-0 bg-[var(--surface)] px-3 py-2 font-normal">{CAPABILITY_LABEL[c] ?? c}</th>
+                <tr key={c} className="border-b border-border transition-colors hover:bg-muted/35 last:border-b-0">
+                  <th scope="row" className="sticky left-0 bg-card px-3 py-2.5 font-normal">{CAPABILITY_LABEL[c] ?? c}</th>
                   {m.roles.map((r) => {
                     const v = m.cells[c][r];
                     return (
-                      <td key={r} className="px-2 py-2 text-center">
+                      <td key={r} className="px-2.5 py-2.5 text-center">
                         <span aria-hidden="true">{v ? CELL[v] : "–"}</span>
                         <span className="sr-only">{v ? CELL_WORD[v] : "tidak ada"}</span>
                       </td>
@@ -125,7 +125,7 @@ async function Body() {
 
 export default function AccessPage() {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <PageTitle title="Pengguna & Akses" />
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body />

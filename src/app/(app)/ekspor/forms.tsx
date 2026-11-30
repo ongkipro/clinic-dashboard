@@ -10,7 +10,7 @@ import { requestExportAction, type ExportActionState } from "./actions";
 import { downloadHref } from "./model";
 
 const fieldCls =
-  "min-h-[var(--target)] w-full max-w-[16rem] rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--surface)] px-3 py-2 text-[1rem] text-[var(--label)]";
+  "min-h-[var(--target)] w-full max-w-[16rem] rounded-[var(--radius-group)] border border-[var(--separator)] bg-card px-3 py-2 text-[1rem] text-[var(--label)] shadow-xs";
 
 export function StartExportForm({ ctx }: { ctx: RenderedContext }) {
   const [state, action, pending] = useActionState<ExportActionState, FormData>(requestExportAction, {});

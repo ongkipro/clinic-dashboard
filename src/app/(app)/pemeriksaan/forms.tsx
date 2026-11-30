@@ -15,16 +15,18 @@ import type { CatalogOption } from "./data";
 import {
   formatDose, ICD10, LAYER_COLOR, LAYER_LABEL, MAP_LABEL, rupiah, SECTION_LABEL, TEMPLATE_FIELDS, TEMPLATE_LABEL, UNIT_LABEL, VITALS,
 } from "./labels";
+import { NativeSelect } from "../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
-const input = "min-h-[52px] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const hintCls = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const input = FIELD_INPUT;
+const hintCls = "m-0 text-xs text-muted-foreground";
 type Ids = { ctx: RenderedContext; visit: string; exam: string };
 
 function Notice({ s }: { s: ExamState }) {
   return (
     <>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)]">{s.ok}</p>}
+      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
     </>
   );
 }
@@ -85,24 +87,24 @@ export function SoapForm({ ids, exam }: { ids: Ids; exam: Exam }) {
   return (
     <form action={act} aria-label="Pemeriksaan SOAP" className="grid min-w-0 gap-4">
       <Hidden {...ids} /><Key key={`k${s.n ?? 0}`} />
-      <div className="grid min-w-0 gap-1.5">
+      <div className="grid min-w-0 content-start gap-1.5">
         <label htmlFor={`${id}-t`} className="font-semibold">Templat pemeriksaan</label>
-        <select id={`${id}-t`} name="template_key" value={tpl} onChange={(e) => setTpl(e.target.value)} className={input}>
+        <NativeSelect id={`${id}-t`} name="template_key" value={tpl} onChange={(e) => setTpl(e.target.value)}>
           <option value="">Tanpa templat</option>
           {Object.entries(TEMPLATE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </select>
+        </NativeSelect>
       </div>
       {tpl && (
         <fieldset className="m-0 grid min-w-0 gap-3 border-0 p-0 sm:grid-cols-2">
           <legend className="mb-1 font-semibold">Penilaian {TEMPLATE_LABEL[tpl]}</legend>
           {TEMPLATE_FIELDS[tpl].map((f) => (
-            <div key={f.key} className="grid min-w-0 gap-1">
+            <div key={f.key} className="grid min-w-0 content-start gap-1">
               <label htmlFor={`${id}-${f.key}`}>{f.label}</label>
               {f.options ? (
-                <select id={`${id}-${f.key}`} name={`tv_${f.key}`} defaultValue={exam.template_key === tpl ? exam.template_values[f.key] ?? "" : ""} className={input}>
+                <NativeSelect id={`${id}-${f.key}`} name={`tv_${f.key}`} defaultValue={exam.template_key === tpl ? exam.template_values[f.key] ?? "" : ""}>
                   <option value="">—</option>
                   {f.options.map((o) => <option key={o} value={o}>{o.replace("_", " ")}</option>)}
-                </select>
+                </NativeSelect>
               ) : (
                 <input id={`${id}-${f.key}`} name={`tv_${f.key}`} inputMode="numeric" pattern="\d{1,3}" defaultValue={exam.template_key === tpl ? exam.template_values[f.key] ?? "" : ""} placeholder="0" className={input} />
               )}
@@ -111,7 +113,7 @@ export function SoapForm({ ids, exam }: { ids: Ids; exam: Exam }) {
         </fieldset>
       )}
       {(Object.keys(SECTION_LABEL) as (keyof typeof SECTION_LABEL)[]).map((k) => (
-        <div key={k} className="grid min-w-0 gap-1.5">
+        <div key={k} className="grid min-w-0 content-start gap-1.5">
           <label htmlFor={`${id}-${k}`} className="font-semibold">{SECTION_LABEL[k]}</label>
           <textarea id={`${id}-${k}`} name={k} rows={3} maxLength={4000} defaultValue={exam[k] ?? ""} placeholder={`Tulis ${SECTION_LABEL[k].toLowerCase()}`} className={`${input} py-3`} />
         </div>
@@ -119,7 +121,7 @@ export function SoapForm({ ids, exam }: { ids: Ids; exam: Exam }) {
       <fieldset className="m-0 grid min-w-0 gap-3 border-0 p-0 sm:grid-cols-2">
         <legend className="mb-1 font-semibold">Tanda vital</legend>
         {VITALS.map((v) => (
-          <div key={v.key} className="grid min-w-0 gap-1">
+          <div key={v.key} className="grid min-w-0 content-start gap-1">
             <label htmlFor={`${id}-${v.key}`}>{v.label} <span className={hintCls}>({v.unit})</span></label>
             <input id={`${id}-${v.key}`} name={`vital_${v.key}`} inputMode="numeric" pattern="\d{1,4}" defaultValue={exam.vitals[v.key] ?? ""} placeholder={`Isi ${v.label.toLowerCase()}`} className={input} />
           </div>
@@ -130,15 +132,15 @@ export function SoapForm({ ids, exam }: { ids: Ids; exam: Exam }) {
         <p className={hintCls}>Daftar singkat; kode lengkap tersedia bersama integrasi SATUSEHAT.</p>
         <div className="flex min-w-0 flex-wrap gap-2">
           {ICD10.map(([c, name]) => (
-            <label key={c} className="inline-flex min-h-[44px] max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-4 py-1 has-[:checked]:border-[var(--tint)] has-[:checked]:bg-[var(--accent)]">
-              <input type="checkbox" name="icd" value={c} defaultChecked={exam.icd10_codes.includes(c)} className="size-5 shrink-0" />
+            <label key={c} className="inline-flex min-h-[var(--target)] max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-3 py-1.5 text-sm shadow-xs transition-colors hover:bg-muted/50 has-[:checked]:border-primary has-[:checked]:bg-accent has-[:checked]:text-accent-foreground">
+              <input type="checkbox" name="icd" value={c} defaultChecked={exam.icd10_codes.includes(c)} className="size-4 shrink-0 accent-primary" />
               <span className="min-w-0 [overflow-wrap:anywhere]"><span className="font-semibold">{c}</span> {name}</span>
             </label>
           ))}
         </div>
       </fieldset>
       <Notice s={s} />
-      <Button type="submit" size="lg" aria-disabled={pending}>{pending ? "Menyimpan…" : "Simpan Pemeriksaan"}</Button>
+      <Button type="submit" aria-disabled={pending} className="justify-self-start">{pending ? "Menyimpan…" : "Simpan Pemeriksaan"}</Button>
     </form>
   );
 }
@@ -166,15 +168,15 @@ export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Ma
   };
   return (
     <div className="grid min-w-0 gap-3">
-      <div role="tablist" aria-label="Templat peta" className="flex min-w-0 flex-wrap gap-2">
+      <div role="tablist" aria-label="Templat peta" className="inline-flex min-w-0 flex-wrap justify-self-start gap-1 rounded-lg border border-border bg-muted/75 p-1">
         {Object.entries(MAP_LABEL).map(([k, v]) => (
           <button key={k} type="button" role="tab" aria-selected={tpl === k} onClick={() => { setTpl(k); setPt(null); }}
-            className={`min-h-[44px] rounded-full px-4 ${tpl === k ? "bg-[var(--tint)] text-white" : "bg-[var(--surface-2)]"}`}>{v}</button>
+            className={`min-h-8 cursor-pointer rounded-md px-3 text-sm font-medium transition-colors ${tpl === k ? "bg-background font-semibold text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}>{v}</button>
         ))}
       </div>
       <div className="grid min-w-0 gap-4">
         <svg viewBox="0 0 1000 1000" role="img" aria-label={`Peta ${MAP_LABEL[tpl]}: ${shown.length} titik`} onClick={place}
-          className={`aspect-square w-full max-w-[320px] rounded-[var(--radius-field)] bg-[var(--surface-2)] ${editable ? "cursor-crosshair" : ""}`}>
+          className={`aspect-square w-full max-w-[320px] rounded-[var(--radius-group)] border border-border bg-muted/40 ${editable ? "cursor-crosshair" : ""}`}>
           <path d={OUTLINE[tpl]} fill="none" stroke="var(--label-3)" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" />
           {shown.map((m, i) => (
             <g key={m.id}>
@@ -186,53 +188,55 @@ export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Ma
         </svg>
         <div className="grid min-w-0 content-start gap-3">
           {shown.length > 0 ? (
-            <table className="w-full min-w-0 border-collapse text-left">
-              <caption className="sr-only">Titik pada {MAP_LABEL[tpl]}</caption>
-              <thead><tr className="text-[0.88rem] text-[var(--label-2)]"><th className="py-1 pr-2 font-normal">No</th><th className="py-1 pr-2 font-normal">Lapisan</th><th className="py-1 pr-2 font-normal">Keterangan</th><th className="py-1 font-normal">Dosis</th>{editable && <th className="py-1"><span className="sr-only">Aksi</span></th>}</tr></thead>
-              <tbody>
-                {shown.map((m, i) => (
-                  <tr key={m.id} className="border-t border-[var(--separator)] align-middle">
-                    <td className="py-2 pr-2">{i + 1}</td>
-                    <td className="py-2 pr-2">{LAYER_LABEL[m.layer]}</td>
-                    <td className="py-2 pr-2 [overflow-wrap:anywhere]">{m.label}{m.catalog_version_id ? ` · ${catalog.find((c) => c.versionId === m.catalog_version_id)?.name ?? "Produk"}` : ""}</td>
-                    <td className="py-2 pr-2 whitespace-nowrap">{m.dose_micro != null ? `${formatDose(m.dose_micro)} ${UNIT_LABEL[m.dose_unit!]}` : "—"}</td>
-                    {editable && <td className="py-2"><RemoveMark ids={ids} mark={m.id} n={i + 1} /></td>}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="overflow-x-auto rounded-lg border border-border bg-card">
+              <table className="w-full min-w-0 border-collapse text-left text-sm">
+                <caption className="sr-only">Titik pada {MAP_LABEL[tpl]}</caption>
+                <thead><tr className="h-10 border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground"><th className="px-3 py-2 font-semibold">No</th><th className="px-3 py-2 font-semibold">Lapisan</th><th className="px-3 py-2 font-semibold">Keterangan</th><th className="px-3 py-2 font-semibold">Dosis</th>{editable && <th className="px-3 py-2"><span className="sr-only">Aksi</span></th>}</tr></thead>
+                <tbody>
+                  {shown.map((m, i) => (
+                    <tr key={m.id} className="border-b border-border align-middle transition-colors hover:bg-muted/35 last:border-b-0">
+                      <td className="px-3 py-2 tabular-nums">{i + 1}</td>
+                      <td className="px-3 py-2">{LAYER_LABEL[m.layer]}</td>
+                      <td className="px-3 py-2 [overflow-wrap:anywhere]">{m.label}{m.catalog_version_id ? ` · ${catalog.find((c) => c.versionId === m.catalog_version_id)?.name ?? "Produk"}` : ""}</td>
+                      <td className="px-3 py-2 whitespace-nowrap tabular-nums">{m.dose_micro != null ? `${formatDose(m.dose_micro)} ${UNIT_LABEL[m.dose_unit!]}` : "—"}</td>
+                      {editable && <td className="px-3 py-2"><RemoveMark ids={ids} mark={m.id} n={i + 1} /></td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           ) : <p className={hintCls}>Belum ada titik pada {MAP_LABEL[tpl].toLowerCase()}.</p>}
           {editable && (
-            <form action={act} key={`m${s.n ?? 0}`} aria-label="Tambah titik" className="grid min-w-0 gap-3 rounded-[var(--radius-field)] bg-[var(--surface)] p-3"
+            <form action={act} key={`m${s.n ?? 0}`} aria-label="Tambah titik" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-3 shadow-xs"
               onSubmit={() => setPt(null)}>
               <Hidden {...ids} /><Key /><input type="hidden" name="template" value={tpl} />
               <p className={hintCls}>Ketuk gambar untuk memilih titik, atau isi posisi X/Y (0–1000).</p>
-              <div className="grid min-w-0 grid-cols-2 gap-2">
-                <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-x`}>Posisi X</label>
+              <div className="grid min-w-0 grid-cols-2 gap-2 items-start">
+                <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-x`}>Posisi X</label>
                   <input id={`${id}-x`} name="x" inputMode="numeric" required pattern="\d{1,4}" value={pt?.x ?? ""} onChange={(e) => setPt({ x: Number(e.target.value) || 0, y: pt?.y ?? 0 })} placeholder="0–1000" className={input} /></div>
-                <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-y`}>Posisi Y</label>
+                <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-y`}>Posisi Y</label>
                   <input id={`${id}-y`} name="y" inputMode="numeric" required pattern="\d{1,4}" value={pt?.y ?? ""} onChange={(e) => setPt({ x: pt?.x ?? 0, y: Number(e.target.value) || 0 })} placeholder="0–1000" className={input} /></div>
               </div>
-              <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-l`}>Lapisan</label>
-                <select id={`${id}-l`} name="layer" value={layer} onChange={(e) => setLayer(e.target.value)} className={input}>
+              <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-l`}>Lapisan</label>
+                <NativeSelect id={`${id}-l`} name="layer" value={layer} onChange={(e) => setLayer(e.target.value)}>
                   {Object.entries(LAYER_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </select></div>
-              <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-k`}>Keterangan titik</label>
+                </NativeSelect></div>
+              <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-k`}>Keterangan titik</label>
                 <input id={`${id}-k`} name="label" required maxLength={120} placeholder="Contoh: Komedo area pipi kanan" className={input} /></div>
               {layer === "tindakan" && (
                 <>
-                  <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-p`}>Produk / layanan (opsional)</label>
-                    <select id={`${id}-p`} name="version" defaultValue="" className={input}>
+                  <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-p`}>Produk / layanan (opsional)</label>
+                    <NativeSelect id={`${id}-p`} name="version" defaultValue="">
                       <option value="">—</option>
                       {catalog.filter((c) => c.kind !== "package").map((c) => <option key={c.versionId} value={c.versionId}>{c.name}</option>)}
-                    </select></div>
+                    </NativeSelect></div>
                   <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_120px] gap-2">
-                    <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-d`}>Dosis titik</label>
+                    <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-d`}>Dosis titik</label>
                       <input id={`${id}-d`} name="dose" inputMode="decimal" required className={input} placeholder="mis. 4 atau 0,5" /></div>
-                    <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-u`}>Satuan</label>
-                      <select id={`${id}-u`} name="dose_unit" defaultValue="unit" className={input}>
+                    <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-u`}>Satuan</label>
+                      <NativeSelect id={`${id}-u`} name="dose_unit" defaultValue="unit">
                         {Object.entries(UNIT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                      </select></div>
+                      </NativeSelect></div>
                   </div>
                 </>
               )}
@@ -261,11 +265,11 @@ export function NewPlan({ ids }: { ids: Ids }) {
   const [s, act, pending] = useActionState<ExamState, FormData>(planAction, {});
   const id = useId();
   return (
-    <form action={act} key={`p${s.n ?? 0}`} aria-label="Rencana baru" className="grid min-w-0 gap-3 rounded-[var(--radius-field)] bg-[var(--surface)] p-3">
+    <form action={act} key={`p${s.n ?? 0}`} aria-label="Rencana baru" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-3 shadow-xs">
       <Hidden {...ids} /><Key />
-      <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-t`} className="font-semibold">Nama rencana</label>
+      <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-t`} className="font-semibold">Nama rencana</label>
         <input id={`${id}-t`} name="title" required minLength={3} maxLength={160} className={input} placeholder="mis. Program Jerawat" /></div>
-      <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-c`} className="font-semibold">Kondisi</label>
+      <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-c`} className="font-semibold">Kondisi</label>
         <input id={`${id}-c`} name="condition" required minLength={3} maxLength={200} placeholder="Contoh: Jerawat inflamasi sedang" className={input} /></div>
       <Notice s={s} />
       <Button type="submit" variant="secondary" aria-disabled={pending}>Buat Rencana</Button>
@@ -277,17 +281,17 @@ export function PlanCard({ ids, plan, catalog, editable }: { ids: Ids; plan: Pla
   const total = plan.items.reduce((a, i) => a + (i.line_total ?? 0), 0);
   const stages = [...new Set(plan.items.map((i) => i.stage))].sort((a, b) => a - b);
   return (
-    <section aria-label={plan.title} className="grid min-w-0 gap-3 rounded-[var(--radius-field)] bg-[var(--surface)] p-4">
+    <section aria-label={plan.title} className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       <div className="grid min-w-0 gap-0.5">
         <h3 className="m-0 text-[1.06rem] font-semibold [overflow-wrap:anywhere]">{plan.title}</h3>
         {plan.condition && <p className={hintCls}>Kondisi: {plan.condition}</p>}
       </div>
       {plan.items.length === 0 ? <p className={hintCls}>Belum ada item.</p> : stages.map((st) => (
-        <div key={st} className="grid min-w-0 gap-1">
+        <div key={st} className="grid min-w-0 content-start gap-1">
           <p className="m-0 font-semibold">Tahap {st}</p>
           <ul className="m-0 grid min-w-0 list-none gap-1 p-0">
             {plan.items.filter((i) => i.stage === st).map((i) => (
-              <li key={i.id} className="flex min-h-[52px] min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--separator)] py-1">
+              <li key={i.id} className="flex min-h-[var(--target)] min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--separator)] py-1">
                 <span className="min-w-0 grow basis-[12rem] [overflow-wrap:anywhere]">{i.name} × {i.qty}{i.dose_micro != null ? ` · ${formatDose(i.dose_micro)} ${UNIT_LABEL[i.dose_unit!]}` : ""}{i.note ? ` · ${i.note}` : ""}</span>
                 <span className="whitespace-nowrap tabular-nums">{rupiah(i.line_total)}</span>
                 {editable && <RemoveItem ids={ids} item={i.id} name={i.name} />}
@@ -311,26 +315,26 @@ function AddItem({ ids, plan, catalog, next }: { ids: Ids; plan: string; catalog
       <summary className="flex min-h-[44px] cursor-pointer items-center text-[var(--tint)]">Tambah item</summary>
       <form action={act} key={`i${s.n ?? 0}`} aria-label="Tambah item rencana" className="grid min-w-0 gap-3 pt-2">
         <Hidden {...ids} /><Key /><input type="hidden" name="plan" value={plan} />
-        <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-v`}>Item katalog</label>
-          <select id={`${id}-v`} name="version" required defaultValue="" className={input}>
+        <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-v`}>Item katalog</label>
+          <NativeSelect id={`${id}-v`} name="version" required defaultValue="">
             <option value="" disabled>Pilih layanan, produk atau paket</option>
             {catalog.filter((c) => c.kind !== "material").map((c) => <option key={c.versionId} value={c.versionId}>{c.name}</option>)}
-          </select></div>
-        <div className="grid min-w-0 grid-cols-2 gap-2">
-          <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-s`}>Tahap</label>
+          </NativeSelect></div>
+        <div className="grid min-w-0 grid-cols-2 gap-2 items-start">
+          <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-s`}>Tahap</label>
             <input id={`${id}-s`} name="stage" inputMode="numeric" required pattern="\d{1,2}" defaultValue={next} placeholder="1" className={input} /></div>
-          <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-q`}>Jumlah</label>
+          <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-q`}>Jumlah</label>
             <input id={`${id}-q`} name="qty" inputMode="numeric" required pattern="\d{1,4}" defaultValue={1} placeholder="1" className={input} /></div>
         </div>
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_120px] gap-2">
-          <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-d`}>Dosis (opsional)</label>
+          <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-d`}>Dosis (opsional)</label>
             <input id={`${id}-d`} name="dose" inputMode="decimal" placeholder="Contoh: 0,5" className={input} /></div>
-          <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-u`}>Satuan</label>
-            <select id={`${id}-u`} name="dose_unit" defaultValue="ml" className={input}>
+          <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-u`}>Satuan</label>
+            <NativeSelect id={`${id}-u`} name="dose_unit" defaultValue="ml">
               {Object.entries(UNIT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select></div>
+            </NativeSelect></div>
         </div>
-        <div className="grid min-w-0 gap-1"><label htmlFor={`${id}-n`}>Catatan (opsional)</label>
+        <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-n`}>Catatan (opsional)</label>
           <input id={`${id}-n`} name="note" maxLength={500} placeholder="Tambahkan catatan (opsional)" className={input} /></div>
         <Notice s={s} />
         <Button type="submit" variant="secondary" aria-disabled={pending}>Tambah ke Rencana</Button>

@@ -11,11 +11,13 @@ import {
   assessAction, closeAction, concludeAction, noticeAction, type PrivState, processorAction, processorActiveAction, publishTextAction, recordBreachAction,
 } from "./actions";
 import { PURPOSE, RECIPIENT } from "./labels";
+import { NativeSelect } from "../../../components/ui/native-select";
+import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const area = "min-h-24 w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white p-3";
+const input = FIELD_INPUT;
+const area = `${FIELD_TEXTAREA} min-h-24`;
 const box = "grid min-w-0 gap-3 rounded-[var(--radius-field)] border border-[var(--separator)] p-3";
-const hintCls = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const hintCls = "m-0 text-xs text-muted-foreground";
 
 function Notice({ s }: { s: PrivState }) {
   return (
@@ -28,7 +30,7 @@ function Notice({ s }: { s: PrivState }) {
 function Field({ label, hint, children }: { label: string; hint?: string; children: (id: string) => React.ReactNode }) {
   const id = useId();
   return (
-    <div className="grid min-w-0 gap-1">
+    <div className="grid min-w-0 content-start gap-1">
       <label htmlFor={id} className="font-semibold">{label}</label>
       {children(id)}
       {hint && <p className={hintCls}>{hint}</p>}
@@ -50,9 +52,9 @@ export function PublishText({ ctx }: { ctx: RenderedContext }) {
     <form action={act} key={`t${s.n ?? 0}`} aria-label="Terbitkan versi baru" className={box}>
       <Hidden ctx={ctx} />
       <Field label="Jenis persetujuan">{(id) => (
-        <select id={id} name="purpose" className={input} defaultValue={v.purpose ?? "care_notice"}>
+        <NativeSelect id={id} name="purpose" defaultValue={v.purpose ?? "care_notice"}>
           {Object.entries(PURPOSE).filter(([k]) => k !== "procedure").map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-        </select>
+        </NativeSelect>
       )}</Field>
       <Field label="Teks persetujuan" hint="Versi lama tetap tersimpan; persetujuan yang sudah dicatat tetap merujuk teks yang ditunjukkan saat itu.">
         {(id) => <textarea id={id} name="body" className={area} defaultValue={v.body ?? ""} placeholder="Tulis teks persetujuan untuk pasien" />}
@@ -71,12 +73,12 @@ export function ProcessorForm({ ctx, p }: { ctx: RenderedContext; p?: Processor 
   return (
     <form action={act} key={`p${s.n ?? 0}`} aria-label={p ? `Ubah pemroses ${p.name}` : "Tambah pemroses"} className={box}>
       <Hidden ctx={ctx} id={p?.id} />
-      <div className="grid min-w-0 gap-3 @[40rem]:grid-cols-2">
+      <div className="grid min-w-0 gap-3 @[40rem]:grid-cols-2 items-start">
         <Field label="Nama">{(id) => <input id={id} name="name" className={input} defaultValue={val("name", p?.name)} placeholder="Contoh: PT Penyedia Cloud Indonesia" />}</Field>
         <Field label="Peran">{(id) => (
-          <select id={id} name="role" className={input} defaultValue={val("role", p?.role ?? "processor")}>
+          <NativeSelect id={id} name="role" defaultValue={val("role", p?.role ?? "processor")}>
             <option value="processor">Pemroses</option><option value="sub_processor">Sub-pemroses</option>
-          </select>
+          </NativeSelect>
         )}</Field>
         <Field label="Layanan">{(id) => <input id={id} name="service" className={input} defaultValue={val("service", p?.service)} placeholder="Contoh: Hosting aplikasi & basis data" />}</Field>
         <Field label="Kategori data">{(id) => <input id={id} name="data_categories" className={input} defaultValue={val("data_categories", p?.dataCategories)} placeholder="Contoh: Data identitas & kunjungan pasien" />}</Field>
@@ -96,7 +98,7 @@ export function ProcessorForm({ ctx, p }: { ctx: RenderedContext; p?: Processor 
 export function ProcessorActive({ ctx, id, active, label }: { ctx: RenderedContext; id: string; active: boolean; label: string }) {
   const [s, act, pending] = useActionState<PrivState, FormData>(processorActiveAction, {});
   return (
-    <form action={act} key={`a${s.n ?? 0}`} aria-label={`${active ? "Nonaktifkan" : "Aktifkan"} ${label}`} className="grid min-w-0 gap-1">
+    <form action={act} key={`a${s.n ?? 0}`} aria-label={`${active ? "Nonaktifkan" : "Aktifkan"} ${label}`} className="grid min-w-0 content-start gap-1">
       <Hidden ctx={ctx} id={id} /><input type="hidden" name="active" value={active ? "false" : "true"} />
       <div><Button type="submit" variant="plain" aria-disabled={pending}>{active ? "Nonaktifkan" : "Aktifkan"}</Button></div>
       <Notice s={s} />
@@ -110,7 +112,7 @@ export function RecordBreach({ ctx }: { ctx: RenderedContext }) {
   return (
     <form action={act} key={`b${s.n ?? 0}`} aria-label="Catat kebocoran" className={box}>
       <Hidden ctx={ctx} />
-      <div className="grid min-w-0 gap-3 @[40rem]:grid-cols-2">
+      <div className="grid min-w-0 gap-3 @[40rem]:grid-cols-2 items-start">
         <Field label="Waktu diketahui (WIB)" hint="Batas 3×24 jam dihitung dari waktu ini.">{(id) => <input id={id} type="datetime-local" name="aware_at" className={input} defaultValue={v.aware_at ?? ""} />}</Field>
         <Field label="Perkiraan jumlah terdampak (opsional)">{(id) => <input id={id} type="number" min={0} name="affected_count" className={input} defaultValue={v.affected_count ?? ""} placeholder="Contoh: 10" />}</Field>
       </div>
@@ -129,7 +131,7 @@ export function BreachStep({ ctx, id, state, label }: { ctx: RenderedContext; id
   const [no, setNo] = useState(false);
   if (state === "open") {
     return (
-      <form action={assess} key={`s${a.n ?? 0}`} aria-label={`Nilai ${label}`} className="grid min-w-0 gap-1">
+      <form action={assess} key={`s${a.n ?? 0}`} aria-label={`Nilai ${label}`} className="grid min-w-0 content-start gap-1">
         <Hidden ctx={ctx} id={id} /><div><Button type="submit" variant="secondary" aria-disabled={pa}>Tandai Sudah Dinilai</Button></div><Notice s={a} />
       </form>
     );
@@ -157,7 +159,7 @@ export function BreachStep({ ctx, id, state, label }: { ctx: RenderedContext; id
   }
   if (state === "notified" || state === "not_notifiable") {
     return (
-      <form action={close} key={`c${x.n ?? 0}`} aria-label={`Tutup ${label}`} className="grid min-w-0 gap-1">
+      <form action={close} key={`c${x.n ?? 0}`} aria-label={`Tutup ${label}`} className="grid min-w-0 content-start gap-1">
         <Hidden ctx={ctx} id={id} /><div><Button type="submit" variant="secondary" aria-disabled={px}>Tutup Kebocoran</Button></div><Notice s={x} />
       </form>
     );
@@ -171,11 +173,11 @@ export function AddNotice({ ctx, id, label }: { ctx: RenderedContext; id: string
   return (
     <form action={act} key={`m${s.n ?? 0}`} aria-label={`Tambah pemberitahuan ${label}`} className={box}>
       <Hidden ctx={ctx} id={id} />
-      <div className="grid min-w-0 gap-3 @[40rem]:grid-cols-2">
+      <div className="grid min-w-0 gap-3 @[40rem]:grid-cols-2 items-start">
         <Field label="Penerima">{(fid) => (
-          <select id={fid} name="recipient_kind" className={input} defaultValue={v.recipient_kind ?? "data_subjects"}>
+          <NativeSelect id={fid} name="recipient_kind" defaultValue={v.recipient_kind ?? "data_subjects"}>
             {Object.entries(RECIPIENT).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </select>
+          </NativeSelect>
         )}</Field>
         <Field label="Nama penerima">{(fid) => <input id={fid} name="recipient" className={input} defaultValue={v.recipient ?? ""} placeholder="Masukkan nama penerima pemberitahuan" />}</Field>
         <Field label="Waktu kirim (WIB)">{(fid) => <input id={fid} type="datetime-local" name="sent_at" className={input} defaultValue={v.sent_at ?? ""} />}</Field>

@@ -13,8 +13,8 @@ import { CloseForm, DetermineForm, InvestigateForm, SubmitForm, TakeForm } from 
 import { CLASS_LABEL, day, EVENT, ROLE_LABEL, STATE, when } from "../labels";
 
 export const metadata: Metadata = { title: "Insiden — Clinic Dashboard" };
-const card = "grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--surface)] p-4";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const card = "grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 
 function Field({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -38,14 +38,14 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
     <>
       <Link href="/keluhan/insiden" className="inline-flex min-h-[var(--target)] items-center justify-self-start text-[var(--tint)] no-underline">‹ Insiden</Link>
       <header className="grid min-w-0 gap-2">
-        <h1 className="m-0 text-[2rem] font-bold leading-tight [overflow-wrap:anywhere]">{`${CLASS_LABEL[i.classification].long}`}</h1>
+        <h1 className="m-0 text-2xl font-bold leading-8 tracking-[-0.02em] text-foreground [overflow-wrap:anywhere]">{`${CLASS_LABEL[i.classification].long}`}</h1>
         <span className="flex min-w-0 flex-wrap gap-1">
           <StatusBadge tone={STATE[i.state].tone}>{STATE[i.state].label}</StatusBadge>
           {i.can_handle && i.state === "investigating" && !i.investigated_at && <StatusBadge tone="warning">Investigasi belum selesai</StatusBadge>}
         </span>
       </header>
       <section aria-label="Laporan" className={card}>
-        <h2 className="m-0 text-[1.25rem] font-semibold">Laporan</h2>
+        <h2 className="m-0 text-base font-semibold text-foreground">Laporan</h2>
         <dl className="m-0 grid min-w-0 gap-3">
           <Field label="Waktu kejadian" value={when(i.occurred_at)} />
           {i.patient_name && <Field label="Pasien" value={i.patient_id ? <Link href={`/pasien/${i.patient_id}`} className="inline-flex min-h-[var(--target)] items-center text-[var(--tint)]">{`${i.patient_name} · ${i.patient_mrn}`}</Link> : i.patient_name} />}
@@ -57,7 +57,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       </section>
       {full && (
         <section aria-label="Penanganan" className={card}>
-          <h2 className="m-0 text-[1.25rem] font-semibold">Penanganan</h2>
+          <h2 className="m-0 text-base font-semibold text-foreground">Penanganan</h2>
           <dl className="m-0 grid min-w-0 gap-3">
             <Field label="Petugas penanggung jawab" value={i.officer_name ?? "Belum ditangani"} />
             {i.investigation && <Field label="Hasil investigasi" value={i.investigation} />}
@@ -82,7 +82,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         </div>
       )}
       <section aria-label="Riwayat" className={card}>
-        <h2 className="m-0 text-[1.25rem] font-semibold">Riwayat</h2>
+        <h2 className="m-0 text-base font-semibold text-foreground">Riwayat</h2>
         <ol className="m-0 grid gap-1 pl-5">
           {i.events.map((e, k) => <li key={k} className="[overflow-wrap:anywhere]">{`${EVENT[e.kind]} · ${e.actor_name} (${ROLE_LABEL[e.actor_as] ?? e.actor_as}) · ${when(e.at)}`}</li>)}
         </ol>
@@ -93,7 +93,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
 
 export default function InsidenDetailPage({ params }: { params: Promise<{ id: string }> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body params={params} />
       </Suspense>

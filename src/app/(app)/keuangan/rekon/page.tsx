@@ -24,7 +24,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
 
 export default function Page({ searchParams }: { searchParams: Promise<Q> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<ListPage as="section" title={TITLE} state={{ kind: "loading" }} />}>
         <Body searchParams={searchParams} />
       </Suspense>

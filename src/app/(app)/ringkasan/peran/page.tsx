@@ -36,7 +36,7 @@ async function DashboardHome({ context, title }: { context: ActingContext; title
     return (
       <>
         <PageTitle title={title} />
-        <div role="alert" className="grid gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+        <div role="alert" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
           <p className="m-0 text-[var(--danger)]">Ringkasan belum dapat ditampilkan. Tidak ada yang berubah.</p>
           <Link href="/ringkasan/peran" className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Coba Lagi</Link>
         </div>
@@ -70,7 +70,7 @@ async function Body() {
 
 export default function RingkasanPeranPage() {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body />
       </Suspense>

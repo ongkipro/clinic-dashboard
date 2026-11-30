@@ -62,7 +62,7 @@ export function AdminHome(p: AdminHomeProps) {
   return (
     <ListPage as={p.as} title={title} state={{ kind: "rows" }}>
       <p className={muted}>{incomplete === 0 ? `Semua ${d.branches.length} cabang lengkap` : `${incomplete} dari ${d.branches.length} cabang belum lengkap`}</p>
-      <div className="@container grid min-w-0"><div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 @min-[64em]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="@container grid min-w-0"><div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 @min-[64em]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start">
         <section aria-labelledby="cabang" className="@container grid min-w-0 content-start gap-2">
           <h2 id="cabang" className={h2}>Kelengkapan cabang</h2>
           <ul aria-label="Status cabang" className="m-0 grid list-none gap-3 p-0 @min-[40em]:grid-cols-2">

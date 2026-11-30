@@ -14,8 +14,8 @@ import { BATCH, month, RECEIVABLE, rp } from "./labels";
 
 export const metadata: Metadata = { title: "Rekap Komisi & Batch — Clinic Dashboard" };
 const TITLE = "Rekap Komisi & Batch";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
-const panel = "grid gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
+const panel = "grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
@@ -30,7 +30,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const open = l.receivables.filter((r) => r.state === "open");
   return (
     <ListPage as="section" title={TITLE} filters={chips} state={{ kind: "rows" }}>
-      <section aria-label="Komisi belum masuk batch" className="grid min-w-0 gap-1 rounded-[var(--radius-field)] bg-[var(--surface)] p-4">
+      <section aria-label="Komisi belum masuk batch" className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
         <p className="m-0 text-[0.94rem] text-[var(--label-2)]">Komisi berjalan, belum masuk batch</p>
         <p className="m-0 text-[1.5rem] font-semibold tabular-nums">{rp(l.unbatched.gross + l.unbatched.adjustments)}</p>
         <p className={`${muted} tabular-nums`}>{`Komisi ${rp(l.unbatched.gross)} · Penyesuaian ${rp(l.unbatched.adjustments)}`}</p>
@@ -66,7 +66,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       )}
       {l.receivables.length > 0 && (
         <section aria-labelledby="piutang-staf" className="grid min-w-0 gap-2">
-          <h2 id="piutang-staf" className="m-0 text-[1.18rem] font-semibold">Piutang Staf</h2>
+          <h2 id="piutang-staf" className="m-0 text-base font-semibold text-foreground">Piutang Staf</h2>
           <p className={muted}>Sisa potongan komisi staf yang sudah keluar. Owner memutuskan lunas atau dihapuskan.</p>
           <ul className="m-0 grid min-w-0 list-none gap-3 p-0">
             {l.receivables.map((r) => (
@@ -90,7 +90,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function KomisiPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body searchParams={searchParams} />
       </Suspense>

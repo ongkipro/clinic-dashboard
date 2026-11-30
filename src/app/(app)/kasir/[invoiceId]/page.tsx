@@ -29,7 +29,7 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
         <span className={muted}>{`${patientLabel(i.patient)} · ${i.branch.name}${i.issued_at ? ` · ${when(i.issued_at)}` : ""}`}</span>
       </p>
       <section aria-label="Item" className={card}>
-        <h2 className="m-0 text-[1.25rem] font-semibold">Item</h2>
+        <h2 className="m-0 text-base font-semibold text-foreground">Item</h2>
         <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
           {i.lines.map((l) => (
             <li key={l.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-3 border-b border-[var(--separator)] pb-2 last:border-b-0">
@@ -65,7 +65,7 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
       ))}
       {i.receipts.length > 0 && (
         <section aria-label="Struk" className={card}>
-          <h2 className="m-0 text-[1.25rem] font-semibold">Struk</h2>
+          <h2 className="m-0 text-base font-semibold text-foreground">Struk</h2>
           <ul className="m-0 grid min-w-0 list-none gap-1 p-0">
             {i.receipts.map((r) => (
               <li key={r.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2">

@@ -122,7 +122,7 @@ async function FollowUps() {
 
 export default function LeadPage({ searchParams }: { searchParams: Promise<SP> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={5} label="Memuat lead" />}>
         <Body searchParams={searchParams} />
       </Suspense>

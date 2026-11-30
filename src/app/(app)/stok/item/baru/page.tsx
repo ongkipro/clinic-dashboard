@@ -16,11 +16,11 @@ async function Body() {
   // The form stays mounted when the last option is taken, so its result stays on screen (T-054 lesson).
   return (
     <section className="grid min-w-0 gap-4">
-      <h1 className="m-0 text-[2rem] font-bold leading-tight">Tambah Item</h1>
+      <h1 className="m-0 text-2xl font-bold leading-8 tracking-[-0.02em] text-foreground">Tambah Item</h1>
       {d.options.length === 0 && (
-        <p className="m-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-4 text-[var(--label-2)]">Semua bahan dan produk katalog sudah ada di Master Item. Tambahkan item baru di Katalog dulu.</p>
+        <p className="m-0 rounded-[var(--radius-group)] border border-border bg-card p-4 text-[var(--label-2)] shadow-xs">Semua bahan dan produk katalog sudah ada di Master Item. Tambahkan item baru di Katalog dulu.</p>
       )}
-      <div className="min-w-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-4"><ItemForm ctx={d.ctx} options={d.options} /></div>
+      <div className="min-w-0 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs"><ItemForm ctx={d.ctx} options={d.options} /></div>
     </section>
   );
 }

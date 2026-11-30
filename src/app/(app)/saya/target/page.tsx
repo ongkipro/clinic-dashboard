@@ -13,7 +13,7 @@ import { attainment, figures, PERIOD, periodLabel, shiftPeriod } from "./model";
 
 export const metadata: Metadata = { title: "Target Saya — Clinic Dashboard" };
 const TITLE = "Target Saya";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
@@ -37,7 +37,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   ];
   return (
     <ListPage as="section" title={TITLE} filters={chips} state={{ kind: "rows" }}>
-      <section aria-labelledby="target-periode" className="grid min-w-0 gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+      <section aria-labelledby="target-periode" className="grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
         <h2 id="target-periode" className="m-0 text-[0.94rem] font-normal text-[var(--label-2)]">{periodLabel(t.period)}</h2>
         <p className="m-0 text-[1.65rem] font-bold tabular-nums">{figures(t)[0][1]}</p>
         {a.pct !== null && (
@@ -49,7 +49,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         <p className="m-0 font-semibold">{a.text}</p>
         <p className={muted}>Nilai closing dihitung dari pembayaran penjualan yang Anda tutup, tanpa PPN, dikurangi refund pada periode ini.</p>
       </section>
-      <dl className="m-0 grid min-w-0 gap-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-0">
+      <dl className="m-0 grid min-w-0 gap-0 rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
         {figures(t).slice(1).map(([k, v]) => (
           <div key={k} className="flex min-h-[var(--target)] min-w-0 flex-wrap items-center justify-between gap-x-3 border-b border-[var(--separator)] px-4 last:border-b-0 [border-bottom-width:0.5px]">
             <dt className="text-[var(--label-2)]">{k}</dt><dd className="m-0 tabular-nums">{v}</dd>
@@ -62,7 +62,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function TargetSayaPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={3} label="Memuat target" />}><Body searchParams={searchParams} /></Suspense>
     </main>
   );

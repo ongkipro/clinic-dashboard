@@ -31,10 +31,10 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           <p className="m-0 text-[1.06rem]">{`Belum dibayar: ${rp(totalOpen)} dari ${open.length} faktur`}</p>
           {o.invoices.length > 0 && (
             <section aria-label="Faktur pemasok" className="grid min-w-0 gap-2">
-              <h2 className="m-0 text-[1.25rem] font-semibold">Faktur</h2>
+              <h2 className="m-0 text-base font-semibold text-foreground">Faktur</h2>
               <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
                 {o.invoices.map((i) => (
-                  <li key={i.id} className="grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--surface)] p-4">
+                  <li key={i.id} className="grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
                     <span className="flex min-w-0 flex-wrap items-center gap-2">
                       <span className="font-semibold [overflow-wrap:anywhere]">{`${i.supplier_name} · ${i.number}`}</span>
                       <StatusBadge tone={i.overdue ? "danger" : INVOICE_STATE[i.state].tone}>{i.overdue ? "Lewat jatuh tempo" : INVOICE_STATE[i.state].label}</StatusBadge>
@@ -51,7 +51,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           )}
           {o.uninvoiced.length > 0 && (
             <section aria-label="Penerimaan belum difakturkan" className={card}>
-              <h2 className="m-0 text-[1.25rem] font-semibold">Belum difakturkan</h2>
+              <h2 className="m-0 text-base font-semibold text-foreground">Belum difakturkan</h2>
               <ul className="m-0 grid gap-1 pl-5">
                 {o.uninvoiced.map((u) => <li key={u.receipt_id} className="[overflow-wrap:anywhere]">{`${u.supplier_name} · ${u.item} · ${qty(u.quantity)} ${u.unit} · ${rp(u.grni)}`}</li>)}
               </ul>
@@ -59,7 +59,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           )}
           {o.expected_credits.length > 0 && (
             <section aria-label="Nota kredit ditunggu" className={card}>
-              <h2 className="m-0 text-[1.25rem] font-semibold">Nota kredit ditunggu</h2>
+              <h2 className="m-0 text-base font-semibold text-foreground">Nota kredit ditunggu</h2>
               <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
                 {o.expected_credits.map((e) => (
                   <li key={e.return_id} className="grid min-w-0 gap-2">
@@ -72,7 +72,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           )}
           {o.credit_notes.length > 0 && (
             <section aria-label="Nota kredit" className={card}>
-              <h2 className="m-0 text-[1.25rem] font-semibold">Nota kredit</h2>
+              <h2 className="m-0 text-base font-semibold text-foreground">Nota kredit</h2>
               <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
                 {o.credit_notes.map((c) => (
                   <li key={c.id} className="grid min-w-0 gap-2">
@@ -87,7 +87,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           )}
           {o.payments.length > 0 && (
             <section aria-label="Pembayaran" className={card}>
-              <h2 className="m-0 text-[1.25rem] font-semibold">Pembayaran</h2>
+              <h2 className="m-0 text-base font-semibold text-foreground">Pembayaran</h2>
               <ul className="m-0 grid gap-1 pl-5">
                 {o.payments.map((p) => <li key={p.id} className="[overflow-wrap:anywhere]">{`${date(p.paid_on)} · ${p.supplier_name} · ${METHOD[p.method]} · ${rp(p.amount)}${Number(p.unallocated) > 0 ? ` · belum dialokasikan ${rp(p.unallocated)}` : ""}${p.state === "reversed" ? " · dibatalkan" : ""}`}</li>)}
               </ul>
@@ -95,7 +95,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           )}
           {o.balances.length > 0 && (
             <section aria-label="Saldo pemasok" className={card}>
-              <h2 className="m-0 text-[1.25rem] font-semibold">Saldo per pemasok</h2>
+              <h2 className="m-0 text-base font-semibold text-foreground">Saldo per pemasok</h2>
               <ul className="m-0 grid gap-1 pl-5">
                 {o.balances.map((b) => <li key={b.supplier_id} className="[overflow-wrap:anywhere]">{`${b.supplier_name}: utang ${rp(b.open_payable)}${Number(b.unallocated_payments) > 0 ? ` · uang muka ${rp(b.unallocated_payments)}` : ""}${Number(b.available_credits) > 0 ? ` · kredit tersedia ${rp(b.available_credits)}` : ""}`}</li>)}
               </ul>

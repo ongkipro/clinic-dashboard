@@ -16,9 +16,9 @@ import { day, rulesText, sentNotice, SKIP, STATE } from "./labels";
 
 export const metadata: Metadata = { title: "Kampanye & Segmen — Clinic Dashboard" };
 const TITLE = "Kampanye & Segmen";
-const panel = "grid min-w-0 gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
-const h2 = "m-0 text-[1.25rem] font-semibold";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const panel = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const h2 = "m-0 text-base font-semibold text-foreground";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 type SP = Record<string, string | string[] | undefined>;
 // the outcome after an action's redirect (actions.ts go): a fixed map; any other value shows nothing. Presentation only.
 const DONE: Record<string, string> = { dijadwalkan: "Kampanye dijadwalkan.", draf: "Kampanye dikembalikan ke draf.", dibatalkan: "Kampanye dibatalkan." };
@@ -34,7 +34,7 @@ async function Content({ sp }: { sp: SP }) {
   const canEvidence = d.role === "owner" || d.role === "admin_pusat";
   return (
     <ListPage as="section" title={TITLE} state={{ kind: "rows" }}>
-      {done && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)]">{done}</p>}
+      {done && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{done}</p>}
       {locked && (
         <div id="terkunci" role="status" className="grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--warning-soft)] p-3 text-[var(--warning)]">
           <p className="m-0 font-semibold">{SEND_LOCKED}.</p>
@@ -119,7 +119,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   const sp = await searchParams;
   // the page owns the one main landmark (as lead/page.tsx): content, permission and loading all render inside it
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<ListPage as="section" title={TITLE} state={{ kind: "loading" }}><LoadingList /></ListPage>}>
         <Content sp={sp} />
       </Suspense>

@@ -7,8 +7,10 @@ import { Button } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { createDepotAction, type DepotState, moveAction } from "./actions";
 import { KIND_LABEL } from "./model";
+import { NativeSelect } from "../../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
+const input = FIELD_INPUT;
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
@@ -17,7 +19,7 @@ function Notice({ s }: { s: DepotState }) {
   return (
     <>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)]">{s.ok}</p>}
+      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
     </>
   );
 }
@@ -26,13 +28,13 @@ export function NewDepot({ ctx, branch }: { ctx: RenderedContext; branch: string
   const [s, act, pending] = useActionState<DepotState, FormData>(createDepotAction, {});
   const n = useId(), k = useId();
   return (
-    <form action={act} key={`d${s.n ?? 0}`} aria-label="Tambah depot" className="@container rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+    <form action={act} key={`d${s.n ?? 0}`} aria-label="Tambah depot" className="@container w-full max-w-3xl rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       {/* three columns only when the form holds 44 em of its own text; enlarged text or a narrow pane stacks (WCAG 1.4.10) */}
       <div className="grid min-w-0 gap-2 @min-[44em]:grid-cols-[minmax(0,1fr)_12em_auto] @min-[44em]:items-end">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="branch" value={branch} />
       <label htmlFor={n} className="grid gap-1"><span>Nama depot</span><input id={n} name="name" required minLength={2} maxLength={60} placeholder="Contoh: Gudang Utama" className={input} /></label>
       <label htmlFor={k} className="grid gap-1"><span>Jenis</span>
-        <select id={k} name="kind" className={input} defaultValue="gudang">{Object.entries(KIND_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+        <NativeSelect id={k} name="kind" defaultValue="gudang">{Object.entries(KIND_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</NativeSelect></label>
       <Button type="submit" variant="secondary" aria-disabled={pending}>Tambah Depot</Button>
       <div className="@min-[44em]:col-span-3"><Notice s={s} /></div>
       </div>
@@ -47,15 +49,15 @@ export function MoveForm({ ctx, depots, batches }: { ctx: RenderedContext; depot
   const ids = { f: useId(), t: useId(), b: useId(), q: useId() };
   const mine = batches.filter((b) => b.depotId === from);
   return (
-    <form action={act} key={`m${s.n ?? 0}`} aria-label="Pindah antar depot" className="@container rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
-      <div className="grid min-w-0 gap-2 @min-[36em]:grid-cols-2">
+    <form action={act} key={`m${s.n ?? 0}`} aria-label="Pindah antar depot" className="@container w-full max-w-3xl rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+      <div className="grid min-w-0 gap-2 @min-[36em]:grid-cols-2 items-start">
       <ContextFields ctx={ctx} /><Key />
       <label htmlFor={ids.f} className="grid gap-1"><span>Dari depot</span>
-        <select id={ids.f} name="from" value={from} onChange={(e) => setFrom(e.target.value)} className={input}>{depots.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+        <NativeSelect id={ids.f} name="from" value={from} onChange={(e) => setFrom(e.target.value)}>{depots.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</NativeSelect></label>
       <label htmlFor={ids.t} className="grid gap-1"><span>Ke depot</span>
-        <select id={ids.t} name="to" className={input} defaultValue={depots.find((d) => d.id !== from)?.id}>{depots.filter((d) => d.id !== from).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+        <NativeSelect id={ids.t} name="to" defaultValue={depots.find((d) => d.id !== from)?.id}>{depots.filter((d) => d.id !== from).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</NativeSelect></label>
       <label htmlFor={ids.b} className="grid gap-1"><span>Batch</span>
-        <select id={ids.b} name="batch" className={input} required>{mine.length === 0 ? <option value="">Tidak ada stok layak di depot ini</option> : mine.map((b) => <option key={b.batchId} value={b.batchId}>{b.label}</option>)}</select></label>
+        <NativeSelect id={ids.b} name="batch" required>{mine.length === 0 ? <option value="">Tidak ada stok layak di depot ini</option> : mine.map((b) => <option key={b.batchId} value={b.batchId}>{b.label}</option>)}</NativeSelect></label>
       <label htmlFor={ids.q} className="grid gap-1"><span>Jumlah</span><input id={ids.q} name="quantity" inputMode="decimal" required pattern="\d{1,9}(\.\d{1,3})?" placeholder="Contoh: 5" className={input} /></label>
       <div className="grid gap-2 @min-[36em]:col-span-2"><Notice s={s} /><Button type="submit" aria-disabled={pending || mine.length === 0} className="justify-self-start">Pindahkan</Button></div>
       </div>

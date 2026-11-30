@@ -18,8 +18,8 @@ import { track } from "../track";
 
 export const metadata: Metadata = { title: "Ceklis Tindakan — Clinic Dashboard" };
 
-const card = "grid min-w-0 gap-3 rounded-[var(--radius-field)] bg-[var(--surface)] p-4";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const card = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const muted = "m-0 text-sm text-muted-foreground";
 const when = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso));
 
 // The materials of an item for the finish sheet: per request line still open on the item (T-062 ledger).
@@ -71,7 +71,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
         return (
           <section key={i.plan_item_id} aria-label={i.name} className={card}>
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h2 className="m-0 text-[1.25rem] font-semibold [overflow-wrap:anywhere]">{i.name}</h2>
+              <h2 className="m-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">{i.name}</h2>
               {!e && <StatusBadge tone={i.blockers.length ? "blocked" : "neutral"}>{i.blockers.length ? "Belum siap" : "Siap dimulai"}</StatusBadge>}
               {e && e.state !== "finished" && <StatusBadge tone="warning">{`${STATE_LABEL[e.state]} · ${STAGE_LABEL[e.stage]}`}</StatusBadge>}
               {e?.state === "finished" && e.outcome && <StatusBadge tone={e.counted ? "success" : "locked"}>{OUTCOME_LABEL[e.outcome]}</StatusBadge>}
@@ -114,7 +114,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
       })}
       {v.open_vials.length > 0 && (
         <section aria-label="Vial terbuka di ruang" className={card}>
-          <h2 className="m-0 text-[1.25rem] font-semibold">Sisa vial di ruang</h2>
+          <h2 className="m-0 text-base font-semibold text-foreground">Sisa vial di ruang</h2>
           <ul className="m-0 grid gap-1 pl-5">
             {v.open_vials.map((o) => <li key={`${o.batch_id}:${o.depot_id}`}>{`${o.remaining} tersisa · pakai sebelum ${when(o.use_by)}${o.lapsed ? " · lewat batas pakai" : ""}`}</li>)}
           </ul>
@@ -127,7 +127,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
 
 export default function CeklisPage({ params }: { params: Promise<{ visitId: string }> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[900px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body params={params} />
       </Suspense>

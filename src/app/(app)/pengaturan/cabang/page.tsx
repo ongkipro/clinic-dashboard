@@ -28,8 +28,8 @@ async function Body() {
       </RowList>
       {p.full && (
         <section aria-labelledby="tambah-cabang" className="grid min-w-0 gap-2">
-          <h2 id="tambah-cabang" className="m-0 text-[1.18rem] font-semibold">Tambah cabang</h2>
-          <div className="rounded-[var(--radius-group)] bg-[var(--surface)] p-4"><NewBranchForm ctx={p.ctx} /></div>
+          <h2 id="tambah-cabang" className="m-0 text-base font-semibold text-foreground">Tambah cabang</h2>
+          <div className="rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs"><NewBranchForm ctx={p.ctx} /></div>
         </section>
       )}
     </ListPage>

@@ -44,8 +44,8 @@ async function Body() {
 
 export default function Page() {
   return (
-    <main className="mx-auto grid w-full max-w-[640px] min-w-0 gap-4">
-      <h1 className="m-0 text-[2rem] font-bold leading-tight">Profil & Keamanan</h1>
+    <main className="mx-auto grid w-full max-w-[760px] min-w-0 gap-4">
+      <h1 className="m-0 text-2xl font-bold leading-8 tracking-[-0.02em] text-foreground">Profil & Keamanan</h1>
       <Suspense fallback={<LoadingList rows={3} />}>
         <Body />
       </Suspense>

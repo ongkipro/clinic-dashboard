@@ -20,7 +20,7 @@ import { WithdrawReview } from "../forms";
 export const metadata: Metadata = { title: "Layanan — Clinic Dashboard" };
 const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 const num = new Intl.NumberFormat("id-ID");
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const muted = "m-0 text-sm text-muted-foreground";
 
 function Facts({ rows }: { rows: [string, string][] }) {
   return (
@@ -129,7 +129,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       content: (
         <ol className="m-0 grid list-none gap-3 p-0" aria-label="Versi">
           {p.versions.map((v) => (
-            <li key={v.id} className="grid min-w-0 gap-1">
+            <li key={v.id} className="grid min-w-0 content-start gap-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold">Versi {v.version}</span>
                 <StatusBadge tone={v.state === "active" ? "success" : v.state === "pending_review" ? "warning" : "neutral"}>{v.state === "pending_review" ? "Menunggu review" : STATE_LABEL[v.state] ?? v.state}</StatusBadge>

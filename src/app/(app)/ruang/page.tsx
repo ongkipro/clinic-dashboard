@@ -38,13 +38,13 @@ async function Body() {
       <div className="grid min-w-0 gap-6">
         {ordered.map(([k, g]) => (
           <section key={k || "none"} aria-label={g.name} className="grid min-w-0 gap-3">
-            <h2 className="m-0 text-[1.25rem] font-semibold">{g.name}</h2>
+            <h2 className="m-0 text-base font-semibold text-foreground">{g.name}</h2>
             <ul className="m-0 grid min-w-0 list-none gap-3 p-0">
               {g.visits.map((v) => {
                 const t = track(v);
                 return (
                   <li key={v.visit_id} className="grid min-w-0 gap-2.5 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs transition-colors hover:border-primary/35">
-                    <Link href={`/ruang/${v.visit_id}`} className="grid min-h-[52px] min-w-0 gap-1 text-[var(--label)] no-underline">
+                    <Link href={`/ruang/${v.visit_id}`} className="grid min-h-[var(--target)] min-w-0 gap-1 text-[var(--label)] no-underline">
                       <span className="flex min-w-0 flex-wrap items-center gap-2">
                         <span className="font-semibold [overflow-wrap:anywhere]">{v.patient_name}</span>
                         <span className={muted}>{`${v.patient_mrn} · datang ${time(v.checked_in_at)}`}</span>
@@ -75,7 +75,7 @@ async function Body() {
 
 export default function RuangPage() {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body />
       </Suspense>

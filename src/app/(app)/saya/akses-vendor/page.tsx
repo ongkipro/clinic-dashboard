@@ -45,14 +45,14 @@ function scopeText(s: OwnerSession) {
 function Section({ id, title, lead, children }: { id: string; title: string; lead?: string; children: React.ReactNode }) {
   return (
     <section aria-labelledby={id} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
-      <h2 id={id} className="m-0 text-[1.18rem] font-semibold">{title}</h2>
+      <h2 id={id} className="m-0 text-base font-semibold text-foreground">{title}</h2>
       {lead && <p className="m-0 text-[var(--label-2)] [overflow-wrap:anywhere]">{lead}</p>}
       {children}
     </section>
   );
 }
-const card = "grid min-w-0 gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const card = "grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 
 function SessionLogView({ log, sessionId }: { log: NonNullable<Extract<AksesVendorPage, { kind: "ok" }>["log"]>; sessionId: string }) {
   const { totals, events } = log.data;
@@ -126,8 +126,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const result = p.result;
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-8">
-      {result && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)]">{result}</p>}
-      {!p.isOwner && <p role="status" className="m-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-4 text-[var(--label-2)]">Hanya baca. Owner yang memutuskan akses vendor.</p>}
+      {result && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{result}</p>}
+      {!p.isOwner && <p role="status" className="m-0 rounded-[var(--radius-group)] border border-border bg-card p-4 text-[var(--label-2)] shadow-xs">Hanya baca. Owner yang memutuskan akses vendor.</p>}
 
       <Section id="persetujuan" title="Persetujuan akses" lead="Sesi yang menyentuh data pribadi atau klinis baru aktif setelah Owner menyetujuinya.">
         {pending.length === 0 ? (
@@ -244,7 +244,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function AksesVendorPage(props: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[880px] min-w-0 gap-6">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 gap-6">
       <PageTitle title="Akses Vendor" />
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body searchParams={props.searchParams} />

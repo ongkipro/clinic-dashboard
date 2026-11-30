@@ -11,15 +11,16 @@ import { CHECKS } from "../../../modules/pharmacy/checks";
 import type { ItemRef } from "../../../modules/pharmacy/pharmacy";
 import { cancelAction, handOverAction, labelAction, mapAction, type PharmacyFormState, prepareAction, prepareMaterialsAction } from "./actions";
 import { CHECK_LABEL, DEPOT_KIND } from "./labels";
+import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
-const input = "h-9 max-md:min-h-[44px] w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base md:text-sm text-foreground shadow-xs";
+const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground";
 
 function Notice({ s }: { s: PharmacyFormState }) {
   return (
     <>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)]">{s.ok}</p>}
+      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
     </>
   );
 }
@@ -40,14 +41,14 @@ export function MapForm({ ctx, version, row, material, items }: { ctx: RenderedC
     <form action={act} key={`m${s.n ?? 0}`} aria-label={`Petakan ${material}`} className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="version" value={version} /><input type="hidden" name="row" value={row} />
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 min-[700px]:grid-cols-[minmax(0,1fr)_8rem]">
-        <div className="grid min-w-0 gap-1">
+        <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-i`}>Item stok</label>
-          <select id={`${id}-i`} name="item" required defaultValue="" className={input}>
+          <NativeSelect id={`${id}-i`} name="item" required defaultValue="">
             <option value="" disabled>Pilih item</option>
             {items.map((x) => <option key={x.stock_item_id} value={x.stock_item_id}>{`${x.name} (${x.unit})`}</option>)}
-          </select>
+          </NativeSelect>
         </div>
-        <div className="grid min-w-0 gap-1">
+        <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-q`}>Per tindakan</label>
           <input id={`${id}-q`} name="qty" inputMode="decimal" placeholder="Contoh: 1" required className={input} />
         </div>
@@ -130,16 +131,16 @@ export function HandOverForm({ ctx, dispensing, blocked }: { ctx: RenderedContex
     <form action={act} key={`h${s.n ?? 0}`} aria-label="Serahkan" className="grid min-w-0 gap-3 print:hidden">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="dispensing" value={dispensing} />
       <fieldset className="m-0 grid min-w-0 gap-0 border-0 p-0">
-        <legend className="mb-1 text-[1.25rem] font-semibold">Tujuh cek apoteker</legend>
+        <legend className="mb-1 text-sm font-semibold text-foreground">Tujuh cek apoteker</legend>
         {CHECKS.map((c) => (
-          <label key={c} className="flex min-h-[52px] min-w-0 items-center gap-3">
+          <label key={c} className="flex min-h-[var(--target)] min-w-0 items-center gap-3">
             <input type="checkbox" name={`c:${c}`} checked={!!checked[c]} onChange={(e) => setChecked({ ...checked, [c]: e.target.checked })} className="size-5 shrink-0" />
             <span className="min-w-0 [overflow-wrap:anywhere]">{CHECK_LABEL[c]}</span>
           </label>
         ))}
       </fieldset>
       {missing && (
-        <div className="grid min-w-0 gap-1">
+        <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-n`} className="font-semibold">Catatan pengecualian</label>
           <textarea id={`${id}-n`} name="note" rows={2} maxLength={500} placeholder="Tulis alasan pengecualian cek" className={`${input} py-2`} />
           <p className={hint}>Wajib bila ada cek yang tidak dicentang: tulis alasannya.</p>
@@ -160,7 +161,7 @@ export function CancelForm({ ctx, dispensing }: { ctx: RenderedContext; dispensi
   return (
     <form action={act} key={`c${s.n ?? 0}`} aria-label="Batalkan penyerahan" className="grid min-w-0 gap-2 print:hidden">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="dispensing" value={dispensing} />
-      <div className="grid min-w-0 gap-1">
+      <div className="grid min-w-0 content-start gap-1">
         <label htmlFor={`${id}-r`}>Alasan pembatalan</label>
         <input id={`${id}-r`} name="reason" required minLength={3} maxLength={300} placeholder="Tulis alasan pembatalan" className={input} />
       </div>

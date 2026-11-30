@@ -4,6 +4,8 @@
 // here ever renders a NIK back — the status shows only the outcome words. Manual IHS entry (PractitionerForm) stays beside it.
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { ContextFields } from "../../../components/context-fields";
+import { buttonVariants } from "../../../components/ui/button";
+import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
 export type LookupState = "pending" | "matched" | "not_found" | "ambiguous" | "failed" | "expired";
 export type LookupStatus = { state: LookupState; requestedAt: string; ihs?: string | null } | null;
@@ -17,7 +19,7 @@ export const LOOKUP_COPY: Record<LookupState, { text: string; tone: "neutral" | 
   expired: { text: "Pencarian kedaluwarsa sebelum diproses. Kirim ulang bila perlu.", tone: "neutral" },
 };
 const TONE = { neutral: "text-[var(--label-2)]", success: "text-[var(--success)]", warning: "text-[var(--warning)]", danger: "text-[var(--danger)]" } as const;
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
+const input = FIELD_INPUT;
 
 export function NikLookupStatus({ status }: { status: LookupStatus }) {
   if (!status) return null;
@@ -35,12 +37,12 @@ export function NikLookupForm({ action, ctx, cabang, staff, name, idempotencyKey
       <input type="hidden" name="cabang" value={cabang} />
       <input type="hidden" name="key" value={idempotencyKey} />
       <input type="hidden" name="staff" value={staff} />
-      <label className="grid gap-1">NIK tenaga kesehatan
+      <label className="grid gap-1 text-sm font-medium text-foreground">NIK tenaga kesehatan
         <input name="nik" type="password" inputMode="numeric" autoComplete="off" required minLength={16} maxLength={19} pattern="[0-9\s\-]{16,19}"
           placeholder="Masukkan 16 digit NIK" spellCheck={false} aria-describedby={`nik-${staff}-hint`} className={input} />
       </label>
-      <button type="submit" disabled={pending} className="min-h-[var(--target)] rounded-full bg-[var(--secondary)] px-5 font-semibold text-[var(--label)]">Cari Nomor IHS</button>
-      <p id={`nik-${staff}-hint`} className="m-0 text-[0.88rem] text-[var(--label-2)] min-[700px]:col-span-2">
+      <button type="submit" disabled={pending} className={buttonVariants({ variant: "secondary", size: "default" })}>Cari Nomor IHS</button>
+      <p id={`nik-${staff}-hint`} className="m-0 text-xs text-muted-foreground min-[700px]:col-span-2">
         NIK hanya dipakai sekali untuk mencari nomor IHS, lalu dihapus. Tidak ditampilkan lagi.
       </p>
     </form>

@@ -25,8 +25,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         state={d.counts.length === 0 ? { kind: "empty", message: d.stock.can_count ? "Belum ada hitungan. Mulai dengan Hitung Stok." : "Belum ada hitungan di cabang ini." } : { kind: "rows" }}>
         <ul aria-label="Hitungan" className="m-0 grid min-w-0 list-none gap-2 p-0">
           {d.counts.map((c) => (
-            <li key={c.id} className="min-w-0 rounded-[var(--radius-field)] bg-[var(--surface)]">
-              <Link href={`/stok/opname/${c.id}`} className="grid min-h-[52px] min-w-0 gap-1 p-4 text-[var(--label)] no-underline">
+            <li key={c.id} className="min-w-0 rounded-[var(--radius-group)] border border-border bg-card shadow-xs">
+              <Link href={`/stok/opname/${c.id}`} className="grid min-h-[var(--target)] min-w-0 gap-1 p-4 text-[var(--label)] no-underline">
                 <span className="flex min-w-0 flex-wrap items-center gap-2">
                   <span className="font-semibold">{`Hitung ${when(c.started_at)}`}</span>
                   <StatusBadge tone={COUNT_STATE[c.state].tone}>{COUNT_STATE[c.state].label}</StatusBadge>
@@ -46,7 +46,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function OpnamePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}><Body searchParams={searchParams} /></Suspense>
     </main>
   );

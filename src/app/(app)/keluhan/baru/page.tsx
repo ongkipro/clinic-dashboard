@@ -6,6 +6,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PageTitle } from "../../../../components/templates/templates";
+import { LinkTabs } from "../../../../components/ui/link-tabs";
 import { LoadingList, PermissionState } from "../../../../components/ui/states";
 import { loadFlag } from "../data";
 import { FlagForm } from "../forms";
@@ -27,15 +28,18 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       <PageTitle title="Laporkan Keluhan" />
       <p className="m-0 text-[0.94rem] text-[var(--label-2)]">{d.options.branch_name} · pasien kunjungan hari ini</p>
       {d.branches.length > 1 && (
-        <nav aria-label="Cabang" className="flex min-w-0 flex-wrap gap-2">
-          {d.branches.map((b) => (
-            <Link key={b.id} href={`/keluhan/baru?cabang=${b.id}`} aria-current={b.id === d.options.branch_id ? "true" : undefined}
-              className="inline-flex min-h-[44px] items-center rounded-full bg-[var(--surface-2)] px-4 text-[var(--label)] no-underline aria-[current=true]:font-semibold">{b.name}</Link>
-          ))}
-        </nav>
+        <LinkTabs
+          label="Cabang"
+          ariaCurrent="true"
+          items={d.branches.map((b) => ({
+            label: b.name,
+            href: `/keluhan/baru?cabang=${b.id}`,
+            active: b.id === d.options.branch_id,
+          }))}
+        />
       )}
       {visits.length === 0 && <p role="status" className="m-0 text-[var(--label-2)]">Belum ada kunjungan hari ini di cabang ini.</p>}
-      <section aria-label="Formulir keluhan" className="grid min-w-0 gap-3 rounded-[var(--radius-field)] bg-[var(--surface)] p-4">
+      <section aria-label="Formulir keluhan" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
         <FlagForm ctx={d.ctx} visits={visits} preset={typeof q.visit === "string" ? q.visit : null} kinds={kinds}
           pharmacist={d.role === "pharmacist"} branch={d.branches.length ? d.options.branch_id : null} />
       </section>

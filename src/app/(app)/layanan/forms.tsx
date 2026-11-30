@@ -11,10 +11,12 @@ import { CATEGORY_LABEL, DEVICE_LABEL, MODE_LABEL, PROFESSION_LABEL, ROOM_LABEL 
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { SCOPE_LABEL, TAX_LABEL } from "../katalog/labels";
 import { type LayananState, publishServiceAction, withdrawServiceAction } from "./actions";
+import { NativeSelect } from "../../../components/ui/native-select";
+import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const area = "min-h-[6rem] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3 py-2";
-const hintCls = "text-[0.88rem] text-[var(--label-2)]";
+const input = FIELD_INPUT;
+const area = FIELD_TEXTAREA;
+const hintCls = "text-xs text-muted-foreground";
 
 export type Recipe = { material: string; qty: number; unit: string }[];
 export type Elig = { role: string | null; staffId: string | null; mode: string }[];
@@ -36,7 +38,7 @@ const recipeKey = (r: Recipe) => JSON.stringify(r.map((x) => [x.material.trim(),
 function Text({ name, label, value, hint, numeric, placeholder }: { name: string; label: string; value: string; hint?: string; numeric?: boolean; placeholder?: string }) {
   const id = useId();
   return (
-    <label className="grid min-w-0 gap-1">
+    <label className="grid min-w-0 content-start gap-1">
       <span className="font-semibold">{label}</span>
       <input className={input} name={name} defaultValue={value} inputMode={numeric ? "numeric" : undefined} placeholder={placeholder ?? `Masukkan ${label.toLowerCase()}`} aria-describedby={hint ? `${id}-h` : undefined} />
       {hint && <span id={`${id}-h`} className={hintCls}>{hint}</span>}
@@ -46,7 +48,7 @@ function Text({ name, label, value, hint, numeric, placeholder }: { name: string
 function Field({ label, hint, children }: { label: React.ReactNode; hint?: string; children: (id: string, hintId?: string) => React.ReactNode }) {
   const id = useId();
   return (
-    <div className="grid min-w-0 gap-1">
+    <div className="grid min-w-0 content-start gap-1">
       <label htmlFor={id} className="font-semibold">{label}</label>
       {children(id, hint ? `${id}-h` : undefined)}
       {hint && <span id={`${id}-h`} className={hintCls}>{hint}</span>}
@@ -55,8 +57,8 @@ function Field({ label, hint, children }: { label: React.ReactNode; hint?: strin
 }
 function Group({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
   return (
-    <fieldset className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border-0 bg-[var(--surface)] p-4">
-      <legend className="float-left mb-1 w-full text-[1.1rem] font-semibold">{title}</legend>
+    <fieldset className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+      <legend className="float-left mb-1 w-full text-sm font-semibold text-foreground">{title}</legend>
       {note && <p className={`m-0 ${hintCls}`}>{note}</p>}
       {children}
     </fieldset>
@@ -129,15 +131,15 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
         <Text name="name" label="Nama layanan" value={v("name")} placeholder="Masukkan nama layanan" />
         <Field label="Kategori" hint="Kategori menentukan batas delegasi yang diizinkan hukum.">
           {(id, h) => (
-            <select id={id} aria-describedby={h} className={input} name="category" value={category} onChange={(e) => setCategory(e.target.value)}>
+            <NativeSelect id={id} aria-describedby={h} name="category" value={category} onChange={(e) => setCategory(e.target.value)}>
               <option value="">Pilih kategori</option>
               {CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>)}
-            </select>
+            </NativeSelect>
           )}
         </Field>
-        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2">
+        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
           <Text name="normal_price" label="Harga normal (Rp)" value={v("normal_price")} placeholder="Contoh: 500000" numeric hint="Harga per cabang diatur di Harga Cabang (segera)." />
-          <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2">
+          <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
             <Text name="control_count" label="Kontrol gratis (kali)" value={v("control_count")} placeholder="0" numeric />
             <Text name="control_validity_days" label="Berlaku kontrol (hari)" value={v("control_validity_days")} placeholder="0" numeric />
           </div>
@@ -156,7 +158,7 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
       </Group>
 
       <Group title="Durasi & Sumber Daya" note="Dipakai saat mencari jadwal: layanan hanya ditawarkan di cabang yang punya ruang dan alatnya.">
-        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-3">
+        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-3 items-start">
           <Text name="prep_min" label="Persiapan (menit)" value={v("prep_min")} placeholder="Contoh: 10" numeric hint="0–120" />
           <Text name="treatment_min" label="Tindakan (menit)" value={v("treatment_min")} placeholder="Contoh: 30" numeric hint="5–480" />
           <Text name="buffer_min" label="Jeda setelahnya (menit)" value={v("buffer_min")} placeholder="Contoh: 10" numeric hint="0–120" />
@@ -195,10 +197,10 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
               return (
                 <Field key={r} label={PROFESSION_LABEL[r]}>
                   {(id) => (
-                    <select id={id} className={input} name={`elig_role_${r}`} value={modes.includes(modeOf(r, null) as never) ? modeOf(r, null) : ""} onChange={(e) => setMode(r, null, e.target.value)} disabled={modes.length === 0}>
+                    <NativeSelect id={id} name={`elig_role_${r}`} value={modes.includes(modeOf(r, null) as never) ? modeOf(r, null) : ""} onChange={(e) => setMode(r, null, e.target.value)} disabled={modes.length === 0}>
                       <option value="">{modes.length === 0 ? "Tidak boleh untuk kategori ini" : "Tidak ditetapkan"}</option>
                       {modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
-                    </select>
+                    </NativeSelect>
                   )}
                 </Field>
               );
@@ -212,10 +214,10 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
                     return (
                       <Field key={s.id} label={<>{s.name} <span className="font-normal text-[var(--label-2)]">· {s.roles.map((r) => PROFESSION_LABEL[r] ?? r).join(", ")}</span></>}>
                         {(id) => (
-                          <select id={id} className={input} name={`elig_staff_${s.id}`} value={modes.includes(modeOf(null, s.id) as never) ? modeOf(null, s.id) : ""} onChange={(e) => setMode(null, s.id, e.target.value)} disabled={modes.length === 0}>
+                          <NativeSelect id={id} name={`elig_staff_${s.id}`} value={modes.includes(modeOf(null, s.id) as never) ? modeOf(null, s.id) : ""} onChange={(e) => setMode(null, s.id, e.target.value)} disabled={modes.length === 0}>
                             <option value="">{modes.length === 0 ? "Tidak boleh untuk kategori ini" : "Tidak ditetapkan"}</option>
                             {modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
-                          </select>
+                          </NativeSelect>
                         )}
                       </Field>
                     );
@@ -233,7 +235,7 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
             <fieldset key={i} className="grid min-w-0 gap-2 border-0 p-0 min-[700px]:grid-cols-[minmax(0,1fr)_7rem_7rem]">
               <legend className="sr-only">Baris resep {i + 1}</legend>
               {(["material", "qty", "unit"] as const).map((k) => (
-                <label key={k} className="grid min-w-0 gap-1">
+                <label key={k} className="grid min-w-0 content-start gap-1">
                   <span className="text-[0.94rem]">{k === "material" ? `Bahan ${i + 1}` : k === "qty" ? "Jumlah" : "Satuan"}</span>
                   <input className={input} name={`bhp_${k}_${i}`} value={r[k]} inputMode={k === "qty" ? "decimal" : undefined}
                     placeholder={k === "material" ? "Contoh: Krim anestesi" : k === "qty" ? "Contoh: 1" : "Contoh: ml"}
@@ -247,7 +249,7 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
 
       <Group title="Persetujuan Tindakan" note="Data klinis aktif setelah direview Penanggung Jawab Klinik. Versi aktif tetap berlaku sampai disetujui.">
         {([["indications", "Indikasi"], ["contraindications", "Kontraindikasi"], ["consent_template", "Templat persetujuan tindakan"], ["delegation", "Catatan delegasi"]] as const).map(([k, l]) => (
-          <label key={k} className="grid min-w-0 gap-1">
+          <label key={k} className="grid min-w-0 content-start gap-1">
             <span className="font-semibold">{l}</span>
             <textarea className={area} name={k} value={clinical[k]} placeholder={`Tulis ${l.toLowerCase()}`} onChange={(e) => setClinical((c) => ({ ...c, [k]: e.target.value }))} />
           </label>
@@ -255,7 +257,7 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
       </Group>
 
       <Group title="Aftercare">
-        <label className="grid min-w-0 gap-1">
+        <label className="grid min-w-0 content-start gap-1">
           <span className="font-semibold">Petunjuk setelah tindakan</span>
           <textarea className={area} name="aftercare_text" value={clinical.aftercare_text} placeholder="Tulis petunjuk perawatan setelah tindakan" onChange={(e) => setClinical((c) => ({ ...c, aftercare_text: e.target.value }))} />
         </label>
@@ -266,7 +268,7 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
           <input type="checkbox" name="online_bookable" value="1" className="size-5" defaultChecked={on("online_bookable", initial.online_bookable)} />
           <span className="font-semibold">Bisa dibooking online</span>
         </label>
-        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2">
+        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
           <label className="flex min-h-[var(--target)] items-center gap-3">
             <input type="checkbox" name="booking_dp_enabled" value="1" className="size-5" defaultChecked={on("booking_dp_enabled", initial.booking_dp_enabled)} />
             <span className="font-semibold">DP booking</span>
@@ -278,10 +280,10 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
       <Group title="Pajak">
         <Field label="Kategori pajak">
           {(id) => (
-            <select id={id} className={input} name="tax_category" defaultValue={v("tax_category")}>
+            <NativeSelect id={id} name="tax_category" defaultValue={v("tax_category")}>
               <option value="">Pilih</option>
               {Object.entries(TAX_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select>
+            </NativeSelect>
           )}
         </Field>
         <Text name="tax_basis" label="Dasar kategori pajak" value={v("tax_basis")} placeholder="Contoh: Jasa medis estetika" hint="Mengapa kategori ini berlaku (dicatat untuk penasihat pajak)." />
@@ -292,7 +294,7 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
       <input type="hidden" name="validity_days" value={v("validity_days")} />
       {initial.installments_allowed && <input type="hidden" name="installments_allowed" value="1" />}
 
-      <label className="grid min-w-0 gap-1">
+      <label className="grid min-w-0 content-start gap-1">
         <span className="font-semibold">Alasan perubahan</span>
         <input className={input} name="reason" defaultValue={sv?.reason ?? ""} placeholder="Tulis alasan perubahan" />
       </label>

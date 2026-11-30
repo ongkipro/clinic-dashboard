@@ -83,7 +83,7 @@ async function Content({ sp }: { sp: SP }) {
   const canMap = p.role === "owner" || p.role === "facility_head";
   return (
     <ListPage as="section" title={TITLE} state={{ kind: "rows" }}>
-      {done && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)]">{done}</p>}
+      {done && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{done}</p>}
       {d.branches.length > 1 && (
         <LinkTabs
           as="nav"
@@ -292,7 +292,7 @@ async function Content({ sp }: { sp: SP }) {
 export default async function Page({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<ListPage as="section" title={TITLE} state={{ kind: "loading" }}><LoadingList /></ListPage>}>
         <Content sp={sp} />
       </Suspense>

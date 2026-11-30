@@ -94,7 +94,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
       </section>
 
       <section aria-labelledby="kisi" className="grid min-w-0 gap-2">
-        <h2 id="kisi" className="m-0 text-[1.18rem] font-semibold">Jadwal kerja</h2>
+        <h2 id="kisi" className="m-0 text-base font-semibold text-foreground">Jadwal kerja</h2>
         {p.staff.length === 0
           ? <EmptyState message="Belum ada staf yang ditugaskan di cabang ini." />
           : staff.length === 0
@@ -103,7 +103,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
       </section>
 
       <section aria-labelledby="cuti" className="grid min-w-0 gap-3">
-        <h2 id="cuti" className="m-0 text-[1.18rem] font-semibold">Cuti & izin</h2>
+        <h2 id="cuti" className="m-0 text-base font-semibold text-foreground">Cuti & izin</h2>
         {active.length === 0
           ? <p className="m-0">Tidak ada staf yang cuti atau izin minggu ini.</p>
           : (
@@ -111,7 +111,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
               {active.map((l) => {
                 const label = `${LEAVE_LABEL[l.kind]} ${name(l.staffId)} ${dayLabel(l.from)}${l.to !== l.from ? ` – ${dayLabel(l.to)}` : ""}`;
                 return (
-                  <li key={l.id} className="@container grid min-w-0 gap-1 rounded-[var(--radius-group)] bg-[var(--surface)] p-3">
+                  <li key={l.id} className="@container grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-border bg-card p-3 shadow-xs">
                     <span className="font-semibold [overflow-wrap:anywhere]">{label}</span>
                     <p className={`${muted} [overflow-wrap:anywhere]`}>{l.reason}</p>
                     {l.from >= p.today && <CancelLeave ctx={p.ctx} id={l.id} label={label} />}
@@ -120,7 +120,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
               })}
             </ul>
           )}
-        <div className="rounded-[var(--radius-group)] bg-[var(--surface)] p-4"><AddLeaveForm ctx={p.ctx} branch={p.branch.id} staff={p.staff} today={p.today} /></div>
+        <div className="rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs"><AddLeaveForm ctx={p.ctx} branch={p.branch.id} staff={p.staff} today={p.today} /></div>
       </section>
     </Shell>
   );

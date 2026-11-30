@@ -14,7 +14,7 @@ import { loadPemusnahan } from "./data";
 import { candidates, daysLabel, soon } from "./model";
 
 export const metadata: Metadata = { title: "Pemusnahan — Stok — Clinic Dashboard" };
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 const rp = (n: number) => `Rp${new Intl.NumberFormat("id-ID").format(n)}`;
 const qf = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 });
 
@@ -32,17 +32,17 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       {wide && <BranchChips path="/stok/pemusnahan" branches={d.stock.branches} active={d.branch.id} />}
       <BlockedState reason="Pencatatan pemusnahan (saksi, persetujuan, pengurangan stok) belum tersedia" unblock="Tim pengembang menambahkannya pada tugas pemusnahan apotek" />
       {d.thresholds && (
-        <section aria-labelledby="ambang" className="grid min-w-0 gap-1 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
-          <h2 id="ambang" className="m-0 text-[1.05rem] font-semibold">Aturan persetujuan (Pengaturan › Uang & Kasir)</h2>
+        <section aria-labelledby="ambang" className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+          <h2 id="ambang" className="m-0 text-base font-semibold text-foreground">Aturan persetujuan (Pengaturan › Uang & Kasir)</h2>
           <p className={muted}>Persetujuan kedua mulai {rp(d.thresholds.musnah_kedua_kejadian)} per kejadian atau {rp(d.thresholds.musnah_kedua_bulan)} per bulan; Owner mulai {rp(d.thresholds.musnah_owner)}. Pengaju tidak pernah menyetujui permintaannya sendiri.</p>
         </section>
       )}
       {cand.length > 0 && (
         <section aria-labelledby="calon" className="grid min-w-0 gap-2">
-          <h2 id="calon" className="m-0 text-[1.18rem] font-semibold">Calon pemusnahan ({cand.length})</h2>
+          <h2 id="calon" className="m-0 text-base font-semibold text-foreground">Calon pemusnahan ({cand.length})</h2>
           <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
             {cand.map((b) => (
-              <li key={b.id} data-batch={b.id} className="grid min-w-0 gap-1 rounded-[var(--radius-field)] bg-[var(--surface)] p-3">
+              <li key={b.id} data-batch={b.id} className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-border bg-card p-3 shadow-xs">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <Link href={link(b.item_id)} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--label)] [overflow-wrap:anywhere]">{b.name}</Link>
                   <StatusBadge tone="danger">{UNFIT_LABEL[b.unfit ?? ""] ?? "Tidak layak"}</StatusBadge>
@@ -55,10 +55,10 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       )}
       {later.length > 0 && (
         <section aria-labelledby="segera" className="grid min-w-0 gap-2">
-          <h2 id="segera" className="m-0 text-[1.18rem] font-semibold">Segera kedaluwarsa ({later.length})</h2>
+          <h2 id="segera" className="m-0 text-base font-semibold text-foreground">Segera kedaluwarsa ({later.length})</h2>
           <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
             {later.map((b) => (
-              <li key={b.id} className="grid min-w-0 gap-1 rounded-[var(--radius-field)] bg-[var(--surface)] p-3">
+              <li key={b.id} className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-border bg-card p-3 shadow-xs">
                 <div className="flex min-w-0 flex-wrap items-center gap-2"><Link href={link(b.item_id)} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--label)] [overflow-wrap:anywhere]">{b.name}</Link>
                   <StatusBadge tone="warning">{daysLabel(b)}</StatusBadge></div>
                 <span className={muted}>Batch {b.batch_no} · ED {b.expiry} · sisa {qf.format(b.quantity)} {b.unit}</span>
@@ -73,7 +73,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function PemusnahanPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} label="Memuat calon pemusnahan" />}><Body searchParams={searchParams} /></Suspense>
     </main>
   );

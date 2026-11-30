@@ -51,7 +51,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       <div className="grid min-w-0 gap-4">
         {overdue.length > 0 && (
           <section aria-label="Alat lewat jatuh tempo" className={`${card} border border-[var(--danger)]`}>
-            <h2 className="m-0 text-[1.25rem] font-semibold">Alat lewat jatuh tempo kalibrasi</h2>
+            <h2 className="m-0 text-base font-semibold text-foreground">Alat lewat jatuh tempo kalibrasi</h2>
             <ul className="m-0 grid gap-1 pl-5">
               {overdue.flatMap((x) => x.schedules.filter((s) => s.overdue).map((s) => (
                 <li key={s.id} className="[overflow-wrap:anywhere]">{`${x.label} · ${KIND_LABEL[s.kind].toLowerCase()} jatuh tempo ${date(s.next_due_on)}`}</li>
@@ -68,7 +68,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         )}
         {seg === "calibration" && (
           <section aria-label="Alat" className="grid min-w-0 gap-2">
-            <h2 className="m-0 text-[1.25rem] font-semibold">Alat</h2>
+            <h2 className="m-0 text-base font-semibold text-foreground">Alat</h2>
             {o.can_write && active.length > 0 && <DeviceEntryForm ctx={d.ctx} branch={d.branch.id} today={o.today} devices={active} />}
             {o.devices.length === 0 ? (
               <p className={muted}>Belum ada alat di cabang ini. Tambahkan di Pengaturan › Ruang, Bed & Alat.</p>
@@ -100,7 +100,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           </section>
         )}
         <section aria-label="Catatan" className="grid min-w-0 gap-2">
-          <h2 className="m-0 text-[1.25rem] font-semibold">Catatan</h2>
+          <h2 className="m-0 text-base font-semibold text-foreground">Catatan</h2>
           {o.entries.length === 0 ? <p className={muted}>{empty}</p> : (
             <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
               {o.entries.map((e) => (
@@ -134,7 +134,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function LogbookPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body searchParams={searchParams} />
       </Suspense>

@@ -15,8 +15,8 @@ import { day, ROLE, TYPE, value, VERSION } from "../labels";
 
 export const metadata: Metadata = { title: "Aturan Komisi — Clinic Dashboard" };
 const TITLE = "Aturan Komisi";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
-const panel = "grid min-w-0 gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
+const panel = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
@@ -54,7 +54,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
             return (
               <li key={r.id} className={panel}>
                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                  <h2 className="m-0 min-w-0 text-[1.1rem] font-semibold [overflow-wrap:anywhere]">{`${r.name} · ${TYPE[r.contribution_type]}`}</h2>
+                  <h2 className="m-0 min-w-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">{`${r.name} · ${TYPE[r.contribution_type]}`}</h2>
                   <p className="m-0 font-semibold tabular-nums">{live ? value(live) : "Belum berlaku"}</p>
                 </div>
                 <p className={muted}>{scope}</p>
@@ -92,7 +92,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function AturanKomisiPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body searchParams={searchParams} />
       </Suspense>

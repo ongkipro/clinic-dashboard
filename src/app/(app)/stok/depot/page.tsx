@@ -14,7 +14,7 @@ import { MoveForm, NewDepot } from "./forms";
 import { fitHoldings, KIND_LABEL, summary } from "./model";
 
 export const metadata: Metadata = { title: "Gudang & Depot — Stok — Clinic Dashboard" };
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 const qf = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 });
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -35,9 +35,9 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           const det = active.find((x) => x.id === row.id);
           const sm = det ? summary(det.holdings) : null;
           return (
-            <li key={row.id} data-depot={row.id} className="grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+            <li key={row.id} data-depot={row.id} className="grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <h2 className="m-0 text-[1.18rem] font-semibold [overflow-wrap:anywhere]">{row.name}</h2>
+                <h2 className="m-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">{row.name}</h2>
                 <StatusBadge tone="neutral">{KIND_LABEL[row.kind] ?? row.kind}</StatusBadge>
                 {row.is_default && <StatusBadge tone="success">Utama</StatusBadge>}
                 {!row.active && <StatusBadge tone="locked">Nonaktif</StatusBadge>}
@@ -63,7 +63,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function DepotPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} label="Memuat depot" />}><Body searchParams={searchParams} /></Suspense>
     </main>
   );

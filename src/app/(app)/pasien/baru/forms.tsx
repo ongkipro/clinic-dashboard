@@ -11,9 +11,11 @@ import { Button } from "../../../../components/ui/button";
 import type { Match } from "../../../../modules/patients/patients";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { registerAction, type RegisterState, searchAction, type SearchState } from "./actions";
+import { NativeSelect } from "../../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const hintCls = "text-[0.88rem] text-[var(--label-2)]";
+const input = FIELD_INPUT;
+const hintCls = "text-xs text-muted-foreground";
 
 export const RELIGION = { islam: "Islam", kristen: "Kristen", katolik: "Katolik", hindu: "Hindu", buddha: "Buddha", konghucu: "Konghucu", lainnya: "Lainnya" };
 export const EDUCATION = { tidak_sekolah: "Tidak sekolah", sd: "SD", smp: "SMP", sma: "SMA/SMK", diploma: "Diploma", s1: "S1", s2: "S2", s3: "S3", lainnya: "Lainnya" };
@@ -24,8 +26,8 @@ const RELATION = { ayah: "Ayah", ibu: "Ibu", wali: "Wali", lainnya: "Lainnya" };
 function Field({ label, hint, children }: { label: string; hint?: string; children: (id: string, hintId?: string) => React.ReactNode }) {
   const id = useId();
   return (
-    <div className="grid min-w-0 gap-1">
-      <label htmlFor={id} className="font-semibold">{label}</label>
+    <div className="grid min-w-0 content-start gap-1.5">
+      <label htmlFor={id} className="text-sm font-medium text-foreground">{label}</label>
       {children(id, hint ? `${id}-h` : undefined)}
       {hint && <span id={`${id}-h`} className={hintCls}>{hint}</span>}
     </div>
@@ -33,8 +35,8 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 }
 function Group({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
   return (
-    <fieldset className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border-0 bg-[var(--surface)] p-4">
-      <legend className="float-left mb-1 w-full text-[1.1rem] font-semibold">{title}</legend>
+    <fieldset className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+      <legend className="float-left mb-1 w-full text-sm font-semibold text-foreground">{title}</legend>
       {note && <p className={`m-0 ${hintCls}`}>{note}</p>}
       {children}
     </fieldset>
@@ -58,15 +60,15 @@ export function SearchFirst({ ctx }: { ctx: RenderedContext }) {
   return (
     <form action={action} className="@container grid min-w-0 gap-3" aria-label="Cari pasien dulu">
       <ContextFields ctx={ctx} />
-      <div className="grid min-w-0 gap-3 @[32rem]:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
+      <div className="grid min-w-0 gap-3 @[32rem]:grid-cols-[minmax(0,12rem)_minmax(0,1fr)] items-start">
         <Field label="Cari berdasarkan">
           {(id) => (
-            <select id={id} className={input} name="by" defaultValue={state.values?.by ?? "phone"} key={`by-${state.values?.by ?? ""}`}>
+            <NativeSelect id={id} name="by" defaultValue={state.values?.by ?? "phone"} key={`by-${state.values?.by ?? ""}`}>
               <option value="phone">Nomor HP</option>
               <option value="name">Nama</option>
               <option value="mrn">No. RM</option>
               <option value="nik">NIK</option>
-            </select>
+            </NativeSelect>
           )}
         </Field>
         <Field label="Kata pencarian">
@@ -77,7 +79,7 @@ export function SearchFirst({ ctx }: { ctx: RenderedContext }) {
       {state.searched && (state.matches?.length
         ? <MatchList label="Hasil pencarian" matches={state.matches} />
         : <p role="status" className="m-0">Belum ada pasien yang cocok. Daftarkan sebagai pasien baru di bawah.</p>)}
-      <div><Button type="submit" variant="plain" aria-disabled={pending}>Cari Dulu</Button></div>
+      <div><Button type="submit" variant="secondary" aria-disabled={pending}>Cari Dulu</Button></div>
     </form>
   );
 }
@@ -91,7 +93,7 @@ export function RegisterForm({ ctx, branches, needsBranch }: { ctx: RenderedCont
   );
   if (state.done) {
     return (
-      <div role="status" className="grid min-w-0 gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+      <div role="status" className="grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
         <p className="m-0 text-[1.1rem] font-semibold">Pasien terdaftar</p>
         <p className="m-0">{state.done.name} · <span className="font-semibold">{state.done.mrn}</span></p>
         <p className={`m-0 ${hintCls}`}>Persetujuan pasien dicatat pada langkah berikutnya (segera tersedia).</p>
@@ -122,7 +124,7 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, pending }: 
     <form action={action} className="grid min-w-0 gap-4" aria-label="Pasien baru">
       <ContextFields ctx={ctx} />
       {pause && (
-        <div role="alert" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-[var(--warning)] bg-[var(--surface)] p-4">
+        <div role="alert" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-[var(--warning)] bg-card p-4 shadow-xs">
           {pause.code === "duplicate_identity" ? (
             <>
               <p className="m-0 font-semibold">Nomor identitas ini sudah terdaftar. Gunakan data pasien yang ada.</p>
@@ -148,34 +150,34 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, pending }: 
         {needsBranch && (
           <Field label="Cabang pendaftaran">
             {(id) => (
-              <select id={id} className={input} name="branch_id" defaultValue={v.branch_id ?? branches[0]?.id ?? ""}>
+              <NativeSelect id={id} name="branch_id" defaultValue={v.branch_id ?? branches[0]?.id ?? ""}>
                 {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
+              </NativeSelect>
             )}
           </Field>
         )}
         <Field label="Nama lengkap">{(id) => <input id={id} className={input} name="full_name" defaultValue={v.full_name ?? ""} placeholder="Masukkan nama lengkap pasien" autoComplete="off" />}</Field>
-        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2">
+        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
           <Field label="Tanggal lahir">{(id) => <input id={id} className={input} type="date" name="birth_date" value={birth} onChange={(e) => setBirth(e.target.value)} />}</Field>
           <Field label="Jenis kelamin">
             {(id) => (
-              <select id={id} className={input} name="sex" defaultValue={v.sex ?? ""}>
+              <NativeSelect id={id} name="sex" defaultValue={v.sex ?? ""}>
                 <option value="">Pilih</option>
                 <option value="female">Perempuan</option>
                 <option value="male">Laki-laki</option>
-              </select>
+              </NativeSelect>
             )}
           </Field>
         </div>
         <Field label="Nomor HP (WhatsApp)" hint="Satu nomor boleh dipakai beberapa pasien (misalnya keluarga).">
           {(id, h) => <input id={id} aria-describedby={h} className={input} name="phone" inputMode="tel" defaultValue={v.phone ?? ""} placeholder="Contoh: 081234567890" autoComplete="off" />}
         </Field>
-        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2">
+        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
           <Field label="Jenis identitas">
             {(id) => (
-              <select id={id} className={input} name="identity_type" value={type} onChange={(e) => setType(e.target.value)}>
+              <NativeSelect id={id} name="identity_type" value={type} onChange={(e) => setType(e.target.value)}>
                 {Object.entries(IDENTITY).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
+              </NativeSelect>
             )}
           </Field>
           {type !== "newborn_via_guardian" && (sealed ? (
@@ -194,30 +196,30 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, pending }: 
         <Field label="Alamat">{(id) => <input id={id} className={input} name="address" defaultValue={v.address ?? ""} placeholder="Masukkan alamat lengkap" autoComplete="off" />}</Field>
       </Group>
       <Group title="Data sosial" note="Wajib menurut Permenkes 24/2022 Pasal 14 ayat (4).">
-        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2">
+        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
           <Field label="Agama">
             {(id) => (
-              <select id={id} className={input} name="religion" defaultValue={v.religion ?? ""}>
+              <NativeSelect id={id} name="religion" defaultValue={v.religion ?? ""}>
                 <option value="">Pilih</option>
                 {Object.entries(RELIGION).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
+              </NativeSelect>
             )}
           </Field>
           <Field label="Pekerjaan">{(id) => <input id={id} className={input} name="occupation" defaultValue={v.occupation ?? ""} placeholder="Contoh: Karyawan swasta" />}</Field>
           <Field label="Pendidikan">
             {(id) => (
-              <select id={id} className={input} name="education" defaultValue={v.education ?? ""}>
+              <NativeSelect id={id} name="education" defaultValue={v.education ?? ""}>
                 <option value="">Pilih</option>
                 {Object.entries(EDUCATION).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
+              </NativeSelect>
             )}
           </Field>
           <Field label="Status perkawinan">
             {(id) => (
-              <select id={id} className={input} name="marital_status" defaultValue={v.marital_status ?? ""}>
+              <NativeSelect id={id} name="marital_status" defaultValue={v.marital_status ?? ""}>
                 <option value="">Pilih</option>
                 {Object.entries(MARITAL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
+              </NativeSelect>
             )}
           </Field>
         </div>
@@ -225,12 +227,12 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, pending }: 
       {showGuardian && (
         <Group title="Wali" note={minor || type === "newborn_via_guardian" ? "Wajib untuk pasien di bawah 18 tahun dan bayi baru lahir." : "Opsional."}>
           <Field label="Nama wali">{(id) => <input id={id} className={input} name="g_name" defaultValue={v.g_name ?? ""} placeholder="Masukkan nama lengkap wali" autoComplete="off" />}</Field>
-          <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2">
+          <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
             <Field label="Hubungan">
               {(id) => (
-                <select id={id} className={input} name="g_relation" defaultValue={v.g_relation ?? "ibu"}>
+                <NativeSelect id={id} name="g_relation" defaultValue={v.g_relation ?? "ibu"}>
                   {Object.entries(RELATION).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                </select>
+                </NativeSelect>
               )}
             </Field>
             <Field label="HP wali (opsional)">{(id) => <input id={id} className={input} name="g_phone" inputMode="tel" defaultValue={v.g_phone ?? ""} placeholder="Contoh: 081234567890" autoComplete="off" />}</Field>

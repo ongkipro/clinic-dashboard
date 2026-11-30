@@ -42,7 +42,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           <ul aria-label="Item stok" className="m-0 grid min-w-0 list-none gap-2 p-0">
             {rows.map((i) => (
               <li key={i.id} className="min-w-0 rounded-[var(--radius-group)] border border-border bg-card shadow-xs transition-colors hover:border-primary/35">
-                <Link href={`/stok/item/${i.id}${wide ? `?cabang=${d.branch.id}` : ""}`} className="grid min-h-[52px] min-w-0 gap-1 p-4 text-foreground no-underline">
+                <Link href={`/stok/item/${i.id}${wide ? `?cabang=${d.branch.id}` : ""}`} className="grid min-h-[var(--target)] min-w-0 gap-1 p-4 text-foreground no-underline">
                   <span className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="text-sm font-semibold [overflow-wrap:anywhere]">{i.name}</span>
                     {!i.active && <StatusBadge tone="locked">Nonaktif</StatusBadge>}
@@ -67,7 +67,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function ItemPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={5} />}><Body searchParams={searchParams} /></Suspense>
     </main>
   );

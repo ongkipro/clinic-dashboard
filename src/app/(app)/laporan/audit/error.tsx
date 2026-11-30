@@ -5,9 +5,9 @@ import { PageTitle } from "../../../../components/templates/templates";
 
 export default function LaporanAuditError({ reset }: { reset: () => void }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <PageTitle title="Laporan Audit" />
-      <div role="alert" className="grid gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+      <div role="alert" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
         <p className="m-0 text-[var(--danger)]">
           Laporan audit belum dapat ditampilkan. Tidak ada data yang berubah.
         </p>
@@ -15,7 +15,7 @@ export default function LaporanAuditError({ reset }: { reset: () => void }) {
           <button
             type="button"
             onClick={reset}
-            className="min-h-[var(--target)] rounded-full bg-[var(--secondary)] px-4 font-semibold text-[var(--label)]"
+            className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg border border-border bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs hover:bg-secondary-pressed"
           >
             Coba Lagi
           </button>

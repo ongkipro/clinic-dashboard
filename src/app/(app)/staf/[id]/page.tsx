@@ -168,7 +168,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
 
 export default function StaffDetailPage({ params }: { params: Promise<{ id: string }> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body params={params} />
       </Suspense>

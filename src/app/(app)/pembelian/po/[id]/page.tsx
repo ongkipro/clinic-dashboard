@@ -30,7 +30,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       </p>
       {po.state === "cancelled" && <BlockedState reason={`PO dibatalkan: ${po.cancel_reason}`} unblock="Buat PO baru bila masih perlu" />}
       <section aria-label="Item PO" className={card}>
-        <h2 className="m-0 text-[1.25rem] font-semibold">Item</h2>
+        <h2 className="m-0 text-base font-semibold text-foreground">Item</h2>
         <ul className="m-0 grid gap-1 pl-5">
           {po.lines.filter((l) => l.active).map((l) => (
             <li key={l.id} className="[overflow-wrap:anywhere]">{`${l.name}: dipesan ${qty(l.ordered)} ${l.unit}, diterima ${qty(l.received)}${l.unit_price != null ? ` · ${rp(l.unit_price)}/${l.unit}` : ""}`}</li>
@@ -44,7 +44,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       )}
       {po.receipts.length > 0 && (
         <section aria-label="Penerimaan PO" className={card}>
-          <h2 className="m-0 text-[1.25rem] font-semibold">Penerimaan</h2>
+          <h2 className="m-0 text-base font-semibold text-foreground">Penerimaan</h2>
           <ul className="m-0 grid gap-1 pl-5">
             {po.receipts.flatMap((r) => r.lines.map((l) => (
               <li key={l.receipt_id} className="[overflow-wrap:anywhere]">{`${date(r.received_at)} · ${l.item} · batch ${l.batch_no} (kedaluwarsa ${date(l.expiry)}) · ${qty(l.quantity)} ${l.unit}`}</li>
@@ -52,7 +52,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
           </ul>
         </section>
       )}
-      <Link href="/pembelian/po" className="inline-flex min-h-[52px] items-center font-semibold text-[var(--tint)]">Kembali ke PO</Link>
+      <Link href="/pembelian/po" className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Kembali ke PO</Link>
     </>
   );
 }

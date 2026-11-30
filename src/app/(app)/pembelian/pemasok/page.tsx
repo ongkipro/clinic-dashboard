@@ -24,8 +24,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         state={d.suppliers.length === 0 ? { kind: "empty", message: "Belum ada pemasok." } : { kind: "rows" }}>
         <ul aria-label="Daftar pemasok" className="m-0 grid min-w-0 list-none gap-2 p-0">
           {d.suppliers.map((s) => (
-            <li key={s.id} className="min-w-0 rounded-[var(--radius-field)] bg-[var(--surface)]">
-              <Link href={`/pembelian/pemasok/${s.id}`} className="grid min-h-[52px] min-w-0 gap-1 p-4 text-[var(--label)] no-underline">
+            <li key={s.id} className="min-w-0 rounded-[var(--radius-group)] border border-border bg-card shadow-xs">
+              <Link href={`/pembelian/pemasok/${s.id}`} className="grid min-h-[var(--target)] min-w-0 gap-1 p-4 text-[var(--label)] no-underline">
                 <span className="flex min-w-0 flex-wrap items-center gap-2">
                   <span className="font-semibold [overflow-wrap:anywhere]">{s.name}</span>
                   {!s.active && <StatusBadge tone="locked">Nonaktif</StatusBadge>}

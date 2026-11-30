@@ -14,9 +14,9 @@ import { loadPorts } from "./data";
 import { CHANNEL_LABEL, ENV_LABEL, portStatus, PROVIDER_LABEL } from "./model";
 
 export const metadata: Metadata = { title: "Pembayaran — Kasir — Clinic Dashboard" };
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const muted = "m-0 text-sm text-muted-foreground";
 const at = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso));
-const Main = ({ children }: { children: React.ReactNode }) => <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{children}</main>;
+const Main = ({ children }: { children: React.ReactNode }) => <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{children}</main>;
 
 async function Body() {
   const p = await loadPorts();
@@ -29,7 +29,7 @@ async function Body() {
       <p className={muted}>Lingkungan: {ENV_LABEL[p.env] ?? p.env}. Tunai, EDC dan transfer manual selalu tersedia di Kasir; bagian ini untuk QRIS, Virtual Account dan Link Bayar.</p>
       <BlockedState reason="Penyedia pembayaran sungguhan belum tersedia" unblock="Tim pengembang menambahkannya setelah penyedia dan biaya per metode diputuskan" />
       {st.kind === "none" && (
-        <div role="status" className="grid gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+        <div role="status" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
           <p className="m-0 text-[var(--label-2)]">Belum ada port pembayaran.</p>
           {st.canEnableMock
             ? <Link href="/simulasi" className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Aktifkan port simulasi di Simulasi Pembayaran</Link>
@@ -39,9 +39,9 @@ async function Body() {
       {p.ports.length > 0 && (
         <ul aria-label="Port pembayaran" className="m-0 grid min-w-0 list-none gap-3 p-0">
           {p.ports.map((x) => (
-            <li key={x.id} className="grid min-w-0 gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+            <li key={x.id} className="grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <h2 className="m-0 text-[1.18rem] font-semibold">{PROVIDER_LABEL[x.provider] ?? x.provider}</h2>
+                <h2 className="m-0 text-base font-semibold text-foreground">{PROVIDER_LABEL[x.provider] ?? x.provider}</h2>
                 <StatusBadge tone={x.active ? "success" : "locked"}>{x.active ? "Aktif" : "Nonaktif"}</StatusBadge>
                 {x.provider === "mock" && <StatusBadge tone="warning">SIMULASI</StatusBadge>}
               </div>

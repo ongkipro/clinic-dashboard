@@ -21,8 +21,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const open = d.pos.filter((p) => ["draft", "sent", "partially_received"].includes(p.state));
   const rest = d.pos.filter((p) => !open.includes(p));
   const row = (p: (typeof d.pos)[number]) => (
-    <li key={p.id} className="min-w-0 rounded-[var(--radius-field)] bg-[var(--surface)]">
-      <Link href={`/pembelian/po/${p.id}`} className="grid min-h-[52px] min-w-0 gap-1 p-4 text-[var(--label)] no-underline">
+    <li key={p.id} className="min-w-0 rounded-[var(--radius-group)] border border-border bg-card shadow-xs">
+      <Link href={`/pembelian/po/${p.id}`} className="grid min-h-[var(--target)] min-w-0 gap-1 p-4 text-[var(--label)] no-underline">
         <span className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="font-semibold">{p.number}</span>
           <StatusBadge tone={PO_STATE[p.state].tone}>{PO_STATE[p.state].label}</StatusBadge>
@@ -38,9 +38,9 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       <ListPage as="section" title={`Purchase Order · ${d.branch.name}`} filters={SEGMENTS(d.p.role, "po", branchQ(d.p.role, d.branch.id))}
         state={d.pos.length === 0 ? { kind: "empty", message: d.p.can_po ? "Belum ada PO. Buat PO untuk memesan ke pemasok." : "Belum ada PO di cabang ini." } : { kind: "rows" }}>
         <div className="grid min-w-0 gap-4">
-          {open.length > 0 && <section aria-label="PO berjalan" className="grid min-w-0 gap-2"><h2 className="m-0 text-[1.25rem] font-semibold">Berjalan</h2>
+          {open.length > 0 && <section aria-label="PO berjalan" className="grid min-w-0 gap-2"><h2 className="m-0 text-base font-semibold text-foreground">Berjalan</h2>
             <ul className="m-0 grid min-w-0 list-none gap-2 p-0">{open.map(row)}</ul></section>}
-          {rest.length > 0 && <section aria-label="PO selesai" className="grid min-w-0 gap-2"><h2 className="m-0 text-[1.25rem] font-semibold">Selesai</h2>
+          {rest.length > 0 && <section aria-label="PO selesai" className="grid min-w-0 gap-2"><h2 className="m-0 text-base font-semibold text-foreground">Selesai</h2>
             <ul className="m-0 grid min-w-0 list-none gap-2 p-0">{rest.slice(0, 30).map(row)}</ul></section>}
         </div>
       </ListPage>

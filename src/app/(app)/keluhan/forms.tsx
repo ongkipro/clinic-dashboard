@@ -8,16 +8,18 @@ import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { type ComplaintFormState, flagAction, noteAction, reopenAction, resolveAction, takeAction, triageAction } from "./actions";
 import { CATEGORY_LABEL, KLINIS_OUTCOMES, LAYANAN_OUTCOMES, OUTCOME_LABEL, TRIAGE, TRIAGE_HINT } from "./labels";
+import { NativeSelect } from "../../../components/ui/native-select";
+import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 
-const input = "min-h-[52px] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const area = "min-h-[104px] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white p-3";
-const hint = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const input = FIELD_INPUT;
+const area = `${FIELD_TEXTAREA} min-h-[104px]`;
+const hint = "m-0 text-xs text-muted-foreground";
 
 function Notice({ s }: { s: ComplaintFormState }) {
   return (
     <>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)]">{s.ok}</p>}
+      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
     </>
   );
 }
@@ -38,12 +40,12 @@ export function FlagForm({ ctx, visits, preset, kinds, pharmacist, branch }: {
     <form action={act} key={`f${s.n ?? 0}`} aria-label="Laporkan keluhan" className="grid min-w-0 gap-4">
       <ContextFields ctx={ctx} /><Key />
       {branch && <input type="hidden" name="branch" value={branch} />}
-      <div className="grid min-w-0 gap-1">
+      <div className="grid min-w-0 content-start gap-1">
         <label htmlFor={`${id}-p`} className="font-semibold">Pasien</label>
-        <select id={`${id}-p`} name="target" required defaultValue={pre ? `${pre.patient_id}:${pre.visit_id}` : ""} className={input}>
+        <NativeSelect id={`${id}-p`} name="target" required defaultValue={pre ? `${pre.patient_id}:${pre.visit_id}` : ""}>
           <option value="" disabled>Pilih pasien kunjungan hari ini</option>
           {visits.map((v) => <option key={v.visit_id} value={`${v.patient_id}:${v.visit_id}`}>{`${v.patient_name} · ${v.patient_mrn} · datang ${v.time}`}</option>)}
-        </select>
+        </NativeSelect>
       </div>
       {kinds.length > 1 ? (
         <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0">
@@ -67,16 +69,16 @@ export function FlagForm({ ctx, visits, preset, kinds, pharmacist, branch }: {
           ))}
         </fieldset>
       ) : (
-        <div className="grid min-w-0 gap-1">
+        <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-c`} className="font-semibold">Kategori</label>
-          <select id={`${id}-c`} name="category" required defaultValue="" className={input}>
+          <NativeSelect id={`${id}-c`} name="category" required defaultValue="">
             <option value="" disabled>Pilih kategori</option>
             {Object.entries(CATEGORY_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </select>
+          </NativeSelect>
         </div>
       )}
       {pharmacist && kind === "klinis" && <input type="hidden" name="source" value="pharmacist" />}
-      <div className="grid min-w-0 gap-1">
+      <div className="grid min-w-0 content-start gap-1">
         <label htmlFor={`${id}-s`} className="font-semibold">Ringkasan keluhan</label>
         <textarea id={`${id}-s`} name="summary" required minLength={3} maxLength={1000} placeholder={kind === "klinis" ? "Tulis keluhan yang dirasakan pasien dan sejak kapan" : "Tulis ringkasan keluhan layanan"} className={area} />
         <p className={hint}>{kind === "klinis" ? "Tulis apa yang dirasakan pasien dan sejak kapan. Hanya tim klinis yang membaca isi ini." : "Tulis apa yang dikeluhkan pasien. Hanya manajer dan penanggung jawab klinik yang membaca isi ini."}</p>
@@ -113,9 +115,9 @@ export function TriageForm({ ctx, task, current, open }: { ctx: RenderedContext;
       <Hidden ctx={ctx} task={task} />
       <label htmlFor={`${id}-t`}>Triase</label>
       <div className="flex min-w-0 flex-wrap gap-2">
-        <select id={`${id}-t`} name="triage" defaultValue={current} className={`${input} max-w-[16rem]`}>
+        <NativeSelect id={`${id}-t`} name="triage" defaultValue={current} wrapperClassName="max-w-[16rem]">
           {Object.entries(TRIAGE).map(([k, t]) => <option key={k} value={k}>{t.label}</option>)}
-        </select>
+        </NativeSelect>
         <Button type="submit" variant="secondary" aria-disabled={pending}>Ubah Triase</Button>
       </div>
       <Notice s={s} />
@@ -147,10 +149,10 @@ export function ResolveForm({ ctx, task, kind, done }: { ctx: RenderedContext; t
     <form action={act} key={`r${s.n ?? 0}`} aria-label="Selesaikan keluhan" className="grid min-w-0 gap-2">
       <Hidden ctx={ctx} task={task} />
       <label htmlFor={`${id}-o`}>Hasil penanganan</label>
-      <select id={`${id}-o`} name="outcome" required defaultValue="" className={input}>
+      <NativeSelect id={`${id}-o`} name="outcome" required defaultValue="">
         <option value="" disabled>Pilih hasil</option>
         {outcomes.map((o) => <option key={o} value={o}>{OUTCOME_LABEL[o]}</option>)}
-      </select>
+      </NativeSelect>
       <label htmlFor={`${id}-n`}>Catatan penyelesaian</label>
       <textarea id={`${id}-n`} name="note" required minLength={3} maxLength={1000} placeholder="Tulis catatan penyelesaian keluhan" className={area} />
       <Notice s={s} />

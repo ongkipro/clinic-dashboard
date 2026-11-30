@@ -51,11 +51,11 @@ export function SiteSettingsForm({
   const slugLocked = Boolean(site?.firstPublishedAt);
 
   return (
-    <form action={action} className="grid min-w-0 gap-4 rounded-[var(--radius-group)] bg-[var(--surface)] p-5">
+    <form action={action} className="grid w-full max-w-3xl min-w-0 gap-4 rounded-[var(--radius-group)] border border-border bg-card p-5 shadow-xs">
       <ContextFields ctx={ctx} />
-      <h2 className="m-0 text-[1.125rem] font-semibold">Identitas &amp; Bagian Situs</h2>
+      <h2 className="m-0 text-base font-semibold text-foreground">Identitas &amp; Bagian Situs</h2>
 
-      <div className="grid min-w-0 gap-3 min-[900px]:grid-cols-2">
+      <div className="grid min-w-0 gap-3 min-[900px]:grid-cols-2 items-start">
         <label className="grid min-w-0 gap-1 text-[0.875rem]">
           <span className="font-medium">Slug Situs</span>
           <input
@@ -150,7 +150,7 @@ export function SiteSettingsForm({
         <button
           type="submit"
           disabled={pending}
-          className="inline-flex min-h-[var(--target)] items-center rounded-full bg-[var(--tint)] px-5 text-[0.9375rem] font-semibold text-white disabled:opacity-50"
+          className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs hover:bg-tint-pressed disabled:opacity-50"
         >
           {pending ? "Menyimpan..." : "Simpan Pengaturan Situs"}
         </button>
@@ -174,15 +174,15 @@ export function PublishControls({
   const [unpubState, unpubAction, unpubPending] = useActionState<SitusActionState, FormData>(unpublishSiteAction, {});
 
   return (
-    <div className="grid gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-5">
-      <h2 className="m-0 text-[1.125rem] font-semibold">Penerbitan Situs</h2>
+    <div className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-5 shadow-xs">
+      <h2 className="m-0 text-base font-semibold text-foreground">Penerbitan Situs</h2>
       <div className="flex flex-wrap gap-3">
         <form action={pubAction}>
           <ContextFields ctx={ctx} />
           <button
             type="submit"
             disabled={pubPending || !counselGateOpen || !hasActiveBranch}
-            className="inline-flex min-h-[var(--target)] items-center rounded-full bg-[var(--tint)] px-5 text-[0.9375rem] font-semibold text-white disabled:opacity-45"
+            className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs hover:bg-tint-pressed disabled:opacity-45"
           >
             {pubPending ? "Menerbitkan..." : siteState === "published" ? "Terbitkan Versi Baru" : "Terbitkan Situs"}
           </button>
@@ -194,7 +194,7 @@ export function PublishControls({
             <button
               type="submit"
               disabled={unpubPending}
-              className="inline-flex min-h-[var(--target)] items-center rounded-full bg-[var(--danger-soft)] px-5 text-[0.9375rem] font-semibold text-[var(--danger)] disabled:opacity-45"
+              className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg bg-danger-soft px-4 text-sm font-medium text-destructive hover:bg-danger-pressed disabled:opacity-45"
             >
               {unpubPending ? "Menurunkan..." : "Turunkan Situs"}
             </button>
@@ -226,7 +226,7 @@ export function ServiceWebFieldCard({
     wf.clinicalReviewedArtifactSha === wf.currentArtifactSha;
 
   return (
-    <div className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-[var(--separator)] bg-[var(--surface)] p-5">
+    <div className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-[var(--separator)] bg-card p-5 shadow-xs">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div className="min-w-0">
           <h3 className="m-0 text-[1.0625rem] font-semibold [overflow-wrap:anywhere]">{service.name}</h3>
@@ -249,7 +249,7 @@ export function ServiceWebFieldCard({
         <ContextFields ctx={ctx} />
         <input type="hidden" name="itemId" value={service.itemId} />
 
-        <div className="grid min-w-0 gap-3 min-[900px]:grid-cols-2">
+        <div className="grid min-w-0 gap-3 min-[900px]:grid-cols-2 items-start">
           <label className="grid min-w-0 gap-1 text-[0.875rem]">
             <span className="font-medium">Slug Halaman Perawatan</span>
             <input
@@ -285,7 +285,7 @@ export function ServiceWebFieldCard({
           />
         </label>
 
-        <div className="grid min-w-0 gap-3 min-[900px]:grid-cols-3">
+        <div className="grid min-w-0 gap-3 min-[900px]:grid-cols-3 items-start">
           <label className="grid min-w-0 gap-1 text-[0.875rem]">
             <span className="font-medium">Masa Pemulihan</span>
             <input
@@ -335,7 +335,7 @@ export function ServiceWebFieldCard({
           <button
             type="submit"
             disabled={savePending}
-            className="inline-flex min-h-[var(--target)] items-center rounded-full bg-[var(--surface-2)] px-4 text-[0.875rem] font-semibold text-[var(--label)] disabled:opacity-45"
+            className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg border border-border bg-secondary px-4 text-sm font-medium text-secondary-foreground hover:bg-secondary-pressed disabled:opacity-45"
           >
             {savePending ? "Menyimpan..." : "Simpan Konten Layanan"}
           </button>
@@ -379,7 +379,7 @@ export function ServiceWebFieldCard({
             <button
               type="submit"
               disabled={revPending}
-              className="inline-flex min-h-[var(--target)] items-center rounded-full bg-[var(--tint)] px-4 text-[0.875rem] font-semibold text-white disabled:opacity-45"
+              className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs hover:bg-tint-pressed disabled:opacity-45"
             >
               {revPending ? "Menyetujui..." : "Setujui Review Klinis Revisi Ini"}
             </button>

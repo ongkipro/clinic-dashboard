@@ -8,8 +8,10 @@ import { useActionState, useId, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import type { Spec, Value } from "../../../modules/settings/spec";
 import { type SaveState, saveAction, withdrawAction } from "./actions";
+import { NativeSelect } from "../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
+const input = FIELD_INPUT;
 
 type Prev = Record<string, string[]> | undefined;
 const pick = (prev: Prev, n: string, fallback: string) => prev?.[n]?.[0] ?? fallback;
@@ -21,7 +23,7 @@ function Field({ s, name, label, value, prev }: { s: Spec; name: string; label: 
     case "int":
     case "rupiah":
       return (
-        <label className="grid min-w-0 gap-1">
+        <label className="grid min-w-0 content-start gap-1">
           <span className="font-semibold">{label}</span>
           <span className="flex min-w-0 items-center gap-2">
             {s.t === "rupiah" && <span aria-hidden="true">Rp</span>}
@@ -40,16 +42,16 @@ function Field({ s, name, label, value, prev }: { s: Spec; name: string; label: 
       );
     case "enum":
       return (
-        <label className="grid min-w-0 gap-1">
+        <label className="grid min-w-0 content-start gap-1">
           <span className="font-semibold">{label}</span>
-          <select className={input} name={name} defaultValue={pick(prev, name, String(value ?? ""))}>
+          <NativeSelect name={name} defaultValue={pick(prev, name, String(value ?? ""))}>
             {s.of.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
-          </select>
+          </NativeSelect>
         </label>
       );
     case "time":
       return (
-        <label className="grid min-w-0 gap-1">
+        <label className="grid min-w-0 content-start gap-1">
           <span className="font-semibold">{label}</span>
           <input className={input} type="time" name={name} min={s.min} max={s.max} defaultValue={pick(prev, name, String(value ?? ""))} />
         </label>
@@ -57,7 +59,7 @@ function Field({ s, name, label, value, prev }: { s: Spec; name: string; label: 
     case "text":
     case "accent":
       return (
-        <label className="grid min-w-0 gap-1">
+        <label className="grid min-w-0 content-start gap-1">
           <span className="font-semibold">{label}</span>
           <input className={input} name={name} defaultValue={pick(prev, name, String(value ?? ""))} maxLength={s.t === "text" ? s.max : 7} placeholder={s.t === "accent" ? "#0A6E86" : `Masukkan ${label.toLowerCase()}`} autoComplete="off" />
         </label>
@@ -142,7 +144,7 @@ function OneOfField({ s, name, label, value, prev, initial }: { s: Extract<Spec,
 
 function Message({ state }: { state: SaveState }) {
   if (state.error) return <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>;
-  if (state.ok) return <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)]">{state.ok}</p>;
+  if (state.ok) return <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{state.ok}</p>;
   return null;
 }
 
@@ -181,7 +183,7 @@ export function SettingEditor({
       {/* A saved change or restore closes the form: the page keys this editor by the
           version in force, so it remounts with the new value. */}
       {(open || confirmRestore) && (
-        <form action={action} className="grid min-w-0 gap-4 rounded-[var(--radius-field)] bg-[var(--bg-grouped)] p-3">
+        <form action={action} className="grid w-full max-w-2xl min-w-0 gap-4 rounded-lg border border-border bg-muted/40 p-4">
           <input type="hidden" name="key" value={settingKey} />
           <ContextFields ctx={ctx} />
           <input type="hidden" name="branch" value={branchId ?? ""} />
@@ -196,13 +198,13 @@ export function SettingEditor({
             <Field s={spec} name="v" label={label} value={value} prev={state.values} />
           )}
           {!confirmRestore && (
-            <label className="grid min-w-0 gap-1">
+            <label className="grid min-w-0 content-start gap-1">
               <span className="font-semibold">Berlaku mulai</span>
               <input className={input} type="date" name="effective" defaultValue={state.values?.effective?.[0] ?? ""} aria-describedby={effId} />
               <span id={effId} className="text-[0.88rem] text-[var(--label-2)]">Kosongkan untuk berlaku sekarang, atau pilih tanggal mulai besok sampai setahun ke depan.</span>
             </label>
           )}
-          <label className="grid min-w-0 gap-1">
+          <label className="grid min-w-0 content-start gap-1">
             <span className="font-semibold">Alasan</span>
             <input className={input} name="reason" required minLength={3} maxLength={500} defaultValue={state.values?.reason?.[0] ?? ""} placeholder="Tulis alasan perubahan pengaturan" />
           </label>

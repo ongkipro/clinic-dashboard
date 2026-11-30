@@ -9,9 +9,11 @@ import type { RenderedContext } from "../../../../modules/org/context/context";
 import { type ConsentState, grantAction, withdrawAction } from "./actions";
 import type { Texts } from "./data";
 import { CHANNEL, PURPOSE } from "./labels";
+import { NativeSelect } from "../../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const hintCls = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const input = FIELD_INPUT;
+const hintCls = "m-0 text-xs text-muted-foreground";
 
 function Notice({ s }: { s: ConsentState }) {
   return (
@@ -24,7 +26,7 @@ function Notice({ s }: { s: ConsentState }) {
 function Field({ label, children }: { label: string; children: (id: string) => React.ReactNode }) {
   const id = useId();
   return (
-    <div className="grid min-w-0 gap-1">
+    <div className="grid min-w-0 content-start gap-1">
       <label htmlFor={id} className="font-semibold">{label}</label>
       {children(id)}
     </div>
@@ -38,9 +40,9 @@ function Channel({ value }: { value?: string }) {
   return (
     <Field label="Saluran">
       {(id) => (
-        <select id={id} className={input} name="channel" defaultValue={value ?? "in_person"}>
+        <NativeSelect id={id} name="channel" defaultValue={value ?? "in_person"}>
           {Object.entries(CHANNEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-        </select>
+        </NativeSelect>
       )}
     </Field>
   );
@@ -63,9 +65,9 @@ export function GrantConsent({ ctx, patient, texts, active }: { ctx: RenderedCon
       <input type="hidden" name="text" value={text?.id ?? ""} />
       <Field label="Jenis persetujuan">
         {(id) => (
-          <select id={id} className={input} name="purpose" value={purpose} onChange={(e) => setPurpose(e.target.value)}>
+          <NativeSelect id={id} name="purpose" value={purpose} onChange={(e) => setPurpose(e.target.value)}>
             {open.map((p) => <option key={p} value={p}>{PURPOSE[p]}</option>)}
-          </select>
+          </NativeSelect>
         )}
       </Field>
       {text ? (

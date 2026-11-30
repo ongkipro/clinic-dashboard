@@ -2,26 +2,29 @@
 // Kasir forms (UX-12; T-072). Every write form posts its rendered context (HYG-009 B2-1) and a fresh idempotency key
 // (remounted after every answer: n). The tender sheet: method chips (unavailable ones say why), the amount, cash
 // tendered and change, EDC/transfer details, the remaining amount in Title 1, one prominent "Terima Rp…".
+import { AlertTriangle } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useId, useMemo, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
-import { Button } from "../../../components/ui/button";
+import { Button, buttonVariants } from "../../../components/ui/button";
 import type { CounterItem, TenderMethod, TenderOption } from "../../../modules/cashier/kasir/kasir";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { cancelChargeAction, chargeAction, issueAction, type KasirFormState, pollAction, receiveAction, voidAction } from "./actions";
 import { rp, TENDER, TENDER_BLOCKED } from "./labels";
+import { NativeSelect } from "../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
-const input = "min-h-[52px] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const hint = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
-const field = "grid min-w-0 gap-1";
-const grid2 = "grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-2";
+const input = FIELD_INPUT;
+const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
+const field = "grid min-w-0 content-start gap-1";
+const grid2 = "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-3 min-[700px]:grid-cols-2";
 const digits = (s: string) => Number(s.replace(/\D/g, "") || "0");
 
 function Notice({ s }: { s: KasirFormState }) {
   return (
     <>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)] [overflow-wrap:anywhere]">{s.ok}</p>}
+      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
     </>
   );
 }
@@ -43,14 +46,14 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
   const total = rows.reduce((t, r) => t + (r.price ?? 0) * r.quantity, 0);
   if (s.id) {
     return (
-      <section aria-label="Tagihan diterbitkan" className="grid min-w-0 gap-3 rounded-[var(--radius-field)] bg-[var(--surface)] p-4">
+      <section aria-label="Tagihan diterbitkan" className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
         <Notice s={s} />
-        <Link href={`/kasir/${s.id}`} className="inline-flex min-h-[52px] items-center justify-center justify-self-start rounded-full bg-[var(--tint)] px-5 font-semibold text-white no-underline">Lanjut ke Pembayaran</Link>
+        <Link href={`/kasir/${s.id}`} className={`${buttonVariants({ variant: "default" })} justify-self-start no-underline`}>Lanjut ke Pembayaran</Link>
       </section>
     );
   }
   return (
-    <form action={act} key={`i${s.n ?? 0}`} aria-label={label} className="grid min-w-0 gap-3 rounded-[var(--radius-field)] bg-[var(--surface)] p-4">
+    <form action={act} key={`i${s.n ?? 0}`} aria-label={label} className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       <ContextFields ctx={ctx} /><Key />
       {branch && <input type="hidden" name="branch" value={branch} />}
       {visit && <input type="hidden" name="visit" value={visit} />}
@@ -83,10 +86,10 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
         <div className="grid min-w-0 gap-2 min-[700px]:grid-cols-[minmax(0,1fr)_auto] min-[700px]:items-end">
           <label htmlFor={`${id}-p`} className={field}>
             <span>Tambah produk</span>
-            <select id={`${id}-p`} value={pickId} onChange={(e) => setPick(e.target.value)} className={input}>
+            <NativeSelect id={`${id}-p`} value={pickId} onChange={(e) => setPick(e.target.value)}>
               <option value="">Pilih produk…</option>
               {options.map((o) => <option key={o.item_id} value={o.item_id}>{`${o.name} · ${rp(o.price)}`}</option>)}
-            </select>
+            </NativeSelect>
           </label>
           <Button type="button" variant="secondary" onClick={() => {
             const o = options.find((x) => x.item_id === pickId);
@@ -121,12 +124,12 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given }: { ctx
   if (!s.receipt && outstanding === 0) return null;
   if (s.receipt) {
     return (
-      <section aria-label="Pembayaran diterima" className="grid min-w-0 gap-3 rounded-[var(--radius-field)] bg-[var(--surface)] p-4">
+      <section aria-label="Pembayaran diterima" className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
         <Notice s={s} />
-        {s.change ? <p className="m-0 text-[1.75rem] font-bold">{`Kembalian ${rp(s.change)}`}</p> : null}
+        {s.change ? <p className="m-0 text-2xl font-bold tabular-nums">{`Kembalian ${rp(s.change)}`}</p> : null}
         <div className="flex min-w-0 flex-wrap gap-2">
-          <a href={`/kasir/struk/${s.receipt}/pdf`} className="inline-flex min-h-[52px] items-center rounded-full bg-[var(--tint)] px-5 font-semibold text-white no-underline">Cetak Struk</a>
-          <Link href={`/kasir/struk/${s.receipt}`} className="inline-flex min-h-[52px] items-center rounded-full bg-[var(--secondary)] px-5 font-semibold text-[var(--label)] no-underline">Lihat Struk</Link>
+          <a href={`/kasir/struk/${s.receipt}/pdf`} className={`${buttonVariants({ variant: "default" })} no-underline`}>Cetak Struk</a>
+          <Link href={`/kasir/struk/${s.receipt}`} className={`${buttonVariants({ variant: "outline" })} no-underline`}>Lihat Struk</Link>
         </div>
         <p className={hint}>Kirim WhatsApp belum tersedia: WhatsApp klinik belum terhubung. Owner dapat menghubungkannya di Pengaturan.</p>
       </section>
@@ -134,21 +137,25 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given }: { ctx
   }
   const set = (k: number, p: Partial<Row>) => setRows((x) => x.map((r) => (r.k === k ? { ...r, ...p } : r)));
   return (
-    <form action={act} key={`t${s.n ?? 0}`} aria-label="Terima pembayaran" className="grid min-w-0 gap-4 rounded-[var(--radius-field)] bg-[var(--surface)] p-4">
+    <form action={act} key={`t${s.n ?? 0}`} aria-label="Terima pembayaran" className="grid w-full max-w-3xl min-w-0 gap-4 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="invoice" value={invoice} />
-      <div className="grid min-w-0 gap-1">
+      <div className="grid min-w-0 content-start gap-1">
         <span className={hint}>Sisa setelah isian ini</span>
-        <p className="m-0 text-[1.75rem] font-bold leading-tight" aria-live="polite">{rp(remaining)}</p>
+        <p className="m-0 text-2xl font-bold leading-tight tabular-nums" aria-live="polite">{rp(remaining)}</p>
       </div>
       {rows.map((r, i) => (
-        <fieldset key={r.k} className="m-0 grid min-w-0 gap-3 border-0 border-t border-[var(--separator)] p-0 pt-3">
+        <fieldset key={r.k} className="m-0 grid min-w-0 gap-3 border-0 border-t border-border p-0 pt-3">
           <legend className="sr-only">{`Metode ${i + 1}`}</legend>
           <input type="hidden" name={`m:${i}`} value={r.method} />
           <div role="group" aria-label={`Metode bayar ${i + 1}`} className="flex min-w-0 flex-wrap gap-2">
             {tenders.map((t) => (
               <button key={t.method} type="button" disabled={!t.available} aria-pressed={r.method === t.method}
                 onClick={() => set(r.k, { method: t.method })}
-                className={`min-h-[44px] rounded-full px-4 text-[0.94rem] font-semibold ${r.method === t.method ? "bg-[var(--tint)] text-white" : "bg-[var(--surface-2)] text-[var(--label)]"} disabled:bg-[var(--surface-2)] disabled:text-[var(--label-3)]`}>
+                className={`min-h-[var(--target)] cursor-pointer rounded-lg border px-3.5 text-sm font-medium transition-colors ${
+                  r.method === t.method
+                    ? "border-primary bg-primary text-primary-foreground shadow-xs"
+                    : "border-border bg-background text-foreground shadow-xs hover:bg-muted"
+                } disabled:cursor-not-allowed disabled:border-border disabled:bg-muted disabled:text-[var(--label-3)]`}>
                 {TENDER[t.method]}
               </button>
             ))}
@@ -208,17 +215,17 @@ export function VoidForm({ ctx, invoice }: { ctx: RenderedContext; invoice: stri
   if (s.ok) return <Notice s={s} />;
   if (!open) return <Button type="button" variant="destructive" className="justify-self-start" onClick={() => setOpen(true)}>Ajukan Void</Button>;
   return (
-    <form action={act} key={`v${s.n ?? 0}`} aria-label="Ajukan void" className="grid min-w-0 gap-3 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-[var(--surface)] p-4">
+    <form action={act} key={`v${s.n ?? 0}`} aria-label="Ajukan void" className="grid w-full max-w-2xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="invoice" value={invoice} />
       <label htmlFor={`${id}-r`} className={field}>
-        <span>Alasan void</span>
+        <span className="text-sm font-medium text-foreground">Alasan void</span>
         <textarea id={`${id}-r`} name="reason" required minLength={3} maxLength={500} rows={3} placeholder="Tulis alasan pengajuan void" className={`${input} py-2`} />
         <span className={hint}>Manajer menyetujui di hari yang sama; setelahnya owner. Anda tidak dapat menyetujui pengajuan sendiri.</span>
       </label>
       <Notice s={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" variant="destructive" aria-disabled={pending}>Kirim Pengajuan Void</Button>
-        <Button type="button" variant="plain" onClick={() => setOpen(false)}>Batal</Button>
+        <Button type="button" variant="outline" onClick={() => setOpen(false)}>Batal</Button>
       </div>
     </form>
   );
@@ -236,12 +243,17 @@ export function PortPanel({ ctx, invoice, outstanding, channels, pending, simula
   const [cs, cact, cbusy] = useActionState<KasirFormState, FormData>(cancelChargeAction, {});
   const [channel, setChannel] = useState(channels[0]);
   return (
-    <section aria-label="Bayar lewat port" className="grid min-w-0 gap-3 rounded-[var(--radius-field)] bg-[var(--surface)] p-4">
-      <h2 className="m-0 text-[1.25rem] font-semibold">Bayar Lewat Port</h2>
-      {simulated && <p className="m-0 rounded-[var(--radius-field)] bg-[var(--warning-soft)] px-3 py-2 font-semibold text-[var(--warning)]">SIMULASI — tidak ada uang sungguhan</p>}
+    <section aria-label="Bayar lewat port" className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+      <h2 className="m-0 text-base font-semibold text-foreground">Bayar Lewat Port</h2>
+      {simulated && (
+        <p className="m-0 flex items-center gap-2 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-sm font-semibold text-warning">
+          <AlertTriangle aria-hidden="true" className="size-4 shrink-0" />
+          <span>SIMULASI — tidak ada uang sungguhan</span>
+        </p>
+      )}
       {pending ? (
         <>
-          <p className="m-0 text-[1.25rem] font-semibold">{`${PORT_LABEL[pending.channel]} ${rp(pending.amount)} · menunggu pembayaran`}</p>
+          <p className="m-0 text-base font-semibold tabular-nums">{`${PORT_LABEL[pending.channel]} ${rp(pending.amount)} · menunggu pembayaran`}</p>
           <p className={hint}>{`Nomor pesanan ${pending.order_ref} · berlaku sampai ${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(pending.expires_at))}`}</p>
           {!simulated && <p className={hint}>Untuk bayar dengan cara lain, batalkan dulu tagihan port ini.</p>}
           {simulated && (
@@ -257,7 +269,7 @@ export function PortPanel({ ctx, invoice, outstanding, channels, pending, simula
             </form>
             <form action={cact} key={`c${cs.n ?? 0}`} aria-label="Batalkan tagihan port">
               <ContextFields ctx={ctx} /><Key /><input type="hidden" name="charge" value={pending.id} />
-              <Button type="submit" variant="plain" aria-disabled={cbusy}>Batalkan</Button>
+              <Button type="submit" variant="outline" aria-disabled={cbusy}>Batalkan</Button>
             </form>
           </div>
           <Notice s={ps} /><Notice s={cs} />
@@ -268,7 +280,11 @@ export function PortPanel({ ctx, invoice, outstanding, channels, pending, simula
           <div role="group" aria-label="Kanal port" className="flex min-w-0 flex-wrap gap-2">
             {channels.map((c) => (
               <button key={c} type="button" aria-pressed={channel === c} onClick={() => setChannel(c)}
-                className={`min-h-[44px] rounded-full px-4 text-[0.94rem] font-semibold ${channel === c ? "bg-[var(--tint)] text-white" : "bg-[var(--surface-2)] text-[var(--label)]"}`}>{PORT_LABEL[c]}</button>
+                className={`min-h-[var(--target)] cursor-pointer rounded-lg border px-3.5 text-sm font-medium transition-colors ${
+                  channel === c
+                    ? "border-primary bg-primary text-primary-foreground shadow-xs"
+                    : "border-border bg-background text-foreground shadow-xs hover:bg-muted"
+                }`}>{PORT_LABEL[c]}</button>
             ))}
           </div>
           <Notice s={s} />

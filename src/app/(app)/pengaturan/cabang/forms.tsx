@@ -11,16 +11,18 @@ import {
   activeAction, addClosureAction, type CabangState, createBranchAction, deviceAction, hoursAction, profileAction, removeClosureAction, roomAction, servicesAction,
 } from "./actions";
 import { DAYS, DEVICE_LABEL, ROOM_LABEL, TZ_LABEL } from "./labels";
+import { NativeSelect } from "../../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const hintCls = "text-[0.88rem] text-[var(--label-2)]";
+const input = FIELD_INPUT;
+const hintCls = "text-xs text-muted-foreground";
 
 type Action = (prev: CabangState, f: FormData) => Promise<CabangState>;
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: (id: string, hintId?: string) => React.ReactNode }) {
   const id = useId();
   return (
-    <div className="grid min-w-0 gap-1">
+    <div className="grid min-w-0 content-start gap-1">
       <label htmlFor={id} className="font-semibold">{label}</label>
       {children(id, hint ? `${id}-h` : undefined)}
       {hint && <span id={`${id}-h`} className={hintCls}>{hint}</span>}
@@ -58,14 +60,14 @@ export function NewBranchForm({ ctx }: { ctx: RenderedContext }) {
   return (
     <SectionForm action={createBranchAction} label="Tambah cabang" ctx={ctx} hidden={{}} submit="Tambah Cabang">
       {(v) => (
-        <div className="grid min-w-0 gap-3 @[34rem]:grid-cols-3">
+        <div className="grid min-w-0 gap-3 @[34rem]:grid-cols-3 items-start">
           <Field label="Kode" hint="Huruf, angka, tanda hubung">{(id, h) => <input id={id} aria-describedby={h} className={input} name="code" defaultValue={v.code ?? ""} placeholder="Contoh: JKS" />}</Field>
           <Field label="Nama cabang">{(id) => <input id={id} className={input} name="name" defaultValue={v.name ?? ""} placeholder="Contoh: Cabang Jakarta Selatan" />}</Field>
           <Field label="Zona waktu">
             {(id) => (
-              <select id={id} className={input} name="timezone" defaultValue={v.timezone ?? "Asia/Jakarta"}>
+              <NativeSelect id={id} name="timezone" defaultValue={v.timezone ?? "Asia/Jakarta"}>
                 {Object.entries(TZ_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
+              </NativeSelect>
             )}
           </Field>
         </div>
@@ -88,9 +90,9 @@ export function ProfileForm({ ctx, branch, section, initial, staff }: {
               <Field label="Nama cabang">{(id) => <input id={id} className={input} name="name" defaultValue={v("name")} placeholder="Masukkan nama cabang" />}</Field>
               <Field label="Zona waktu">
                 {(id) => (
-                  <select id={id} className={input} name="timezone" defaultValue={v("timezone")}>
+                  <NativeSelect id={id} name="timezone" defaultValue={v("timezone")}>
                     {Object.entries(TZ_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                  </select>
+                  </NativeSelect>
                 )}
               </Field>
               <Field label="Alamat">{(id) => <input id={id} className={input} name="address" defaultValue={v("address")} placeholder="Masukkan alamat lengkap cabang" />}</Field>
@@ -101,7 +103,7 @@ export function ProfileForm({ ctx, branch, section, initial, staff }: {
         if (section === "lokasi") return <Field label="Tautan peta" hint="Diawali https://">{(id, h) => <input id={id} aria-describedby={h} className={input} name="map_url" defaultValue={v("map_url")} placeholder="Contoh: https://maps.google.com/..." />}</Field>;
         if (section === "situs") {
           return (
-            <div className="grid min-w-0 gap-3 @[34rem]:grid-cols-2">
+            <div className="grid min-w-0 gap-3 @[34rem]:grid-cols-2 items-start">
               <Field label="Tayang mulai" hint="Tanggal di zona waktu cabang">{(id, h) => <input id={id} aria-describedby={h} className={input} type="date" name="publish_from" defaultValue={v("publish_from")} />}</Field>
               <Field label="Tayang sampai" hint="Kosongkan bila tanpa batas">{(id, h) => <input id={id} aria-describedby={h} className={input} type="date" name="publish_until" defaultValue={v("publish_until")} />}</Field>
             </div>
@@ -115,10 +117,10 @@ export function ProfileForm({ ctx, branch, section, initial, staff }: {
             <Field label="ID organisasi SATUSEHAT">{(id) => <input id={id} className={input} name="satusehat_org_id" defaultValue={v("satusehat_org_id")} placeholder="Masukkan ID organisasi SATUSEHAT" />}</Field>
             <Field label="Penanggung jawab klinik">
               {(id) => (
-                <select id={id} className={input} name="responsible_staff_id" defaultValue={v("responsible_staff_id")}>
+                <NativeSelect id={id} name="responsible_staff_id" defaultValue={v("responsible_staff_id")}>
                   <option value="">Belum dipilih</option>
                   {(staff ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
+                </NativeSelect>
               )}
             </Field>
           </>
@@ -144,7 +146,7 @@ export function HoursForm({ ctx, branch, initial }: { ctx: RenderedContext; bran
                     <span className="text-[0.75rem] font-medium text-muted-foreground">
                       {i === 0 ? "Sesi 1 · Jam utama" : "Sesi 2 · Opsional (setelah istirahat)"}
                     </span>
-                    <div className="grid min-w-0 grid-cols-2 gap-2">
+                    <div className="grid min-w-0 grid-cols-2 gap-2 items-start">
                       <Field label={`Buka ${i + 1}`}>{(id) => <input id={id} className={input} name={`h_${d}_${i}_open`} placeholder="09:00" defaultValue={v[`h_${d}_${i}_open`] ?? mine[i]?.opens ?? ""} />}</Field>
                       <Field label={`Tutup ${i + 1}`}>{(id) => <input id={id} className={input} name={`h_${d}_${i}_close`} placeholder="20:00" defaultValue={v[`h_${d}_${i}_close`] ?? mine[i]?.closes ?? ""} />}</Field>
                     </div>
@@ -163,7 +165,7 @@ export function AddClosureForm({ ctx, branch, today }: { ctx: RenderedContext; b
   return (
     <SectionForm action={addClosureAction} label="Tambah libur" ctx={ctx} hidden={{ branch }} submit="Tambah Libur">
       {(v) => (
-        <div className="grid min-w-0 gap-3 @[34rem]:grid-cols-2">
+        <div className="grid min-w-0 gap-3 @[34rem]:grid-cols-2 items-start">
           <Field label="Tanggal libur">{(id) => <input id={id} className={input} type="date" name="date" min={today} defaultValue={v.date ?? ""} />}</Field>
           <Field label="Alasan">{(id) => <input id={id} className={input} name="reason" defaultValue={v.reason ?? ""} placeholder="Contoh: Libur nasional / renovasi" />}</Field>
           <Field label="Mulai (opsional)" hint="Kosongkan untuk sehari penuh">{(id, h) => <input id={id} aria-describedby={h} className={input} name="from" placeholder="12:00" defaultValue={v.from ?? ""} />}</Field>
@@ -191,16 +193,16 @@ export function RoomForm({ ctx, branch, room }: { ctx: RenderedContext; branch: 
   return (
     <SectionForm action={roomAction} label={room ? `Ubah ${room.name}` : "Tambah ruang"} ctx={ctx} hidden={{ branch, id: room?.id ?? "" }} submit={room ? "Simpan Ruang" : "Tambah Ruang"}>
       {(v) => (
-        <div className="grid min-w-0 gap-3 @[34rem]:grid-cols-3">
+        <div className="grid min-w-0 gap-3 @[34rem]:grid-cols-3 items-start">
           <Field label="Nama ruang">{(id) => <input id={id} className={input} name="name" defaultValue={v.name ?? room?.name ?? ""} placeholder="Contoh: Ruang Tindakan 1" />}</Field>
           <Field label="Jenis ruang">
             {(id) => (
-              <select id={id} className={input} name="kind" defaultValue={v.kind ?? room?.kind ?? "treatment"}>
+              <NativeSelect id={id} name="kind" defaultValue={v.kind ?? room?.kind ?? "treatment"}>
                 {Object.entries(ROOM_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
+              </NativeSelect>
             )}
           </Field>
-          <Field label="ID lokasi SATUSEHAT" hint="Opsional">{(id, h) => <input id={id} aria-describedby={h} className={input} name="satusehat" defaultValue={v.satusehat ?? room?.satusehatLocationId ?? ""} placeholder="Masukkan ID lokasi SATUSEHAT (opsional)" />}</Field>
+          <Field label="ID lokasi SATUSEHAT" hint="Opsional">{(id, h) => <input id={id} aria-describedby={h} className={input} name="satusehat" defaultValue={v.satusehat ?? room?.satusehatLocationId ?? ""} placeholder="ID lokasi (opsional)" />}</Field>
         </div>
       )}
     </SectionForm>
@@ -211,13 +213,13 @@ export function DeviceForm({ ctx, branch, device }: { ctx: RenderedContext; bran
   return (
     <SectionForm action={deviceAction} label={device ? `Ubah ${device.label}` : "Tambah alat"} ctx={ctx} hidden={{ branch, id: device?.id ?? "" }} submit={device ? "Simpan Alat" : "Tambah Alat"}>
       {(v) => (
-        <div className="grid min-w-0 gap-3 @[34rem]:grid-cols-2">
+        <div className="grid min-w-0 gap-3 @[34rem]:grid-cols-2 items-start">
           <Field label="Nama alat">{(id) => <input id={id} className={input} name="label" defaultValue={v.label ?? device?.label ?? ""} placeholder="Contoh: Laser PicoSure #1" />}</Field>
           <Field label="Jenis alat">
             {(id) => (
-              <select id={id} className={input} name="type" defaultValue={v.type ?? device?.type ?? "laser"}>
+              <NativeSelect id={id} name="type" defaultValue={v.type ?? device?.type ?? "laser"}>
                 {Object.entries(DEVICE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
+              </NativeSelect>
             )}
           </Field>
         </div>

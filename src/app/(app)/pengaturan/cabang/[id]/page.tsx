@@ -14,7 +14,7 @@ import { ActiveToggle, AddClosureForm, DeviceForm, HoursForm, ProfileForm, Remov
 import { DAYS, DEVICE_LABEL, ROOM_LABEL, TZ_LABEL } from "../labels";
 
 export const metadata: Metadata = { title: "Cabang — Clinic Dashboard" };
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const muted = "m-0 text-sm text-muted-foreground";
 
 function Facts({ rows }: { rows: [string, string][] }) {
   return (
@@ -64,7 +64,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
                 {p.closures.map((c) => {
                   const label = `${dayLabel(c.date)}${c.from ? ` ${c.from}–${c.until}` : ""}`;
                   return (
-                    <li key={c.id} className="grid min-w-0 gap-1">
+                    <li key={c.id} className="grid min-w-0 content-start gap-1">
                       <span className="font-semibold">{label}{c.from ? "" : " · sehari penuh"}</span>
                       <p className={`${muted} [overflow-wrap:anywhere]`}>{c.reason}</p>
                       <RemoveClosure ctx={p.ctx} branch={b.id} id={c.id} label={label} />

@@ -9,17 +9,19 @@ import {
   createRuleAction, decideReceivableAction, decideVersionAction, type KomisiState, markPaidAction, newVersionAction, openBatchAction, simulateAction, submitBatchAction,
 } from "./actions";
 import { ROLE, rp, TYPE } from "./labels";
+import { NativeSelect } from "../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
-const input = "min-h-[52px] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const hint = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
-const grid2 = "grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-2";
+const input = FIELD_INPUT;
+const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
+const grid2 = "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-3 min-[700px]:grid-cols-2";
 type Opt = { id: string; name: string };
 
 function Notice({ s }: { s: KomisiState }) {
   return (
     <>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)] [overflow-wrap:anywhere]">{s.ok}</p>}
+      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
     </>
   );
 }
@@ -31,9 +33,9 @@ function Sheet({ label, prominent, open: initial, children }: { label: string; p
   const [open, setOpen] = useState(!!initial);
   if (!open) return <Button type="button" variant={prominent ? "default" : "secondary"} onClick={() => setOpen(true)} className="justify-self-start">{label}</Button>;
   return (
-    <section aria-label={label} className="grid min-w-0 gap-3 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-[var(--surface)] p-4">
+    <section aria-label={label} className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <h2 className="m-0 min-w-0 text-[1.25rem] font-semibold [overflow-wrap:anywhere]">{label}</h2>
+        <h2 className="m-0 min-w-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">{label}</h2>
         <Button type="button" variant="plain" onClick={() => setOpen(false)}>Tutup</Button>
       </div>
       {children}
@@ -42,7 +44,7 @@ function Sheet({ label, prominent, open: initial, children }: { label: string; p
 }
 function F({ id, label, children, help }: { id: string; label: string; children: React.ReactNode; help?: string }) {
   return (
-    <div className="grid min-w-0 gap-1">
+    <div className="grid min-w-0 content-start gap-1">
       <label htmlFor={id}>{label}</label>
       {children}
       {help && <p id={`${id}-h`} className={hint}>{help}</p>}
@@ -85,10 +87,10 @@ export function MarkPaidForm({ ctx, batch, total }: { ctx: RenderedContext; batc
     <form action={act} key={`p${s.n ?? 0}`} aria-label="Tandai dibayar" className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><input type="hidden" name="batch" value={batch} />
       <F id={`${id}-m`} label="Cara bayar">
-        <select id={`${id}-m`} name="method" defaultValue="transfer" className={input}>
+        <NativeSelect id={`${id}-m`} name="method" defaultValue="transfer">
           <option value="transfer">Transfer</option>
           <option value="cash">Tunai</option>
-        </select>
+        </NativeSelect>
       </F>
       <Notice s={s} />
       <Button type="submit" aria-disabled={pending} className="justify-self-start">{`Tandai Dibayar ${rp(total)}`}</Button>
@@ -145,27 +147,27 @@ export function CreateRuleForm({ ctx, staff, items, open }: { ctx: RenderedConte
         <div className={grid2}>
           <F id={`${id}-n`} label="Nama aturan"><input id={`${id}-n`} name="name" maxLength={80} defaultValue={v.name ?? ""} placeholder="Contoh: Komisi BC Closing 5%" required className={input} /></F>
           <F id={`${id}-t`} label="Jenis kontribusi">
-            <select id={`${id}-t`} name="contribution_type" defaultValue={v.contribution_type ?? "closing_bc"} className={input}>
+            <NativeSelect id={`${id}-t`} name="contribution_type" defaultValue={v.contribution_type ?? "closing_bc"}>
               {Object.entries(TYPE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select>
+            </NativeSelect>
           </F>
           <F id={`${id}-r`} label="Untuk peran (opsional)">
-            <select id={`${id}-r`} name="role" defaultValue={v.role ?? ""} className={input}>
+            <NativeSelect id={`${id}-r`} name="role" defaultValue={v.role ?? ""}>
               <option value="">Semua peran</option>
               {Object.entries(ROLE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select>
+            </NativeSelect>
           </F>
           <F id={`${id}-s`} label="Khusus staf (opsional)" help="Aturan khusus staf menggantikan aturan peran.">
-            <select id={`${id}-s`} name="staff" defaultValue={v.staff ?? ""} aria-describedby={`${id}-s-h`} className={input}>
+            <NativeSelect id={`${id}-s`} name="staff" defaultValue={v.staff ?? ""} aria-describedby={`${id}-s-h`}>
               <option value="">Tidak</option>
               {staff.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </select>
+            </NativeSelect>
           </F>
           <F id={`${id}-i`} label="Khusus item (opsional)">
-            <select id={`${id}-i`} name="item" defaultValue={v.item ?? ""} className={input}>
+            <NativeSelect id={`${id}-i`} name="item" defaultValue={v.item ?? ""}>
               <option value="">Semua item</option>
               {items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </select>
+            </NativeSelect>
           </F>
           <F id={`${id}-p`} label="Prioritas (opsional)"><input id={`${id}-p`} name="priority" inputMode="numeric" defaultValue={v.priority ?? ""} placeholder="Contoh: 10" className={input} /></F>
         </div>
@@ -209,10 +211,10 @@ export function SimulatorForm({ ctx, items, staff }: { ctx: RenderedContext; ite
   const id = useId();
   const pick = (k: string, label: string) => (
     <F id={`${id}-${k}`} label={label}>
-      <select id={`${id}-${k}`} name={k} defaultValue={v[k] ?? ""} className={input}>
+      <NativeSelect id={`${id}-${k}`} name={k} defaultValue={v[k] ?? ""}>
         <option value="">Tidak ada</option>
         {staff.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-      </select>
+      </NativeSelect>
     </F>
   );
   return (
@@ -222,9 +224,9 @@ export function SimulatorForm({ ctx, items, staff }: { ctx: RenderedContext; ite
         <p className={hint}>Hanya hitungan: tidak ada yang tersimpan. Dasar persen adalah harga tanpa PPN, dibayar penuh.</p>
         <div className={grid2}>
           <F id={`${id}-i`} label="Item">
-            <select id={`${id}-i`} name="item" defaultValue={v.item ?? items[0]?.id ?? ""} required className={input}>
+            <NativeSelect id={`${id}-i`} name="item" defaultValue={v.item ?? items[0]?.id ?? ""} required>
               {items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </select>
+            </NativeSelect>
           </F>
           <F id={`${id}-pr`} label="Harga (Rp)"><input id={`${id}-pr`} name="price" inputMode="numeric" defaultValue={v.price ?? ""} placeholder="Contoh: 500000" required className={input} /></F>
           <F id={`${id}-at`} label="Tanggal penjualan (opsional)"><input id={`${id}-at`} name="at" type="date" defaultValue={v.at ?? ""} className={input} /></F>
@@ -236,7 +238,7 @@ export function SimulatorForm({ ctx, items, staff }: { ctx: RenderedContext; ite
         <Notice s={s} />
         <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">Hitung</Button>
         {s.sim && (
-          <div role="status" className="grid min-w-0 gap-1">
+          <div role="status" className="grid min-w-0 content-start gap-1">
             <p className="m-0 tabular-nums">{`Dasar tanpa PPN ${rp(s.sim.basis)}`}</p>
             {s.sim.contributions.length === 0
               ? <p className={hint}>Pilih minimal satu kontributor.</p>

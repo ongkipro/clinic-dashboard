@@ -119,7 +119,7 @@ export function Pasienku(p: PasienkuProps) {
     <ListPage as={p.as} title={title} state={{ kind: "rows" }}>
       <p className={muted}>{`${p.staff} · ${p.branch}`}</p>
       <div className="@container min-w-0">
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 @min-[64em]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 @min-[64em]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] items-start">
         <div className="grid min-w-0 content-start gap-5">
           <Section id="hubungi" title="Perlu Dihubungi" list={d.contact} empty="Tidak ada pasien yang perlu dihubungi hari ini.">
             {(rows) => (

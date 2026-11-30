@@ -14,12 +14,14 @@ import { LEDGERS, type Ledger, type Rollforward, TRANSACTION_SETS } from "../../
 import { filters, type Filters, loadKewajiban, today } from "./data";
 import { VatFactForm } from "./forms";
 import { CHECK, day, DIM, instant, LEDGER, rp, termLabel } from "./labels";
+import { NativeSelect } from "../../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 export const metadata: Metadata = { title: "Piutang & Kewajiban Layanan — Clinic Dashboard" };
 const TITLE = "Piutang & Kewajiban Layanan";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
+const input = FIELD_INPUT;
+const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 const PREPAID: Ledger[] = ["paid_not_delivered", "package_liability", "patient_balance", "booking_dp"];
 const SET: Record<string, string> = { payments: "Transaksi pembayaran", invoice_lines: "Baris invoice", commissions: "Komisi per penerima", stock: "Mutasi stok" };
 
@@ -104,15 +106,15 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   return (
     <ListPage as="section" title={TITLE} state={{ kind: "rows" }}>
       <form method="get" action="/keuangan/kewajiban" aria-label="Filter periode" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-[repeat(3,minmax(0,1fr))_auto] min-[700px]:items-end">
-        <label className="grid min-w-0 gap-1">Dari<input name="dari" type="date" defaultValue={f.from} max={t} className={input} /></label>
-        <label className="grid min-w-0 gap-1">Sampai<input name="sampai" type="date" defaultValue={f.to} max={t} className={input} /></label>
-        <label className="grid min-w-0 gap-1">Cabang
-          <select name="cabang" defaultValue={f.branch ?? ""} className={input}>
+        <label className="grid min-w-0 content-start gap-1">Dari<input name="dari" type="date" defaultValue={f.from} max={t} className={input} /></label>
+        <label className="grid min-w-0 content-start gap-1">Sampai<input name="sampai" type="date" defaultValue={f.to} max={t} className={input} /></label>
+        <label className="grid min-w-0 content-start gap-1">Cabang
+          <NativeSelect name="cabang" defaultValue={f.branch ?? ""}>
             <option value="">Semua Cabang</option>
             {d.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
+          </NativeSelect>
         </label>
-        <button type="submit" className="min-h-[var(--target)] rounded-full bg-[var(--secondary)] px-5 font-semibold text-[var(--label)]">Terapkan</button>
+        <button type="submit" className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg border border-border bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs hover:bg-secondary-pressed">Terapkan</button>
       </form>
       <KpiRow items={[
         { label: "Kewajiban prabayar (K5)", value: k5Complete ? rp(k5) : UNAVAILABLE, basis: k5Complete ? `Per ${day(f.to)} · layanan, paket, saldo, DP` : "Riwayat sebelum cutover PPN belum lengkap" },
@@ -125,11 +127,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         <p role="status" className={muted}>{`Komponen PPN kewajiban layanan dan paket sebelum cutover ${instant(d.vat.cutover_at)} tidak dapat direkonstruksi untuk sebagian transaksi: saldo yang memuatnya tidak diklaim.`}</p>
       )}
 
-      <h2 className="m-0 text-[1.35rem] font-semibold">Kewajiban prabayar</h2>
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[900px]:grid-cols-2">{PREPAID.map((l) => <LedgerCard key={l} l={l} d={d} />)}</div>
+      <h2 className="m-0 text-base font-semibold text-foreground">Kewajiban prabayar</h2>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[900px]:grid-cols-2 items-start">{PREPAID.map((l) => <LedgerCard key={l} l={l} d={d} />)}</div>
 
-      <h2 className="m-0 text-[1.35rem] font-semibold">Piutang dan komisi</h2>
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[900px]:grid-cols-2">
+      <h2 className="m-0 text-base font-semibold text-foreground">Piutang dan komisi</h2>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[900px]:grid-cols-2 items-start">
         <div className="grid min-w-0 content-start gap-3">
           <LedgerCard l="receivables" d={d} />
           {d.aging && (
@@ -146,7 +148,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         <LedgerCard l="commission_payable" d={d} />
       </div>
 
-      <h2 className="m-0 text-[1.35rem] font-semibold">Pajak (PPN)</h2>
+      <h2 className="m-0 text-base font-semibold text-foreground">Pajak (PPN)</h2>
       {!d.vat.pkp_ever ? (
         <div className={panel} role="status"><p className="m-0 text-[var(--label-2)]">Klinik bukan PKP pada periode ini.</p></div>
       ) : (
@@ -182,14 +184,14 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         </div>
       )}
 
-      <h2 className="m-0 text-[1.35rem] font-semibold">Kas, bank dan kliring</h2>
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[900px]:grid-cols-2">
+      <h2 className="m-0 text-base font-semibold text-foreground">Kas, bank dan kliring</h2>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[900px]:grid-cols-2 items-start">
         {(["cash_bank", "gateway_clearing", "inter_branch"] as Ledger[]).map((l) => <LedgerCard key={l} l={l} d={d} />)}
       </div>
       <p className={muted}>Kliring gateway menunggu settlement (dicatat di modul Buku Besar). Utang pemasok ada di Pembelian › Utang.</p>
       <Link href="/pembelian/utang" className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Buka Utang Pemasok</Link>
 
-      <h2 className="m-0 text-[1.35rem] font-semibold">Ekspor</h2>
+      <h2 className="m-0 text-base font-semibold text-foreground">Ekspor</h2>
       {d.can_export ? (
         <section aria-label="Ekspor CSV" className={panel}>
           <p className={muted}>CSV berisi tanggal, kode cabang, jumlah, nomor dokumen dan ID; tanpa nama atau data klinis pasien. Jurnal tersedia setelah peta posting ditandatangani.</p>
@@ -208,7 +210,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function KewajibanPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={6} />}>
         <Body searchParams={searchParams} />
       </Suspense>

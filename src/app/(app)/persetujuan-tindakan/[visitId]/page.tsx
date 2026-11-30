@@ -16,8 +16,8 @@ import { CONSENT_STATE, formatDose, HISTORY_STATE, ROLE_LABEL, SIGNER_LABEL, UNI
 export const metadata: Metadata = { title: "Persetujuan Tindakan — Clinic Dashboard" };
 
 const when = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso));
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
-const card = "grid min-w-0 gap-3 rounded-[var(--radius-field)] bg-[var(--surface)] p-4";
+const muted = "m-0 text-sm text-muted-foreground";
+const card = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 
 async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   const { visitId } = await params;
@@ -40,7 +40,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
         return (
           <section key={p.plan_id} aria-label={p.title} className="grid min-w-0 gap-4">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h2 className="m-0 text-[1.18rem] font-semibold [overflow-wrap:anywhere]">{p.title}</h2>
+              <h2 className="m-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">{p.title}</h2>
               <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
             </div>
             <div className={card}>
@@ -100,7 +100,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
 
 export default function PersetujuanTindakanVisitPage({ params }: { params: Promise<{ visitId: string }> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[900px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body params={params} />
       </Suspense>

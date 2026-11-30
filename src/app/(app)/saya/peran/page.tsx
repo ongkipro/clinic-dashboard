@@ -8,8 +8,8 @@ export const metadata: Metadata = { title: "Ganti Peran — Clinic Dashboard" };
 
 export default function Page() {
   return (
-    <main className="mx-auto grid w-full max-w-[640px] min-w-0 gap-4">
-      <h1 className="m-0 text-[2rem] font-bold leading-tight">Ganti Peran</h1>
+    <main className="mx-auto grid w-full max-w-[760px] min-w-0 gap-4">
+      <h1 className="m-0 text-2xl font-bold leading-8 tracking-[-0.02em] text-foreground">Ganti Peran</h1>
       <Suspense fallback={<LoadingList rows={3} />}>
         <SwitchBody kind="role" />
       </Suspense>

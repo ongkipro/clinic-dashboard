@@ -9,7 +9,7 @@ export default async function PembelianPage() {
   if (r.kind === "redirect") redirect(r.to);
   if (r.role && READERS.has(r.role)) redirect(HOME(r.role));
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 gap-4">
       <PermissionState object="pembelian" />
     </main>
   );

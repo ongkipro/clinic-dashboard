@@ -16,8 +16,8 @@ import { LETTER_TYPE_LABEL } from "../../labels";
 export const metadata: Metadata = { title: "Surat — Clinic Dashboard" };
 
 const when = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso));
-const card = "grid min-w-0 gap-3 rounded-[var(--radius-field)] bg-[var(--surface)] p-4";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const card = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const muted = "m-0 text-sm text-muted-foreground";
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -50,17 +50,17 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       )}
       {signed && l.own && !l.pending_correction && (
         <section aria-label="Koreksi" className={card}>
-          <h2 className="m-0 text-[1.06rem] font-semibold">Koreksi</h2>
+          <h2 className="m-0 text-base font-semibold text-foreground">Koreksi</h2>
           <p className={muted}>{l.correctable_direct ? "Koreksi disimpan sebagai versi baru; versi lama tetap tersimpan." : "Lewat 48 jam: koreksi menunggu persetujuan petugas rekam medis atau penanggung jawab klinik."}</p>
           <LetterBodyForm ctx={d.ctx} letter={l.id} body={l.body} mode="correct" />
         </section>
       )}
       {l.versions.length > 0 && (
         <section aria-label="Riwayat versi" className={card}>
-          <h2 className="m-0 text-[1.06rem] font-semibold">Riwayat versi</h2>
+          <h2 className="m-0 text-base font-semibold text-foreground">Riwayat versi</h2>
           <ol className="m-0 grid min-w-0 list-none gap-2 p-0">
             {l.versions.map((v) => (
-              <li key={v.id} className="grid min-w-0 gap-1">
+              <li key={v.id} className="grid min-w-0 content-start gap-1">
                 <span className="font-semibold">{`Versi ${v.version} · ${v.kind === "original" ? "asli" : `koreksi${v.approved ? " (disetujui)" : ""}`}`}</span>
                 <span className={muted}>{when(v.created_at)}</span>
                 {v.reason && <span className="[overflow-wrap:anywhere]">{`Alasan: ${v.reason}`}</span>}
@@ -76,7 +76,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
 
 export default function SuratDetailPage({ params }: { params: Promise<{ id: string }> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[900px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body params={params} />
       </Suspense>

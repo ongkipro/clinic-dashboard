@@ -12,8 +12,8 @@ import { NUMBER_STATE, SEGMENTS, WABA_STATE } from "../labels";
 
 export const metadata: Metadata = { title: "Nomor WhatsApp — Clinic Dashboard" };
 const TITLE = "Nomor WhatsApp";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
-const panel = "grid min-w-0 gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
+const panel = "grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 const VERIFY: Record<string, string> = { unverified: "Belum diverifikasi", pending: "Sedang diverifikasi", verified: "Terverifikasi" };
 
 async function Body() {
@@ -31,7 +31,7 @@ async function Body() {
     <ListPage as="section" title={TITLE} filters={segs.length > 1 ? segs : undefined} state={{ kind: "rows" }}>
       <section aria-label="Akun WhatsApp Business" className={panel}>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h2 className="m-0 text-[1.1rem] font-semibold">Akun WhatsApp Business</h2>
+          <h2 className="m-0 text-base font-semibold text-foreground">Akun WhatsApp Business</h2>
           <StatusBadge tone={w.state === "active" ? "success" : w.state === "revoked" ? "locked" : "warning"}>{WABA_STATE[w.state] ?? w.state}</StatusBadge>
         </div>
         <p className={muted}>{`Verifikasi bisnis Meta: ${VERIFY[w.business_verification_status] ?? w.business_verification_status}`}</p>
@@ -58,7 +58,7 @@ async function Body() {
 
 export default function NomorPage() {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={3} label="Memuat nomor" />}>
         <Body />
       </Suspense>

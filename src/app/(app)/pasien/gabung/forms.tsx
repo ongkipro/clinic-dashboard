@@ -9,9 +9,10 @@ import { Button } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { findAction, type FindState, mergeAction, type MergeState, unmergeAction } from "./actions";
 import { REASON_MAX, REASON_MIN } from "./model";
+import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const input = FIELD_INPUT;
+const muted = "m-0 text-sm text-muted-foreground";
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
@@ -20,7 +21,7 @@ function Notice({ s }: { s: { error?: string; ok?: string } }) {
   return (
     <>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)]">{s.ok}</p>}
+      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
     </>
   );
 }
@@ -58,7 +59,7 @@ export function MergeForm({ ctx, a, b }: { ctx: RenderedContext; a: { id: string
   const [s, act, pending] = useActionState<MergeState, FormData>(mergeAction, {});
   const id = useId();
   return (
-    <form action={act} key={`m${s.n ?? 0}`} aria-label="Gabungkan data pasien" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+    <form action={act} key={`m${s.n ?? 0}`} aria-label="Gabungkan data pasien" className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       <ContextFields ctx={ctx} /><Key />
       <fieldset className="m-0 grid gap-2 border-0 p-0">
         <legend className="mb-1 font-semibold">Data yang dipertahankan</legend>

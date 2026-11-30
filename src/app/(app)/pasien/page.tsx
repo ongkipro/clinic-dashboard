@@ -10,10 +10,10 @@ import { loadDaftar } from "./_components/data";
 import { PatientList } from "./_components/list";
 
 export const metadata: Metadata = { title: "Daftar Pasien — Clinic Dashboard" };
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const muted = "m-0 text-sm text-muted-foreground";
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">{children}</main>;
+  return <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">{children}</main>;
 }
 
 async function Body() {
@@ -26,7 +26,7 @@ async function Body() {
         <PageTitle title="Daftar Pasien" />
         <p className={muted}>Hanya kontak yang menyetujui pesan promo WhatsApp.</p>
         {d.contacts.length === 0 ? <EmptyState message="Belum ada kontak yang menyetujui promosi." /> : (
-          <ul className="m-0 grid min-w-0 list-none gap-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-0">
+          <ul className="m-0 grid min-w-0 list-none gap-0 rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
             {d.contacts.map((c) => (
               <li key={c.id} className="grid min-w-0 gap-0.5 border-b border-[var(--separator)] px-4 py-3 last:border-b-0 [border-bottom-width:0.5px]">
                 <span className="font-semibold [overflow-wrap:anywhere]">{c.fullName}</span>

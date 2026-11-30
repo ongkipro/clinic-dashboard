@@ -30,7 +30,7 @@ function Value({ a, big }: { a: Amount; big?: boolean }) {
 function Card({ id, label, a, href, linkLabel = "Lihat rincian", big, children }: { id: string; label: string; a?: Amount; href?: string; linkLabel?: string; big?: boolean; children?: React.ReactNode }) {
   return (
     <section aria-labelledby={`kpi-${id}`} className={cn(panel, "h-full")}>
-      <div className="grid min-w-0 gap-1.5">
+      <div className="grid min-w-0 content-start gap-1.5">
         <h2 id={`kpi-${id}`} className="m-0 text-xs font-medium text-muted-foreground">{label}</h2>
         {a && <Value a={a} big={big} />}
         {children}
@@ -105,7 +105,7 @@ export function FinanceSummary(p: FinanceSummaryProps) {
       <p className={muted}>{`${scopeName} · ${s.period}`}</p>
       <Cues d={d} />
 
-      <div className="@container grid min-w-0 gap-3"><div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[48em]:grid-cols-2">
+      <div className="@container grid min-w-0 gap-3"><div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[48em]:grid-cols-2 items-start">
         <Card id="k1" big label="Uang masuk (K1)" a={k1Total(d.k1)} href={d.k1.href} linkLabel="Mutasi Pembayaran">
           <ul aria-label="Uang masuk per metode" className="m-0 grid list-none gap-1 p-0">
             {d.k1.methods.map((m) => (
@@ -169,7 +169,7 @@ export function FinanceSummary(p: FinanceSummaryProps) {
           <Link href={p.ledgerHref} className={link}>Jurnal & Buku Besar<ChevronRight aria-hidden="true" className="size-4" /></Link>
         </div>
         {d.rolls.length === 0 ? <p role="status" className={cn(panel, "text-[var(--label-2)]")}>Belum ada transaksi pada periode ini.</p> : (
-          <div className="@container grid min-w-0 gap-3"><div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[48em]:grid-cols-2">
+          <div className="@container grid min-w-0 gap-3"><div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[48em]:grid-cols-2 items-start">
             {[...prepaid, ...others].map((r) => <RollCard key={r.ledger} r={r} />)}
           </div></div>
         )}

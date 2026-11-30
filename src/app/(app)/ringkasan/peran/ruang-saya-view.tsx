@@ -56,7 +56,7 @@ function NotOk({ w }: { w: Exclude<Widget<unknown>, { kind: "ok" }> }) {
       return <BlockedState reason={w.reason} unblock={w.unblock} />;
     case "error":
       return (
-        <div role="alert" className="grid gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+        <div role="alert" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
           <p className="m-0 text-[var(--danger)]">{w.message}</p>
           <Link href={w.retryHref} className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">
             Coba Lagi
@@ -71,7 +71,7 @@ function NotOk({ w }: { w: Exclude<Widget<unknown>, { kind: "ok" }> }) {
 function Section({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
   return (
     <section aria-labelledby={id} className="grid min-w-0 gap-2">
-      <h2 id={id} className="m-0 text-[1.18rem] font-semibold">{title}</h2>
+      <h2 id={id} className="m-0 text-base font-semibold text-foreground">{title}</h2>
       {children}
     </section>
   );
@@ -96,8 +96,8 @@ export function RuangSayaView(p: RuangSayaViewProps) {
   const badAmount = c.kind === "ok" && !Number.isSafeInteger(c.data.amount);
 
   return (
-    <div className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
-      <div className="grid min-w-0 gap-1">
+    <div className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
+      <div className="grid min-w-0 content-start gap-1">
         <PageTitle title="Ruang Saya" />
         <p className="m-0 text-[var(--label-2)] [overflow-wrap:anywhere]">{`${p.branchName} · ${day}`}</p>
       </div>

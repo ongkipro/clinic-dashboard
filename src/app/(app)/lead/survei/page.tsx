@@ -19,7 +19,7 @@ export const metadata: Metadata = { title: "Survei Kepuasan & Ulasan — Clinic 
 const TITLE = "Survei Kepuasan & Ulasan";
 export const READERS = ["manager", "marketing"];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 const jakarta = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
 const ago = (n: number) => jakarta(new Date(Date.now() - n * 86_400_000));
 const fmtDay = (d: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${d.slice(0, 10)}T00:00:00Z`));
@@ -55,7 +55,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         { label: "Skor 2 atau kurang", value: lowText(t), basis: "Membuka tindak lanjut manajer cabang" },
       ]} />
       {sum.length > 1 && (
-        <ul aria-label="Per cabang" className="m-0 grid list-none gap-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-0">
+        <ul aria-label="Per cabang" className="m-0 grid list-none gap-0 rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
           {sum.map((b) => (
             <li key={b.branch_id} className="flex min-h-[var(--target)] min-w-0 flex-wrap items-center justify-between gap-x-3 border-b border-[var(--separator)] px-4 last:border-b-0 [border-bottom-width:0.5px]">
               <span>{branchName.get(b.branch_id) ?? "Cabang"}</span>
@@ -65,8 +65,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         </ul>
       )}
       <section aria-labelledby="survei-terbaru" className="grid min-w-0 gap-2">
-        <h2 id="survei-terbaru" className="m-0 text-[1.18rem] font-semibold">Survei terbaru</h2>
-        <ul className="m-0 grid list-none gap-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-0">
+        <h2 id="survei-terbaru" className="m-0 text-base font-semibold text-foreground">Survei terbaru</h2>
+        <ul className="m-0 grid list-none gap-0 rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
           {list.rows.slice(0, 50).map((r) => (
             <li key={r.id} className="grid min-w-0 gap-0.5 border-b border-[var(--separator)] px-4 py-3 last:border-b-0 [border-bottom-width:0.5px]">
               <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
@@ -85,7 +85,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function SurveiPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} label="Memuat survei" />}><Body searchParams={searchParams} /></Suspense>
     </main>
   );

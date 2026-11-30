@@ -16,11 +16,12 @@ import { ACCOUNT_CLASSES, type Report } from "../../../../modules/accounting/led
 import { filters, type Filters, loadBukuBesar, today } from "./data";
 import { LockPeriodForm, ManualJournalForm } from "./forms";
 import { CLASS, day, eventLabel, KIND, rp, statusText } from "./labels";
+import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 export const metadata: Metadata = { title: "Jurnal & Buku Besar — Clinic Dashboard" };
 const TITLE = "Jurnal & Buku Besar";
 const muted = "m-0 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]";
-const input = "h-9 max-md:min-h-[44px] w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base md:text-sm text-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25";
+const input = FIELD_INPUT;
 const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 const row = "flex min-w-0 flex-wrap justify-between gap-x-3 text-sm";
 
@@ -51,7 +52,7 @@ function Statements({ r }: { r: Report }) {
   const by = (c: string) => r.balance_sheet.filter((x) => x.class === c);
   const sum = (xs: { amount: number }[]) => xs.reduce((s, x) => s + x.amount, 0);
   return (
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[900px]:grid-cols-2">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[900px]:grid-cols-2 items-start">
       <Statement title="Laba rugi — pendapatan" rows={rev} total={sum(rev)} totalLabel="Total pendapatan" />
       <Statement title="Laba rugi — beban" rows={exp} total={sum(exp)} totalLabel="Total beban" />
       <Statement title="Posisi keuangan — aset" rows={by("asset")} total={sum(by("asset"))} totalLabel="Total aset" />
@@ -101,7 +102,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       {/* T-105 G-Q4 U1–U4 (Panel 2): an accounting exception, visible — not a fix: no journal is posted for these hand-overs */}
       <section aria-label="Selisih penyerahan produk" className={`${panel} ${x.hx.fractional + x.hx.unlinked > 0 ? "border border-[var(--warning)]" : ""}`}>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h2 className="m-0 text-[1.1rem] font-semibold">Selisih penyerahan produk</h2>
+          <h2 className="m-0 text-base font-semibold text-foreground">Selisih penyerahan produk</h2>
           {x.hx.fractional + x.hx.unlinked > 0 && <StatusBadge tone="warning">Belum tercatat di buku</StatusBadge>}
         </div>
         {x.hx.fractional + x.hx.unlinked === 0 ? (
@@ -115,7 +116,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         <p className={muted}>{`Produk pilihan pasien yang sudah diserahkan (${day(f.from)} – ${day(f.to)}, menurut tanggal serah) tetapi belum punya baris tagihan tertaut. Penyerahan ini belum menghasilkan jurnal; status tautan dihitung per saat ini. Penjualan di kasir tanpa kunjungan dan resep tidak termasuk.`}</p>
       </section>
 
-      <h2 className="m-0 text-[1.35rem] font-semibold">Laporan</h2>
+      <h2 className="m-0 text-base font-semibold text-foreground">Laporan</h2>
       <Statements r={r} />
       <section aria-label="Arus kas" className={panel}>
         <h3 className="m-0 text-[1.1rem] font-semibold">Ringkasan arus kas</h3>
@@ -126,7 +127,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         )}
       </section>
 
-      <h2 className="m-0 text-[1.35rem] font-semibold">Neraca saldo</h2>
+      <h2 className="m-0 text-base font-semibold text-foreground">Neraca saldo</h2>
       {/* a list of account cards (no horizontal table: compact widths and 200 % text keep every figure in view) */}
       <ul aria-label="Neraca saldo per akun" className="m-0 grid min-w-0 list-none grid-cols-[minmax(0,1fr)] gap-2 p-0 min-[900px]:grid-cols-2">
         {[...r.trial_balance].sort((a, b) => ACCOUNT_CLASSES.indexOf(a.class) - ACCOUNT_CLASSES.indexOf(b.class) || a.label.localeCompare(b.label)).map((a) => (
@@ -145,7 +146,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         ))}
       </ul>
 
-      <h2 className="m-0 text-[1.35rem] font-semibold">Jurnal</h2>
+      <h2 className="m-0 text-base font-semibold text-foreground">Jurnal</h2>
       {finance && (
         <div className="grid min-w-0 gap-3">
           <ManualJournalForm ctx={x.ctx} accounts={j.accounts} branches={x.branches} today={t} />
@@ -181,7 +182,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         </ul>
       )}
 
-      <h2 className="m-0 text-[1.35rem] font-semibold">Ekspor jurnal</h2>
+      <h2 className="m-0 text-base font-semibold text-foreground">Ekspor jurnal</h2>
       {finance ? (
         <section aria-label="Ekspor jurnal" className={panel}>
           {r.status.state === "active"
@@ -198,7 +199,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function BukuBesarPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={6} />}>
         <Body searchParams={searchParams} />
       </Suspense>

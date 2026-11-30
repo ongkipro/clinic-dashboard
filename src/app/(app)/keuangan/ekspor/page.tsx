@@ -13,10 +13,10 @@ import { loadEkspor } from "./data";
 import { ALL_KINDS, batchHref, exportableBatch, exportLabel, journalGate, journalHref, monthToDate, subledgerHref } from "./model";
 
 export const metadata: Metadata = { title: "Ekspor — Keuangan — Clinic Dashboard" };
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const muted = "m-0 text-sm text-muted-foreground";
 const dl = "inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]";
-const card = "grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
-const Main = ({ children }: { children: React.ReactNode }) => <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{children}</main>;
+const card = "grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const Main = ({ children }: { children: React.ReactNode }) => <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{children}</main>;
 
 async function Body() {
   const p = await loadEkspor();
@@ -29,22 +29,22 @@ async function Body() {
     <Main>
       <PageTitle title="Ekspor" />
       <p className={muted}>Periode {period.from} s.d. {period.to}. Periode lain: <Link href="/keuangan/kewajiban" className="inline-flex min-h-[var(--target)] items-center text-[var(--tint)]">Piutang & Kewajiban</Link> · <Link href="/keuangan/buku-besar" className="inline-flex min-h-[var(--target)] items-center text-[var(--tint)]">Buku Besar</Link>. Tidak ada data pasien dalam ekspor.</p>
-      <div className="grid min-w-0 gap-4 min-[1180px]:grid-cols-2">
+      <div className="grid min-w-0 gap-4 min-[1180px]:grid-cols-2 items-start">
         <section aria-labelledby="sub" className={card}>
-          <h2 id="sub" className="m-0 text-[1.18rem] font-semibold">Sub-ledger & transaksi (CSV)</h2>
+          <h2 id="sub" className="m-0 text-base font-semibold text-foreground">Sub-ledger & transaksi (CSV)</h2>
           <ul className="m-0 grid list-none gap-0 p-0">
             {ALL_KINDS.map((k) => <li key={k}><a href={subledgerHref(k, period)} download className={dl}>{exportLabel(k)}</a></li>)}
           </ul>
         </section>
         <div className="grid min-w-0 content-start gap-4">
           <section aria-labelledby="jurnal" className={card}>
-            <h2 id="jurnal" className="m-0 text-[1.18rem] font-semibold">Jurnal (CSV)</h2>
+            <h2 id="jurnal" className="m-0 text-base font-semibold text-foreground">Jurnal (CSV)</h2>
             {gate.kind === "open" && <a href={journalHref(period)} download className={dl}>Ekspor Jurnal</a>}
             {gate.kind === "blocked" && <BlockedState reason={gate.reason} unblock={gate.unblock} />}
             {gate.kind === "unknown" && <p className={muted}>Status buku besar belum tersedia.</p>}
           </section>
           <section aria-labelledby="komisi" className={card}>
-            <h2 id="komisi" className="m-0 text-[1.18rem] font-semibold">Komisi per penerima (CSV)</h2>
+            <h2 id="komisi" className="m-0 text-base font-semibold text-foreground">Komisi per penerima (CSV)</h2>
             {batches.length === 0 ? <p className={muted}>Belum ada batch komisi yang diajukan.</p> : (
               <ul className="m-0 grid list-none gap-1 p-0">
                 {batches.map((b) => (

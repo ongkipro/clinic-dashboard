@@ -10,8 +10,8 @@ import { ListPage, Row, RowList } from "../../../../components/templates/templat
 import { StatusBadge, type StatusTone } from "../../../../components/ui/status-badge";
 import { type Amount, count, money, net, qty, SHIFT_STATE, type ShiftState, type ShiftSummaryData, type ShiftSummaryProps, sortTenders, type TenderBlock, tenderLabel, UNAVAILABLE } from "./model";
 
-const panel = "grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const panel = "grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 const h2 = "m-0 text-[1.2rem] font-semibold";
 const link = "inline-flex min-h-[var(--target)] items-center gap-1 self-start font-semibold text-[var(--tint)] no-underline";
 const TONE: Record<ShiftState, StatusTone> = { open: "neutral", pending_approval: "warning", recount: "danger", closed: "success" };
@@ -117,7 +117,7 @@ export function ShiftSummary(p: ShiftSummaryProps) {
         <Link href={d.shift.href} className={link}>Buka shift<ChevronRight aria-hidden="true" className="size-4" /></Link>
       </section>
 
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[36em]:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[36em]:grid-cols-2 items-start">
         <section aria-labelledby="kpi-uang" className={panel}>
           <h3 id="kpi-uang" className="m-0 text-[0.94rem] font-normal text-[var(--label-2)]">Uang masuk shift ini</h3>
           <Value a={cashIn} big />
@@ -139,7 +139,7 @@ export function ShiftSummary(p: ShiftSummaryProps) {
         <Tenders t={d.tenders} />
       </section>
 
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[44em]:grid-cols-3">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[44em]:grid-cols-3 items-start">
         <CountCard id="datang" label="Pasien datang" c={d.arrivals} href={d.arrivals.href} />
         <CountCard id="tidak-datang" label="Tidak datang" c={d.noShows} href={d.noShows.href} />
         <CountCard id="terbuka" label="Kunjungan belum ditutup" c={d.openVisits} href={d.openVisits.href} />

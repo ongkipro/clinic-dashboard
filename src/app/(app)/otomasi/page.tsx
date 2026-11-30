@@ -47,7 +47,7 @@ async function Content({ sp }: { sp: SP }) {
       <section aria-labelledby="skenario" className={panel}>
         <h2 id="skenario" className={h2}>Skenario Otomasi</h2>
         <p className={muted}>Pesan perawatan netral (tanpa nama tindakan); isi ulang dan ulang tahun hanya untuk pasien dengan persetujuan pemasaran.</p>
-        {done && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)]">{done}</p>}
+        {done && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{done}</p>}
         {d.draft && (
           <div role="status" className="grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--warning-soft)] p-3 text-[var(--warning)]">
             <p className="m-0 font-semibold">Usulan dari {d.draft.proposer} menunggu keputusan Admin Pusat</p>
@@ -62,7 +62,7 @@ async function Content({ sp }: { sp: SP }) {
       <section aria-labelledby="pengingat" className={panel}>
         <h2 id="pengingat" className={h2}>Aturan Pengingat Cabang</h2>
         <p className={muted}>Pengingat H-1 dan hari H; tidak dikirim pukul 21:00–07:00 waktu cabang.</p>
-        <div className="grid min-w-0 gap-3 min-[1180px]:grid-cols-2">
+        <div className="grid min-w-0 gap-3 min-[1180px]:grid-cols-2 items-start">
           {d.set18.map((b) => <ReminderForm key={b.branch_id} ctx={d.ctx} branch={b.branch_id} branchName={b.branch} value={b.value} canChange={d.canChange} />)}
         </div>
       </section>
@@ -132,7 +132,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   const sp = await searchParams;
   // the page owns the one main landmark (shell.tsx:177; as lead/page.tsx): content, permission and loading all render inside it
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<ListPage as="section" title={TITLE} state={{ kind: "loading" }}><LoadingList /></ListPage>}>
         <Content sp={sp} />
       </Suspense>

@@ -7,16 +7,18 @@ import { Button } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { type BiayaState, recordAction, reverseAction, saveCategoryAction } from "./actions";
 import { FUNDING, rp } from "./labels";
+import { NativeSelect } from "../../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
-const input = "min-h-[52px] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const hint = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
-const grid2 = "grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-2";
+const input = FIELD_INPUT;
+const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
+const grid2 = "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-3 min-[700px]:grid-cols-2";
 
 function Notice({ s }: { s: BiayaState }) {
   return (
     <>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)] [overflow-wrap:anywhere]">{s.ok}</p>}
+      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
     </>
   );
 }
@@ -28,9 +30,9 @@ function Sheet({ label, prominent, open: initial, children }: { label: string; p
   const [open, setOpen] = useState(!!initial);
   if (!open) return <Button type="button" variant={prominent ? "default" : "secondary"} onClick={() => setOpen(true)} className="justify-self-start">{label}</Button>;
   return (
-    <section aria-label={label} className="grid min-w-0 gap-3 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-[var(--surface)] p-4">
+    <section aria-label={label} className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <h2 className="m-0 min-w-0 text-[1.25rem] font-semibold [overflow-wrap:anywhere]">{label}</h2>
+        <h2 className="m-0 min-w-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">{label}</h2>
         <Button type="button" variant="plain" onClick={() => setOpen(false)}>Tutup</Button>
       </div>
       {children}
@@ -39,7 +41,7 @@ function Sheet({ label, prominent, open: initial, children }: { label: string; p
 }
 function F({ id, label, children, help }: { id: string; label: string; children: React.ReactNode; help?: string }) {
   return (
-    <div className="grid min-w-0 gap-1">
+    <div className="grid min-w-0 content-start gap-1">
       <label htmlFor={id}>{label}</label>
       {children}
       {help && <p id={`${id}-h`} className={hint}>{help}</p>}
@@ -65,22 +67,22 @@ export function RecordForm({ ctx, branches, fixedBranch, categories, suppliers, 
         <div className={grid2}>
           {fixedBranch === null ? (
             <F id={`${id}-b`} label="Cabang">
-              <select id={`${id}-b`} name="branch" defaultValue={v.branch ?? branches[0]?.id ?? ""} required className={input}>
+              <NativeSelect id={`${id}-b`} name="branch" defaultValue={v.branch ?? branches[0]?.id ?? ""} required>
                 {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
+              </NativeSelect>
             </F>
           ) : <input type="hidden" name="branch" value="" />}
           <F id={`${id}-d`} label="Tanggal"><input id={`${id}-d`} name="date" type="date" defaultValue={v.date ?? today} max={today} required className={input} /></F>
           <F id={`${id}-c`} label="Kategori">
-            <select id={`${id}-c`} name="category" defaultValue={v.category ?? categories[0]?.id ?? ""} required className={input}>
+            <NativeSelect id={`${id}-c`} name="category" defaultValue={v.category ?? categories[0]?.id ?? ""} required>
               {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
+            </NativeSelect>
           </F>
           <F id={`${id}-a`} label="Jumlah (Rp)"><input id={`${id}-a`} name="amount" inputMode="numeric" defaultValue={v.amount ?? ""} placeholder="Contoh: 250000" required className={input} /></F>
         </div>
         <fieldset className="grid min-w-0 gap-1 border-0 p-0">
           <legend className="mb-1">Sumber dana</legend>
-          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1 min-[520px]:grid-cols-2">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1 min-[520px]:grid-cols-2 items-start">
             {Object.entries(FUNDING).map(([k, l]) => (
               <label key={k} className="flex min-h-[44px] items-center gap-2"><input type="radio" name="funding" value={k} checked={funding === k} onChange={() => setFunding(k)} />{l}</label>
             ))}
@@ -92,9 +94,9 @@ export function RecordForm({ ctx, branches, fixedBranch, categories, suppliers, 
             <F id={`${id}-s`} label="Pemasok">
               {suppliers.length === 0
                 ? <p className={hint}>Belum ada pemasok aktif. Tambahkan di Pembelian › Pemasok.</p>
-                : <select id={`${id}-s`} name="supplier" defaultValue={v.supplier ?? suppliers[0].id} required className={input}>
+                : <NativeSelect id={`${id}-s`} name="supplier" defaultValue={v.supplier ?? suppliers[0].id} required>
                     {suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-                  </select>}
+                  </NativeSelect>}
             </F>
             <F id={`${id}-i`} label="No. faktur pemasok (opsional)"><input id={`${id}-i`} name="invoice_number" maxLength={60} defaultValue={v.invoice_number ?? ""} placeholder="Contoh: INV-2026-001" className={input} /></F>
           </div>
@@ -102,7 +104,7 @@ export function RecordForm({ ctx, branches, fixedBranch, categories, suppliers, 
         <F id={`${id}-k`} label="Keterangan"><textarea id={`${id}-k`} name="description" rows={2} maxLength={200} defaultValue={v.description ?? ""} placeholder="Tulis keterangan biaya" required className={`${input} py-2`} /></F>
         <F id={`${id}-f`} label={needsReceipt ? "Bukti (wajib)" : "Bukti (opsional)"} help="Foto atau PDF nota, maksimal 5 MB.">
           <input id={`${id}-f`} type="file" name="receipt" accept="image/jpeg,image/png,application/pdf" required={needsReceipt} aria-describedby={`${id}-f-h`}
-            className="min-h-[52px] w-full min-w-0 py-3 [overflow-wrap:anywhere]" />
+            className="min-h-[var(--target)] w-full min-w-0 py-3 [overflow-wrap:anywhere]" />
         </F>
         <Notice s={s} />
         <Button type="submit" aria-disabled={pending} className="justify-self-start">Simpan Biaya</Button>

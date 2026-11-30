@@ -16,14 +16,14 @@ type Q = { a?: string; b?: string; ok?: string };
 // The notice after a committed merge / unmerge (the action redirects with ?ok=<code>); only the two literal codes are read — never an
 // inherited key such as __proto__ (review r1 P2); anything else, including a repeated parameter, shows nothing.
 const OK: Record<"merged" | "unmerged", string> = { merged: "Data pasien digabung. Penggabungan dapat dibatalkan dari riwayat di bawah.", unmerged: "Penggabungan dibatalkan." };
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const muted = "m-0 text-sm text-muted-foreground";
 const at = (d: Date) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(d));
-const Main = ({ children }: { children: React.ReactNode }) => <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{children}</main>;
+const Main = ({ children }: { children: React.ReactNode }) => <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{children}</main>;
 
 function Card({ title, side }: { title: string; side: Side | null }) {
   return (
-    <section aria-label={title} className="@container grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
-      <h2 className="m-0 text-[1.18rem] font-semibold">{title}</h2>
+    <section aria-label={title} className="@container grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+      <h2 className="m-0 text-base font-semibold text-foreground">{title}</h2>
       {!side ? <p className={muted}>Belum dipilih.</p> : (
         // label beside value only when the card holds 22 em of its own text; enlarged text or a narrow card stacks them (WCAG 1.4.10)
         <dl className="m-0 grid grid-cols-[minmax(0,1fr)] gap-x-3 gap-y-1 @min-[22em]:grid-cols-[8em_minmax(0,1fr)]">
@@ -51,7 +51,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
       <PageTitle title="Gabung Data Ganda" />
       {(q.ok === "merged" || q.ok === "unmerged") && <SuccessNotice message={OK[q.ok]} />}
       <p className={muted}>Data yang digabung diarahkan ke data yang dipertahankan; tidak ada riwayat yang dipindah atau dihapus, dan penggabungan dapat dibatalkan.</p>
-      <div className="grid min-w-0 gap-4 min-[820px]:grid-cols-2">
+      <div className="grid min-w-0 gap-4 min-[820px]:grid-cols-2 items-start">
         <div className="grid min-w-0 content-start gap-2"><Card title="Pasien A" side={p.a} /><Find ctx={p.ctx} side="a" other={p.b?.id ?? null} /></div>
         <div className="grid min-w-0 content-start gap-2"><Card title="Pasien B" side={p.b} /><Find ctx={p.ctx} side="b" other={p.a?.id ?? null} /></div>
       </div>
@@ -60,11 +60,11 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
       {p.a && p.b && !same && !p.a.mergedInto && !p.b.mergedInto && <MergeForm ctx={p.ctx} a={{ id: p.a.id, label: label(p.a) }} b={{ id: p.b.id, label: label(p.b) }} />}
       {(p.a || p.b) && (
         <section aria-labelledby="riwayat" className="grid min-w-0 gap-2">
-          <h2 id="riwayat" className="m-0 text-[1.18rem] font-semibold">Riwayat penggabungan</h2>
+          <h2 id="riwayat" className="m-0 text-base font-semibold text-foreground">Riwayat penggabungan</h2>
           {history.length === 0 ? <p className={muted}>Belum ada penggabungan untuk pasien ini.</p> : (
             <ul className="m-0 grid list-none gap-2 p-0">
               {history.map((m) => (
-                <li key={m.id} className="grid min-w-0 gap-1 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--surface)] p-3">
+                <li key={m.id} className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-[var(--separator)] bg-card p-3 shadow-xs">
                   <div className="flex flex-wrap items-center gap-2">
                     <span>Digabung {at(m.mergedAt)}</span>
                     <StatusBadge tone={m.undoneAt ? "locked" : "success"}>{m.undoneAt ? "Dibatalkan" : "Aktif"}</StatusBadge>

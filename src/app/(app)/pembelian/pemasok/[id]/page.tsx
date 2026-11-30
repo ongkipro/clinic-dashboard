@@ -23,7 +23,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       <p className={muted}>{[`Syarat bayar ${s.payment_terms_days} hari`, s.npwp && `NPWP ${s.npwp}`, s.contact_name, s.phone, s.email, s.address, !s.active && "Nonaktif"].filter(Boolean).join(" · ")}</p>
       {d.p.can_supplier && <SupplierForm ctx={d.ctx} s0={s} />}
       <section aria-label="Penerimaan" className={card}>
-        <h2 className="m-0 text-[1.25rem] font-semibold">Penerimaan</h2>
+        <h2 className="m-0 text-base font-semibold text-foreground">Penerimaan</h2>
         {s.receipts.length === 0 ? <p className={muted}>Belum ada penerimaan.</p> : (
           <ul className="m-0 grid gap-1 pl-5">
             {s.receipts.slice(0, 30).map((r) => <li key={r.id} className="[overflow-wrap:anywhere]">{`${date(r.received_at)} · ${r.item} · ${r.batch_no} · ${qty(r.quantity)} ${r.unit}${r.unit_cost != null ? ` · ${rp(r.unit_cost)}/${r.unit}` : ""}`}</li>)}
@@ -31,14 +31,14 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         )}
       </section>
       <section aria-label="Retur" className={card}>
-        <h2 className="m-0 text-[1.25rem] font-semibold">Retur</h2>
+        <h2 className="m-0 text-base font-semibold text-foreground">Retur</h2>
         {s.returns.length === 0 ? <p className={muted}>Belum ada retur.</p> : (
           <ul className="m-0 grid gap-1 pl-5">
             {s.returns.slice(0, 30).map((r) => <li key={r.id} className="[overflow-wrap:anywhere]">{`${date(r.returned_at)} · ${r.item} · ${r.batch_no} · ${qty(r.quantity)} ${r.unit} · ${RETURN_REASON[r.reason]}`}</li>)}
           </ul>
         )}
       </section>
-      <Link href="/pembelian/pemasok" className="inline-flex min-h-[52px] items-center font-semibold text-[var(--tint)]">Kembali ke Pemasok</Link>
+      <Link href="/pembelian/pemasok" className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Kembali ke Pemasok</Link>
     </>
   );
 }

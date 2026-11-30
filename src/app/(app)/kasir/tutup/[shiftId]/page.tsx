@@ -12,7 +12,7 @@ import { CountForm } from "../forms";
 import { ROLE, rp, SHIFT_STATE, signed, TENDER, TENDER_NOTE, when } from "../labels";
 
 export const metadata: Metadata = { title: "Shift Kasir — Clinic Dashboard" };
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 const card = "grid min-w-0 gap-1 rounded-[var(--radius-field)] bg-[var(--surface-2)] p-3";
 const APPROVAL: Record<string, string> = { pending: "Menunggu persetujuan", approved: "Disetujui", rejected: "Ditolak", cancelled: "Dibatalkan" };
 
@@ -57,7 +57,7 @@ async function Body({ params, searchParams }: { params: Promise<{ shiftId: strin
           </div>
         ) }] : []),
         ...(s.state === "pending_approval" ? [{ id: "persetujuan", label: "Persetujuan", content: (
-          <div className="grid min-w-0 gap-1">
+          <div className="grid min-w-0 content-start gap-1">
             <p className="m-0 [overflow-wrap:anywhere]">{waitingOwner ? "Menunggu persetujuan Owner." : "Menunggu persetujuan manajer."}</p>
             {waitingOwner && <p className={muted}>{`Selisih di atas ${rp(last.threshold)} — diteruskan ke Owner.`}</p>}
             {r.role === "manager" && !d.manager_decides && <p className={muted}>Di atas batas Anda — diteruskan ke Owner.</p>}
@@ -91,7 +91,7 @@ async function Body({ params, searchParams }: { params: Promise<{ shiftId: strin
           </ul>
         ) },
         { id: "ringkasan", label: "Ringkasan shift", content: (
-          <div className="grid min-w-0 gap-1">
+          <div className="grid min-w-0 content-start gap-1">
             <p className="m-0 tabular-nums">{`Penjualan (tanpa PPN) ${rp(d.k23.sales)} · Uang diterima ${rp(d.k23.received)}`}</p>
             <p className={muted}>{`Tagihan terbuka di cabang: ${d.open_tagihan.count} (${rp(d.open_tagihan.total)})`}</p>
             {s.state === "closed" && <p className={muted}>Shift sudah ditutup. Pembayaran baru masuk ke shift berikutnya.</p>}
@@ -103,5 +103,5 @@ async function Body({ params, searchParams }: { params: Promise<{ shiftId: strin
 }
 
 export default function ShiftPage(props: { params: Promise<{ shiftId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  return <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4"><Suspense fallback={<LoadingList rows={4} />}><Body {...props} /></Suspense></main>;
+  return <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4"><Suspense fallback={<LoadingList rows={4} />}><Body {...props} /></Suspense></main>;
 }

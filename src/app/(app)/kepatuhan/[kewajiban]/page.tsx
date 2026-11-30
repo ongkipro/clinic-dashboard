@@ -117,7 +117,7 @@ async function Body({ params }: { params: Promise<{ kewajiban: string }> }) {
 
 export default function KepatuhanDetailPage({ params }: { params: Promise<{ kewajiban: string }> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body params={params} />
       </Suspense>

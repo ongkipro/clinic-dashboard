@@ -6,8 +6,9 @@ import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { setTargetAction, type TargetState } from "./actions";
+import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
-const input = "min-h-[52px] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
+const input = FIELD_INPUT;
 
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
@@ -31,12 +32,12 @@ export function SetTargetForm({ ctx, staffId, staffName, period, current }: { ct
       <ContextFields ctx={ctx} /><Key />
       <input type="hidden" name="staff" value={staffId} />
       <input type="hidden" name="period" value={period} />
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-2">
-        <div className="grid min-w-0 gap-1">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-2 items-start">
+        <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-c`}>Target nilai closing (Rp)</label>
           <input id={`${id}-c`} name="closing" inputMode="numeric" required defaultValue={current?.closing ?? ""} placeholder="Contoh: 50000000" className={input} />
         </div>
-        <div className="grid min-w-0 gap-1">
+        <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-p`}>Target rencana terpilih (opsional)</label>
           <input id={`${id}-p`} name="plans" inputMode="numeric" defaultValue={current?.plans ?? ""} placeholder="Contoh: 20" className={input} />
         </div>

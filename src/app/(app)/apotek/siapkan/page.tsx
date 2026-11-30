@@ -45,7 +45,7 @@ async function Body() {
       <ul aria-label="Pasien" className="m-0 grid min-w-0 list-none gap-4 p-0">
         {rows.map((p) => (
           <li key={p.visit_id} className={card}>
-            <h2 className="m-0 flex min-w-0 flex-wrap items-baseline gap-2 text-[1.25rem] font-semibold">
+            <h2 className="m-0 flex min-w-0 flex-wrap items-baseline gap-2 text-base font-semibold text-foreground">
               <span className="[overflow-wrap:anywhere]">{p.name}</span>
               <span className="text-[0.88rem] font-normal text-[var(--label-2)]">{p.mrn ? `${p.mrn} · datang ${time(p.checked_in_at)}` : `Penjualan langsung · ${time(p.checked_in_at)}`}</span>
             </h2>
@@ -99,7 +99,7 @@ async function Body() {
 
 export default function SiapkanPage() {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body />
       </Suspense>

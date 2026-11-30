@@ -12,8 +12,9 @@ import { EmptyState } from "../../../../components/ui/states";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import type { Filters, Segment } from "../../../../modules/patients/search/search";
 import { deleteSegmentAction, saveSegmentAction, searchAction, type SearchState, type SegmentState } from "./actions";
+import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
-const input = "h-9 max-md:min-h-[44px] w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base md:text-sm text-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25";
+const input = FIELD_INPUT;
 const muted = "m-0 text-xs text-muted-foreground";
 const date = (d: Date) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(d));
 const LAST: Record<string, string> = { "30d": "Datang 30 hari terakhir", "90d": "Datang 90 hari terakhir", never: "Belum pernah berkunjung" };
@@ -27,14 +28,14 @@ function FilterFields({ branches, f }: { branches: { id: string; name: string }[
   const l = useId();
   return (
     <div className="grid min-w-0 gap-3 @[44rem]:grid-cols-[1fr_1fr_auto] @[44rem]:items-end">
-      <div className="grid min-w-0 gap-1.5">
+      <div className="grid min-w-0 content-start gap-1.5">
         <label htmlFor={b} className="text-sm font-medium text-foreground">Cabang pendaftaran</label>
         <NativeSelect id={b} name="branch_id" defaultValue={f.branch_id ?? ""}>
           <option value="">Semua cabang</option>
           {branches.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
         </NativeSelect>
       </div>
-      <div className="grid min-w-0 gap-1.5">
+      <div className="grid min-w-0 content-start gap-1.5">
         <label htmlFor={l} className="text-sm font-medium text-foreground">Kunjungan terakhir</label>
         <NativeSelect id={l} name="last_visit" defaultValue={f.last_visit ?? ""}>
           <option value="">Kapan saja</option>
@@ -65,7 +66,7 @@ export function PatientList({ ctx, branches, segments }: { ctx: RenderedContext;
     <div className="@container grid min-w-0 gap-4">
       <form action={act} aria-label="Cari pasien" className="grid min-w-0 gap-4 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs" key={`f-${n}-${active?.seq ?? 0}`}>
         <ContextFields ctx={ctx} />
-        <div className="grid min-w-0 gap-1">
+        <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={q} className="font-semibold">Cari nama, No. RM atau nomor HP</label>
           <div className="flex min-w-0 flex-wrap gap-2">
             <input id={q} name="q" className={`${input} flex-1 basis-56`} defaultValue={query} placeholder="Cari nama, No. RM, atau nomor HP" autoComplete="off" />
@@ -78,7 +79,7 @@ export function PatientList({ ctx, branches, segments }: { ctx: RenderedContext;
 
       {segments.length > 0 && (
         <section aria-labelledby="segmen" className="grid min-w-0 gap-2">
-          <h2 id="segmen" className="m-0 text-[1.18rem] font-semibold">Segmen tersimpan</h2>
+          <h2 id="segmen" className="m-0 text-base font-semibold text-foreground">Segmen tersimpan</h2>
           <ul className="m-0 flex min-w-0 list-none flex-wrap gap-2 p-0">
             {segments.map((g) => (
               <li key={g.id} className="flex max-w-full min-w-0 items-center gap-1 rounded-full bg-[var(--surface)] pl-2">
@@ -104,8 +105,8 @@ export function PatientList({ ctx, branches, segments }: { ctx: RenderedContext;
       )}
       {shown.length > 0 && (
         <section aria-labelledby="hasil" className="grid min-w-0 gap-2">
-          <h2 id="hasil" className="m-0 text-[1.18rem] font-semibold">Hasil ({shown.length}{s.more ? "+" : ""})</h2>
-          <ul className="m-0 grid min-w-0 list-none gap-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-0">
+          <h2 id="hasil" className="m-0 text-base font-semibold text-foreground">Hasil ({shown.length}{s.more ? "+" : ""})</h2>
+          <ul className="m-0 grid min-w-0 list-none gap-0 rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
             {shown.map((r) => (
               <li key={r.id} className="border-b border-[var(--separator)] last:border-b-0 [border-bottom-width:0.5px]">
                 <Link href={`/pasien/${r.id}`} className="grid min-h-[var(--target)] min-w-0 gap-0.5 px-4 py-3 text-[var(--label)] no-underline hover:bg-[var(--accent)]">

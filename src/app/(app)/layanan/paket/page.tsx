@@ -13,9 +13,9 @@ import { SharingForm } from "./forms";
 import { minDp, rupiah, sessions, sharingLabel, validity } from "./model";
 
 export const metadata: Metadata = { title: "Templat Paket — Clinic Dashboard" };
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const muted = "m-0 text-sm text-muted-foreground";
 const link = "inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]";
-const Main = ({ children }: { children: React.ReactNode }) => <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{children}</main>;
+const Main = ({ children }: { children: React.ReactNode }) => <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{children}</main>;
 
 async function Body() {
   const p = await loadPaket();
@@ -25,7 +25,7 @@ async function Body() {
     <Main>
       <PageTitle title="Templat Paket" action={{ label: "Buat Paket", href: "/katalog/baru" }} />
       {p.templates.length === 0 ? (
-        <div role="status" className="grid gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+        <div role="status" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
           <p className="m-0 text-[var(--label-2)]">Belum ada paket aktif.</p>
           <Link href="/katalog/baru" className={link}>Buat Paket</Link>
         </div>
@@ -35,9 +35,9 @@ async function Body() {
             const dp = minDp(t.row.normalPrice, t.row.minDpPct);
             const rows = t.contents?.rows ?? [];
             return (
-              <li key={t.row.itemId} data-package={t.row.itemId} className="@container grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+              <li key={t.row.itemId} data-package={t.row.itemId} className="@container grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
                 <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
-                  <h2 className="m-0 text-[1.18rem] font-semibold [overflow-wrap:anywhere]">{t.row.name}</h2>
+                  <h2 className="m-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">{t.row.name}</h2>
                   <span className="tabular font-semibold">{rupiah(t.row.normalPrice)}</span>
                 </div>
                 <dl className="m-0 grid grid-cols-[minmax(0,1fr)] gap-x-3 gap-y-1 @min-[24em]:grid-cols-[9em_minmax(0,1fr)]">

@@ -24,7 +24,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         state={d.returns.length === 0 ? { kind: "empty", message: "Belum ada retur ke pemasok di cabang ini." } : { kind: "rows" }}>
         <ul aria-label="Daftar retur" className="m-0 grid min-w-0 list-none gap-2 p-0">
           {d.returns.map((r) => (
-            <li key={r.id} className="grid min-w-0 gap-1 rounded-[var(--radius-field)] bg-[var(--surface)] p-4">
+            <li key={r.id} className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
               <span className="flex min-w-0 flex-wrap items-center gap-2">
                 <span className="font-semibold [overflow-wrap:anywhere]">{`${r.item} · ${qty(r.quantity)} ${r.unit}`}</span>
                 <StatusBadge tone="neutral">{RETURN_REASON[r.reason]}</StatusBadge>

@@ -63,7 +63,7 @@ async function Body({ params }: { params: Promise<{ patientId: string }> }) {
             {p.can_reserve && <ReserveForm ctx={d.ctx} pkg={x.id} visits={p.visits} services={services} blocked={blocked} />}
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               {x.outstanding > 0 && (
-                <Link href={`/kasir/${x.invoice_id}`} className="inline-flex min-h-[44px] items-center rounded-full bg-[var(--secondary)] px-5 font-semibold text-[var(--label)] no-underline">
+                <Link href={`/kasir/${x.invoice_id}`} className="inline-flex min-h-[var(--target)] items-center rounded-lg border border-border bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs no-underline hover:bg-secondary-pressed">
                   {`Bayar Cicilan · sisa ${rp(x.outstanding)}`}
                 </Link>
               )}

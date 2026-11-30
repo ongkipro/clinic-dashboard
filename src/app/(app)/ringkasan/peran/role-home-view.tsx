@@ -106,7 +106,7 @@ function Marketing({ d }: { d: MarketingHome }) {
       <Section id="rm-sumber" title="Sumber lead (K13)">
         <p className={sub}>{`${date(d.window.from)} – ${date(d.window.to)} · lead dibuat pada periode ini`}</p>
         {d.k13.lead === 0 ? <p role="status" className={muted}>Belum ada lead pada periode ini.</p> : (
-          <ul aria-label="Sumber lead" className="m-0 grid list-none overflow-hidden rounded-[var(--radius-group)] bg-[var(--surface)] p-0">
+          <ul aria-label="Sumber lead" className="m-0 grid list-none overflow-hidden rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
             {Object.entries(d.k13.by_source).sort(([a], [b]) => a.localeCompare(b)).map(([src, c]) => (
               <li key={src} className="flex min-h-[var(--target)] min-w-0 flex-wrap items-center justify-between gap-x-3 border-b border-[var(--separator)] px-4 py-[11px] last:border-b-0 [border-bottom-width:0.5px]">
                 <span className="font-semibold [overflow-wrap:anywhere]">{SOURCE[src] ?? src}</span>
@@ -131,7 +131,7 @@ function Marketing({ d }: { d: MarketingHome }) {
       </Section>
       <Section id="rm-promo" title="Kode promo bulan ini">
         {d.promo_this_month.length === 0 ? <p role="status" className={muted}>Belum ada kode promo terpakai bulan ini.</p> : (
-          <ul aria-label="Kode promo bulan ini" className="m-0 grid list-none overflow-hidden rounded-[var(--radius-group)] bg-[var(--surface)] p-0">
+          <ul aria-label="Kode promo bulan ini" className="m-0 grid list-none overflow-hidden rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
             {d.promo_this_month.map((p) => (
               <li key={p.code} className="flex min-h-[var(--target)] min-w-0 flex-wrap items-center justify-between gap-x-3 border-b border-[var(--separator)] px-4 py-[11px] last:border-b-0 [border-bottom-width:0.5px]">
                 <span className="font-semibold [overflow-wrap:anywhere]">{p.code}</span>
@@ -206,7 +206,7 @@ function Audit({ d }: { d: AuditHome }) {
 
 export function RoleHomeView({ data }: { data: RoleHome }) {
   return (
-    <div className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
+    <div className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
       {data.home === "klinis" ? <Klinis d={data} /> : data.home === "marketing" ? <Marketing d={data} /> : data.home === "apotek" ? <Apotek d={data} />
         : data.home === "pembelian" ? <Pembelian d={data} /> : <Audit d={data} />}
     </div>

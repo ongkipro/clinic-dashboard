@@ -82,7 +82,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function TutupKasirPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={5} />}><Body searchParams={searchParams} /></Suspense>
     </main>
   );

@@ -9,16 +9,18 @@ import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { cancelRequestAction, createRequestAction, decideRequestAction, type RequestFormState } from "./actions";
 import { formatDose, KIND_LABEL, UNIT_LABEL } from "./labels";
+import { NativeSelect } from "../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
-const input = "min-h-[52px] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const hint = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const input = FIELD_INPUT;
+const hint = "m-0 text-xs text-muted-foreground";
 
 function Notice({ s }: { s: RequestFormState }) {
   return (
     <>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)]">{s.ok}</p>}
-      {s.consentOpened && <Link href={`/persetujuan-tindakan/${s.consentOpened}`} className="inline-flex min-h-[52px] items-center font-semibold text-[var(--tint)]">Buka Persetujuan Tindakan</Link>}
+      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
+      {s.consentOpened && <Link href={`/persetujuan-tindakan/${s.consentOpened}`} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Buka Persetujuan Tindakan</Link>}
     </>
   );
 }
@@ -39,7 +41,7 @@ export function DecideForm({ ctx, request, visit, prominent, open, label }: {
     <form action={act} key={`d${s.n ?? 0}`} aria-label={`Putuskan ${label}`} className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="request" value={request} /><input type="hidden" name="visit" value={visit} />
       {declining && (
-        <div className="grid min-w-0 gap-1">
+        <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-r`}>Alasan penolakan</label>
           <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} placeholder="Tulis alasan penolakan" className={input} />
         </div>
@@ -83,73 +85,73 @@ export function NewRequestForm({ ctx, plans, catalog, preset, canDose }: {
     <form action={act} key={`n${s.n ?? 0}`} aria-label="Usul permintaan klinis" className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key />
       <input type="hidden" name="visit" value={plan?.visit_id ?? ""} />
-      <div className="grid min-w-0 gap-1">
+      <div className="grid min-w-0 content-start gap-1">
         <label htmlFor={`${id}-p`} className="font-semibold">Pasien dan rencana</label>
-        <select id={`${id}-p`} name="plan" value={pick} onChange={(e) => { setPick(e.target.value); setTarget(""); }} className={input}>
+        <NativeSelect id={`${id}-p`} name="plan" value={pick} onChange={(e) => { setPick(e.target.value); setTarget(""); }}>
           {plans.map((x) => <option key={x.plan_id} value={x.plan_id}>{x.label}</option>)}
-        </select>
+        </NativeSelect>
       </div>
       <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0">
         <legend className="mb-1 font-semibold">Jenis</legend>
         {(Object.keys(KIND_LABEL) as (keyof typeof KIND_LABEL)[]).map((k) => (
-          <label key={k} className="flex min-h-[52px] items-center gap-3">
+          <label key={k} className="flex min-h-[var(--target)] items-center gap-3">
             <input type="radio" name="kind" value={k} checked={kind === k} onChange={() => setKind(k as typeof kind)} className="size-5 shrink-0" />
             {KIND_LABEL[k]}
           </label>
         ))}
       </fieldset>
       {kind !== "addition" && (
-        <div className="grid min-w-0 gap-1">
+        <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-t`} className="font-semibold">Item rencana</label>
-          <select id={`${id}-t`} name="target" value={target} onChange={(e) => setTarget(e.target.value)} required className={input}>
+          <NativeSelect id={`${id}-t`} name="target" value={target} onChange={(e) => setTarget(e.target.value)} required>
             <option value="" disabled>Pilih item</option>
             {plan?.items.map((x) => <option key={x.item_id} value={x.item_id}>{`Tahap ${x.stage} · ${x.name} × ${x.qty}`}</option>)}
-          </select>
+          </NativeSelect>
         </div>
       )}
-      <div className="grid min-w-0 gap-1">
+      <div className="grid min-w-0 content-start gap-1">
         <label htmlFor={`${id}-v`} className="font-semibold">{kind === "substitution" ? "Item pengganti" : "Item"}</label>
         {kind === "plan_change" ? (
           <><input type="hidden" name="version" value={t?.catalog_version_id ?? ""} /><p id={`${id}-v`} className="m-0">{t?.name ?? "Pilih item rencana"}</p></>
         ) : (
-          <select id={`${id}-v`} name="version" required defaultValue="" className={input}>
+          <NativeSelect id={`${id}-v`} name="version" required defaultValue="">
             <option value="" disabled>Pilih item</option>
             {catalog.map((c) => <option key={c.catalog_version_id} value={c.catalog_version_id}>{c.name}</option>)}
-          </select>
+          </NativeSelect>
         )}
       </div>
-      <div key={`${kind}:${target}`} className="grid min-w-0 grid-cols-2 gap-2">
-        <div className="grid min-w-0 gap-1">
+      <div key={`${kind}:${target}`} className="grid min-w-0 grid-cols-2 gap-2 items-start">
+        <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-s`} className="font-semibold">Tahap</label>
           <input id={`${id}-s`} name="stage" inputMode="numeric" required defaultValue={t?.stage ?? 1} placeholder="1" className={input} />
         </div>
-        <div className="grid min-w-0 gap-1">
+        <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-q`} className="font-semibold">Jumlah</label>
           <input id={`${id}-q`} name="qty" inputMode="numeric" required defaultValue={t?.qty ?? 1} placeholder="1" className={input} />
         </div>
       </div>
       {canDose && (
-        <div key={`d:${kind}:${target}`} className="grid min-w-0 grid-cols-2 gap-2">
-          <div className="grid min-w-0 gap-1">
+        <div key={`d:${kind}:${target}`} className="grid min-w-0 grid-cols-2 gap-2 items-start">
+          <div className="grid min-w-0 content-start gap-1">
             <label htmlFor={`${id}-d`} className="font-semibold">Dosis (opsional)</label>
             <input id={`${id}-d`} name="dose" inputMode="decimal" defaultValue={kind === "plan_change" && t?.dose_micro ? formatDose(t.dose_micro).replace(",", ".") : ""} placeholder="Contoh: 0,5" className={input} />
           </div>
-          <div className="grid min-w-0 gap-1">
+          <div className="grid min-w-0 content-start gap-1">
             <label htmlFor={`${id}-u`} className="font-semibold">Satuan</label>
-            <select id={`${id}-u`} name="dose_unit" defaultValue={kind === "plan_change" ? t?.dose_unit ?? "" : ""} className={input}>
+            <NativeSelect id={`${id}-u`} name="dose_unit" defaultValue={kind === "plan_change" ? t?.dose_unit ?? "" : ""}>
               <option value="">Tanpa dosis</option>
               {Object.entries(UNIT_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select>
+            </NativeSelect>
           </div>
         </div>
       )}
       {!canDose && <p className={hint}>Dosis ditentukan oleh dokter.</p>}
-      <div className="grid min-w-0 gap-1">
+      <div className="grid min-w-0 content-start gap-1">
         <label htmlFor={`${id}-r`} className="font-semibold">Alasan</label>
         <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} placeholder="Tulis alasan permintaan" className={input} />
       </div>
       <Notice s={s} />
-      {s.id && <Link href={`/permintaan/${s.id}`} className="inline-flex min-h-[52px] items-center font-semibold text-[var(--tint)]">Lihat permintaan</Link>}
+      {s.id && <Link href={`/permintaan/${s.id}`} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Lihat permintaan</Link>}
       <Button type="submit" size="lg" aria-disabled={pending || plans.length === 0}>{pending ? "Mengirim…" : "Kirim Permintaan"}</Button>
     </form>
   );

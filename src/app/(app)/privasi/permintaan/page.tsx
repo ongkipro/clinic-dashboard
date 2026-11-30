@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "Permintaan Data Pasien — Clinic Da
 type Q = { status?: string; hak?: string };
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">{children}</main>;
+  return <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">{children}</main>;
 }
 
 async function Body({ searchParams }: { searchParams: Promise<Q> }) {

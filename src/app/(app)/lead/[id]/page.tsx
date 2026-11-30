@@ -13,8 +13,8 @@ import { HandlingForms, MatchForm, StageForms } from "../forms";
 import { LOST, NEXT, SOURCE, STAGE, when } from "../labels";
 
 export const metadata: Metadata = { title: "Lead — Clinic Dashboard" };
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
-const panel = "grid min-w-0 gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
+const panel = "grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 const DONE: Record<string, string> = {
   created: "Lead disimpan.", contacted: "Lead ditandai dihubungi.", booked: "Lead ditandai booking.", arrived: "Lead ditandai datang.",
   converted: "Lead ditandai bayar.", lost: "Lead ditandai hilang.", new: "Lead dibuka kembali.", assign: "Lead diambil.", unassign: "Lead dilepas.",
@@ -46,7 +46,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
       <Link href="/lead" className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Kembali ke Lead</Link>
       <PageTitle title={title} />
       {done && <SuccessNotice message={done} />}
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 min-[1100px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 min-[1100px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] items-start">
         <div className="grid min-w-0 content-start gap-4">
           <section aria-label="Tahap" className={panel}>
             <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -61,7 +61,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
             {!v.can_write && <p className={muted}>Mode baca.</p>}
           </section>
           <section aria-label="Riwayat" className={panel}>
-            <h2 className="m-0 text-[1.1rem] font-semibold">Riwayat</h2>
+            <h2 className="m-0 text-base font-semibold text-foreground">Riwayat</h2>
             <ol className="m-0 grid min-w-0 list-none gap-1 p-0">
               {l.events.map((e, i) => (
                 <li key={i} className={muted}>{`${when(e.at)} · ${(STAGE[e.to_stage] ?? STAGE.new)[0]}${e.reason ? ` (${LOST[e.reason] ?? e.reason})` : ""}${e.actor_name ? ` · ${e.actor_name}` : ""}`}</li>
@@ -71,7 +71,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
         </div>
         <aside aria-label="Kontak dan penanganan" className="grid min-w-0 content-start gap-4">
           <section className={panel}>
-            <h2 className="m-0 text-[1.1rem] font-semibold">Kontak</h2>
+            <h2 className="m-0 text-base font-semibold text-foreground">Kontak</h2>
             {l.consent_masked && <p className={muted}>Identitas disembunyikan untuk peran ini.</p>}
             {l.contact_phone && <p className="m-0 [overflow-wrap:anywhere]">{l.contact_phone}</p>}
             {l.patient_mrn && <p className={muted}>{`No. RM ${l.patient_mrn}`}</p>}
@@ -81,7 +81,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
           </section>
           {v.can_write && l.stage !== "converted" && l.stage !== "lost" && (
             <section className={panel}>
-              <h2 className="m-0 text-[1.1rem] font-semibold">Penanganan</h2>
+              <h2 className="m-0 text-base font-semibold text-foreground">Penanganan</h2>
               <p className={muted}>{l.assignee_staff_id ? (l.assignee_staff_id === v.me ? "Ditangani Anda." : `Ditangani ${l.assignee_name ?? "staf lain"}.`) : "Belum ditugaskan."}</p>
               <HandlingForms ctx={d.ctx} lead={l.id} me={v.me} assignee={l.assignee_staff_id} branchId={l.branch_id} branches={branches} campaigns={campaigns} campaignId={l.campaign_id} />
               {!l.patient_id && (
@@ -91,15 +91,15 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
                     <label htmlFor="cari-pasien">Cari nama, No. RM atau telepon</label>
                     <input id="cari-pasien" name="cari" type="search" defaultValue={q} minLength={2} maxLength={80}
                       placeholder="Cari nama, No. RM, atau nomor HP"
-                      className="min-h-[52px] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3" />
-                    <button type="submit" className="inline-flex min-h-[var(--target)] items-center justify-self-start rounded-full bg-[var(--surface-2)] px-4 font-semibold">Cari</button>
+                      className="min-h-[var(--target)] w-full max-w-md min-w-0 rounded-lg border border-input bg-background px-3 py-1.5 text-[length:var(--control-text)] leading-5 text-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25" />
+                    <button type="submit" className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-self-start rounded-lg border border-border bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs hover:bg-secondary-pressed">Cari</button>
                   </form>
                   {d.search && !d.search.ok && <p role="alert" className="m-0 text-[var(--danger)]">Terlalu banyak pencarian. Coba lagi sebentar lagi.</p>}
                   {d.search?.ok && d.search.rows.length === 0 && <p role="status" className={muted}>Tidak ada pasien yang cocok. Daftarkan pasien di Pasien lebih dulu.</p>}
                   {d.search?.ok && d.search.rows.length > 0 && (
                     <ul aria-label="Hasil pencarian pasien" className="m-0 grid min-w-0 list-none gap-2 p-0">
                       {d.search.rows.slice(0, 8).map((r) => (
-                        <li key={r.id} className="grid min-w-0 gap-1">
+                        <li key={r.id} className="grid min-w-0 content-start gap-1">
                           <p className="m-0 font-semibold [overflow-wrap:anywhere]">{r.fullName}</p>
                           <p className={muted}>{[r.mrn, String(r.birthYear), r.maskedPhone, r.registeredBranch].filter(Boolean).join(" · ")}</p>
                           <MatchForm ctx={d.ctx} lead={l.id} patient={r.id} name={r.fullName} />
@@ -119,7 +119,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
 
 export default function LeadDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} label="Memuat lead" />}>
         <Body params={params} searchParams={searchParams} />
       </Suspense>

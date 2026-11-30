@@ -17,8 +17,8 @@ import { BATCH, CAUSE, day, month, rp, TYPE, value } from "../../komisi/labels";
 export const metadata: Metadata = { title: "Komisi Saya — Clinic Dashboard" };
 const TITLE = "Komisi Saya";
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
-const panel = "grid min-w-0 gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
+const panel = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 const shift = (m: string, by: number) => {
   const [y, mo] = m.split("-").map(Number);
   const t = y * 12 + (mo - 1) + by;
@@ -45,14 +45,14 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     ...(m < now ? [{ label: "Bulan berikutnya", href: `/saya/komisi?bulan=${shift(m, 1)}`, active: false }] : [])];
   return (
     <ListPage as="section" title={TITLE} filters={chips} state={{ kind: "rows" }}>
-      <section aria-label={`Komisi ${month(m)}`} className="grid min-w-0 gap-1 rounded-[var(--radius-field)] bg-[var(--surface)] p-4">
+      <section aria-label={`Komisi ${month(m)}`} className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
         <p className="m-0 text-[0.94rem] text-[var(--label-2)]">{`Komisi ${month(m)}`}</p>
         <p className="m-0 text-[1.5rem] font-semibold tabular-nums">{rp(earned + adjusted)}</p>
         <p className={`${muted} tabular-nums`}>{`Komisi ${rp(earned)} · Penyesuaian ${rp(adjusted)}`}</p>
         <p className={muted}>Komisi tercatat saat pembayaran diterima dan tindakan selesai; dibayar lewat batch bulanan.</p>
       </section>
       {d.rows.length > 0 ? (
-        <ul aria-label="Rincian komisi" className="m-0 grid min-w-0 list-none gap-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-0">
+        <ul aria-label="Rincian komisi" className="m-0 grid min-w-0 list-none gap-0 rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
           {d.rows.map((r) => (
             <li key={r.id} className="grid min-w-0 gap-0.5 border-b border-[var(--separator)] px-4 py-3 last:border-b-0 [border-bottom-width:0.5px]">
               <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
@@ -71,8 +71,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       )}
       {d.lines.length > 0 && (
         <section aria-labelledby="batch-saya" className="grid min-w-0 gap-2">
-          <h2 id="batch-saya" className="m-0 text-[1.18rem] font-semibold">Pembayaran</h2>
-          <ul className="m-0 grid min-w-0 list-none gap-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-0">
+          <h2 id="batch-saya" className="m-0 text-base font-semibold text-foreground">Pembayaran</h2>
+          <ul className="m-0 grid min-w-0 list-none gap-0 rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
             {d.lines.map((l) => (
               <li key={l.period} className="grid min-w-0 gap-0.5 border-b border-[var(--separator)] px-4 py-3 last:border-b-0 [border-bottom-width:0.5px]">
                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
@@ -92,7 +92,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function KomisiSayaPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body searchParams={searchParams} />
       </Suspense>

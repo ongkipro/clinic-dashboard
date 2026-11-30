@@ -12,7 +12,7 @@ import { RequestDetailView } from "../view";
 export const metadata: Metadata = { title: "Detail Permintaan Data — Clinic Dashboard" };
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">{children}</main>;
+  return <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">{children}</main>;
 }
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {

@@ -7,15 +7,17 @@ import { Button } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { countAction, openAction, type ShiftState } from "./actions";
 import { rp, signed } from "./labels";
+import { NativeSelect } from "../../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
-const input = "min-h-[52px] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const hint = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const input = FIELD_INPUT;
+const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 
 function Notice({ s }: { s: ShiftState }) {
   return (
     <>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)] [overflow-wrap:anywhere]">{s.ok}</p>}
+      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
     </>
   );
 }
@@ -29,16 +31,16 @@ export function OpenForm({ ctx, branches }: { ctx: RenderedContext; branches: { 
   const [s, act, pending] = useActionState<ShiftState, FormData>(openAction, {});
   const id = useId();
   return (
-    <form action={act} key={`o${s.n ?? 0}`} aria-label="Buka kasir" className="grid min-w-0 gap-3 rounded-[var(--radius-field)] bg-[var(--surface)] p-4">
+    <form action={act} key={`o${s.n ?? 0}`} aria-label="Buka kasir" className="grid w-full max-w-2xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       <ContextFields ctx={ctx} /><Key />
       {branches && (
-        <label htmlFor={`${id}-b`} className="grid min-w-0 gap-1"><span>Cabang</span>
-          <select id={`${id}-b`} name="branch" defaultValue={s.values?.branch ?? branches[0]?.id} className={input}>
+        <label htmlFor={`${id}-b`} className="grid min-w-0 content-start gap-1"><span>Cabang</span>
+          <NativeSelect id={`${id}-b`} name="branch" defaultValue={s.values?.branch ?? branches[0]?.id}>
             {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
+          </NativeSelect>
         </label>
       )}
-      <label htmlFor={`${id}-f`} className="grid min-w-0 gap-1"><span>Modal awal (Rp)</span>
+      <label htmlFor={`${id}-f`} className="grid min-w-0 content-start gap-1"><span>Modal awal (Rp)</span>
         <input id={`${id}-f`} name="opening_float" inputMode="numeric" defaultValue={s.values?.opening_float ?? "0"} placeholder="0" className={input} />
       </label>
       <p className={hint}>Pembayaran pertama tanpa Buka Kasir membuka kasir otomatis dengan modal awal Rp0.</p>
@@ -58,13 +60,13 @@ export function CountForm({ ctx, shift, expected, threshold, recount }: { ctx: R
   return (
     <form action={act} key={`c${s.n ?? 0}`} aria-label={recount ? "Hitung ulang" : "Tutup kasir"} className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="shift" value={shift} />
-      <label htmlFor={`${id}-c`} className="grid min-w-0 gap-1"><span>Uang tunai di laci (Rp)</span>
+      <label htmlFor={`${id}-c`} className="grid min-w-0 content-start gap-1"><span>Uang tunai di laci (Rp)</span>
         <input id={`${id}-c`} name="counted_cash" inputMode="numeric" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="Masukkan total tunai di laci" aria-describedby={`${id}-d`} className={input} />
       </label>
       <p id={`${id}-d`} aria-live="polite" className="m-0 font-semibold tabular-nums">{diff === null ? `Tunai yang diharapkan ${rp(expected)}` : signed(diff)}</p>
       {diff !== null && diff !== 0 && (
         <>
-          <label htmlFor={`${id}-r`} className="grid min-w-0 gap-1"><span>Alasan selisih</span>
+          <label htmlFor={`${id}-r`} className="grid min-w-0 content-start gap-1"><span>Alasan selisih</span>
             <textarea id={`${id}-r`} name="reason" rows={2} maxLength={500} defaultValue={s.values?.reason ?? ""} placeholder="Tulis alasan selisih kas" className={`${input} py-2`} />
           </label>
           <p className={hint}>{Math.abs(diff) > threshold ? `Selisih di atas ${rp(threshold)} — diteruskan ke Owner.` : "Selisih menunggu persetujuan manajer."}</p>

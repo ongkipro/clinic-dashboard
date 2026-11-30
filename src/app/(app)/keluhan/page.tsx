@@ -7,6 +7,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ListPage, Row, RowList } from "../../../components/templates/templates";
+import { buttonVariants } from "../../../components/ui/button";
 import { LoadingList, PermissionState } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { loadList } from "./data";
@@ -37,9 +38,9 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   if (seg === "insiden") {
     return (
       <ListPage as="section" title="Keluhan" primaryAction={flag} filters={tabs} state={{ kind: "rows" }}>
-        <div className="grid min-w-0 gap-2">
-          <p className="m-0 text-[0.94rem] text-[var(--label-2)]">Insiden keselamatan pasien (KTD, KNC, KTC, KPC, sentinel) dicatat dan ditangani di register insiden.</p>
-          <Link href="/keluhan/insiden" className="inline-flex min-h-[var(--target)] items-center justify-self-start rounded-full bg-[var(--surface)] px-4 text-[var(--tint)] no-underline">Buka Register Insiden</Link>
+        <div className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+          <p className="m-0 text-sm text-muted-foreground">Insiden keselamatan pasien (KTD, KNC, KTC, KPC, sentinel) dicatat dan ditangani di register insiden.</p>
+          <Link href="/keluhan/insiden" className={`${buttonVariants({ variant: "outline", size: "default" })} justify-self-start no-underline`}>Buka Register Insiden</Link>
         </div>
       </ListPage>
     );
@@ -71,7 +72,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function KeluhanPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body searchParams={searchParams} />
       </Suspense>

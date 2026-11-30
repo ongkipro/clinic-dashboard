@@ -18,9 +18,9 @@ import { QrisCode } from "./qris";
 
 export const metadata: Metadata = { title: "Tagihan Server — Clinic Dashboard" };
 const TITLE = "Tagihan Server";
-const panel = "grid min-w-0 gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
+const panel = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 const card = "grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--bg-grouped)] p-3";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 type SP = Record<string, string | string[] | undefined>;
 const DONE: Record<string, string> = {
   dibuat: "Instruksi pembayaran dibuat. Selesaikan pembayaran sebelum batas waktu.",
@@ -42,7 +42,7 @@ async function Content({ sp }: { sp: SP }) {
   const offered = port ? (await channels(port)).map((c) => ({ code: c.channel_code, fee: c.tipe_admin === "persen" ? `${c.admin}%` : rupiah(Number(c.admin) || 0) })) : [];
   return (
     <ListPage as="section" title={TITLE} state={{ kind: "rows" }}>
-      {done && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)]">{done}</p>}
+      {done && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{done}</p>}
       {d.can_pay && !(d.portAvailable && d.payment_available) && (
         <div role="status" className="grid min-w-0 gap-1 rounded-[var(--radius-field)] bg-[var(--warning-soft)] p-3 text-[var(--warning)]">
           <p className="m-0 font-semibold">Pembayaran belum tersedia.</p>
@@ -58,7 +58,7 @@ async function Content({ sp }: { sp: SP }) {
           return (
             <li key={i.id} className={panel}>
               <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                <h2 className="m-0 text-[1.25rem] font-semibold [overflow-wrap:anywhere]">{`${period(i.period)} · ${i.number}`}</h2>
+                <h2 className="m-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">{`${period(i.period)} · ${i.number}`}</h2>
                 <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
               </div>
               <dl className="m-0 grid min-w-0 gap-x-4 gap-y-1 min-[1180px]:grid-cols-2">
@@ -86,7 +86,7 @@ async function Content({ sp }: { sp: SP }) {
                         <span className={muted}>{ATTEMPT[a.state] ?? a.state}</span>
                       </div>
                       {a.state === "pending" && a.instruction && (
-                        <div className="grid min-w-0 gap-1">
+                        <div className="grid min-w-0 content-start gap-1">
                           {a.instruction.virtual_account && <p className="m-0 [overflow-wrap:anywhere]">{`Nomor VA: ${a.instruction.virtual_account}`}</p>}
                           {a.instruction.payment_code && <p className="m-0 [overflow-wrap:anywhere]">{`Kode bayar: ${a.instruction.payment_code}`}</p>}
                           {a.instruction.qr && <QrisCode payload={a.instruction.qr} label={`Kode QRIS untuk ${i.number}`} />}
@@ -122,7 +122,7 @@ async function Content({ sp }: { sp: SP }) {
 export default async function Page({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<ListPage as="section" title={TITLE} state={{ kind: "loading" }}><LoadingList /></ListPage>}>
         <Content sp={sp} />
       </Suspense>

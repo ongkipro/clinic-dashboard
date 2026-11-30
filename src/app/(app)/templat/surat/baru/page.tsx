@@ -31,12 +31,12 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       <p className="m-0 text-[0.94rem] text-[var(--label-2)]">{d.options.branch_name} · pasien kunjungan hari ini</p>
       {visits.length === 0 && <p role="status" className="m-0 text-[var(--label-2)]">Belum ada kunjungan hari ini di cabang ini.</p>}
       {templates.length === 0 && <p role="status" className="m-0 text-[var(--label-2)]">Belum ada templat surat aktif. Minta Admin Pusat atau Penanggung Jawab Klinik membuatnya.</p>}
-      <section aria-label="Surat baru" className="grid min-w-0 gap-3 rounded-[var(--radius-field)] bg-[var(--surface)] p-4">
+      <section aria-label="Surat baru" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
         <NewLetterForm ctx={d.ctx} visits={visits} templates={templates} preset={visit && visits.some((v) => v.visit_id === visit) ? visit : null} />
       </section>
       {d.letters.length > 0 && (
         <section aria-label="Surat kunjungan ini" className="grid min-w-0 gap-2">
-          <h2 className="m-0 text-[1.06rem] font-semibold">Surat kunjungan ini</h2>
+          <h2 className="m-0 text-base font-semibold text-foreground">Surat kunjungan ini</h2>
           <ul className="m-0 grid min-w-0 list-none gap-1 p-0">
             {d.letters.map((l) => (
               <li key={l.id}><Link href={`/templat/surat/${l.id}`} className="inline-flex min-h-[44px] items-center text-[var(--tint)]">{`${LETTER_TYPE_LABEL[l.letter_type]} · ${l.state === "signed" ? "ditandatangani" : "draf"}`}</Link></li>

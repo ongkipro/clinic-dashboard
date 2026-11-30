@@ -54,8 +54,8 @@ function SettingCard({ row, branchId, group, ctx }: { row: Row; branchId: string
   const id = d.key.replace(".", "-");
   return (
     <section aria-labelledby={`${id}-t`} className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-      <header className="grid min-w-0 gap-1">
-        <h2 id={`${id}-t`} className="m-0 text-[1.06rem] font-semibold [overflow-wrap:anywhere]">{d.label}</h2>
+      <header className="grid min-w-0 content-start gap-1">
+        <h2 id={`${id}-t`} className="m-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">{d.label}</h2>
         <p className="m-0 text-[0.82rem] text-[var(--label-2)]">{d.key.replace(".layanan", " (layanan)")} · {d.scope === "branch" ? "per cabang" : "seluruh klinik"}</p>
       </header>
       {d.kind === "ref" ? (
@@ -182,7 +182,7 @@ async function Body({ params, searchParams }: { params: Promise<{ grup: string }
 
 export default function PengaturanGroupPage(props: { params: Promise<{ grup: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[880px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body {...props} />
       </Suspense>

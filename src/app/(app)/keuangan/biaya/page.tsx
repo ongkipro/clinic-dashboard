@@ -12,11 +12,13 @@ import { StatusBadge } from "../../../../components/ui/status-badge";
 import { filters, type Filters, loadBiaya, today } from "./data";
 import { CategoriesSheet, RecordForm } from "./forms";
 import { day, FUNDING, PAYABLE, rp } from "./labels";
+import { NativeSelect } from "../../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 export const metadata: Metadata = { title: "Biaya Operasional & Kas Kecil — Clinic Dashboard" };
 const TITLE = "Biaya Operasional & Kas Kecil";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
+const input = FIELD_INPUT;
 
 const q = (f: Filters, over: Partial<Filters> = {}) => {
   const m = { ...f, ...over };
@@ -27,7 +29,7 @@ const q = (f: Filters, over: Partial<Filters> = {}) => {
   return `/keuangan/biaya?${p}`;
 };
 
-const panel = "grid gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
+const panel = "grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await connection();
@@ -52,26 +54,26 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   return (
     <ListPage as="section" title={TITLE} filters={fundingChips} state={{ kind: "rows" }}>
       <form method="get" action="/keuangan/biaya" aria-label="Filter biaya" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-[repeat(4,minmax(0,1fr))_auto] min-[700px]:items-end">
-        <label className="grid min-w-0 gap-1">Dari<input name="dari" type="date" defaultValue={f.from} max={today()} className={input} /></label>
-        <label className="grid min-w-0 gap-1">Sampai<input name="sampai" type="date" defaultValue={f.to} max={today()} className={input} /></label>
+        <label className="grid min-w-0 content-start gap-1">Dari<input name="dari" type="date" defaultValue={f.from} max={today()} className={input} /></label>
+        <label className="grid min-w-0 content-start gap-1">Sampai<input name="sampai" type="date" defaultValue={f.to} max={today()} className={input} /></label>
         {wide ? (
-          <label className="grid min-w-0 gap-1">Cabang
-            <select name="cabang" defaultValue={f.branch ?? ""} className={input}>
+          <label className="grid min-w-0 content-start gap-1">Cabang
+            <NativeSelect name="cabang" defaultValue={f.branch ?? ""}>
               <option value="">Semua Cabang</option>
               {l.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
+            </NativeSelect>
           </label>
         ) : <span className="hidden min-[700px]:block" />}
-        <label className="grid min-w-0 gap-1">Kategori
-          <select name="kategori" defaultValue={f.category ?? ""} className={input}>
+        <label className="grid min-w-0 content-start gap-1">Kategori
+          <NativeSelect name="kategori" defaultValue={f.category ?? ""}>
             <option value="">Semua Kategori</option>
             {l.categories.map((c) => <option key={c.id} value={c.id}>{c.active ? c.name : `${c.name} (nonaktif)`}</option>)}
-          </select>
+          </NativeSelect>
         </label>
         {f.funding && <input type="hidden" name="dana" value={f.funding} />}
-        <button type="submit" className="min-h-[var(--target)] rounded-full bg-[var(--secondary)] px-5 font-semibold text-[var(--label)]">Terapkan</button>
+        <button type="submit" className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg border border-border bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs hover:bg-secondary-pressed">Terapkan</button>
       </form>
-      <section aria-label="Total biaya periode" className="grid min-w-0 gap-1 rounded-[var(--radius-field)] bg-[var(--surface)] p-4">
+      <section aria-label="Total biaya periode" className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
         <p className="m-0 text-[0.94rem] text-[var(--label-2)]">{`Total ${day(f.from)} – ${day(f.to)}`}</p>
         <p className="m-0 text-[1.5rem] font-semibold tabular-nums">{rp(total)}</p>
         {wide && per.size > 1 && (
@@ -115,7 +117,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         <div className={panel} role="status"><p className="m-0 text-[var(--label-2)]">Belum ada biaya di periode ini.</p></div>
       )}
       {l.role !== "auditor" && (
-        <div className="grid min-w-0 gap-1">
+        <div className="grid min-w-0 content-start gap-1">
           <p className={muted}>Biaya Belum Dibayar dibayar dari Pembelian › Utang.</p>
           <Link href="/pembelian/utang" className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Buka Utang Pemasok</Link>
         </div>
@@ -126,7 +128,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function BiayaPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={5} />}>
         <Body searchParams={searchParams} />
       </Suspense>

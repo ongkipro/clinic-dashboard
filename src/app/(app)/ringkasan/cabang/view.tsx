@@ -187,9 +187,9 @@ function Summary({ s, filter }: { s: BranchSummary; filter: Filter }) {
             <ListUnavailable rows={s.below}>
               {(r) =>
                 r.length === 0 ? (
-                  <p role="status" className="m-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-4 text-[var(--label-2)]">Tidak ada item di bawah minimum.</p>
+                  <p role="status" className="m-0 rounded-[var(--radius-group)] border border-border bg-card p-4 text-[var(--label-2)] shadow-xs">Tidak ada item di bawah minimum.</p>
                 ) : (
-                  <ul aria-label="Di bawah minimum" className="m-0 grid list-none overflow-hidden rounded-[var(--radius-group)] bg-[var(--surface)] p-0">
+                  <ul aria-label="Di bawah minimum" className="m-0 grid list-none overflow-hidden rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
                     {r.map((i) => (
                       <li key={i.itemId} data-item={i.itemId} className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-[var(--separator)] px-4 py-2 last:border-b-0 [border-bottom-width:0.5px]">
                         <div className="grid min-w-0 gap-0.5">
@@ -241,7 +241,7 @@ export function BranchSummaryView({ state }: { state: ViewState }) {
       return (
         <Root>
           <Header />
-          <div role="alert" className="grid gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+          <div role="alert" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
             <p className="m-0 text-[var(--danger)]">Ringkasan cabang belum bisa dimuat.</p>
             <Link href={filterHref("semua")} className={linkCls}>Coba Lagi</Link>
           </div>
@@ -251,7 +251,7 @@ export function BranchSummaryView({ state }: { state: ViewState }) {
       return (
         <Root>
           <Header s={state.summary} />
-          <div role="status" className="grid gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+          <div role="status" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
             <p className="m-0 text-[var(--label-2)]">Belum ada aktivitas di cabang ini.</p>
             <Link href={drill(state.summary.today).today} className={linkCls}>Buka Hari Ini</Link>
           </div>
@@ -261,7 +261,7 @@ export function BranchSummaryView({ state }: { state: ViewState }) {
       return (
         <Root>
           <Header s={state.summary} />
-          <div role="status" className="grid gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+          <div role="status" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
             <p className="m-0 text-[var(--label-2)]">Tidak ada yang perlu ditangani untuk filter ini.</p>
             <Link href={filterHref("semua")} className={linkCls}>Hapus Filter</Link>
           </div>

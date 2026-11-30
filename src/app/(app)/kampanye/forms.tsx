@@ -8,15 +8,17 @@ import type { SegmentRules } from "../../../modules/crm/campaigns/campaigns";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { type KampanyeState, saveSegmentAction, scheduleAction, sendAction, unscheduleAction } from "./actions";
 import { MONTHS } from "./labels";
+import { NativeSelect } from "../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const hint = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const input = FIELD_INPUT;
+const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 
 function Notice({ s }: { s: KampanyeState }) {
   return (
     <>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)] [overflow-wrap:anywhere]">{s.ok}</p>}
+      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
     </>
   );
 }
@@ -36,25 +38,25 @@ export function SegmentForm({ ctx, branches, segment }: { ctx: RenderedContext; 
     <form action={act} key={`g${id}${s.n ?? 0}`} aria-label={segment ? `Ubah segmen ${segment.name}` : "Segmen baru"} className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key />{segment && <input type="hidden" name="id" value={segment.id} />}
       <label className="grid gap-1">Nama segmen<input name="name" required minLength={2} maxLength={120} defaultValue={segment?.name} placeholder="Contoh: Pasien Ulang Tahun Bulan Ini" className={input} /></label>
-      <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2">
+      <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
         <label className="grid gap-1">Cabang terdaftar
-          <select name="branch_id" defaultValue={r.branch_id ?? ""} className={input}>
+          <NativeSelect name="branch_id" defaultValue={r.branch_id ?? ""}>
             <option value="">Semua cabang</option>
             {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
+          </NativeSelect>
         </label>
         <label className="grid gap-1">Bulan ulang tahun
-          <select name="birthday_month" defaultValue={r.birthday_month ? String(r.birthday_month) : ""} className={input}>
+          <NativeSelect name="birthday_month" defaultValue={r.birthday_month ? String(r.birthday_month) : ""}>
             <option value="">Semua bulan</option>
             {MONTHS.map((m, i) => <option key={m} value={String(i + 1)}>{m}</option>)}
-          </select>
+          </NativeSelect>
         </label>
         <label className="grid gap-1">Kunjungan
-          <select name="visit_mode" defaultValue={visit} className={input}>
+          <NativeSelect name="visit_mode" defaultValue={visit}>
             <option value="">Semua</option>
             <option value="within">Berkunjung dalam … hari terakhir</option>
             <option value="not_within">Tidak berkunjung dalam … hari terakhir</option>
-          </select>
+          </NativeSelect>
         </label>
         <label className="grid gap-1">Jumlah hari
           <input type="number" name="visit_days" min={1} max={730} defaultValue={String(r.visit_within_days ?? r.no_visit_within_days ?? "")} placeholder="Contoh: 30" className={input} />
@@ -62,9 +64,9 @@ export function SegmentForm({ ctx, branches, segment }: { ctx: RenderedContext; 
         <label className="grid gap-1">Usia minimal<input type="number" name="age_min" min={0} max={120} defaultValue={r.age_min !== undefined ? String(r.age_min) : ""} placeholder="Contoh: 18" className={input} /></label>
         <label className="grid gap-1">Usia maksimal<input type="number" name="age_max" min={0} max={120} defaultValue={r.age_max !== undefined ? String(r.age_max) : ""} placeholder="Contoh: 45" className={input} /></label>
         <label className="grid gap-1">Jenis kelamin
-          <select name="sex" defaultValue={r.sex ?? ""} className={input}>
+          <NativeSelect name="sex" defaultValue={r.sex ?? ""}>
             <option value="">Semua</option><option value="female">Perempuan</option><option value="male">Laki-laki</option>
-          </select>
+          </NativeSelect>
         </label>
       </div>
       <p className={hint}>Hanya pasien dengan persetujuan promosi yang masuk segmen. Segmen tidak memakai riwayat tindakan.</p>
@@ -81,18 +83,18 @@ export function ScheduleForm({ ctx, campaign, segments, templates, value, min }:
   return (
     <form action={act} key={`j${campaign}${s.n ?? 0}`} aria-label="Jadwalkan kampanye" className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="campaign" value={campaign} />
-      <div className="grid min-w-0 gap-3 min-[820px]:grid-cols-3">
+      <div className="grid min-w-0 gap-3 min-[820px]:grid-cols-3 items-start">
         <label className="grid gap-1">Segmen
-          <select name="segment" required defaultValue={value.segment_id ?? ""} className={input}>
+          <NativeSelect name="segment" required defaultValue={value.segment_id ?? ""}>
             <option value="" disabled>Pilih segmen</option>
             {segments.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-          </select>
+          </NativeSelect>
         </label>
         <label className="grid gap-1">Templat promosi
-          <select name="template" required defaultValue={value.template_id ?? ""} className={input}>
+          <NativeSelect name="template" required defaultValue={value.template_id ?? ""}>
             <option value="" disabled>Pilih templat</option>
             {templates.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-          </select>
+          </NativeSelect>
         </label>
         <label className="grid gap-1">Tanggal kirim<input type="date" name="date" required min={min} defaultValue={value.scheduled_for ?? min} className={input} /></label>
       </div>

@@ -12,8 +12,8 @@ import { Households } from "./list";
 import { households } from "./model";
 
 export const metadata: Metadata = { title: "Keluarga / Wali — Clinic Dashboard" };
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)]";
-const Main = ({ children }: { children: React.ReactNode }) => <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{children}</main>;
+const muted = "m-0 text-sm text-muted-foreground";
+const Main = ({ children }: { children: React.ReactNode }) => <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{children}</main>;
 
 async function Body() {
   const p = await loadKeluarga();
@@ -25,7 +25,7 @@ async function Body() {
       <PageTitle title="Keluarga / Wali" />
       <p className={muted}>Wali dicatat saat Pendaftaran Pasien. Satu wali dapat mendampingi beberapa pasien; data klinis tiap pasien tetap terpisah.</p>
       {all.length === 0 ? (
-        <div role="status" className="grid gap-3 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+        <div role="status" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
           <p className="m-0 text-[var(--label-2)]">Belum ada wali tercatat.</p>
           <Link href="/pasien/baru" className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Daftarkan Pasien</Link>
         </div>

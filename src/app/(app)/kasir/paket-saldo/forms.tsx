@@ -7,17 +7,19 @@ import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { cancelAction, contentsAction, type PaketState, releaseAction, reserveAction, topUpAction } from "./actions";
+import { NativeSelect } from "../../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
-const input = "min-h-[52px] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const hint = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
-const field = "grid min-w-0 gap-1";
-const box = "grid min-w-0 gap-3 rounded-[var(--radius-field)] bg-[var(--surface)] p-4";
+const input = FIELD_INPUT;
+const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
+const field = "grid min-w-0 content-start gap-1";
+const box = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 
 function Notice({ s }: { s: PaketState }) {
   return (
     <>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)] [overflow-wrap:anywhere]">{s.ok}</p>}
+      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
     </>
   );
 }
@@ -40,12 +42,12 @@ export function ReserveForm({ ctx, pkg, visits, services, blocked }: {
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="package" value={pkg} />
       {visits.length > 1 ? (
         <label htmlFor={`${id}-v`} className={field}><span>Kunjungan</span>
-          <select id={`${id}-v`} name="visit" className={input}>{visits.map((v) => <option key={v.id} value={v.id}>{`Datang ${time(v.checked_in_at)}`}</option>)}</select>
+          <NativeSelect id={`${id}-v`} name="visit">{visits.map((v) => <option key={v.id} value={v.id}>{`Datang ${time(v.checked_in_at)}`}</option>)}</NativeSelect>
         </label>
       ) : <input type="hidden" name="visit" value={visits[0].id} />}
       {services.length > 1 && (
         <label htmlFor={`${id}-s`} className={field}><span>Layanan</span>
-          <select id={`${id}-s`} name="service" className={input}>{services.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+          <NativeSelect id={`${id}-s`} name="service">{services.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</NativeSelect>
         </label>
       )}
       <Notice s={s} />
@@ -57,7 +59,7 @@ export function ReserveForm({ ctx, pkg, visits, services, blocked }: {
 export function ReleaseForm({ ctx, session }: { ctx: RenderedContext; session: string }) {
   const [s, act, pending] = useActionState<PaketState, FormData>(releaseAction, {});
   return (
-    <form action={act} key={`x${s.n ?? 0}`} aria-label="Batal pesan sesi" className="grid min-w-0 gap-1">
+    <form action={act} key={`x${s.n ?? 0}`} aria-label="Batal pesan sesi" className="grid min-w-0 content-start gap-1">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="session" value={session} />
       <Notice s={s} />
       <Button type="submit" variant="plain" aria-disabled={pending} className="justify-self-start">Batal Pesan</Button>
@@ -102,7 +104,7 @@ export function TopUpForm({ ctx, patient, branch }: { ctx: RenderedContext; pati
           </button>
         ))}
       </div>
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-2 items-start">
         <label htmlFor={`${id}-a`} className={field}><span>Jumlah</span><input id={`${id}-a`} name="amount" inputMode="numeric" required placeholder="Contoh: 1000000" className={input} /></label>
         {method === "cash" && <label htmlFor={`${id}-t`} className={field}><span>Uang diterima</span><input id={`${id}-t`} name="tendered" inputMode="numeric" placeholder="Kosongkan jika uang pas" className={input} /></label>}
       </div>
@@ -127,7 +129,7 @@ export function ContentsForm({ ctx, version, rows, services }: {
         {list.map((r, i) => (
           <li key={r.k} className="grid min-w-0 grid-cols-[minmax(0,1fr)_6rem] items-end gap-2 border-b border-[var(--separator)] pb-2">
             <label htmlFor={`${id}-s${r.k}`} className={field}><span>{`Layanan ${i + 1}`}</span>
-              <select id={`${id}-s${r.k}`} name={`svc:${i}`} defaultValue={r.service_item_id} className={input}>{services.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+              <NativeSelect id={`${id}-s${r.k}`} name={`svc:${i}`} defaultValue={r.service_item_id}>{services.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</NativeSelect>
             </label>
             <label htmlFor={`${id}-c${r.k}`} className={field}><span>Sesi</span><input id={`${id}-c${r.k}`} name={`cnt:${i}`} type="number" min={1} max={50} defaultValue={r.count} placeholder="1" className={input} /></label>
             {list.length > 1 && <Button type="button" variant="plain" className="col-span-2 justify-self-start" onClick={() => setList((x) => x.filter((y) => y.k !== r.k))}>Hapus baris</Button>}

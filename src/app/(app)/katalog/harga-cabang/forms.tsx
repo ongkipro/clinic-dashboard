@@ -7,14 +7,16 @@ import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { cancelPriceAction, type HargaState, setPriceAction } from "./actions";
+import { NativeSelect } from "../../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const hintCls = "text-[0.88rem] text-[var(--label-2)]";
+const input = FIELD_INPUT;
+const hintCls = "text-xs text-muted-foreground";
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: (id: string, hintId?: string) => React.ReactNode }) {
   const id = useId();
   return (
-    <div className="grid min-w-0 gap-1">
+    <div className="grid min-w-0 content-start gap-1">
       <label htmlFor={id} className="font-semibold">{label}</label>
       {children(id, hint ? `${id}-h` : undefined)}
       {hint && <span id={`${id}-h`} className={hintCls}>{hint}</span>}
@@ -46,9 +48,9 @@ function PriceFields({ ctx, itemId, branches, today, state, action, pending }: P
       <input type="hidden" name="item" value={itemId} />
       <Field label="Cabang">
         {(id) => (
-          <select id={id} className={input} name="branch" value={branch} onChange={(e) => setBranch(e.target.value)}>
+          <NativeSelect id={id} name="branch" value={branch} onChange={(e) => setBranch(e.target.value)}>
             {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
+          </NativeSelect>
         )}
       </Field>
       <fieldset className="grid min-w-0 gap-1 border-0 p-0">

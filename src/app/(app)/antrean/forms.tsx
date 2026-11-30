@@ -8,9 +8,11 @@ import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { callAction, type FindState, findPatientAction, pairAction, type QueueState, revokeAction, skipAction, walkInAction } from "./actions";
+import { NativeSelect } from "../../../components/ui/native-select";
+import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const hintCls = "m-0 text-[0.88rem] text-[var(--label-2)]";
+const input = FIELD_INPUT;
+const hintCls = "m-0 text-xs text-muted-foreground";
 
 function Notice({ s }: { s: { error?: string; ok?: string } }) {
   return (
@@ -46,7 +48,7 @@ export function WalkIn({ ctx, branch }: { ctx: RenderedContext; branch: string |
       </form>
       {f.matches && (f.matches.length === 0
         ? (
-          <div className="grid min-w-0 gap-1">
+          <div className="grid min-w-0 content-start gap-1">
             <p className={hintCls}>Tidak ada pasien yang cocok.</p>
             <Link className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]" href="/pasien/baru">Daftarkan pasien baru</Link>
           </div>
@@ -81,9 +83,9 @@ export function TicketActions({ ctx, ticket, label, rooms, state }: { ctx: Rende
         {rooms.length > 0 ? (
           <form action={call} key={`c${c.n ?? 0}`} aria-label={`Panggil ${label}`} className="flex min-w-0 flex-wrap items-end gap-2">
             <ContextFields ctx={ctx} /><Key /><input type="hidden" name="ticket" value={ticket} />
-            <div className="grid min-w-0 gap-1">
+            <div className="grid min-w-0 content-start gap-1">
               <label htmlFor={id} className={hintCls}>Ruang</label>
-              <select id={id} name="room" className={input}>{rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
+              <NativeSelect id={id} name="room">{rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</NativeSelect>
             </div>
             <Button type="submit" variant="secondary" aria-disabled={pc}>{state === "called" ? "Panggil Ulang" : "Panggil"}</Button>
           </form>
@@ -122,7 +124,7 @@ export function PairDisplay({ ctx, branch }: { ctx: RenderedContext; branch: str
 export function RevokeDisplay({ ctx, display, label }: { ctx: RenderedContext; display: string; label: string }) {
   const [s, act, pending] = useActionState<QueueState, FormData>(revokeAction, {});
   return (
-    <div className="grid min-w-0 gap-1">
+    <div className="grid min-w-0 content-start gap-1">
       <form action={act} key={`r${s.n ?? 0}`} aria-label={`Cabut ${label}`}>
         <ContextFields ctx={ctx} /><Key /><input type="hidden" name="display" value={display} />
         <Button type="submit" variant="destructive" aria-disabled={pending}>Cabut</Button>

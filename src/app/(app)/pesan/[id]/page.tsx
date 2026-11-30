@@ -14,8 +14,8 @@ import { Composer, ConversationActions, TakeForm } from "../forms";
 import { DONE, phone, STATUS, when, windowLeft } from "../labels";
 
 export const metadata: Metadata = { title: "Percakapan — Clinic Dashboard" };
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
-const panel = "grid min-w-0 gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
+const panel = "grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 
 async function Body({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { id } = await params;
@@ -36,20 +36,20 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
       <Link href="/pesan" className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Kembali ke Pesan</Link>
       <PageTitle title={title} />
       {done && <SuccessNotice message={done} />}
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 min-[1100px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 min-[1100px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] items-start">
         <div className="grid min-w-0 content-start gap-4">
           <section aria-label="Isi percakapan" className={panel}>
             {t.messages.length === 0 && <p className={muted}>Belum ada pesan.</p>}
-            <ol className="m-0 grid min-w-0 list-none gap-2 p-0">
+            <ol className="m-0 grid min-w-0 list-none gap-2.5 p-0">
               {t.messages.map((m) => (
-                <li key={m.id} className={`grid min-w-0 max-w-[85%] gap-1 rounded-[var(--radius-field)] px-3 py-2 ${m.direction === "in"
-                  ? "justify-self-start bg-[var(--surface-2)]" : "justify-self-end bg-[var(--tint-soft)]"}`}>
-                  <p className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                <li key={m.id} className={`grid min-w-0 max-w-[85%] gap-1 rounded-xl border px-3.5 py-2.5 ${m.direction === "in"
+                  ? "justify-self-start border-border bg-muted/65" : "justify-self-end border-primary/20 bg-accent"}`}>
+                  <p className="m-0 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
                     {m.kind === "template" ? `Template ${m.template_name ?? ""}` : m.kind === "media" ? `Lampiran ${m.media_mime_type ?? ""}${m.body ? ` — ${m.body}` : ""}` : (m.body ?? "Pesan tidak dapat dibuka.")}
                   </p>
-                  <p className={muted}>
-                    {[when(m.at), m.direction === "out" ? (m.sent_via === "business_app" ? "Dari aplikasi WhatsApp Business" : m.author_name) : null].filter(Boolean).join(" · ")}
-                    {m.direction === "out" && <> {" "}<StatusBadge tone={(STATUS[m.status] ?? STATUS.sent)[1]}>{(STATUS[m.status] ?? STATUS.sent)[0]}</StatusBadge></>}
+                  <p className="m-0 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                    <span>{[when(m.at), m.direction === "out" ? (m.sent_via === "business_app" ? "Dari aplikasi WhatsApp Business" : m.author_name) : null].filter(Boolean).join(" · ")}</span>
+                    {m.direction === "out" && <StatusBadge tone={(STATUS[m.status] ?? STATUS.sent)[1]}>{(STATUS[m.status] ?? STATUS.sent)[0]}</StatusBadge>}
                   </p>
                 </li>
               ))}
@@ -68,7 +68,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
         </div>
         <aside aria-label="Panel samping" className="grid min-w-0 content-start gap-4">
           <section className={panel}>
-            <h2 className="m-0 text-[1.1rem] font-semibold">Kontak</h2>
+            <h2 className="m-0 text-base font-semibold text-foreground">Kontak</h2>
             <p className="m-0 [overflow-wrap:anywhere]">{phone(c.contact_wa_id)}</p>
             {t.patient ? (
               <>
@@ -82,7 +82,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
           </section>
           {t.can_write && (
             <section className={panel}>
-              <h2 className="m-0 text-[1.1rem] font-semibold">Penanganan</h2>
+              <h2 className="m-0 text-base font-semibold text-foreground">Penanganan</h2>
               <p className={muted}>{c.assignee_staff_id ? (c.assignee_staff_id === d.staffId ? "Ditangani Anda." : "Ditangani staf lain.") : "Belum ditugaskan."}</p>
               {!c.assignee_staff_id && d.staffId && (c.branch_id !== null || d.role === "central_cs") && <TakeForm ctx={d.ctx} conversation={c.id} me={d.staffId} />}
               <ConversationActions ctx={d.ctx} conversation={c.id} assigned={!!c.assignee_staff_id} state={c.state}
@@ -97,7 +97,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
 
 export default function ConversationPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} label="Memuat percakapan" />}>
         <Body params={params} searchParams={searchParams} />
       </Suspense>

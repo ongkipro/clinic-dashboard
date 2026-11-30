@@ -31,7 +31,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     <ListPage as="section" title="Kepatuhan & Pendapat Ahli" filters={filters} state={state}>
       {groups.map((g) => (
         <section key={g.label} aria-label={g.label} className="grid min-w-0 gap-2">
-          <h2 className="m-0 text-[1.18rem] font-semibold">{g.label}</h2>
+          <h2 className="m-0 text-base font-semibold text-foreground">{g.label}</h2>
           <RowList label={g.label}>
             {g.rows.map((r) => (
               <Row
@@ -57,7 +57,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function KepatuhanPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={5} />}>
         <Body searchParams={searchParams} />
       </Suspense>

@@ -50,7 +50,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
 
 export default function CountPage(props: { params: Promise<{ id: string }> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}><Body {...props} /></Suspense>
     </main>
   );

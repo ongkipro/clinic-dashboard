@@ -7,15 +7,16 @@ import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { cancelDraftAction, decideDraftAction, type OtomasiState, proposeScenarioAction, saveReminderAction, saveScenarioAction } from "./actions";
 import { SCENARIOS } from "./labels";
+import { FIELD_INPUT } from "../../../components/ui/form-styles";
 
-const input = "min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-white px-3";
-const hint = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const input = FIELD_INPUT;
+const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 
 function Notice({ s }: { s: OtomasiState }) {
   return (
     <>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3 py-2 text-[var(--success)] [overflow-wrap:anywhere]">{s.ok}</p>}
+      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
     </>
   );
 }
@@ -108,7 +109,7 @@ export function ReminderForm({ ctx, branch, branchName, value, canChange }: { ct
     <form action={act} key={`r${branch}${s.n ?? 0}`} aria-label={`Pengingat ${branchName}`} className="grid min-w-0 gap-3 rounded-[var(--radius-field)] bg-[var(--bg-grouped)] p-3">
       <ContextFields ctx={ctx} /><input type="hidden" name="branch" value={branch} />
       <h3 className="m-0 text-[1.06rem] font-semibold">{branchName}</h3>
-      <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2">
+      <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
         <label className="grid gap-1">H-1 pukul<input type="time" name="h1" min="07:00" max="21:00" defaultValue={value.h1} disabled={!canChange} className={input} /></label>
         <label className="grid gap-1">Hari H, jam sebelum janji<input type="number" name="sebelum" min={1} max={12} defaultValue={String(value.sebelum)} placeholder="2" disabled={!canChange} className={input} /></label>
       </div>

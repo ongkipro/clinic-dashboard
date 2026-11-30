@@ -10,7 +10,7 @@ export default async function StokPage() {
   const to = r.role ? HOME[r.role] : undefined;
   if (to) redirect(to);
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 gap-4">
       <PermissionState object="stok" />
     </main>
   );

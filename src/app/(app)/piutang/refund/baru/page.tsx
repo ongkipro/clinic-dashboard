@@ -34,7 +34,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   return (
     <>
       <Link href="/piutang/refund/baru" className="inline-flex min-h-[44px] items-center font-semibold text-[var(--tint)]">‹ Pilih tagihan lain</Link>
-      <h1 className="m-0 text-[2rem] font-bold leading-tight [overflow-wrap:anywhere]">{`Ajukan Refund ${o.number ?? ""}`}</h1>
+      <h1 className="m-0 text-2xl font-bold leading-8 tracking-[-0.02em] text-foreground [overflow-wrap:anywhere]">{`Ajukan Refund ${o.number ?? ""}`}</h1>
       <section className={card} aria-label="Baris tagihan">
         <p className={muted}>{who(o.patient)}</p>
         <ul className="m-0 grid gap-1 p-0 [list-style:none]">

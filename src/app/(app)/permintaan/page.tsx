@@ -33,8 +33,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         {d.requests.map((r) => {
           const st = STATE[r.state];
           return (
-            <li key={r.id} className="grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--surface)] p-4">
-              <Link href={`/permintaan/${r.id}`} className="grid min-h-[52px] min-w-0 gap-1 text-[var(--label)] no-underline">
+            <li key={r.id} className="grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+              <Link href={`/permintaan/${r.id}`} className="grid min-h-[var(--target)] min-w-0 gap-1 text-[var(--label)] no-underline">
                 <span className="flex min-w-0 flex-wrap items-center gap-2">
                   <span className="font-semibold">{KIND_LABEL[r.kind]}</span>
                   <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
@@ -59,7 +59,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function PermintaanPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body searchParams={searchParams} />
       </Suspense>

@@ -11,7 +11,7 @@ import { LEAVE } from "./model";
 
 export const metadata: Metadata = { title: "Jadwal Saya — Clinic Dashboard" };
 const TITLE = "Jadwal Saya";
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 const dayLabel = (d: string) => new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
 const time = (d: Date) => new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Jakarta" }).format(d);
 
@@ -26,9 +26,9 @@ async function Body() {
       <p className={muted}>{`14 hari ke depan · WIB${r.appointmentsShown ? " · janji di cabang aktif" : ""}`}</p>
       <ol aria-label="Jadwal per hari" className="m-0 grid min-w-0 list-none gap-3 p-0 min-[900px]:grid-cols-2">
         {busy.map((d) => (
-          <li key={d.date} className="grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+          <li key={d.date} className="grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-              <h2 className="m-0 text-[1.05rem] font-semibold">{dayLabel(d.date)}</h2>
+              <h2 className="m-0 text-base font-semibold text-foreground">{dayLabel(d.date)}</h2>
               {d.leave && <StatusBadge tone="warning">{`${LEAVE[d.leave.kind] ?? d.leave.kind} · ${d.leave.branch}`}</StatusBadge>}
             </div>
             {d.shifts.map((s) => <p key={`${s.branch}${s.starts}`} className="m-0 tabular-nums">{`${s.starts}–${s.ends} · ${s.branch}`}</p>)}
@@ -50,7 +50,7 @@ async function Body() {
 
 export default function JadwalSayaPage() {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} label="Memuat jadwal" />}><Body /></Suspense>
     </main>
   );

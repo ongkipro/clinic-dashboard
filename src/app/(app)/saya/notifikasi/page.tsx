@@ -18,7 +18,7 @@ import { subjectHref } from "./links";
 export const metadata: Metadata = { title: "Notifikasi — Clinic Dashboard" };
 const TITLE = "Notifikasi";
 const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
-const muted = "m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]";
+const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
@@ -34,7 +34,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const ctx = renderedContext(rc.active.context);
   return (
     <ListPage as="section" title={TITLE} filters={filters} state={state}>
-      <ul aria-label="Notifikasi" className="m-0 grid min-w-0 list-none gap-0 rounded-[var(--radius-group)] bg-[var(--surface)] p-0">
+      <ul aria-label="Notifikasi" className="m-0 grid min-w-0 list-none gap-0 rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
         {rows.map((n) => {
           const href = subjectHref(n.subjectKind, n.subjectId);
           return (
@@ -56,7 +56,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function NotifikasiPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1100px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} label="Memuat notifikasi" />}><Body searchParams={searchParams} /></Suspense>
     </main>
   );

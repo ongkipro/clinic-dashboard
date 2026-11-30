@@ -28,10 +28,10 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
       {p.branches.length > 1 && <Chips label="Cabang" items={p.branches.map((b) => ({ label: b.name, href: `/jadwal/tunggu?cabang=${b.id}`, active: b.id === p.branch.id }))} />}
       {groups.length === 0 ? <Empty message="Belum ada pasien di daftar tunggu cabang ini." /> : groups.map((g, i) => (
         <section key={g.itemId} aria-labelledby={`layanan-${i}`} className="grid min-w-0 gap-2">
-          <h2 id={`layanan-${i}`} className="m-0 text-[1.18rem] font-semibold">{p.services[g.itemId] ?? "Layanan tidak aktif"} <span className="font-normal text-[var(--label-2)]">({g.rows.length})</span></h2>
+          <h2 id={`layanan-${i}`} className="m-0 text-base font-semibold text-foreground">{p.services[g.itemId] ?? "Layanan tidak aktif"} <span className="font-normal text-[var(--label-2)]">({g.rows.length})</span></h2>
           <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
             {g.rows.map((r) => (
-              <li key={r.id} data-entry={r.id} className="grid min-w-0 gap-1 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--surface)] p-3">
+              <li key={r.id} data-entry={r.id} className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-[var(--separator)] bg-card p-3 shadow-xs">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <strong className="[overflow-wrap:anywhere]">{r.patient_name}</strong><span className={muted}>· {r.patient_mrn}</span>
                   <StatusBadge tone={r.state === "offered" ? "warning" : "neutral"}>{r.state === "offered" ? "Ditawari slot" : "Menunggu"}</StatusBadge>

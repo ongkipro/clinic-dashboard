@@ -28,7 +28,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           {inter.map((t) => {
             const incoming = t.to_branch_id === d.branch.id;
             return (
-              <li key={t.id} className="grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--surface)] p-4">
+              <li key={t.id} className="grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
                 <span className="flex min-w-0 flex-wrap items-center gap-2">
                   <span className="font-semibold [overflow-wrap:anywhere]">{incoming ? `Dari ${t.from_branch}` : `Ke ${t.to_branch}`}</span>
                   <StatusBadge tone={TRANSFER_STATE[t.state]?.tone ?? "neutral"}>{TRANSFER_STATE[t.state]?.label ?? t.state}</StatusBadge>
