@@ -918,7 +918,10 @@ describe("report_k20 … report_k27 on PostgreSQL (0130)", () => {
     A = await tenant("PT Laporan K Sintetis"); B = await tenant("PT Laporan K Lain");
     OWN = await person(A, "owner"); FIN = await person(A, "finance"); MGR = await person(A, "manager", A.b1); MK = await person(A, "marketing");
     FO = await person(A, "fo_cashier", A.b1); FOB = await person(A, "fo_cashier", A.b2); DOC = await person(A, "doctor", A.b1); PH = await person(A, "pharmacist", A.b1);
+    const BC = await person(A, "bc", A.b1);
     BOWN = await person(B, "owner");
+    // Seed one BC target for the current month so Laporan Staf renders KPI cards even on month-end (when Bulan ini is a whole calendar month).
+    await as(OWN, (db) => setStaffTarget(db, key(), BC.staffId, today().slice(0, 7), { closingValueTarget: 6_000_000 }));
     item = (await as(OWN, (db) => publish(db, { kind: "product", code: "RP-SRM" }, { name: "Serum Laporan K", tax_category: "non_object", tax_basis: "Barang", normal_price: 100_000 } as never, "Produk"))).itemId;
     await as(PH, (db) => saveItem(db, key(), null, { catalogItemId: item, unit: "pcs", storage: "ruang", highValue: false, active: true }));
     P1 = await patient(A, A.b1); P2 = await patient(A, A.b2);
