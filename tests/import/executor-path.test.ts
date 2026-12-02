@@ -4,8 +4,11 @@
 // - stageForApproval → approveImportBatch (Owner, clinic_app) → applyApproved runs each step in its own executor
 //   transaction; a second apply is refused (state-guarded), a non-owner actor is refused, another tenant's batch
 //   cannot be applied through this tenant's owner.
+// - HYG-AUDIT-5: a staging key is idempotent per tenant (same key → one batch, other key → new batch, another tenant's
+//   identical key → its own batch); the same key with another file is refused; the action keeps the key after an
+//   unknown outcome and rotates it after a known answer.
 import { readFileSync } from "node:fs";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
@@ -127,5 +130,74 @@ describe("import executor path (C-28)", () => {
     expect(list.find((b) => b.batchId === staged.batchId)?.state).toBe("applied");
     const patients = await h.admin.query(`select count(*)::int n from patients where tenant_id = $1`, [A.tenantId]);
     expect(patients.rows[0].n).toBe(1);
+  });
+
+  it("HYG-AUDIT-5: the same staging key stages one batch; another key or another tenant stages a new one", async () => {
+    const stage = (t: T, commandKey: string, suf = "K1") =>
+      stageForApproval(exec, { tenantId: t.tenantId, actorStaffId: t.ownerStaff, tenantHmacKey: hmac, dek, dekVersion: 1, branchIdByCode: new Map([["jkt", t.branch]]), input: input(suf), commandKey, env });
+    const batches = async (t: T) => (await h.admin.query<{ n: number }>(`select count(*)::int n from import_batches where tenant_id = $1`, [t.tenantId])).rows[0].n;
+    const audits = async (t: T) =>
+      (await h.admin.query<{ n: number }>(`select count(*)::int n from audit_events where tenant_id = $1 and reason_code = 'import_batch_staged'`, [t.tenantId])).rows[0].n;
+    const key = randomUUID();
+    const a0 = await batches(A);
+    const au0 = await audits(A);
+
+    // A double submit (two concurrent posts with one key) and a later retry all answer one batch.
+    const [first, twin] = await Promise.all([stage(A, key), stage(A, key)]);
+    const retry = await stage(A, key);
+    expect(new Set([first.batchId, twin.batchId, retry.batchId]).size).toBe(1);
+    expect([first.replayed, twin.replayed].filter(Boolean)).toHaveLength(1);
+    expect(retry.replayed).toBe(true);
+    expect(retry.validatedManifestSha256).toBe(first.replayed ? twin.validatedManifestSha256 : first.validatedManifestSha256);
+    expect(await batches(A)).toBe(a0 + 1);
+    expect(await audits(A)).toBe(au0 + 1); // a replay writes no second audit row
+
+    // Another key is another intent: a new batch.
+    const other = await stage(A, randomUUID());
+    expect(other.batchId).not.toBe(retry.batchId);
+    expect(other.replayed).toBeUndefined();
+    expect(await batches(A)).toBe(a0 + 2);
+
+    // Tenant B using tenant A's key does not collide and never sees A's batch.
+    const b0 = await batches(B);
+    const inB = await stage(B, key);
+    expect(inB.replayed).toBeUndefined();
+    expect(inB.batchId).not.toBe(retry.batchId);
+    expect(await batches(B)).toBe(b0 + 1);
+    expect(await batches(A)).toBe(a0 + 2);
+
+    // The same key with another file (other cutover date) is refused, not answered with the old batch.
+    const otherFile = { ...input("K2"), cutoverDate: "2026-11-24" };
+    await expect(
+      stageForApproval(exec, { tenantId: A.tenantId, actorStaffId: A.ownerStaff, tenantHmacKey: hmac, dek, dekVersion: 1, branchIdByCode: new Map([["jkt", A.branch]]), input: otherFile, commandKey: key, env }),
+    ).rejects.toThrow(/^ERR_IDEMPOTENCY_CONFLICT/);
+    // Review F1/F2: the same key, source, cutover date and row count but other content (a corrected name; another
+    // patient) is refused, never answered with the old batch; the staged rows stay as they were and the corrected
+    // file stages under a fresh key, so nothing is dropped.
+    const rowsOf = async (batchId: string) =>
+      (await h.admin.query<{ d: string }>(`select string_agg(canonical_payload_sha256 || apply_digest, '|' order by entity, row_no) d from import_rows where batch_id = $1`, [batchId])).rows[0].d;
+    const before = await rowsOf(retry.batchId);
+    const corrected = { ...input("K1"), patients: [{ ...input("K1").patients[0], fullName: "Pasien Sintetis Koreksi" }] };
+    const stageWith = (data: ReturnType<typeof input>, commandKey: string) =>
+      stageForApproval(exec, { tenantId: A.tenantId, actorStaffId: A.ownerStaff, tenantHmacKey: hmac, dek, dekVersion: 1, branchIdByCode: new Map([["jkt", A.branch]]), input: data, commandKey, env });
+    await expect(stageWith(corrected, key)).rejects.toThrow(/^ERR_IDEMPOTENCY_CONFLICT/);
+    await expect(stageWith(input("K3"), key)).rejects.toThrow(/^ERR_IDEMPOTENCY_CONFLICT/);
+    expect(await rowsOf(retry.batchId)).toBe(before);
+    expect(await batches(A)).toBe(a0 + 2);
+    const fresh = await stageWith(corrected, randomUUID());
+    expect(fresh.replayed).toBeUndefined();
+    expect(await rowsOf(fresh.batchId)).not.toBe(before);
+    expect(await batches(A)).toBe(a0 + 3);
+
+    // A malformed key is refused before anything is written.
+    await expect(stage(A, "not-a-uuid")).rejects.toThrow(/^ERR_INVALID_INPUT/);
+    expect(await batches(A)).toBe(a0 + 3);
+  });
+
+  // The action's keep/rotate rule is tested by behaviour in stage-action-key.test.ts; this pins only the client wiring
+  // (the hidden key input remounts on n and on edits), which needs browser evidence for a behavioural check.
+  it("HYG-AUDIT-5: the Owner form's key input is keyed on the answer count and the edit count", () => {
+    const view = readFileSync("src/app/(app)/pasien/impor/view.tsx", "utf8");
+    expect(view).toMatch(/<StageKey key=\{`k\$\{stState\.n \?\? 0\}-\$\{edits\}`\} \/>/);
   });
 });

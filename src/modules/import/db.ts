@@ -203,10 +203,11 @@ export function decryptImportRowPayload<T = Record<string, unknown>>(
 
 export type StagedBatchResult = {
   batchId: string;
-  state: "validated";
+  state: string; // "validated" when staged now; a replayed key answers the batch's current state
   validationRevision: number;
   rowCount: number;
   validatedManifestSha256: string;
+  replayed?: true; // HYG-AUDIT-5: the command key had already staged this batch; nothing new was written
 };
 
 // Trusted executor writer (clinic_executor): resolves active service catalogVersionId directly from PostgreSQL
@@ -223,6 +224,7 @@ export async function stageValidatedImportBatch(
     dekVersion: number;
     branchIdByCode: ReadonlyMap<string, string>;
     input: Omit<ImportBatchInput, "tenantHmacKey" | "knownBranchCodes" | "knownServiceCodes">;
+    commandKey?: string; // HYG-AUDIT-5: per-intent UUID, unique per tenant; the Owner action always sends one
     env?: NodeJS.ProcessEnv;
   },
 ): Promise<StagedBatchResult> {
@@ -301,13 +303,14 @@ export async function stageValidatedImportBatch(
 
   try {
     const { rows } = await execDb.query<{ res: StagedBatchResult }>(
-      `SELECT public.import_stage($1::uuid, $2::uuid, $3::text, $4::date, $5::jsonb) AS res`,
+      `SELECT public.import_stage($1::uuid, $2::uuid, $3::text, $4::date, $5::jsonb, $6::text) AS res`,
       [
         params.tenantId,
         params.actorStaffId,
         src,
         validated.summary.cutoverDate,
         JSON.stringify(rowsPayload),
+        params.commandKey ?? null,
       ],
     );
     return rows[0].res;

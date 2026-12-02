@@ -2,8 +2,9 @@
 // Detail Tenant › Siklus Hidup (HYG-AUDIT-2 G-04; 19 §3 "Ajukan Suspend / Aktifkan Kembali / Mulai Exit (pengaju: vendor finance atau
 // support; penyetuju: platform owner, orang berbeda), alasan wajib"; PR-56/57). Requests and decisions go to the vendor_requests
 // maker-checker rows through the console's JSON routes; the database checks roles, the tenant state and requester ≠ approver. An
-// approved request is applied only by tenant_lifecycle_apply_request on clinic_executor, and no job calls it yet: the screen says
-// so ("menunggu penerapan") instead of implying the status changed. An unapplied approval lapses after 30 days.
+// approved request is applied by the worker's lifecycle executor (HYG-AUDIT-4, clinic_executor, within one maintenance cycle); the
+// screen shows "Diterapkan" with its time once applied, "sedang diterapkan" until then, and why one cannot be applied (0152 `blocked`:
+// the clinic's status moved on, the approver left, or the 30-day approval lapsed).
 import { useState } from "react";
 import { StatusBadge, type StatusTone } from "../../../../components/ui/status-badge";
 import { ConfirmButton } from "../../_lib/confirm-button";
@@ -13,6 +14,7 @@ import s from "../../_lib/console.module.css";
 export type LifecycleRow = {
   id: string; kind: "suspension" | "reactivation" | "exit"; reason: string; state: "pending" | "approved" | "rejected" | "cancelled";
   requestedBy: string | null; requestedAt: string; decidedBy: string | null; decisionReason: string | null; consumed: boolean; mine: boolean;
+  appliedAt: string | null; blocked: string | null;
 };
 
 const KIND: Record<LifecycleRow["kind"], { action: string; noun: string }> = {
@@ -20,10 +22,19 @@ const KIND: Record<LifecycleRow["kind"], { action: string; noun: string }> = {
   reactivation: { action: "Aktifkan Kembali", noun: "Aktifkan kembali" },
   exit: { action: "Mulai Exit", noun: "Exit" },
 };
+// Why an approved request cannot be applied (vendor_lifecycle_block, 0152); anything else reads as the generic line.
+const BLOCKED: Record<string, string> = {
+  superseded: "Status klinik sudah berubah setelah pengajuan ini dibuat, jadi pengajuan ini tidak berlaku lagi.",
+  not_a_step: "Status klinik sudah berubah sehingga pengajuan ini tidak berlaku lagi.",
+  approval_expired: "Persetujuan sudah lewat 30 hari.",
+  approver_inactive: "Pemilik Platform yang menyetujui sudah tidak aktif.",
+};
+const blockedText = (b: string) => BLOCKED[b] ?? "Pengajuan ini ditolak saat diterapkan.";
+
 const STATE: Record<LifecycleRow["state"], { label: string; tone: StatusTone }> = {
   pending: { label: "Menunggu persetujuan", tone: "warning" },
-  // Nothing applies an approved request yet (no executor job): the clinic's status has not changed.
-  approved: { label: "Disetujui — menunggu penerapan", tone: "warning" },
+  // The worker applies an approved request within minutes; until then the clinic's status has not changed.
+  approved: { label: "Disetujui — sedang diterapkan", tone: "warning" },
   rejected: { label: "Ditolak", tone: "danger" },
   cancelled: { label: "Dibatalkan", tone: "neutral" },
 };
@@ -97,15 +108,26 @@ export function LifecycleSection({ tenantId, state, roles, rows }: {
             <li key={r.id} className={s.card} data-request={r.id}>
               <div className={s.header}>
                 <p className={s.cardTitle}>{KIND[r.kind].noun}</p>
-                <StatusBadge tone={r.consumed ? "neutral" : STATE[r.state].tone}>{r.consumed ? "Diterapkan" : STATE[r.state].label}</StatusBadge>
+                {r.consumed ? (
+                  <StatusBadge tone="success">Diterapkan</StatusBadge>
+                ) : r.state === "approved" && r.blocked ? (
+                  <StatusBadge tone="danger">Tidak dapat diterapkan</StatusBadge>
+                ) : (
+                  <StatusBadge tone={STATE[r.state].tone}>{STATE[r.state].label}</StatusBadge>
+                )}
               </div>
               <dl className={s.pairs}>
                 <div><dt>Alasan</dt><dd>{r.reason}</dd></div>
                 <div><dt>Diajukan</dt><dd>{r.requestedBy ?? "—"} · {r.at}</dd></div>
                 {r.decidedBy && <div><dt>Diputuskan</dt><dd>{r.decidedBy}{r.decisionReason ? ` · ${r.decisionReason}` : ""}</dd></div>}
+                {r.appliedAt && <div><dt>Diterapkan</dt><dd>{r.appliedAt}</dd></div>}
               </dl>
               {r.state === "approved" && !r.consumed && (
-                <p className={s.warnNotice}>Status klinik belum berubah; penerapan otomatis belum tersedia. Persetujuan berlaku 30 hari.</p>
+                <p className={s.warnNotice}>
+                  {r.blocked
+                    ? `Status klinik tidak berubah. ${blockedText(r.blocked)} Ajukan lagi bila masih perlu.`
+                    : "Status klinik berubah otomatis dalam beberapa menit, lalu pemilik klinik menerima pemberitahuan."}
+                </p>
               )}
               {r.state === "pending" && owner && !r.mine && (
                 <div className={s.fieldset}>
@@ -117,7 +139,7 @@ export function LifecycleSection({ tenantId, state, roles, rows }: {
                     <ConfirmButton
                       label="Setujui"
                       tone="primary"
-                      question={`Setujui ${KIND[r.kind].noun.toLowerCase()} untuk klinik ini? Status klinik belum berubah sampai pengajuan diterapkan; penerapan otomatis belum tersedia.`}
+                      question={`Setujui ${KIND[r.kind].noun.toLowerCase()} untuk klinik ini? Status klinik berubah otomatis dalam beberapa menit dan pemilik klinik diberi tahu.`}
                       busy={busy}
                       onConfirm={() => run("lifecycle-decide", { requestId: r.id, approve: true, reason: reasons[r.id] ?? "" })}
                     />

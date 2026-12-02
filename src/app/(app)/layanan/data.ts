@@ -78,7 +78,7 @@ async function webField(db: Parameters<typeof getSiteAdminView>[0], id: string):
   }
 }
 
-export async function loadService(id: string, opts: { staff?: boolean } = {}): Promise<DetailData & { staff?: StaffOption[] }> {
+export async function loadService(id: string, opts: { staff?: boolean } = {}): Promise<DetailData & { staff?: StaffOption[]; keptStaffIds?: string[] }> {
   if (!UUID.test(id)) return { kind: "not-found" };
   const x = await context();
   if (x.kind !== "ok") return x;
@@ -104,6 +104,12 @@ export async function loadService(id: string, opts: { staff?: boolean } = {}): P
         return { branches, summary: summarise(await priceRows(db, id), branches.map((b) => b.id), commercial.normalPrice) };
       })() : null,
       staff: opts.staff && x.base.canEdit ? await clinicalStaff(db) : undefined,
+      // Review W4-fixA L2: for a manager, the hidden (other-branch) named rows of the carry-forward version that a save keeps
+      // (catalog_eligibility_kept, the rule catalog_publish applies); the rest are dropped and the save goes to review.
+      keptStaffIds: opts.staff && x.c.actingRole === "manager" && versions.length
+        ? (await db.query<{ k: string[] }>(`select catalog_eligibility_kept($1) as k`,
+            [(versions.find((v) => v.state === "active") ?? versions.reduce((m, v) => (v.version > m.version ? v : m))).id])).rows[0].k
+        : undefined,
       web: commercial && SITE_EDITORS.includes(x.c.actingRole) ? await webField(db, id) : undefined,
       ...x.base,
     };

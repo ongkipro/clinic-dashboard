@@ -44,6 +44,54 @@ export async function applyLifecycleRequest(
   }
 }
 
+// The lifecycle executor job (HYG-AUDIT-4, G-04): applies every approved, unconsumed suspension / reactivation / exit request that
+// vendor_lifecycle_due (0152, clinic_executor only) lists, through applyLifecycleRequest. The owner notice (19 §3) is written by
+// tenant_lifecycle_transition in the same transaction (notification + TenantLifecycleChanged event, ids and states only). Two workers
+// never apply one request: the per-request session lock is taken on a held connection and the request is re-listed under it, so the
+// second worker sees it consumed and skips; vendor_request_consume (FOR UPDATE, consumed_at) is the final consume-once guard. A
+// consumption refusal is recorded by applyLifecycleRequest and never retried (the reader skips a request with a recorded refusal).
+export type LifecycleExecutorResult = { applied: number; refused: number; failed: number; skipped: number };
+// The pool needs at least 2 connections (lock connection + apply transaction).
+export async function runLifecycleExecutor(executor: pg.Pool, opts: { service?: string; limit?: number } = {}): Promise<LifecycleExecutorResult> {
+  const service = opts.service ?? "lifecycle.worker";
+  const out: LifecycleExecutorResult = { applied: 0, refused: 0, failed: 0, skipped: 0 };
+  const due = (await executor.query<{ id: string; kind: LifecycleRequestKind; tenant_id: string }>(
+    `select id, kind, tenant_id from vendor_lifecycle_due($1)`, [opts.limit ?? 20])).rows;
+  for (const r of due) {
+    const lock = await executor.connect();
+    let broken: Error | undefined;
+    try {
+      const got = (await lock.query<{ ok: boolean }>(`select pg_try_advisory_lock(hashtextextended('lifecycle_apply:' || $1::text, 0)) as ok`, [r.id])).rows[0].ok;
+      if (!got) {
+        out.skipped++;
+        continue;
+      }
+      try {
+        if ((await lock.query(`select 1 from vendor_lifecycle_due(1, $1)`, [r.id])).rowCount === 0) {
+          out.skipped++;
+          continue;
+        }
+        await applyLifecycleRequest(executor, r.id, r.kind, r.tenant_id, service);
+        out.applied++;
+      } catch (e) {
+        if (e instanceof VendorStaffError) out.refused++;
+        else {
+          out.failed++;
+          // IDs and codes only (OBS-1).
+          console.error("worker: lifecycle apply failed", { request: r.id, code: (e as { code?: string }).code ?? "unknown" });
+        }
+      } finally {
+        await lock.query(`select pg_advisory_unlock(hashtextextended('lifecycle_apply:' || $1::text, 0))`, [r.id]).catch((e: Error) => {
+          broken = e;
+        });
+      }
+    } finally {
+      lock.release(broken);
+    }
+  }
+  return out;
+}
+
 // Capabilities a tenant keeps or loses with its state (PR-56, TEN-12).
 export const CAPABILITIES = [
   "new_booking", "public_site", "marketing_message",
@@ -72,6 +120,8 @@ export type LifecycleRequestRow = {
   id: string; kind: ConsoleLifecycleKind; reason: string; state: "pending" | "approved" | "rejected" | "cancelled";
   requested_by: string | null; requested_at: string; decided_by: string | null; decided_at: string | null; decision_reason: string | null;
   consumed: boolean; mine: boolean;
+  // 0152: when the executor applied it, and why an approved, unapplied request cannot be applied (null: the worker will apply it).
+  applied_at: string | null; blocked: string | null;
 };
 export const requestLifecycle = (db: pg.Pool, c: ConsoleCall, tenantId: string | null, kind: string, reason: string) =>
   call<{ id: string }>(db, `select vendor_console_lifecycle_request($1, $2, $3, $4, $5) as r`, [c.token, c.ip, tenantId, kind, reason], { tenant: tenantId });

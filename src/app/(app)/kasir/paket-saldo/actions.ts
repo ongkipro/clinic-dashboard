@@ -2,6 +2,7 @@
 // Paket & Saldo actions (UX-13; T-076, T-082, T-083): Pesan Sesi, Batal Pesan, Isi Saldo, Batalkan Paket, Isi Paket, Penerima Manfaat
 // (tambah/hapus), Jadwal Pengingat. Each refuses a form rendered in another context first (HYG-009 B2-1), carries the form's
 // idempotency key (rotated after every answer: n), and lets the database decide authority, unlocking by paid value and the money moves.
+import { parseWhole } from "../../../../modules/settings/spec";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
@@ -54,7 +55,8 @@ const REASON: Record<string, string> = {
   target_paid: "Sudah lunas: tidak perlu jadwal pengingat.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
-const money = (s: string) => s.replace(/[.\s]/g, "").replace(/^Rp/i, "");
+// Whole rupiah only ("12.500", "Rp 1.250.000"); "12.50" or "1,5" is refused, never read as 1250 (DEC-145 review K1).
+const money = (s: string) => { const t = s.trim().replace(/^Rp\s*/i, ""); if (t === "") return ""; const v = parseWhole(t, true); return typeof v === "number" ? String(v) : "invalid"; };
 const next = (p: PaketState, s: PaketState): PaketState => ({ ...s, n: (p.n ?? 0) + 1 });
 const known = (e: unknown) => e instanceof GoLiveBlockedError || e instanceof CommandError;
 const message = (e: unknown) => {

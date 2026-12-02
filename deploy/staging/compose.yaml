@@ -144,6 +144,9 @@ services:
       NODE_ENV: production
       DEPLOY_ENV: staging
       APP_DATABASE_URL: postgres://clinic_app_login:${SERVICE_PASSWORD_APPDB}@postgres:5432/clinic_dashboard
+      # PR-56 lifecycle executor (HYG-AUDIT-4, DEC-144): a login that is a member of clinic_executor only, set in Coolify.
+      # Unset or empty: the job is skipped (worker_lifecycle_executor_disabled); a login of any other role is fatal.
+      EXECUTOR_DATABASE_URL: ${EXECUTOR_DATABASE_URL:-}
       KEK_FILE: /run/secrets/kek
       WORKER_HEARTBEAT_FILE: /tmp/clinic-worker-heartbeat.json
       NEXT_TELEMETRY_DISABLED: "1"

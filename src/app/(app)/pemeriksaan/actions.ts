@@ -1,7 +1,7 @@
 "use server";
 // Pemeriksaan actions (UX-8, PR-10, CLIN-004, CLIN-012; T-052): Mulai Pemeriksaan, Simpan (SOAP, template,
 // vitals, ICD-10), Benar / Koreksi of a BC fact, a face-map point and its removal, a plan, a plan item and its
-// removal, closing a plan; Tanda Tangani with the TOTP step-up and Koreksi of a signed record (D-01, D-03). Each refuses a form rendered in another context first (HYG-009 B2-1), carries the
+// removal, closing a plan; Tanda Tangani with the TOTP step-up and Koreksi of a signed record (D-01, D-03); Resep (D-06). Each refuses a form rendered in another context first (HYG-009 B2-1), carries the
 // form's idempotency key (rotated after every answer: n), and lets the database decide authority and validity.
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
@@ -13,9 +13,11 @@ import {
   addPlanItem, closePlan, createPlan, openExam, removeMark, removePlanItem, saveExam, setMark, verifyFact, type DoseUnit, type MapLayer, type MapTemplate,
 } from "../../../modules/clinical/exam/exam";
 import { NO_ALLERGY } from "../../../modules/clinical/intake/intake";
-import { correctRecord, signRecord, type StepUp } from "../../../modules/clinical/records/records";
+import { verifyStepUp } from "../../../auth/server";
+import { correctRecord, RecordError, signRecord, type StepUp } from "../../../modules/clinical/records/records";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
+import { addPrescriptionItem, createPrescription, removePrescriptionItem, signPrescription } from "../../../modules/pharmacy/pharmacy";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { parseC10, parseDose, SECTION_LABEL, TEMPLATE_FIELDS, VITALS } from "./labels";
 
@@ -162,6 +164,9 @@ export async function signAction(p: ExamState, f: FormData): Promise<ExamState> 
 // The author corrects a signed record with the sheet's fields and a reason: within 48 h of signing a new version at
 // once (the net delta), later a pending correction for the records officer or facility head (record_late_correction).
 // The prior versions stay readable (Riwayat versi).
+// DEC-145 (3): a correction needs the same TOTP step-up as signing (a current code, or none within 5 minutes of this
+// session's last step-up), minted before the tenant transaction and verified inside it (verifyStepUp: session, account,
+// deadline, live session) before record_correct runs; the module command is unchanged.
 export async function correctAction(p: ExamState, f: FormData): Promise<ExamState> {
   const reason = str(f, "reason");
   if (reason.length < 3 || reason.length > 500) return next(p, { error: SIGN_COPY.reason });
@@ -169,7 +174,17 @@ export async function correctAction(p: ExamState, f: FormData): Promise<ExamStat
   if ("error" in body) return next(p, { error: body.error });
   const x = ids(f);
   if (!x) return next(p, { error: COPY.ERR_NOT_FOUND });
-  const r = await inContext(f, (db, key) => correctRecord(db, key, x.exam, body.payload, reason), signMessage);
+  if (!UUID.test(str(f, "key"))) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  const rc = await requestContext();
+  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
+  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  const proof = await stepUpProof(f);
+  if (!proof) return next(p, { error: SIGN_COPY.step_up_required });
+  const r = await inContext(f, async (db, key) => {
+    if (!(await verifyStepUp(db, proof))) throw new RecordError("ERR_FORBIDDEN", "step_up_required");
+    return correctRecord(db, key, x.exam, body.payload, reason);
+  }, signMessage);
   if (r.error) return next(p, { error: r.error });
   revalidatePath(`/pemeriksaan/${x.visit}`);
   return next(p, { ok: r.value?.kind === "pending"
@@ -248,4 +263,90 @@ export async function closePlanAction(p: ExamState, f: FormData): Promise<ExamSt
   const state = str(f, "state");
   if (!UUID.test(plan) || (state !== "completed" && state !== "stopped")) return next(p, { error: COPY.ERR_INVALID_INPUT });
   return run(p, f, state === "completed" ? "Rencana selesai." : "Rencana dihentikan.", (db, key, exam) => closePlan(db, key, exam, plan, state));
+}
+
+// ── Resep (D-06, PR-18, 19:91; HYG-AUDIT-8) ──────────────────────────────────────────────────────────
+// The doctor's prescription on the sheet over the pharmacy module: Buat Resep, an item from the catalogue (dose and
+// frequency make the signa) and its removal, Tanda Tangani with the same TOTP step-up as the examination. The database
+// decides authority (a doctor at the branch; only the prescriber edits or signs; a signed prescription is locked).
+// Idempotency: after an unknown outcome (no answer from the database) the state keeps n, so the form keeps its key
+// and a retry replays the first attempt instead of writing twice; any known answer rotates the key. Nothing clinical
+// is logged (message() logs the error class only).
+// `values`: on a retry, the add-item fields as submitted, so the kept key is resent with the same body (review F4).
+export type RxState = ExamState & { retry?: boolean; values?: Record<string, string> };
+const RX_COPY: Record<string, string> = {
+  "only the prescriber edits or signs": "Hanya dokter penulis resep yang mengubah atau menandatangani resep ini.",
+  "only the examining doctor prescribes": "Hanya dokter pemeriksa kunjungan ini yang dapat menulis atau menandatangani resep.",
+  "the prescription is signed": "Resep sudah ditandatangani dan terkunci.",
+  "the visit is closed": "Kunjungan sudah selesai; resep tidak dapat ditulis atau ditandatangani.",
+  empty_prescription: "Tambahkan minimal satu obat sebelum menandatangani.",
+  special_item: "Obat ini termasuk daftar obat khusus dan tidak dapat diresepkan di sini.",
+  product_without_stock_item: "Produk ini belum terdaftar sebagai item stok aktif. Minta apoteker mendaftarkannya.",
+  "product not found": "Pilih produk aktif dari katalog.",
+  "prescription validity setting": "Masa berlaku resep (SET-48) belum diatur.",
+  quantity: "Jumlah diisi angka lebih dari 0, mis. 10 atau 0,5.",
+  item: "Periksa kembali isian obat.",
+};
+const RETRY = "Belum pasti tersimpan. Kirim ulang tanpa mengubah isian untuk mengulang permintaan yang sama, atau muat ulang halaman untuk melihat keadaannya.";
+const rxMessage = (e: unknown) => (e instanceof CommandError ? RX_COPY[(e as { reason?: string }).reason ?? ""] : undefined) ?? signMessage(e);
+async function rxRun(p: RxState, f: FormData, ok: string, fn: (db: Db, key: string, proof: StepUp | null) => Promise<unknown>, signing = false): Promise<RxState> {
+  const visit = str(f, "visit");
+  const key = str(f, "key");
+  if (!UUID.test(visit)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  const rc = await requestContext();
+  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
+  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  const proof = signing ? await stepUpProof(f) : null;
+  if (signing && !proof) return next(p, { error: SIGN_COPY.step_up_required });
+  try {
+    await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key, proof));
+  } catch (e) {
+    const error = rxMessage(e);
+    // Unknown outcome: same n (the form keeps its key), so a retry is the same request.
+    if (!(e instanceof CommandError) && !(e instanceof GoLiveBlockedError)) return { error: RETRY, n: p.n ?? 0, retry: true };
+    return next(p, { error });
+  }
+  revalidatePath(`/pemeriksaan/${visit}`);
+  return next(p, { ok });
+}
+const rxId = (f: FormData, k: string) => (UUID.test(str(f, k)) ? str(f, k) : null);
+
+export async function createRxAction(p: RxState, f: FormData): Promise<RxState> {
+  const isAcute = str(f, "acute") === "1";
+  return rxRun(p, f, "Draf resep dibuat.", (db, key) => createPrescription(db, key, str(f, "visit"), { isAcute }));
+}
+
+// One line: a product version, the quantity (a comma decimal is accepted), dose and frequency (joined as the signa the
+// pharmacist reads and the label prints), an optional KFA code and the external-use flag (etiket biru).
+export async function addRxItemAction(p: RxState, f: FormData): Promise<RxState> {
+  const rx = rxId(f, "rx");
+  if (!rx) return next(p, { error: COPY.ERR_NOT_FOUND });
+  const version = rxId(f, "version");
+  if (!version) return next(p, { error: "Pilih obat dari katalog." });
+  const quantity = str(f, "qty").replace(",", ".");
+  if (!/^\d{1,6}(\.\d{1,4})?$/.test(quantity) || Number(quantity) <= 0) return next(p, { error: RX_COPY.quantity });
+  const dose = str(f, "dose");
+  const freq = str(f, "freq");
+  if (!dose || !freq || dose.length > 90 || freq.length > 100) return next(p, { error: "Isi dosis dan frekuensi pemakaian." });
+  const signa = `${dose}, ${freq}`;
+  const kfa = str(f, "kfa");
+  if (kfa && !/^[0-9A-Za-z.-]{3,40}$/.test(kfa)) return next(p, { error: "Kode KFA berisi 3–40 huruf, angka, titik atau tanda hubung." });
+  const item = { catalogVersionId: version, quantity, signa, kfaCode: kfa || null, externalUse: str(f, "external") === "1" };
+  const r = await rxRun(p, f, "Obat ditambahkan ke resep.", (db, key) => addPrescriptionItem(db, key, rx, item));
+  return r.retry ? { ...r, values: { version, qty: str(f, "qty"), dose, freq, kfa, external: item.externalUse ? "1" : "" } } : r;
+}
+
+export async function removeRxItemAction(p: RxState, f: FormData): Promise<RxState> {
+  const rx = rxId(f, "rx");
+  const item = rxId(f, "item");
+  if (!rx || !item) return next(p, { error: COPY.ERR_NOT_FOUND });
+  return rxRun(p, f, "Obat dihapus dari resep.", (db, key) => removePrescriptionItem(db, key, rx, item));
+}
+
+export async function signRxAction(p: RxState, f: FormData): Promise<RxState> {
+  const rx = rxId(f, "rx");
+  if (!rx) return next(p, { error: COPY.ERR_NOT_FOUND });
+  return rxRun(p, f, "Resep ditandatangani dan terkunci.", (db, key, proof) => signPrescription(db, key, rx, proof!), true);
 }

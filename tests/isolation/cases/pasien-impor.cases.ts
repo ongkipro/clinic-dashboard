@@ -113,6 +113,24 @@ async function victimApproved(env: IsolationEnv) {
   env.victimSecret(staged.validatedManifestSha256);
   return { ...staged, dek };
 }
+// HYG-AUDIT-5 (W4 import lane): B's owner staged one batch with a command key (once per victim). Staging the same file with that
+// key into the caller's own tenant replays B's batch only for B itself; any other tenant gets its own new batch and never B's id.
+const keyed = new Map<string, { key: string; hmac: Buffer; dek: Buffer; tag: string; batchId: string }>();
+async function victimKeyed(env: IsolationEnv) {
+  const t = env.victim.tenantId;
+  const known = keyed.get(t);
+  if (known) return known;
+  const k = { key: crypto.randomUUID(), hmac: randomBytes(32), dek: randomBytes(32), tag: crypto.randomUUID().slice(0, 8), batchId: "" };
+  k.batchId = (await stageKeyed(env, t, env.victim.branchId, await ensureImportOwner(env, t), k)).batchId;
+  env.victimSecret(k.batchId);
+  keyed.set(t, k);
+  return k;
+}
+const stageKeyed = (env: IsolationEnv, tenantId: string, branchId: string, actorStaffId: string, k: { key: string; hmac: Buffer; dek: Buffer; tag: string }) =>
+  stageForApproval(executor(env), {
+    tenantId, actorStaffId, tenantHmacKey: k.hmac, dek: k.dek, dekVersion: 1, branchIdByCode: new Map([["CAB01", branchId]]),
+    input: stageInput(k.tag) as never, commandKey: k.key, env: importEnv,
+  });
 const execOutcome = (p: Promise<unknown>) => p.then(() => "done", (e) => {
   const m = /^(ERR_[A-Z_]+)/.exec((e as Error).message ?? "");
   return m ? m[1] : Promise.reject(e);
@@ -154,7 +172,11 @@ export default defineCases(
       const actorOwner = await ensureImportOwner(env, env.actor.tenantId);
       await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [env.actor.tenantId]);
       const approved = await victimApproved(env);
+      const vk = await victimKeyed(env);
+      const keyedRun = await stageKeyed(env, env.actor.tenantId, env.actor.branchId, actorOwner, vk);
       const attempts = {
+        // Same key, same file, the caller's own tenant: a replay of B's batch only as B; as A a new batch of A ("not_seen").
+        stageKey: keyedRun.replayed && keyedRun.batchId === vk.batchId ? "done" : keyedRun.batchId !== vk.batchId && !keyedRun.replayed ? "not_seen" : "leaked",
         approve,
         stage: await execOutcome(stage(env, env.victim.tenantId, env.victim.branchId, actorOwner)),
         apply: await execOutcome(applyApproved(executor(env), {

@@ -195,13 +195,74 @@ describe("DEC-047 (3): the legal delegation floor", () => {
     expect(await code(as(MGR, (db) => publish(db, { kind: "service", code: "TOX-T5" }, { ...tox, eligibility: [{ staff_id: gone.staffId, mode: "performs" }] }, "Uji")))).toBe("ERR_INVALID_INPUT:delegation_floor");
     // Another tenant's staff id is not a staff member here.
     const bDoc = await person(B, "doctor", B.b1);
-    expect(await code(as(MGR, (db) => publish(db, { kind: "service", code: "TOX-T6" }, { ...tox, eligibility: [{ staff_id: bDoc.staffId, mode: "performs" }] }, "Uji")))).toBe("ERR_INVALID_INPUT:delegation_floor");
+    expect(await code(as(MGR, (db) => publish(db, { kind: "service", code: "TOX-T6" }, { ...tox, eligibility: [{ staff_id: bDoc.staffId, mode: "performs" }] }, "Uji")))).toBe("ERR_INVALID_INPUT:other_branch_eligibility");
   });
 
   it("a carried-forward eligibility is checked against a changed category", async () => {
     const v = await as(MGR, (db) => publish(db, { kind: "service", code: "CAR-T1" }, { ...LASER, name: "Facial Plus", category: "facial", resources: [], eligibility: [{ role: "therapist", mode: "performs" }] }, "Uji"));
     await as(FH1, (db) => decideApproval(db, v.approvalId!, true));
     expect(await code(as(MGR, (db) => publish(db, { itemId: v.itemId }, { ...LASER, name: "Facial Plus", category: "microneedling", resources: [] }, "Kategori")))).toBe("ERR_INVALID_INPUT:delegation_floor");
+  });
+});
+
+// W4 fix A (0154; REVIEW-W4-org H1 + R-M1): since 0151 a manager reads only the staff of its own branches, so the Layanan form
+// shows and posts only those named rows. catalog_publish keeps every other named row of the version, refuses a manager's row
+// for such staff (no add, no change) and never lets a member who left block the save.
+describe("W4 fix A: a manager's save keeps other-branch eligibility", () => {
+  const rows = async (versionId: string) => (await h.admin.query(
+    `select coalesce(role, '') r, coalesce(staff_id::text, '') s, mode from service_staff_eligibility where version_id = $1`, [versionId])).rows
+    .map((x) => `${x.r}|${x.s}|${x.mode}`).sort();
+  it("a K1 manager saving a price keeps the K2 doctor's row; an ended K2 membership is dropped, not a refusal; no add, change or remove", async () => {
+    const D2 = await person(A, "doctor", A.b2);
+    const E2 = await person(A, "doctor", A.b2);
+    const D3 = await person(A, "doctor", A.b2);
+    const N2 = await person(A, "nurse", A.b2);
+    const svc = { ...LASER, name: "Laser Cabang" };
+    const v1 = await as(OWN, (db) => publish(db, { kind: "service", code: "BRN-T1" }, { ...svc, eligibility: [
+      { role: "nurse", mode: "supervised" }, { staff_id: DOC.staffId, mode: "performs" }, { staff_id: D2.staffId, mode: "performs" }, { staff_id: E2.staffId, mode: "performs" },
+      { staff_id: N2.staffId, mode: "supervised" },
+    ] }, "Staf yang boleh"));
+    await as(FH1, (db) => decideApproval(db, v1.approvalId!, true));
+    // The manager reads K1 staff only (0151): DOC is readable, D2 / E2 / D3 are not.
+    const readable = (await as(MGR, (db) => db.query(`select id from staff where id = any($1::uuid[])`, [[DOC.staffId, D2.staffId, E2.staffId, D3.staffId]]))).rows.map((r) => r.id);
+    expect(readable).toEqual([DOC.staffId]);
+    // What the form posts for a manager: the role rows and the readable named rows only.
+    const posted = [{ role: "nurse", mode: "supervised" }, { staff_id: DOC.staffId, mode: "performs" }];
+    // The screen's reader (review L2) names the kept hidden rows only for a manager, ids only.
+    expect((await as(MGR, (db) => db.query(`select catalog_eligibility_kept($1) as k`, [v1.versionId]))).rows[0].k.sort()).toEqual([D2.staffId, E2.staffId, N2.staffId].sort());
+    await h.admin.query(`update memberships set effective_to = now() where id = (select membership_id from staff where id = $1)`, [E2.staffId]);
+    expect((await as(MGR, (db) => db.query(`select catalog_eligibility_kept($1) as k`, [v1.versionId]))).rows[0].k.sort()).toEqual([D2.staffId, N2.staffId].sort());
+    expect((await as(OWN, (db) => db.query(`select catalog_eligibility_kept($1) as k`, [v1.versionId]))).rows[0].k).toEqual([]);
+    const v2 = await as(MGR, (db) => publish(db, { itemId: v1.itemId }, { ...svc, normal_price: 1_300_000, eligibility: posted }, "Harga baru"));
+    expect(v2.state).toBe("pending_review"); // the ended member's row is dropped: an eligibility change, reviewed
+    expect(await rows(v2.versionId)).toEqual(
+      [`|${DOC.staffId}|performs`, `|${D2.staffId}|performs`, `|${N2.staffId}|supervised`, "nurse||supervised"].sort());
+    await as(FH1, (db) => decideApproval(db, v2.approvalId!, true));
+    // A later price edit changes no eligibility: active at once, the K2 row still there (a manager never removes it).
+    const v3 = await as(MGR, (db) => publish(db, { itemId: v1.itemId }, { ...svc, normal_price: 1_400_000, eligibility: posted }, "Harga lagi"));
+    expect(v3.state).toBe("active");
+    expect(await rows(v3.versionId)).toEqual(await rows(v2.versionId));
+    // Omitting eligibility carries it forward too.
+    const v4 = await as(MGR, (db) => publish(db, { itemId: v1.itemId }, { ...svc, normal_price: 1_450_000 }, "Harga"));
+    expect(v4.state).toBe("active");
+    expect(await rows(v4.versionId)).toEqual(await rows(v2.versionId));
+    // No add (another K2 doctor), no change (the K2 row's mode): refused with its own reason (review L1), nothing written.
+    for (const extra of [{ staff_id: D3.staffId, mode: "performs" }, { staff_id: D2.staffId, mode: "supervised" }]) {
+      expect(await code(as(MGR, (db) => publish(db, { itemId: v1.itemId }, { ...svc, eligibility: [...posted, extra] }, "Uji")))).toBe("ERR_INVALID_INPUT:other_branch_eligibility");
+    }
+    // A category whose floor no longer allows a kept K2 row (the K2 nurse "supervised"; toxin allows a nurse "assists" only):
+    // refused with that reason, never a silent drop.
+    expect(await code(as(MGR, (db) => publish(db, { itemId: v1.itemId }, { ...svc, category: "toxin", eligibility: [{ staff_id: DOC.staffId, mode: "performs" }] }, "Kategori"))))
+      .toBe("ERR_INVALID_INPUT:other_branch_eligibility");
+    // Repeating the kept row exactly (a stale or hand-made form) is harmless.
+    const v5 = await as(MGR, (db) => publish(db, { itemId: v1.itemId }, { ...svc, normal_price: 1_500_000, eligibility: [...posted, { staff_id: D2.staffId, mode: "performs" }] }, "Harga"));
+    expect(v5.state).toBe("active");
+    expect(await rows(v5.versionId)).toEqual(await rows(v2.versionId));
+    // The owner reads every branch and still sets every row: removing the K2 doctor is a reviewed change.
+    const v6 = await as(OWN, (db) => publish(db, { itemId: v1.itemId }, { ...svc, normal_price: 1_500_000, eligibility: posted }, "Tanpa K2"));
+    expect(v6.state).toBe("pending_review");
+    expect(await rows(v6.versionId)).toEqual([`|${DOC.staffId}|performs`, "nurse||supervised"].sort());
+    await as(OWN, (db) => cancelApproval(db, v6.approvalId!));
   });
 });
 

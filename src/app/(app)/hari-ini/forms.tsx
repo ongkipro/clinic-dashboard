@@ -6,7 +6,8 @@
 // queue display).
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useRef, useState, useTransition } from "react";
+import { PASSIVE_COOKIE } from "../../../auth/policy";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
@@ -28,14 +29,37 @@ function Key() {
 }
 
 // The board is a server render: refresh it while it is visible (a check-in in another tab shows up without a reload).
+// A refresh with no pointer or key input since the previous one carries PASSIVE_COOKIE, so an unattended screen still
+// idle-locks (IAM-7 120 s, SET-35); the cookie is cleared when the refresh settles (a click meanwhile only counts less).
+const passive = (on: boolean) => {
+  const secure = location.protocol === "https:" ? "; secure" : "";
+  document.cookie = `${PASSIVE_COOKIE}=${on ? "1; max-age=60" : "; max-age=0"}; path=/; samesite=strict${secure}`;
+};
+const INPUT = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
 export function Refresh({ every = 30_000 }: { every?: number }) {
   const router = useRouter();
+  const [pending, start] = useTransition();
+  const touched = useRef(false);
   useEffect(() => {
+    const mark = () => {
+      touched.current = true;
+    };
+    for (const e of INPUT) window.addEventListener(e, mark, { passive: true });
     const t = setInterval(() => {
-      if (document.visibilityState === "visible") router.refresh();
+      if (document.visibilityState !== "visible") return;
+      passive(!touched.current);
+      touched.current = false;
+      start(() => router.refresh());
     }, every);
-    return () => clearInterval(t);
+    return () => {
+      clearInterval(t);
+      for (const e of INPUT) window.removeEventListener(e, mark);
+      passive(false);
+    };
   }, [router, every]);
+  useEffect(() => {
+    if (!pending) passive(false);
+  }, [pending]);
   return null;
 }
 

@@ -17,18 +17,22 @@ import { and, count, eq, gte, lt, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type pg from "pg";
 import { boundSession, type SessionBinding } from "../db/rls/context";
+import type { IdleSource } from "./idle";
 import * as schema from "./schema";
 import {
   LOGIN_FAILURE_LIMIT,
   LOGIN_FAILURE_WINDOW_MS,
   PASSWORD_MAX,
   PASSWORD_MIN,
+  hasIdleLock,
+  PASSIVE_COOKIE,
   passwordProblem,
   requiresTotp,
   type Role,
   type RoleSource,
   type SessionGate,
   sessionGate,
+  sessionIdleMs,
 } from "./policy";
 
 // SEC-21: the clinic app and the vendor console are two surfaces of one account store.
@@ -46,6 +50,8 @@ export type AuthConfig = {
   surface?: AuthSurface; // defaults to "app"
   secret: string; // BETTER_AUTH_SECRET (≥ 32 chars, from configuration)
   roles: RoleSource;
+  // PR-38 SET-35: the non-FO idle cutoff in ms for an account (src/auth/idle.ts). Omitted, or failing: the default.
+  idle?: IdleSource;
   now?: () => Date; // injectable clock for tests (DATA §6)
   rateLimit?: boolean; // defaults to on; tests that sign in repeatedly turn it off
   // Vendor surface: refuses sign-in and TOTP from an address outside the console allowlist
@@ -209,6 +215,22 @@ export function createAuth(config: AuthConfig) {
   if (vendor && !config.allowAddress) throw new Error("the vendor surface needs allowAddress (console IP allowlist)");
   const sleep = config.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const db = drizzle(config.pool, { schema });
+
+  // PR-38 SET-35 (HYG-AUDIT-3): the roles and the idle cutoff the session gate applies to an account. The cutoff is read
+  // only when it applies (a clinic role, none of them FO, whose 120 s rule is fixed); a failed read leaves it undefined,
+  // which the gate treats as the default, never as "no lock".
+  const subject = async (accountId: string, at: () => Date): Promise<{ roles: readonly Role[]; idleMs?: number }> => {
+    const roles = await config.roles(accountId);
+    if (roles.length === 0 || hasIdleLock(roles) || !config.idle) return { roles };
+    const idleMs = await config.idle(accountId, at()).then(
+      (ms) => (Number.isFinite(ms) && ms > 0 ? ms : sessionIdleMs(undefined)),
+      (e: unknown) => {
+        console.error("auth: SET-35 idle cutoff unreadable; the default applies", e instanceof Error ? e.message : e);
+        return undefined;
+      },
+    );
+    return { roles, idleMs };
+  };
 
   // RATE-2, atomic per account: under an advisory lock on the email, count attempts in
   // the window and, if below the limit, insert one for this request. The row counts as
@@ -451,7 +473,7 @@ export function createAuth(config: AuthConfig) {
           const current = await sessionRow(ctx.headers);
           if (current) {
             const gate = sessionGate({
-              roles: await config.roles(current.s.user.id),
+              ...(await subject(current.s.user.id, now)),
               twoFactorEnabled: Boolean((current.s.user as { twoFactorEnabled?: boolean }).twoFactorEnabled),
               secondFactorAt: current.row.secondFactorAt,
               lastActiveAt: current.row.lastActiveAt,
@@ -599,10 +621,10 @@ export function createAuth(config: AuthConfig) {
     if (!s) return { gate: "anonymous" };
     const row = await db.query.authSession.findFirst({ where: eq(schema.authSession.id, s.session.id) });
     if (!row) return { gate: "anonymous" };
-    const roles = await config.roles(s.user.id);
+    const who = await subject(s.user.id, now);
     const t = now();
     const gate = sessionGate({
-      roles,
+      ...who,
       twoFactorEnabled: Boolean((s.user as { twoFactorEnabled?: boolean }).twoFactorEnabled),
       secondFactorAt: row.secondFactorAt,
       lastActiveAt: row.lastActiveAt,
@@ -613,7 +635,9 @@ export function createAuth(config: AuthConfig) {
     if (gate === "locked" && !row.lockedAt) {
       await db.update(schema.authSession).set({ lockedAt: t }).where(eq(schema.authSession.id, row.id));
     }
-    if (gate === "ok" && opts.activity !== false) {
+    // A background refresh (PASSIVE_COOKIE) is gated and locked like any request but is not user activity.
+    const passive = (headers.get("cookie") ?? "").split(";").some((p) => p.trim().split("=")[0] === PASSIVE_COOKIE);
+    if (gate === "ok" && opts.activity !== false && !passive) {
       await db.update(schema.authSession).set({ lastActiveAt: t }).where(eq(schema.authSession.id, row.id));
     }
     return { gate, userId: s.user.id, sessionId: s.session.id, token: row.token, binding: bindSession(s.session.id) };
@@ -709,18 +733,19 @@ export function createAuth(config: AuthConfig) {
         where s.id = $1`;
   // The decision on a row read after the last wait, at time t sampled after that read: the expected account, this
   // surface, unexpired, enrolled with a verified authenticator, and the session gate (not locked, not idle-locked).
-  const judge = (r: SessionRow | undefined, accountId: string, roles: readonly Role[], t: Date): LiveSession | null => {
+  type Subject = Awaited<ReturnType<typeof subject>>;
+  const judge = (r: SessionRow | undefined, accountId: string, who: Subject, t: Date): LiveSession | null => {
     if (!r || r.user_id !== accountId || r.surface !== surface) return null;
     if (!r.two_factor_enabled || !r.factor_id || !r.secret || r.verified !== true) return null;
     if (r.expires_at.getTime() <= t.getTime()) return null;
-    const gate = sessionGate({ roles, twoFactorEnabled: r.two_factor_enabled, secondFactorAt: r.second_factor_at, lastActiveAt: r.last_active_at, lockedAt: r.locked_at, now: t, totpAlways: vendor });
+    const gate = sessionGate({ ...who, twoFactorEnabled: r.two_factor_enabled, secondFactorAt: r.second_factor_at, lastActiveAt: r.last_active_at, lockedAt: r.locked_at, now: t, totpAlways: vendor });
     if (gate !== "ok") return null;
     return { userId: r.user_id, token: r.token, factor: factorKey(r.factor_id, r.secret), factorId: r.factor_id, secret: r.secret, secondFactorAt: r.second_factor_at };
   };
   async function liveSession(sessionId: string, accountId: string): Promise<LiveSession | null> {
-    const roles = await config.roles(accountId); // first: the last wait before the read
+    const who = await subject(accountId, now); // first: the last wait before the read
     const { rows } = await config.pool.query<SessionRow>(SESSION_READ, [sessionId]);
-    return judge(rows[0], accountId, roles, now());
+    return judge(rows[0], accountId, who, now());
   }
   const issue = (sessionId: string, live: LiveSession, verifiedAt: Date, maxAgeMs: number) =>
     mint({
@@ -778,7 +803,7 @@ export function createAuth(config: AuthConfig) {
         return age >= 0 && age <= STEP_UP_MAX_AGE_MS;
       };
       await config.stepUpHooks?.afterVerify?.();
-      const roles = await config.roles(before.userId); // first: the last wait before the gate
+      const who = await subject(before.userId, now); // first: the last wait before the gate
       const client = await config.pool.connect();
       let gated: LiveSession | null = null;
       try {
@@ -789,7 +814,7 @@ export function createAuth(config: AuthConfig) {
         await client.query(`select 1 from auth_session where id = $1 for update`, [current.row.id]);
         const { rows } = await client.query<SessionRow>(SESSION_READ, [current.row.id]);
         const t = now(); // after the lock: no wait can follow before the decision
-        const r = judge(rows[0], before.userId, roles, t);
+        const r = judge(rows[0], before.userId, who, t);
         if (r && r.token === before.token && r.factor === before.factor && fresh(t)) {
           // The row is locked and present, so this updates exactly it.
           await client.query(`update auth_session set second_factor_at = $2 where id = $1`, [current.row.id, verifiedAt]);

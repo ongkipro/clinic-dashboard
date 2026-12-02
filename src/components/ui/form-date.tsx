@@ -492,7 +492,8 @@ function CalendarPanel({
                     aria-pressed={isEndpoint || undefined}
                     onClick={() => onSelectDate(c.iso)}
                     className={cn(
-                      touchLarge ? "size-11 text-base" : "size-9 text-sm",
+                      // F-coarse: on a touch pointer a day is 44 x 44 px at any width; the popovers below widen to fit 7 of them.
+                      touchLarge ? "size-11 text-base" : "size-9 text-sm pointer-coarse:size-11",
                       "inline-flex cursor-pointer items-center justify-center rounded-lg font-normal tabular transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-30",
                       isEndpoint
                         ? "bg-primary font-semibold text-primary-foreground shadow-xs"
@@ -826,7 +827,7 @@ export function FormDatePicker({
                 e.preventDefault();
               }
             }}
-            className="w-[19.5rem] p-3"
+            className="w-[19.5rem] p-3 pointer-coarse:w-[22.5rem]"
           >
             {calendarNode}
           </PopoverContent>
@@ -1120,7 +1121,7 @@ export function FormDateRangePicker({
                   );
                 })}
               </div>
-              <div className="grid w-[19rem] gap-2.5 p-3">
+              <div className="grid w-[19rem] gap-2.5 p-3 pointer-coarse:w-[22.5rem]">
                 {rangeBadge}
                 <CalendarPanel
                   viewY={viewY}
@@ -1791,7 +1792,7 @@ export function FormDateTimePicker({
   const maxDate = max ? max.slice(0, 10) : undefined;
 
   const pickerBody = (
-    <div className={cn("grid gap-3", !isMobile && "grid-cols-[17.5rem_13.5rem] items-start")}>
+    <div className={cn("grid gap-3", !isMobile && "grid-cols-[17.5rem_13.5rem] items-start pointer-coarse:grid-cols-[21rem_13.5rem]")}>
       <CalendarPanel
         viewY={viewY}
         viewM={viewM}
@@ -1948,7 +1949,7 @@ export function FormDateTimePicker({
                 e.preventDefault();
               }
             }}
-            className="w-[min(33rem,calc(100vw-1.5rem))] p-3"
+            className="w-[min(33rem,calc(100vw-1.5rem))] p-3 pointer-coarse:w-[min(37rem,calc(100vw-1.5rem))]"
           >
             {pickerBody}
           </PopoverContent>

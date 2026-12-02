@@ -33,7 +33,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
       sections={[
         { id: "batch", label: "Batch (FEFO)", content: (
           <div className="grid min-w-0 gap-3">
-            {d.stock.can_receive && <ReceiveForm ctx={d.ctx} item={i.id} branch={d.branch.id} unit={i.unit} prominent />}
+            {d.stock.can_receive && <ReceiveForm ctx={d.ctx} item={i.id} branch={d.branch.id} unit={i.unit} suppliers={d.suppliers} prominent />}
             {i.batches.length === 0 ? <p className="m-0 text-[var(--label-2)]">Belum ada batch di cabang ini.</p> : (
               <ul aria-label="Batch" className="m-0 grid min-w-0 list-none gap-2 p-0">
                 {i.batches.map((b) => (

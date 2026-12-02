@@ -26,6 +26,7 @@ const COPY: Record<string, string> = {
   catalog_review_pending: "Perubahan layanan ini masih menunggu review. Tunggu keputusannya atau tarik ajuannya dulu.",
   delegation_floor: "Staf & Delegasi melebihi batas hukum untuk kategori ini, atau staf yang dipilih bukan tenaga klinis aktif.",
   category_required: "Pilih kategori layanan sebelum mengatur staf yang boleh.",
+  other_branch_eligibility: "Kategori ini tidak cocok untuk staf cabang lain yang sudah ditetapkan, atau staf yang dipilih bukan staf cabang Anda. Minta Owner atau Admin Pusat mengubahnya.",
   ERR_INVALID_INPUT: "Periksa kembali isian: ada nilai yang tidak valid.",
 };
 

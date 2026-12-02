@@ -83,6 +83,7 @@ export const importBatches = pgTable(
     rollbackReason: text("rollback_reason"),
     purgeAfter: timestamp("purge_after", { withTimezone: true }).notNull(),
     payloadPurgedAt: timestamp("payload_purged_at", { withTimezone: true }),
+    commandKey: text("command_key"), // HYG-AUDIT-5 (0153): per-intent staging key
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -91,6 +92,11 @@ export const importBatches = pgTable(
     foreignKey({ columns: [t.tenantId, t.appliedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.rolledBackBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
     unique("import_batches_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("import_batches_command_key").on(t.tenantId, t.commandKey),
+    check(
+      "import_batches_command_key_check",
+      sql`${t.commandKey} is null or ${t.commandKey} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'`,
+    ),
     check("import_batches_source_check", sql`${t.sourceSystem} ~ '^[a-z0-9][a-z0-9_-]{1,39}$'`),
     check(
       "import_batches_state_check",

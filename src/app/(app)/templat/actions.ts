@@ -7,10 +7,11 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getAuth } from "../../../auth/instance";
+import { type StepUp, verifyStepUp } from "../../../auth/server";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import {
-  correctLetter, createLetter, type LetterType, type Paper, retireTemplate, saveLetter, saveTemplate, signLetter, type TemplateKind,
+  correctLetter, createLetter, DocumentError, type LetterType, type Paper, retireTemplate, saveLetter, saveTemplate, signLetter, type TemplateKind,
 } from "../../../modules/documents/documents";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
@@ -121,7 +122,13 @@ export async function correctLetterAction(p: DocFormState, f: FormData): Promise
   if (!UUID.test(letter)) return next(p, { error: COPY.ERR_NOT_FOUND });
   if (body.trim().length < 10) return next(p, { error: "Isi surat minimal 10 huruf." });
   if (reason.length < 3) return next(p, { error: "Tulis alasan koreksi (minimal 3 huruf)." });
-  const s = await run(p, f, "Koreksi tersimpan sebagai versi baru.", (db, key) => correctLetter(db, key, letter, body, reason), (r) => r.kind);
+  // DEC-145 (3): the same TOTP step-up as signing (stepUpProof), verified inside the transaction before letter_correct.
+  const proof = await stepUpProof(p, f);
+  if ("error" in proof) return proof.error;
+  const s = await run(p, f, "Koreksi tersimpan sebagai versi baru.", async (db, key) => {
+    if (!(await verifyStepUp(db, proof.ok))) throw new DocumentError("ERR_FORBIDDEN", "step_up_required");
+    return correctLetter(db, key, letter, body, reason);
+  }, (r) => r.kind);
   // After 48 hours the correction waits for the record-correction approval (records officer or facility head).
   return s.id === "pending" ? { ...s, ok: "Koreksi dikirim untuk persetujuan petugas rekam medis atau penanggung jawab klinik." } : s;
 }
@@ -130,19 +137,26 @@ export async function correctLetterAction(p: DocFormState, f: FormData): Promise
 // this session's last TOTP step-up. The signed letter is locked; its PDF and the correction form open on the page.
 export async function signLetterAction(p: DocFormState, f: FormData): Promise<DocFormState> {
   const letter = str(f, "letter");
-  const code = str(f, "totp_code");
   if (!UUID.test(letter)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (!UUID.test(str(f, "key"))) return next(p, { error: COPY.ERR_INVALID_INPUT });
-  if (code && !/^\d{6}$/.test(code)) return next(p, { error: REASON.step_up_required });
-  // The proof is minted before the tenant transaction (the factory uses its own connection); run() checks the key and
-  // the rendered context before anything is written.
+  const proof = await stepUpProof(p, f);
+  if ("error" in proof) return proof.error;
+  return run(p, f, "Surat ditandatangani dan terkunci.", (db, key) => signLetter(db, key, letter, proof.ok));
+}
+
+// The step-up proof for signing and correcting a letter: a current 6-digit code, or none within 5 minutes of this
+// session's last TOTP step-up (as the examination). Minted before the tenant transaction (the factory uses its own
+// connection), after the key and the rendered context are checked, so a refused form spends no code; run() checks
+// them again before anything is written.
+async function stepUpProof(p: DocFormState, f: FormData): Promise<{ ok: StepUp } | { error: DocFormState }> {
+  const code = str(f, "totp_code");
+  if (!UUID.test(str(f, "key"))) return { error: next(p, { error: COPY.ERR_INVALID_INPUT }) };
+  if (code && !/^\d{6}$/.test(code)) return { error: next(p, { error: REASON.step_up_required }) };
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
-  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  if (rc.kind === "blocked") return { error: next(p, { error: COPY.ERR_FORBIDDEN }) };
+  if (staleContext(f, rc.active.context)) return { error: next(p, { error: STALE_CONTEXT }) };
   const h = await headers();
   const auth = await getAuth();
-  const proof = code ? await auth.stepUp(h, code) : await auth.freshStepUp(h, 5 * 60_000); // signing: 5-minute window, as the examination
-  if (!proof) return next(p, { error: REASON.step_up_required });
-  return run(p, f, "Surat ditandatangani dan terkunci.", (db, key) => signLetter(db, key, letter, proof));
+  const proof = code ? await auth.stepUp(h, code) : await auth.freshStepUp(h, 5 * 60_000);
+  return proof ? { ok: proof } : { error: next(p, { error: REASON.step_up_required }) };
 }

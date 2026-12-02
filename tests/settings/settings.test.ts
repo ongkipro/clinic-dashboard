@@ -13,8 +13,8 @@ import { inboxDetail, listInbox } from "../../src/modules/approvals/inbox";
 import { CommandError } from "../../src/lib/command";
 import { cancelApproval, decideApproval, requestApproval } from "../../src/modules/approvals/approvals";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
-import { GROUPS, SETTING_BY_KEY, SETTINGS } from "../../src/modules/settings/registry";
-import { cancelDraft, changeSetting, decideDraft, groupRows, SettingBoundsError, settingValue } from "../../src/modules/settings/settings";
+import { GROUPS, SETTING_BY_KEY, SETTINGS, shown } from "../../src/modules/settings/registry";
+import { cancelDraft, changeSetting, decideDraft, groupRows, keepHeld, SettingBoundsError, settingValue } from "../../src/modules/settings/settings";
 import { accentWorstRatio, boundsText, fromForm, parseWhole, type Spec, validate, type Value } from "../../src/modules/settings/spec";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
@@ -377,15 +377,41 @@ describe("registry (19 §5)", () => {
 });
 
 describe("DEC-138 (2) and (1): rows hidden until their feature exists; read-only rows; SET-35 without a signing method", () => {
-  it("SET-41 and SET-49 are absent from Pengaturan for every role; the value rows stay seeded and readable", async () => {
-    expect(SETTINGS.filter((x) => x.hidden).map((x) => x.key).sort()).toEqual(["SET-41", "SET-49"]);
+  it("SET-49 is absent from Pengaturan for every role; the value row stays seeded and readable", async () => {
+    expect(SETTINGS.filter((x) => x.hidden).map((x) => x.key).sort()).toEqual(["SET-49"]);
     const own = await person(A, ["owner"]);
     const uang = (await as(own, (db) => groupRows(db, "owner", "uang", null))).map((r) => r.def.key);
-    expect(uang).not.toContain("SET-41");
     expect(uang).not.toContain("SET-49");
     expect(uang).toContain("SET-43");
     // Still in setting_defs (no history is dropped) and read with its default.
     expect(await as(own, (db) => settingValue(db, "SET-49"))).toBe(90);
+  });
+
+  it("DEC-145 (2): SET-41 is back in Pengaturan with only cicilan_maks; a save keeps the stored mundur", async () => {
+    const d = SETTING_BY_KEY.get("SET-41")!;
+    expect(d.hidden).toBeUndefined();
+    // The stored definition and default keep both fields (equal to the seed); only the shown row drops `mundur`.
+    expect(d.kind === "value" && d.default).toEqual({ cicilan_maks: null, mundur: 1 });
+    const view = shown(d);
+    expect(view.label).toBe("Cicilan maksimum");
+    expect(view.kind === "value" && view.spec.t === "obj" && view.spec.f.map((f) => f.k)).toEqual(["cicilan_maks"]);
+    const own = await person(A, ["owner"]);
+    const row = (await as(own, (db) => groupRows(db, "owner", "uang", null))).find((r) => r.def.key === "SET-41")!;
+    expect(row.access).toEqual({ mode: "change" });
+    expect(JSON.stringify(row.def.kind === "value" && row.def.spec)).not.toContain("mundur");
+    // The editor posts v.cicilan_maks only; keepHeld adds the value in force of `mundur` (here a stored 2, not the default).
+    await as(own, (db) => changeSetting(db, { key: "SET-41", branchId: null, value: { cicilan_maks: null, mundur: 2 }, reason: "Nilai tersimpan" }));
+    const posted = row.def.kind === "value" ? fromForm(row.def.spec, (n) => ({ "v.cicilan_maks.on": "1", "v.cicilan_maks": "6" })[n] ?? null, () => [], "v") : null;
+    expect(posted).toEqual({ cicilan_maks: 6 });
+    const merged = await as(own, (db) => keepHeld(db, "SET-41", null, posted));
+    expect(merged).toEqual({ cicilan_maks: 6, mundur: 2 });
+    await as(own, (db) => changeSetting(db, { key: "SET-41", branchId: null, value: merged, reason: "Batas cicilan" }));
+    expect(await as(own, (db) => settingValue(db, "SET-41"))).toEqual({ cicilan_maks: 6, mundur: 2 });
+    // Without the held field the full-spec validator (and setting_set) refuses: nothing can drop `mundur`.
+    await expect(as(own, (db) => changeSetting(db, { key: "SET-41", branchId: null, value: { cicilan_maks: 6 }, reason: "Tanpa mundur" }))).rejects.toBeInstanceOf(SettingBoundsError);
+    // Rows without held fields pass through unchanged.
+    expect(await as(own, (db) => keepHeld(db, "SET-43", null, { void: "owner" }))).toEqual({ void: "owner" });
+    await as(own, (db) => changeSetting(db, { key: "SET-41", branchId: null, restore: true, reason: "Kembali" }));
   });
 
   it("SET-28 and SET-33 are ref rows with no page that changes them", () => {

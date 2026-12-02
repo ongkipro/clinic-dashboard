@@ -155,7 +155,8 @@ const ACTIONS: [string, (f: FormData) => Promise<{ error?: string }>, () => Reco
   ["templat retireTemplateAction", (f) => templat.retireTemplateAction({}, f), () => ({ key: U(134), template: U(135) })],
   ["templat createLetterAction", (f) => templat.createLetterAction({}, f), () => ({ key: U(136), visit: U(137), template_version: U(138) })],
   ["templat saveLetterAction", (f) => templat.saveLetterAction({}, f), () => ({ key: U(139), letter: U(140), body: "Uji konteks surat" })],
-  ["templat correctLetterAction", (f) => templat.correctLetterAction({}, f), () => ({ key: U(141), letter: U(140), body: "Uji konteks surat", reason: "Uji konteks" })],
+  // templat correctLetterAction and pemeriksaan correctAction need the TOTP step-up first (DEC-145 (3)), like the signing
+  // actions: their stale refusal is covered in tests/clinical/correction-step-up.test.ts.
   ["permintaan createRequestAction", (f) => permintaan.createRequestAction({}, f), () => ({ key: U(142), visit: U(143), plan: U(144), kind: "addition", version: U(145), stage: "1", qty: "1", reason: "Uji konteks" })],
   ["permintaan decideRequestAction", (f) => permintaan.decideRequestAction({}, f), () => ({ key: U(146), request: U(147), decision: "approve" })],
   ["permintaan cancelRequestAction", (f) => permintaan.cancelRequestAction({}, f), () => ({ key: U(148), request: U(147) })],

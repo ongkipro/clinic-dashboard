@@ -49,7 +49,7 @@ async function Body() {
               <span className="[overflow-wrap:anywhere]">{p.name}</span>
               <span className="text-[0.88rem] font-normal text-[var(--label-2)]">{p.mrn ? `${p.mrn} · datang ${time(p.checked_in_at)}` : `Penjualan langsung · ${time(p.checked_in_at)}`}</span>
             </h2>
-            {p.unsigned > 0 && <BlockedState reason={`${BLOCKER_LABEL.prescription_unsigned} (${p.unsigned} obat)`} unblock="Tanda tangan resep dokter belum tersedia di aplikasi ini, jadi obat resep ini belum dapat diserahkan" />}
+            {p.unsigned > 0 && <BlockedState reason={`${BLOCKER_LABEL.prescription_unsigned} (${p.unsigned} obat)`} unblock="Dokter menandatangani resep di Pemeriksaan" />}
             {p.treatments.map((t) => (
               <section key={t.selection_item_id} aria-label={`Bahan ${t.name}`} className="grid min-w-0 gap-2 border-t border-[var(--separator)] pt-3">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">

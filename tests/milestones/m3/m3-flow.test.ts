@@ -17,6 +17,7 @@ import type { Role } from "../../../src/auth/policy";
 import { APP_GROUP_ROLE, withTenantContext } from "../../../src/db/rls/context";
 import { openAppPool } from "../../../src/db/rls/pool";
 import { CommandError } from "../../../src/lib/command";
+import { openExam } from "../../../src/modules/clinical/exam/exam";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { cancelTransfer, createDepot, receiveTransfer, sendToBranch, transferBetweenDepots } from "../../../src/modules/inventory/depots/depots";
 import { consumeMaterials, decideReturn, issueMaterials, proposeReturn, requestMaterials, wasteMaterials } from "../../../src/modules/inventory/materials/materials";
@@ -196,6 +197,7 @@ describe("M3 stock fixture", () => {
     // 6. Pharmacy (T-065): a signed prescription prepared and not handed over moves nothing (CLIN-017); the handover
     //    retried with the same key and raced with a new one is one dispensing of 3 (CLIN-018).
     const v3 = await patientVisit(b1, FO);
+    await as(DOC, (db) => openExam(db, key(), v3)); // HYG-AUDIT-8: only the examining doctor prescribes (0154)
     const { prescriptionId } = await as(DOC, (db) => createPrescription(db, key(), v3));
     await as(DOC, (db) => addPrescriptionItem(db, key(), prescriptionId, { catalogVersionId: version, quantity: "3", signa: "1x sehari" }));
     await as(DOC, (db) => signPrescription(db, key(), prescriptionId, stepUpForTests()));

@@ -5,7 +5,7 @@
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
-import type { Fact } from "../../../modules/clinical/intake/intake";
+import type { Caution, Fact } from "../../../modules/clinical/intake/intake";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import type { Plan } from "../../../modules/clinical/exam/exam";
 import { confirmAction, type IntakeState, openAction, saveAction } from "./actions";
@@ -43,7 +43,9 @@ export function OpenIntake({ ctx, visit, label }: { ctx: RenderedContext; visit:
 type Draft = { complaint: string | null; facts: Fact[]; reviewedPrior: string[]; chips: string[]; note: string | null };
 
 // `noAllergy`: the structured allergy value of the "Tidak ada alergi" choice (NO_ALLERGY, passed by the page).
-export function IntakeForm({ ctx, visit, intake, draft, history, noAllergy }: { ctx: RenderedContext; visit: string; intake: string; draft: Draft; history: Fact[]; noAllergy: string }) {
+// `cautions`: every un-cleared prior allergy (0149), shown with the allergy's "Kunjungan lalu" so the BC confirms "same"
+// against all of them; "same" still names the latest allergy fact (intake_history), and adds no fact (0069).
+export function IntakeForm({ ctx, visit, intake, draft, history, cautions = [], noAllergy }: { ctx: RenderedContext; visit: string; intake: string; draft: Draft; history: Fact[]; cautions?: Caution[]; noAllergy: string }) {
   const [s, act, pending] = useActionState<IntakeState, FormData>(saveAction, {});
   const id = useId();
   const prior = new Map(history.map((h) => [h.kind, h]));
@@ -73,7 +75,19 @@ export function IntakeForm({ ctx, visit, intake, draft, history, noAllergy }: { 
               <label htmlFor={`${id}-${kind}`} className="font-semibold">{FACT_LABEL[kind]}</label>
               {h && (
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="min-w-0 [overflow-wrap:anywhere]"><span className={hintCls}>Kunjungan lalu:</span> {h.value}</span>
+                  {kind === "allergy" && cautions.length > 0 ? (
+                    <div className="grid w-full min-w-0 gap-1">
+                      {!cautions.some((c) => c.value.toLowerCase() === h.value.toLowerCase()) && (
+                        <span className="min-w-0 [overflow-wrap:anywhere]"><span className={hintCls}>Kunjungan lalu:</span> {h.value}</span>
+                      )}
+                      <span className={hintCls}>{`Alergi tercatat dari kunjungan sebelumnya (${cautions.length}):`}</span>
+                      <ul aria-label="Alergi tercatat dari kunjungan sebelumnya" className="m-0 grid min-w-0 list-disc gap-0.5 pl-5">
+                        {cautions.map((c) => <li key={c.factId} className="[overflow-wrap:anywhere]">{c.value}</li>)}
+                      </ul>
+                    </div>
+                  ) : (
+                    <span className="min-w-0 [overflow-wrap:anywhere]"><span className={hintCls}>Kunjungan lalu:</span> {h.value}</span>
+                  )}
                   <label className="flex min-h-[44px] items-center gap-2">
                     <input type="checkbox" className="size-5" checked={isSame} onChange={(e) => setSame((x) => ({ ...x, [kind]: e.target.checked }))} />
                     Sama seperti kunjungan lalu

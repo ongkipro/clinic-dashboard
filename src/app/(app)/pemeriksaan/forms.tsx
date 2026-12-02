@@ -154,6 +154,7 @@ export function SoapForm({ ids, exam, correct = false }: { ids: Ids; exam: Exam;
           <textarea id={`${id}-reason`} name="reason" rows={2} required minLength={3} maxLength={500} placeholder="Tulis alasan koreksi" className={`${input} py-3`} />
         </div>
       )}
+      {correct && <TotpField id={id} hint={CORRECT_TOTP_HINT} />}
       <Notice s={s} />
       <Button type="submit" aria-disabled={pending} className="justify-self-start">{pending ? "Menyimpan…" : correct ? "Simpan Koreksi" : "Simpan Pemeriksaan"}</Button>
     </form>
@@ -164,6 +165,18 @@ export function SoapForm({ ids, exam, correct = false }: { ids: Ids; exam: Exam;
 // One prominent action. The 6-digit code may stay empty when this session passed the step-up in the last 5 minutes;
 // the server asks for it otherwise. Shared by the examination and the letter (their own action and hidden fields).
 type SignState = { error?: string; ok?: string; n?: number };
+// The 6-digit code field of a step-up (signing, and corrections of a signed record or letter: DEC-145 (3)).
+export function TotpField({ id, hint }: { id: string; hint: string }) {
+  return (
+    <div className="grid min-w-0 content-start gap-2">
+      <label htmlFor={`${id}-otp`} className="font-semibold">Kode autentikator</label>
+      <FormInput id={`${id}-otp`} name="totp_code" lock="digits" maxLength={6} pattern="[0-9]{6}" autoComplete="one-time-code"
+        placeholder="6 digit" aria-describedby={`${id}-h`} className="max-w-[12rem] tabular-nums tracking-[0.2em]" />
+      <p id={`${id}-h`} className={hintCls}>{hint}</p>
+    </div>
+  );
+}
+export const CORRECT_TOTP_HINT = "Koreksi memakai kode autentikator seperti tanda tangan; boleh kosong bila Anda memverifikasi dalam 5 menit terakhir.";
 export function StepUpSign({ action, label, hint, children }: {
   action: (p: SignState, f: FormData) => Promise<SignState>; label: string; hint: string; children: React.ReactNode;
 }) {
@@ -172,10 +185,7 @@ export function StepUpSign({ action, label, hint, children }: {
   return (
     <form action={act} key={`t${s.n ?? 0}`} aria-label={label} className="grid min-w-0 gap-2">
       {children}<Key />
-      <label htmlFor={`${id}-otp`} className="font-semibold">Kode autentikator</label>
-      <FormInput id={`${id}-otp`} name="totp_code" lock="digits" maxLength={6} pattern="[0-9]{6}" autoComplete="one-time-code"
-        placeholder="6 digit" aria-describedby={`${id}-h`} className="max-w-[12rem] tabular-nums tracking-[0.2em]" />
-      <p id={`${id}-h`} className={hintCls}>{hint}</p>
+      <TotpField id={id} hint={hint} />
       <Notice s={s} />
       <Button type="submit" size="lg" aria-disabled={pending} className="justify-self-start max-md:w-full">{pending ? "Menandatangani…" : "Tanda Tangani"}</Button>
     </form>

@@ -10,7 +10,7 @@ const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_VERSION_CONFLICT", "ERR_INVALID_INPUT", "ERR_IDEMPOTENCY_CONFLICT"]);
 
 // Reasons the screens word specifically.
-const REASONS = new Set(["catalog_review_pending", "delegation_floor", "category_required"]);
+const REASONS = new Set(["catalog_review_pending", "delegation_floor", "category_required", "other_branch_eligibility"]);
 
 export class CatalogError extends CommandError {
   constructor(code: ErrorCode, readonly reason?: string) {

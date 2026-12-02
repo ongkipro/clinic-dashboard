@@ -56,6 +56,7 @@ export type StageRequest = {
   dekVersion: number;
   branchIdByCode: ReadonlyMap<string, string>;
   input: Omit<ImportBatchInput, "tenantHmacKey" | "knownBranchCodes" | "knownServiceCodes">;
+  commandKey?: string; // HYG-AUDIT-5: a replayed key returns the batch already staged
   env?: NodeJS.ProcessEnv;
 };
 

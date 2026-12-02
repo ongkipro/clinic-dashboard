@@ -3,13 +3,15 @@
 // Runs ONLY internal database jobs on an unbound least-privilege `clinic_app` pool (TEN-2):
 // - Fast loop (default 15 s): domain-event outbox (ledger posting) + queued PR-52 tenant exports.
 // - Maintenance loop (default 5 min): PR-52 24h export expiry/purge, PR-67 abandoned booking PII purge,
-//   and internal queue-only CRM reminder / automation scans (zero live provider calls).
+//   and internal queue-only CRM reminder / automation scans (zero live provider calls); and, on a separate
+//   clinic_executor pool (EXECUTOR_DATABASE_URL; skipped when unset), the PR-56 lifecycle executor that applies
+//   approved suspension / reactivation / exit requests (HYG-AUDIT-4).
 // - Daily loop (default 1 h; SQL scans are idempotent per business day): credential expiry alerts,
 //   safety logbook due scan, package expiry settlement, instalment reminders, and CRM follow-up scan.
 // Never sends live Meta WhatsApp, SATUSEHAT, AutoLaris, or email requests (AGENTS.md).
 import { randomUUID } from "node:crypto";
 import { renameSync, unlinkSync, writeFileSync } from "node:fs";
-import type pg from "pg";
+import pg from "pg";
 import { openAppPool } from "../db/rls/pool";
 import { kekRing } from "../lib/keys/runtime";
 import { ledgerPostingConsumer } from "../modules/accounting/ledger/posting";
@@ -18,8 +20,10 @@ import { runFollowupScan } from "../modules/crm/followups/scan";
 import { runReminderScan } from "../modules/crm/reminders/reminders";
 import { runCredentialAlerts } from "../modules/org/licences/licences";
 import { runPackageExpiryScan } from "../modules/packages/expiry";
+import { assertExecutorRole } from "../modules/import/executor";
 import { runInstalmentReminderScan } from "../modules/packages/schedules/scan";
 import { runDueScan } from "../modules/safety/safety";
+import { runLifecycleExecutor } from "../modules/vendor/lifecycle/lifecycle";
 import { runExportExpireBatch, runExportWorkerOnce } from "./export";
 import { runOutboxBatch } from "./outbox";
 import { runPublicBookingPurge } from "./public-booking-purge";
@@ -131,6 +135,8 @@ export async function runWorkerCycle(
     nowMs?: number;
     forceAll?: boolean;
   },
+  // The clinic_executor pool (never the clinic_app pool): only the lifecycle executor uses it; null skips that job.
+  executor: pg.Pool | null = null,
 ): Promise<CycleSummary> {
   const nowMs = state.nowMs ?? Date.now();
   const errors: JobErrorRecord[] = [];
@@ -175,6 +181,11 @@ export async function runWorkerCycle(
     );
     await safeJob(cfg.workerId, "maintenance", "crm.reminders", errors, () => runReminderScan(pool));
     await safeJob(cfg.workerId, "maintenance", "crm.automation", errors, () => runAutomationScan(pool));
+    if (executor) {
+      // A per-request failure is logged by the job (request id + code) and retried next maintenance cycle; it is not a phase error,
+      // so one persistently failing request never makes the whole maintenance phase re-run every fast tick (review W4 F3).
+      await safeJob(cfg.workerId, "maintenance", "vendor.lifecycle", errors, () => runLifecycleExecutor(executor));
+    }
   }
 
   // 3. Daily idempotent scans (default every 1 h): credentials, safety logbooks, packages, instalments, follow-ups.
@@ -232,7 +243,7 @@ export function writeHeartbeat(filePath: string, payload: HeartbeatPayload): voi
 export async function runWorkerLoop(
   pool: pg.Pool,
   cfg: WorkerConfig,
-  opts: { signal?: AbortSignal; onCycle?: (summary: CycleSummary) => void } = {},
+  opts: { signal?: AbortSignal; onCycle?: (summary: CycleSummary) => void; executor?: pg.Pool | null } = {},
 ): Promise<CycleSummary | null> {
   // Invalidate any stale heartbeat persisted from an earlier container incarnation before the first cycle completes.
   clearHeartbeat(cfg.heartbeatFile);
@@ -254,7 +265,7 @@ export async function runWorkerLoop(
     });
 
   while (!opts.signal?.aborted) {
-    const summary = await runWorkerCycle(pool, cfg, { ...state, forceAll: cfg.runOnce });
+    const summary = await runWorkerCycle(pool, cfg, { ...state, forceAll: cfg.runOnce }, opts.executor ?? null);
     lastSummary = summary;
     state.tick = summary.tick;
     if (summary.maintenanceRan && summary.maintenanceOk) state.lastMaintenanceAt = Date.parse(summary.at);
@@ -303,6 +314,25 @@ async function main(): Promise<void> {
   // Fail fast if KEK_FILE is configured with broken custody/permissions (ARCH-7).
   kekRing();
   const pool = await openAppPool({ connectionString: url, max: 4 });
+  // HYG-AUDIT-4: the lifecycle executor runs on a clinic_executor login (configuration, ARCH-9), checked before first use. Without
+  // EXECUTOR_DATABASE_URL the job is skipped (logged once); a misconfigured login is fatal, as a wrong APP_DATABASE_URL is.
+  let executor: pg.Pool | null = null;
+  const executorUrl = process.env.EXECUTOR_DATABASE_URL?.trim(); // whitespace-only counts as unset (final W4 review I1)
+  if (executorUrl) {
+    // lazy: runLifecycleExecutor holds 2 connections per request (the advisory-lock connection + the apply transaction); keep max >= 2
+    // and do not share this pool with another concurrent job, or the apply waits forever on connect(). Upgrade: xact lock in one tx.
+    executor = new pg.Pool({ connectionString: executorUrl, max: 2 });
+    executor.on("error", (e) => console.error("worker: executor idle client error", { code: errorCodeOf(e) }));
+    try {
+      await assertExecutorRole(executor);
+    } catch (e) {
+      await executor.end();
+      await pool.end();
+      throw e;
+    }
+  } else {
+    console.log(JSON.stringify({ event: "worker_lifecycle_executor_disabled", worker: cfg.workerId, reason: "EXECUTOR_DATABASE_URL unset" }));
+  }
   const ac = new AbortController();
   const stop = () => ac.abort();
   process.on("SIGTERM", stop);
@@ -322,6 +352,7 @@ async function main(): Promise<void> {
   try {
     await runWorkerLoop(pool, cfg, {
       signal: ac.signal,
+      executor,
       onCycle: cfg.runOnce
         ? (summary) => {
             console.log(
@@ -344,6 +375,7 @@ async function main(): Promise<void> {
     process.off("SIGINT", stop);
     clearHeartbeat(cfg.heartbeatFile);
     await pool.end();
+    await executor?.end();
     console.log(JSON.stringify({ event: "worker_stopped", worker: cfg.workerId }));
   }
 }

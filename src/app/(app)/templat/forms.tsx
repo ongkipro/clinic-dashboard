@@ -7,7 +7,7 @@ import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
-import { StepUpSign } from "../pemeriksaan/forms";
+import { CORRECT_TOTP_HINT, StepUpSign, TotpField } from "../pemeriksaan/forms";
 import { correctLetterAction, createLetterAction, type DocFormState, retireTemplateAction, saveLetterAction, saveTemplateAction, signLetterAction } from "./actions";
 import { KIND_LABEL, LETTER_TYPE_LABEL, PAPER_LABEL, PLACEHOLDER_HINT } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
@@ -167,6 +167,7 @@ export function LetterBodyForm({ ctx, letter, body, mode }: { ctx: RenderedConte
           <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} placeholder="Tulis alasan koreksi surat" className={input} />
         </div>
       )}
+      {mode === "correct" && <TotpField id={id} hint={CORRECT_TOTP_HINT} />}
       <Notice s={s} />
       <Button type="submit" variant={mode === "draft" ? "secondary" : "default"} aria-disabled={pending}>{pending ? "Menyimpan…" : mode === "draft" ? "Simpan Draf" : "Simpan Koreksi"}</Button>
     </form>

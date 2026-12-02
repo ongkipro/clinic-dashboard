@@ -7,11 +7,19 @@ import type { ConsoleCall } from "../tenants/tenants";
 
 export type CodeCount = { code: string; count: number };
 
+export type WabaQuality = "unknown" | "green" | "yellow" | "red";
+export type IntegrationBranchRow = { branchId: string | null; code: string | null; name: string | null; state: string; quality: WabaQuality };
+
 export type IntegrationTenantRow = {
   tenantId: string;
   legalName: string | null;
   state: string;
-  whatsapp: { accountsCount: number; activeAccounts: number; failed24h: number; codes: CodeCount[] };
+  whatsapp: {
+    accountsCount: number; activeAccounts: number; failed24h: number; codes: CodeCount[];
+    // HYG-AUDIT-12 (0152): worst quality of the non-revoked numbers (null without a number), the WABA's messaging limit (null without
+    // a WABA), and one row per non-revoked number with its branch (null branch = brand-wide). Never a phone number or Meta id.
+    quality: WabaQuality | null; limit: number | null; branches: IntegrationBranchRow[];
+  };
   satusehat: { queued: number; failed24h: number; codes: CodeCount[] };
   payments: { rejected24h: number; codes: CodeCount[] };
 };

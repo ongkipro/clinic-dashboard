@@ -11,7 +11,7 @@ and AutoLaris; no live provider call. Not a production definition.
 | `postgres` | `postgres:16.15-bookworm` | database, default durability (unlike the local-dev `compose.yaml`, which runs `fsync=off`) |
 | `migrate` | the app image plus `roles.sh` and `roles-entrypoint.sh` baked in | one-shot: `src/db/migrate.ts` as the owner role, then `roles.sh` (four login roles, `platform_environment`) |
 | `app` | the repository `Dockerfile` | Next.js on port 3000; starts only after `migrate` exits 0; healthchecked via `GET /api/health/db` (`Host: $APP_HOST`) |
-| `worker` | exact same built `app` image (`DEL-4`) | `node /app/migrate/worker/workers/runner.js` as `clinic_app_login` (outbox ledger posting, PR-52 export build + 24h expiry, PR-67 booking PII purge, internal CRM/daily scans; zero live external provider calls); healthchecked via `/tmp/clinic-worker-heartbeat.json` |
+| `worker` | exact same built `app` image (`DEL-4`) | `node /app/migrate/worker/workers/runner.js` as `clinic_app_login` (outbox ledger posting, PR-52 export build + 24h expiry, PR-67 booking PII purge, internal CRM/daily scans; zero live external provider calls), plus the PR-56 lifecycle executor on `EXECUTOR_DATABASE_URL` when set; healthchecked via `/tmp/clinic-worker-heartbeat.json` |
 
 Not yet included: a pgBackRest sidecar for scheduled off-host backups; live Meta/SATUSEHAT/AutoLaris dispatch stays disabled on staging.
 
@@ -40,8 +40,13 @@ Optional, set in Coolify when needed: `TURNSTILE_SECRET_KEY` (booking OTP; outsi
 code), `TURNSTILE_SITE_KEY` (public site key; with it booking step 3 loads the Turnstile widget and its CSP exception, DEC-138 (5),
 SEC-18; set it together with the secret key), `APP_RELEASE_DIGEST` (residency attestation), `RESIDENCY_*` (defaults: Biznet Gio / Jakarta / ID for all five kinds).
 
-Not yet in `compose.yaml` (HYG-AUDIT-2, pending a deploy change): `EXECUTOR_DATABASE_URL`, a login that is a member of
-`clinic_executor` only. Impor Pasien's stage and apply steps run on it and refuse while it is missing.
+`EXECUTOR_DATABASE_URL` (set in Coolify; never a generated value): a login that is a member of `clinic_executor` only.
+`roles.sh` does not create this login yet, so it is created by hand until it does. Consumers:
+
+| Service | In `compose.yaml` | Without it |
+|---|---|---|
+| `worker` | yes (`${EXECUTOR_DATABASE_URL:-}`, HYG-AUDIT-4, DEC-144) | the PR-56 lifecycle executor is skipped (`worker_lifecycle_executor_disabled`) and approved suspend/resume/close requests are not applied; a login of any other role stops the worker |
+| `app` | not yet (HYG-AUDIT-2, pending a deploy change) | Impor Pasien's stage and apply steps refuse |
 
 Never in Coolify: the KEK.
 

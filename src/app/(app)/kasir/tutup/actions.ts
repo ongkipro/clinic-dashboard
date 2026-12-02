@@ -2,6 +2,7 @@
 // Tutup Kasir actions (UX-15; T-085): Buka Kasir (with the float) and Tutup Kasir / Hitung Ulang (the counted cash, the reason when it
 // differs). Each refuses a form rendered in another context first (HYG-009 B2-1), carries the form's idempotency key (rotated after every
 // answer: n), and lets the database decide authority, the expectation and the routing (DEC-098).
+import { parseWhole } from "../../../../modules/settings/spec";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
@@ -32,7 +33,8 @@ const REASON: Record<string, string> = {
   "only the cashier or a manager of the branch counts this shift": "Hanya kasir shift ini atau manajer cabang yang dapat menghitung.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
-const money = (s: string) => (/^(Rp)?\s*\d[\d.\s]*$/i.test(s) ? Number(s.replace(/[.\s]/g, "").replace(/^Rp/i, "")) : NaN);
+// Whole rupiah only ("12.500", "Rp 1.250.000"); "12.50" or "1,5" is refused, never read as 1250 (DEC-145 review K1).
+const money = (s: string) => { const v = parseWhole(s.trim().replace(/^Rp\s*/i, ""), true); return typeof v === "number" ? v : NaN; };
 const next = (p: ShiftState, s: ShiftState): ShiftState => ({ ...s, n: (p.n ?? 0) + 1 });
 const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$") && k !== "key")) as Record<string, string>;
 const message = (e: unknown) => {

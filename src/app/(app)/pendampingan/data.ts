@@ -3,7 +3,7 @@
 import "server-only";
 import { withTenantContext } from "../../../db/rls/context";
 import { planOptions, type Plan } from "../../../modules/clinical/exam/exam";
-import { type Queue, queue, type VisitIntake, visitIntake } from "../../../modules/clinical/intake/intake";
+import { type Caution, patientCautions, type Queue, queue, type VisitIntake, visitIntake } from "../../../modules/clinical/intake/intake";
 import { getBranch } from "../../../modules/org/branches/branches";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
@@ -32,7 +32,7 @@ export type VisitData =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden" }
   | { kind: "not-found" }
-  | { kind: "ok"; ctx: RenderedContext; page: VisitIntake; staffId: string; isBc: boolean; tz: string; plans: Plan[] | null };
+  | { kind: "ok"; ctx: RenderedContext; page: VisitIntake; staffId: string; isBc: boolean; tz: string; plans: Plan[] | null; cautions: Caution[] };
 
 type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 // Diskusi Pilihan (C-01): the patient's active plans with live prices, once the doctor is done and nothing is chosen
@@ -52,6 +52,23 @@ async function choosable(db: Db, v: VisitIntake["visit"]): Promise<Plan[] | null
   }
 }
 
+// F-allergy: every un-cleared prior allergy (patient_cautions → exam_cautions, 0149), so the BC's "Sama seperti kunjungan
+// lalu" shows all of them, not only the latest allergy fact (intake_history). Only for the BC's own open draft; under a
+// savepoint like the other optional reads: a refusal leaves the form with the latest fact alone ([]).
+async function cautionsFor(db: Db, page: VisitIntake, staffId: string): Promise<Caution[]> {
+  if (page.visit.closed || page.intake?.state !== "draft" || page.intake.authorId !== staffId) return [];
+  await db.query("savepoint bc_cautions");
+  try {
+    const r = await patientCautions(db, page.patient.id);
+    await db.query("release savepoint bc_cautions");
+    return r;
+  } catch (e) {
+    await db.query("rollback to savepoint bc_cautions");
+    if (e instanceof CommandError) return [];
+    throw e;
+  }
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function loadVisit(visitId: string): Promise<VisitData> {
   const rc = await requestContext();
@@ -63,7 +80,7 @@ export async function loadVisit(visitId: string): Promise<VisitData> {
     return await withTenantContext(await appPool(), c, async (db) => {
       const page = await visitIntake(db, visitId);
       return { kind: "ok" as const, ctx: renderedContext(c), page, staffId: c.staffId, isBc: true, tz: (await getBranch(db, page.visit.branchId))?.timezone ?? "Asia/Jakarta",
-        plans: await choosable(db, page.visit) };
+        plans: await choosable(db, page.visit), cautions: await cautionsFor(db, page, c.staffId) };
     });
   } catch (e) {
     if (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN")) return { kind: "not-found" };

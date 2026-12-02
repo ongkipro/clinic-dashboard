@@ -3,6 +3,7 @@
 // Izinkan Mulai (addition), Biaya Konsultasi, DP Booking, Atribusi BC, Kirim Tagihan WhatsApp (HYG-AUDIT-2 R3 cashier). Each
 // refuses a form rendered in another context first (HYG-009 B2-1), carries the form's idempotency key (rotated after
 // every answer: n), and lets the database decide authority, the methods in force and the allocation.
+import { parseWhole } from "../../../modules/settings/spec";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
@@ -126,7 +127,8 @@ const REASON: Record<string, string> = {
   "the tenant cannot send a bill now": "Klinik sedang tidak dapat mengirim pesan.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
-const money = (s: string) => s.replace(/[.\s]/g, "").replace(/^Rp/i, "");
+// Whole rupiah only ("12.500", "Rp 1.250.000"); "12.50" or "1,5" is refused, never read as 1250 (DEC-145 review K1).
+const money = (s: string) => { const t = s.trim().replace(/^Rp\s*/i, ""); if (t === "") return ""; const v = parseWhole(t, true); return typeof v === "number" ? String(v) : "invalid"; };
 const next = (p: KasirFormState, s: KasirFormState): KasirFormState => ({ ...s, n: (p.n ?? 0) + 1 });
 const known = (e: unknown) => e instanceof GoLiveBlockedError || e instanceof CommandError;
 const message = (e: unknown) => {

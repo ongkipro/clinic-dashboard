@@ -20,7 +20,9 @@ const inScope = (s: StaffRow, role: Role, branches: readonly string[]) =>
 // E2-05 (19 §2.10 "manager (view own branch)", 17 UX-3): a branch-scoped viewer sees a staff member only when one
 // of their roles is assigned to one of the viewer's branches (any role, not only clinical ones). Level 2 roles hold
 // no branch and stay out of a branch viewer's list. Owner and Admin Pusat see everyone.
-// lazy: filtered in the loader; the staff_read RLS policy still lets a manager read every row (tighten in SQL later).
+// HYG-AUDIT-6 / DEC-145 (1): for the manager (0151) and the facility head (0155, IAM-8), the identity read policies
+// enforce the branch rule but still admit Level 2 members (they hold every branch, IAM-9, so other screens can name
+// approvers); this filter keeps them out of the Staf list and detail.
 export const visibleTo = (s: StaffRow, role: Role, branches: readonly string[]) =>
   !BRANCH_VIEWERS.includes(role) || s.roles.some((r) => r.branchIds.some((b) => branches.includes(b)));
 // The branch-local date for status badges (YYYY-MM-DD) in the active branch's zone (else the first branch's).

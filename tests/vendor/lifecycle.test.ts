@@ -215,7 +215,11 @@ describe("TEN-12 edges and maker-checker", () => {
     expect(await applyLifecycleRequest(exec, req, "suspension", c.tenantId, SVC)).toBe("suspended");
     expect(await code(applyLifecycleRequest(exec, req, "suspension", c.tenantId, SVC))).toBe("ERR_VERSION_CONFLICT:already_consumed");
     // The approved reason is the one recorded (review round 1 #3): the worker passes none.
-    const exitReq2 = exitReq;
+    // HYG-AUDIT-4 review F1 (0152): the exit approved while the clinic was live is superseded by the suspension, refused at the apply
+    // point and left unconsumed; a fresh exit request made after the suspension applies.
+    expect(await code(applyLifecycleRequest(exec, exitReq, "exit", c.tenantId, SVC))).toBe("raw:42501");
+    expect((await h.admin.query(`select consumed_at from vendor_requests where id = $1`, [exitReq])).rows[0].consumed_at).toBeNull();
+    const exitReq2 = await approved("exit", c.tenantId);
     // suspended → exit, then exit → closed (two platform owners).
     expect(await applyLifecycleRequest(exec, exitReq2, "exit", c.tenantId, SVC)).toBe("exit");
     expect(await allowed(c, "clinical_export")).toBe("ok");
@@ -243,14 +247,14 @@ describe("TEN-12 edges and maker-checker", () => {
       code(applyLifecycleRequest(exec, a, "suspension", c.tenantId, SVC)),
       code(applyLifecycleRequest(exec, b, "exit", c.tenantId, SVC)),
     ]);
-    // The worker that gets the tenant row second waits, then applies from the new state:
-    // live → suspended → exit or live → exit then a refused suspension. Never a deadlock,
-    // never two transitions from the same state.
+    // The worker that gets the tenant row second waits, then finds the tenant changed after its request was made: refused as
+    // superseded (HYG-AUDIT-4 review F1, 0152; raw 42501) or, without that rule, as not a step (55000). Never a deadlock,
+    // never two transitions from the same state, and exactly one of the two simultaneous approvals applies.
     const hist = (await h.admin.query(`select from_state, to_state from tenant_lifecycle_events where tenant_id = $1 order by seq`, [c.tenantId])).rows;
-    expect(r.every((x) => x === "ok" || x === "raw:55000"), JSON.stringify(r)).toBe(true);
+    expect(r.every((x) => x === "ok" || x === "raw:55000" || x === "raw:42501"), JSON.stringify(r)).toBe(true);
     expect(new Set(hist.map((x) => x.from_state)).size).toBe(hist.length);
     expect(r.filter((x) => x === "ok").length).toBe(hist.length);
-    expect(hist.length).toBeGreaterThanOrEqual(1);
+    expect(hist.length).toBe(1);
   });
 });
 

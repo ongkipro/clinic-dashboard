@@ -51,6 +51,10 @@ export type SettingDef = {
   // DEC-138 (2): the row stays seeded and versioned but Pengaturan neither lists nor saves it until the feature that
   // reads it exists; the text says which feature. Remove the field when that feature lands.
   hidden?: string;
+  // DEC-145 (2): fields of an object value kept out of Pengaturan until the feature that reads them exists (the text
+  // says which); the row shows `label` and the other fields, and a save keeps the held fields' value in force
+  // (settings.ts keepHeld). The stored value and default keep every field.
+  held?: { fields: string[]; label: string; why: string };
 } & (
   | { kind: "value"; spec: Spec; default: Value; source: Source }
   // `href`: the page that changes the row; absent while no page can (the row then says so instead of linking; B-08 / D-32).
@@ -138,7 +142,7 @@ export const SETTINGS: SettingDef[] = [
     key: "SET-41", group: "uang", label: "Cicilan maksimum, tanggal mundur", scope: "tenant", changers: ["owner"], drafts: AP_TO_OWNER,
     kind: "value", spec: obj([["cicilan_maks", "Cicilan maksimum", O(I(2, 24, "kali"), "Tanpa batas")], ["mundur", "Tanggal mundur (dengan persetujuan)", I(0, 3, "hari")]]),
     default: { cicilan_maks: null, mundur: 1 }, source: { kind: "decision", ref: "B-03, P-25" }, note: "Kelompok umur piutang tetap: 0–30, 31–60, 61–90, > 90 hari.",
-    hidden: "back-dated invoices (E1-09): no invoice can be dated back yet",
+    held: { fields: ["mundur"], label: "Cicilan maksimum", why: "back-dated invoices (E1-09): no invoice can be dated back yet" },
   },
   {
     key: "SET-43", group: "uang", label: "Matriks persetujuan: void, selisih opname, PO, pemusnahan", scope: "tenant", changers: ["owner"], drafts: AP_TO_OWNER,
@@ -302,4 +306,10 @@ const OWNER_EXCLUDED = new Set(["SET-48"]);
 for (const s of SETTINGS) if (!OWNER_EXCLUDED.has(s.key) && !s.changers.includes("owner")) s.changers = [...s.changers, "owner"];
 
 export const SETTING_BY_KEY = new Map(SETTINGS.map((s) => [s.key, s]));
+// The row as Pengaturan shows and edits it: without its held fields (DEC-145 (2)).
+export function shown(def: SettingDef): SettingDef {
+  if (!def.held || def.kind !== "value" || def.spec.t !== "obj") return def;
+  const held = def.held.fields;
+  return { ...def, label: def.held.label, spec: { ...def.spec, f: def.spec.f.filter((f) => !held.includes(f.k)) } };
+}
 export const groupOf = (slug: string) => GROUPS.find((g) => g.slug === slug);

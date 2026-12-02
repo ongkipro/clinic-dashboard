@@ -8,6 +8,7 @@ import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { decideApproval } from "../../../src/modules/approvals/approvals";
 import { publish } from "../../../src/modules/catalog/catalog";
+import { openExam } from "../../../src/modules/clinical/exam/exam";
 import { createDepot } from "../../../src/modules/inventory/depots/depots";
 import { issueMaterials } from "../../../src/modules/inventory/materials/materials";
 import { receiveStock, saveItem } from "../../../src/modules/inventory/stock";
@@ -95,6 +96,7 @@ async function victim(env: IsolationEnv) {
   const rows = (await env.owner.query(`select d.id from dispensings d where d.visit_id = $1 order by d.queued_at, d.id`, [visit])).rows.map((r) => r.id as string);
   const service = (await env.owner.query(`select id from selection_items where visit_id = $1 and kind = 'service'`, [visit])).rows[0].id as string;
   await as(env, t, b, "pharmacist", (db) => prepareDispensing(db, k(), rows[1]));
+  await as(env, t, b, "doctor", (db) => openExam(db, k(), visit)); // 0154: only the examining doctor prescribes
   const { prescriptionId: rx } = await as(env, t, b, "doctor", (db) => createPrescription(db, k(), visit));
   await as(env, t, b, "doctor", (db) => addPrescriptionItem(db, k(), rx, { catalogVersionId: s!.serum, quantity: "1", signa: "Rahasia 1x sehari" }));
   for (const x of [name, patient, visit, service, rows[0], rows[1], rx]) env.victimSecret(x);

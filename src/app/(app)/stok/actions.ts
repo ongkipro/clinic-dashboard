@@ -8,9 +8,11 @@ import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import {
-  cancelCount, disposeBatch, holdBatch, openVial, receiveStock, recordCount, saveItem, setLevel, startCount, submitCount, type BatchState, type ReceiveReason,
-  type Storage,
+  cancelCount, disposeBatch, holdBatch, openVial, receiveStock, recordCount, saveItem, setLevel, startCount, StockError, submitCount, type BatchState,
+  type ReceiveReason, type Storage,
 } from "../../../modules/inventory/stock";
+import { receiveFromSupplier } from "../../../modules/purchasing/suppliers/suppliers";
+import { parseWhole } from "../../../modules/settings/spec";
 import { startDepotCount } from "../../../modules/inventory/depots/depots";
 import { type MaterialClass, setItemClass } from "../../../modules/inventory/materials/materials";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
@@ -53,6 +55,11 @@ const REASON: Record<string, string> = {
   "a disposal of this batch is waiting for approval": "Pemusnahan batch ini masih menunggu persetujuan.",
   "the witness is the requester": "Saksi harus staf lain, bukan Anda sendiri.",
   "witness not found": "Saksi tidak ditemukan atau tidak aktif di cabang ini.",
+  supplier_required: "Pilih pemasok. Penerimaan selalu dicatat dengan pemasoknya; tanpa pemasok hanya untuk stok awal.",
+  unit_cost_required: "Isi harga satuan (rupiah, angka bulat).",
+  "supplier not found": "Pemasok tidak ditemukan. Muat ulang halaman.",
+  "the supplier is inactive": "Pemasok ini nonaktif.",
+  "unit cost or delivery note": "Periksa harga satuan dan nomor surat jalan (huruf, angka, titik, garis miring, spasi atau tanda hubung).",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const dec = (s: string) => s.replace(",", ".");
@@ -116,7 +123,20 @@ export async function receiveAction(p: StockFormState, f: FormData): Promise<Sto
   if (!/^[A-Za-z0-9][A-Za-z0-9./-]{0,39}$/.test(batchNo)) return next(p, { error: "Tulis nomor batch (huruf, angka, titik, garis miring atau tanda hubung)." });
   if (!QTY.test(quantity) || Number(quantity) <= 0) return next(p, { error: "Jumlah harus lebih dari 0." });
   if (reason !== "stok_awal" && reason !== "penerimaan") return next(p, { error: COPY.ERR_INVALID_INPUT });
-  return run(p, f, "Stok diterima.", (db, key) => receiveStock(db, key, branchOf(f), { itemId: item, batchNo, expiry, quantity, reason }));
+  if (reason === "stok_awal") return run(p, f, "Stok diterima.", (db, key) => receiveStock(db, key, branchOf(f), { itemId: item, batchNo, expiry, quantity, reason }));
+  // DEC-145 (4) (BILL-34, 11 posting table: goods receipt → GRNI, always): a Penerimaan is a direct supplier receipt
+  // (supplier_receive: the supplier, its unit cost, Dr inventory / Cr GRNI that the supplier invoice clears). Refused inside
+  // run(), after the key and rendered-context checks, so a stale form is still reported as stale.
+  const supplier = str(f, "supplier");
+  // Review L4: integer rupiah through the shared money parser (parseWhole, settings/spec.ts): plain digits or id-ID
+  // thousands ("12.500", "1.250.000"), an optional "Rp" prefix; a decimal ("12.50", "1,5") is refused, never shifted.
+  const cost = parseWhole(str(f, "unit_cost").replace(/^Rp\s*/i, ""), true);
+  const note = str(f, "note");
+  return run(p, f, "Stok diterima.", async (db, key) => {
+    if (!UUID.test(supplier)) throw new StockError("ERR_INVALID_INPUT", "supplier_required");
+    if (typeof cost !== "number" || cost < 0 || cost > 1_000_000_000) throw new StockError("ERR_INVALID_INPUT", "unit_cost_required");
+    return receiveFromSupplier(db, key, branchOf(f), { supplierId: supplier, itemId: item, batchNo, expiry, quantity, unitCost: cost, reason, deliveryNote: note || null });
+  });
 }
 
 export async function holdAction(p: StockFormState, f: FormData): Promise<StockFormState> {

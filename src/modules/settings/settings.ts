@@ -6,7 +6,7 @@
 import type pg from "pg";
 import type { Role } from "../../auth/policy";
 import { CommandError, type ErrorCode } from "../../lib/command";
-import { type GroupSlug, SETTING_BY_KEY, SETTINGS, type SettingDef } from "./registry";
+import { type GroupSlug, SETTING_BY_KEY, SETTINGS, type SettingDef, shown } from "./registry";
 import { type Invalid, validate, type Value } from "./spec";
 
 const CODE = /^(ERR_[A-Z_]+):/;
@@ -120,7 +120,7 @@ export async function groupRows(db: pg.ClientBase, role: Role, group: GroupSlug,
     const active = mine.filter((v) => v.state === "active").sort((a, b) => +a.effectiveFrom - +b.effectiveFrom);
     active.forEach((v, i) => (v.previous = i > 0 ? active[i - 1].value : def.kind === "value" ? def.default : null));
     return {
-      def,
+      def: shown(def), // without held fields (DEC-145 (2)); isDefault above compares the whole value
       role,
       inForce: [...active].reverse().find((v) => v.effectiveFrom <= now) ?? null,
       access: access!,
@@ -159,6 +159,17 @@ export async function changeSetting(db: pg.ClientBase, c: ChangeInput): Promise<
     ])).rows[0].r as { state: "active" | "draft"; version_id: string; approval_id?: string },
   );
   return { state: r.state, versionId: r.version_id, approvalId: r.approval_id };
+}
+
+// DEC-145 (2): a Pengaturan save of a row with held fields carries their value in force at that level (the value a
+// restore or an earlier version set), so editing the shown fields never resets a held one. Values without held
+// fields, and non-object values, come back unchanged.
+export async function keepHeld(db: pg.ClientBase, key: string, branchId: string | null, value: Value): Promise<Value> {
+  const def = SETTING_BY_KEY.get(key);
+  if (!def?.held || value === null || typeof value !== "object" || Array.isArray(value)) return value;
+  const now = (await db.query(`select setting_value_at($1, $2, clock_timestamp()) as v`, [key, def.scope === "branch" ? branchId : null])).rows[0].v as Record<string, Value> | null;
+  const held = Object.fromEntries(def.held.fields.map((k) => [k, now && k in now ? now[k] : def.kind === "value" ? (def.default as Record<string, Value>)[k] : null]));
+  return { ...value, ...held };
 }
 
 // Decide or withdraw a waiting draft (Persetujuan for setting_change_* approvals).

@@ -72,7 +72,11 @@ export async function loadItem(id: string, cabang?: string, lacak?: string) {
       // PR-16 item class (audit E2-08): stock_item_get does not return it; the column is readable under the stock_items
       // policy (0077 grant, RLS stock_item_readable), so it is read directly instead of changing the reader.
       const cls = (await db.query<{ material_class: string }>(`select material_class from stock_items where id = $1`, [id])).rows[0]?.material_class ?? "standard";
-      return { item, card, cls, recalls: await recalls(db, f.stock.role, item.batches.filter((b) => b.state === "recalled").map((b) => b.id), lacak) };
+      // DEC-145 (4): Terima Stok › Penerimaan names its supplier (active suppliers; suppliers_read admits the receivers).
+      const suppliers = f.stock.can_receive
+        ? (await db.query<{ id: string; name: string }>(`select id, name from suppliers where active order by name, id`)).rows
+        : [];
+      return { item, card, cls, suppliers, recalls: await recalls(db, f.stock.role, item.batches.filter((b) => b.state === "recalled").map((b) => b.id), lacak) };
     });
   } catch (e) {
     if (notFound(e)) return { kind: "not-found" as const };

@@ -141,15 +141,21 @@ function executorRefusal(e: unknown, what: "simpan" | "terapkan"): string {
   if (/role may not create tenant data keys/.test(msg)) return "Kunci data klinik belum dibuat. Hubungi tim KlinikMu sebelum menyimpan batch.";
   if (/^ERR_FORBIDDEN/.test(msg)) return "Hanya Owner klinik yang aktif yang dapat melakukan ini.";
   if (/^ERR_INVALID_INPUT|^ERR_NOT_FOUND/.test(msg)) return "Data berubah atau tidak lolos pemeriksaan ulang. Jalankan uji coba lagi.";
+  if (/^ERR_IDEMPOTENCY_CONFLICT/.test(msg)) return "Data ini berbeda dari batch yang sudah tersimpan dengan kunci simpan yang sama, jadi tidak ada yang disimpan. Muat ulang halaman, jalankan uji coba lagi, lalu simpan.";
   if (/^ERR_VERSION_CONFLICT|^ERR_INVALID_CIPHERTEXT|^ERR_INVALID_STATE|^ERR_CONFLICT/.test(msg)) return "Status batch sudah berubah. Muat ulang halaman.";
-  return what === "simpan" ? "Batch belum pasti tersimpan. Muat ulang halaman untuk memeriksa riwayat batch." : "Penerapan belum pasti selesai. Muat ulang halaman untuk memeriksa status batch.";
+  return what === "simpan" ? STAGE_UNKNOWN : "Penerapan belum pasti selesai. Muat ulang halaman untuk memeriksa status batch.";
 }
+const STAGE_UNKNOWN = "Batch belum pasti tersimpan. Tekan Simpan lagi untuk mencoba ulang (batch yang sama tidak tersimpan dua kali), atau muat ulang halaman untuk memeriksa riwayat batch.";
 
 // C-28: after a clean dry run, the Owner stores the batch for approval. The rows are validated again, sealed with the
 // tenant data key and staged on the clinic_executor path; in a non-production environment only data the Owner
 // declares synthetic is accepted (MIG-2), in production the real-patient gate decides (ARCH-10, re-checked in SQL).
+// HYG-AUDIT-5: the form carries a per-intent key (`key`). A known answer rotates it (n + 1); an unknown outcome keeps n,
+// so the form keeps its key and a retry replays the batch already staged instead of staging a second one.
 export async function stageImportBatchAction(prev: StageBatchState, f: FormData): Promise<StageBatchState> {
   const n = (prev.n ?? 0) + 1;
+  const commandKey = str(f, "key").toLowerCase();
+  if (!UUID.test(commandKey)) return { error: "Formulir kedaluwarsa. Muat ulang halaman.", n };
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
   if (rc.kind === "blocked" || rc.active.context.actingRole !== "owner") return { error: "Hanya Owner klinik yang dapat menyimpan batch impor.", n };
@@ -169,12 +175,14 @@ export async function stageImportBatchAction(prev: StageBatchState, f: FormData)
     });
     dek = key.dek;
     const staged = await stageForApproval(await executorPool(), {
-      tenantId: c.tenantId, actorStaffId: c.staffId, tenantHmacKey, dek: key.dek, dekVersion: key.version, branchIdByCode, input: p.input,
+      tenantId: c.tenantId, actorStaffId: c.staffId, tenantHmacKey, dek: key.dek, dekVersion: key.version, branchIdByCode, input: p.input, commandKey,
     });
     revalidatePath("/pasien/impor");
+    if (staged.replayed) return { ok: `Batch ${staged.rowCount} baris ini sudah tersimpan sebelumnya; tidak ada batch baru. Lihat statusnya di Riwayat Batch Impor.`, n };
     return { ok: `Batch ${staged.rowCount} baris disimpan dan menunggu persetujuan Owner di Riwayat Batch Impor.`, n };
   } catch (e) {
-    return { error: executorRefusal(e, "simpan"), n };
+    const error = executorRefusal(e, "simpan");
+    return { error, n: error === STAGE_UNKNOWN ? (prev.n ?? 0) : n };
   } finally {
     dek?.fill(0);
   }

@@ -9,7 +9,7 @@ import { listRules } from "../../../modules/commission/commission";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { CONSENT_PURPOSES, currentText } from "../../../modules/patients/consents/consents";
 import { getSiteAdminView } from "../../../modules/public-site";
-import { GROUPS, type GroupSlug, groupOf, SETTINGS } from "../../../modules/settings/registry";
+import { GROUPS, type GroupSlug, groupOf, SETTINGS, shown } from "../../../modules/settings/registry";
 import { accessFor, groupRows, type Row } from "../../../modules/settings/settings";
 import { getTaxProfile, type TaxProfile } from "../../../modules/tax/tax";
 
@@ -30,7 +30,7 @@ export async function loadIndex(): Promise<IndexPage> {
   const role = rc.active.context.actingRole;
   const groups = groupsFor(role).map((g) => {
     const rows = SETTINGS.filter((s) => s.group === g.slug && accessFor(s, role));
-    return { ...g, count: rows.length, names: rows.map((s) => s.label) };
+    return { ...g, count: rows.length, names: rows.map((s) => shown(s).label) };
   });
   return groups.length ? { kind: "ok", groups } : { kind: "forbidden" };
 }

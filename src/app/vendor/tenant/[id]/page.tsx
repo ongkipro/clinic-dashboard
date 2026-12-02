@@ -38,6 +38,7 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
     ? lc.data.rows.map((x) => ({
         id: x.id, kind: x.kind, reason: x.reason, state: x.state, requestedBy: x.requested_by, requestedAt: x.requested_at, at: whenWib(x.requested_at),
         decidedBy: x.decided_by, decisionReason: x.decision_reason, consumed: x.consumed, mine: x.mine,
+        appliedAt: x.applied_at ? whenWib(x.applied_at) : null, blocked: x.blocked,
       }))
     : [];
   const state = STATE[t.state as State];

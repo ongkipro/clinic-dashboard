@@ -22,16 +22,24 @@ kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). T
   SET-47 consent validity, PKP form, import apply, roles, stock disposal with GL posting. Migrations `0144`–`0148`. Five lanes, each
   independently reviewed, plus a final whole-wave review; executed typecheck, lint, `docs:check`, nav sweep, build and full `pnpm test`
   PASS; browser specs (public booking with and without Turnstile, kasir, paket-saldo, pemeriksaan, pendampingan, templat) PASS; full
-  re-capture without new errors.
+  re-capture without new errors. Then `HYG-AUDIT-15`/`-16`/`-17` (`1a8cfe24`) and wave 4 (run `RUN-20261202T113806Z-7494b9b3`,
+  uncommitted): `HYG-AUDIT-3` SET-35 idle cutoff for non-FO roles (`DEC-142`; `/terkunci` states the real duration), `-4` lifecycle
+  executor worker (`DEC-144`; staging `compose.yaml` passes `EXECUTOR_DATABASE_URL` to the worker), `-5` idempotent import stage, `-6`
+  staff RLS narrowed to own branches, `-7` `StockReceived` GL posting (`DEC-143`, A-02 pending), `-8` Resep panel, `-11`/`-12` vendor
+  tenant and integration columns; migrations `0150`–`0153` (slots `0154`/`0155` reserved). Fix lane B: calendar day cells 44 × 44 px
+  on touch, the BC intake lists every un-cleared prior allergy.
 
 ## Next
 
-1. Owner: instruct push and staging deploy of `audit-fixes` (staging needs `EXECUTOR_DATABASE_URL`, `IMPORT_HMAC_SECRET`, optional
-   `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY`; see `deploy/staging/README.md`).
-2. Follow-ups in `TASKS.md`: `HYG-AUDIT-15` (every allergy shows), `-16` (44 px on touch) and `-17` (kasir attribution spec, one
-   prominent button) are done on `audit-fixes`; open: `HYG-AUDIT-3` … `-14` (SET-35 idle cutoff, lifecycle executor, stock-receipt GL
-   posting, Resep, Foto, owner questions such as `DEC-140` SET-41).
-3. Production stays gated by `RELEASE.md`, `production-gate` and the server hardening checklist (TSK-083).
+1. Wave 4 integration: independent review of fix lane A, `record-checks.sh`, review boundary, finish the run, then commit on the
+   owner's instruction.
+2. Owner: instruct push and staging deploy of `audit-fixes` (staging needs `EXECUTOR_DATABASE_URL` for the worker and the app, a
+   `clinic_executor` login that `roles.sh` does not create yet, `IMPORT_HMAC_SECRET`, optional `TURNSTILE_SITE_KEY` /
+   `TURNSTILE_SECRET_KEY`; see `deploy/staging/README.md`).
+3. Owner answers (would be `DEC-145`): `HYG-AUDIT-18` facility-head branch narrowing (IAM-8), `-19` SET-41 shows `cicilan_maks` only,
+   `-13` corrections need TOTP, `-20` manual receipts need a supplier / "Pembelian Tunai"; accountant A-02 for `DEC-143`. Still open:
+   `HYG-AUDIT-9` Foto, `-10` public media, `-14` legal republish, `-21` `StockAdjusted` GL rule.
+4. Production stays gated by `RELEASE.md`, `production-gate` and the server hardening checklist (TSK-083).
 
 ## Blockers (open before production; none is claimed passed)
 

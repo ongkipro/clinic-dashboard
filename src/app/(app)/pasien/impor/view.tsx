@@ -27,6 +27,11 @@ import { FormSelect } from "../../../../components/ui/form-select";
 // A calendar date as "31 Okt 2026" (the reader answers YYYY-MM-DD).
 const dateText = (d: string) => (/^\d{4}-\d{2}-\d{2}/.test(d) ? new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${d.slice(0, 10)}T00:00:00Z`)) : d);
 
+function StageKey() {
+  const [k] = useState(() => crypto.randomUUID());
+  return <input type="hidden" name="key" value={k} />;
+}
+
 function formatRp(idrStr: string): string {
   try {
     const val = BigInt(idrStr);
@@ -58,7 +63,12 @@ export function ImportWorkspaceView({
   // The pasted text survives the action (a form action resets uncontrolled fields); editing it after a clean dry run
   // asks for a new dry run before "Simpan untuk Persetujuan" (the server validates again anyway).
   const [payload, setPayload] = useState("");
+  // Controlled so the synthetic declaration survives the dry-run form reset (HYG-AUDIT-2 browser finding).
+  const [synthetic, setSynthetic] = useState(false);
   const [checkedRun, setCheckedRun] = useState<number | undefined>(undefined);
+  // HYG-AUDIT-5: one staging key per intent. It rotates after a known answer (stState.n moves) or an edit of the
+  // pasted data; an unknown outcome keeps n, so a retry sends the same key and the server returns the staged batch.
+  const [edits, setEdits] = useState(0);
   const cleanRun = dryState.summary && checkedRun === dryState.n;
 
   return (
@@ -93,6 +103,7 @@ export function ImportWorkspaceView({
 
         <form action={dryAction} className="mt-4 grid max-w-3xl gap-4">
           <ContextFields ctx={ctx} />
+          <StageKey key={`k${stState.n ?? 0}-${edits}`} />
           <label className="grid gap-1.5 text-sm font-medium text-foreground">
             Data awal (format JSON dari tim KlinikMu)
             <textarea
@@ -103,6 +114,8 @@ export function ImportWorkspaceView({
               onChange={(e) => {
                 setPayload(e.target.value);
                 setCheckedRun(-1);
+                setEdits((x) => x + 1);
+                setSynthetic(false); // a new payload needs a fresh synthetic declaration (final W4 review L1)
               }}
               placeholder='{"cutoverDate":"2026-10-31","sourceSystem":"legacy_clinic_system","patients":[],"packages":[],"balances":[],"receivables":[],"bookingDps":[]}'
               className={`${FIELD_TEXTAREA} font-mono text-xs`}
@@ -110,7 +123,7 @@ export function ImportWorkspaceView({
           </label>
           {syntheticOnly && (
             <label className="flex min-h-[var(--target)] items-start gap-3 text-sm text-foreground">
-              <input type="checkbox" name="synthetic" className="mt-0.5 size-5" />
+              <input type="checkbox" name="synthetic" className="mt-0.5 size-5" checked={synthetic} onChange={(e) => setSynthetic(e.target.checked)} />
               <span>Berkas ini data contoh (sintetis), bukan data pasien nyata. Lingkungan ini hanya menerima data sintetis.</span>
             </label>
           )}

@@ -1802,6 +1802,7 @@ describe("T-105 G-Q4 U1–U4: Selisih penyerahan produk (read-only accounting ex
     await hand(cd);
     const pid = await patient(C, C.b1);
     const v = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`, [C.tenantId, C.b1, pid, cfo.staffId])).rows[0].id;
+    await as(cdoc, (db) => openExam(db, key(), v)); // 0154: only the examining doctor prescribes
     const { prescriptionId } = await as(cdoc, (db) => createPrescription(db, key(), v, {}));
     await as(cdoc, (db) => addPrescriptionItem(db, key(), prescriptionId, { catalogVersionId: serum.versionId, quantity: "1", signa: "1x sehari" }));
     await as(cdoc, (db) => signPrescription(db, key(), prescriptionId, STEP));

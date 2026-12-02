@@ -42,11 +42,14 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   const baseline: Baseline = active
     ? { clinical: { indications: initial.indications, contraindications: initial.contraindications, consent_template: initial.consent_template, delegation: initial.delegation, aftercare_text: initial.aftercare_text }, eligibility: active.rows.eligibility, recipe: recipe(active) }
     : { clinical: { indications: "", contraindications: "", consent_template: "", delegation: "", aftercare_text: "" }, eligibility: [], recipe: [] };
+  // Named rows for staff the viewer cannot read (a manager and other-branch staff, 0151); the server keeps the kept ones (0154).
+  const hidden = a.rows.eligibility.filter((e) => e.staffId && !p.staffNames[e.staffId]);
   return (
     <main className="mx-auto grid w-full max-w-[760px] min-w-0 gap-4">
       <PageTitle title={`Ubah ${a.name}`} />
       <p className="m-0 text-[var(--label-2)]">Menyimpan membuat versi {Math.max(...p.versions.map((v) => v.version)) + 1}. Versi lama tetap tersimpan untuk booking dan transaksi yang sudah memakainya.</p>
-      <ServiceForm ctx={p.ctx} itemId={p.item.id} initial={initial} baseline={baseline} staff={p.staff ?? []} />
+      <ServiceForm ctx={p.ctx} itemId={p.item.id} initial={initial} baseline={baseline} staff={p.staff ?? []}
+        hidden={hidden.filter((e) => p.keptStaffIds?.includes(e.staffId!))} dropped={hidden.length - hidden.filter((e) => p.keptStaffIds?.includes(e.staffId!)).length} />
     </main>
   );
 }

@@ -101,21 +101,44 @@ export function ItemForm({ ctx, options, value, unitLocked = false }: {
   );
 }
 
-export function ReceiveForm({ ctx, item, branch, unit, prominent }: { ctx: RenderedContext; item: string; branch: string; unit: string; prominent?: boolean }) {
+// DEC-145 (4) (BILL-34): a Penerimaan names its supplier and unit cost and is recorded as a direct supplier receipt
+// (Dr persediaan / Cr GRNI, cleared by the supplier invoice); only Stok awal is received without a supplier.
+export function ReceiveForm({ ctx, item, branch, unit, suppliers, prominent }: {
+  ctx: RenderedContext; item: string; branch: string; unit: string; suppliers: { id: string; name: string }[]; prominent?: boolean;
+}) {
   const [s, act, pending] = useActionState<StockFormState, FormData>(receiveAction, {});
+  const [reason, setReason] = useState<"penerimaan" | "stok_awal">("penerimaan");
   const id = useId();
   return (
     <Sheet label="Terima Stok" prominent={prominent}>
       <form action={act} key={`r${s.n ?? 0}`} aria-label="Terima stok" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key /><input type="hidden" name="item" value={item} /><input type="hidden" name="branch" value={branch} />
         <div className="grid min-w-0 gap-3 min-[820px]:grid-cols-2 items-start">
+          <div className={field}>
+            <label htmlFor={`${id}-a`}>Asal</label>
+            <FormSelect id={`${id}-a`} name="reason" value={reason} onChange={(e) => setReason(e.target.value === "stok_awal" ? "stok_awal" : "penerimaan")}>
+              <option value="penerimaan">Penerimaan dari pemasok</option><option value="stok_awal">Stok awal</option>
+            </FormSelect>
+          </div>
+          {reason === "penerimaan" && (
+            <div className={field}>
+              <label htmlFor={`${id}-s`}>Pemasok</label>
+              <FormCombobox id={`${id}-s`} name="supplier" required defaultValue="" searchPlaceholder="Cari pemasok…">
+                <option value="" disabled>Pilih pemasok</option>
+                {suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+              </FormCombobox>
+              {suppliers.length === 0 && <p className={hint}>Belum ada pemasok aktif. Tambahkan dulu di Pembelian › Pemasok.</p>}
+            </div>
+          )}
           <div className={field}><label htmlFor={`${id}-b`}>Nomor batch</label><FormInput id={`${id}-b`} lock="uppercaseCode" name="batch_no" required maxLength={40} placeholder="Contoh: B260401" /></div>
           <div className={field}><label htmlFor={`${id}-e`}>Kedaluwarsa</label><FormDatePicker id={`${id}-e`} name="expiry" required  /></div>
           <div className={field}><label htmlFor={`${id}-q`}>{`Jumlah (${unit})`}</label><FormInput id={`${id}-q`} lock="decimal" name="quantity" required placeholder="Contoh: 10" /></div>
-          <div className={field}>
-            <label htmlFor={`${id}-a`}>Asal</label>
-            <FormSelect id={`${id}-a`} name="reason" defaultValue="penerimaan"><option value="penerimaan">Penerimaan</option><option value="stok_awal">Stok awal</option></FormSelect>
-          </div>
+          {reason === "penerimaan" && (
+            <>
+              <div className={field}><label htmlFor={`${id}-c`}>Harga satuan (Rp)</label><FormInput id={`${id}-c`} lock="digits" name="unit_cost" required placeholder="Contoh: 75000" /></div>
+              <div className={field}><label htmlFor={`${id}-n`}>Nomor surat jalan (opsional)</label><FormInput id={`${id}-n`} lock="none" name="note" maxLength={40} placeholder="Contoh: SJ-2026-001" /></div>
+            </>
+          )}
         </div>
         <Notice s={s} />
         <Button type="submit" aria-disabled={pending} className="justify-self-start">Terima</Button>

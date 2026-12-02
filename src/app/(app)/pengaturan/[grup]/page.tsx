@@ -30,11 +30,10 @@ const APPROVER = { owner: "Owner", facility_head: "Penanggung Jawab Klinik" } as
 
 // Value rows shown although nothing reads them yet (audit F2-03). The editor stays (a value may be set ahead of the
 // wiring) but the card and the editor say plainly that it has no effect yet. SET-4 (Master Layanan, E2-15), SET-38
-// (Ringkasan Cabang, F1-07) and SET-47 (consent_state, 0147) are read now; SET-41 and SET-49 are hidden until their
-// feature exists (registry `hidden`, DEC-138). SET-35's idle cutoff lives in the auth gate (another lane).
-const NOT_ENFORCED: Record<string, string> = {
-  "SET-35": "Belum berlaku: kunci otomatis perangkat belum membaca pengaturan ini.",
-};
+// (Ringkasan Cabang, F1-07) and SET-47 (consent_state, 0147) are read now; SET-49 is hidden until its feature exists
+// (registry `hidden`, DEC-138); SET-41 shows only `cicilan_maks` (read by the instalment writer, 0099) and holds
+// `mundur` until back-dated invoices exist (registry `held`, DEC-145 (2)). SET-35 is read by the auth session gate (src/auth/idle.ts, HYG-AUDIT-3).
+const NOT_ENFORCED: Record<string, string> = {};
 
 // R4 pattern (visual review V5/R3/R4): the registry labels and notes are spec rows ("…; …", SET/CD/PR/UX codes,
 // "default", "H-", "FO", "Mock"). The registry and its seed must stay equal (tests/settings) and it is lane X1's file,
@@ -92,7 +91,7 @@ const NOTE: Record<string, string | null> = {
   "SET-25": "Target dihitung dari nilai penjualan per bulan dan rencana perawatan yang diambil seluruhnya. Yang bisa diubah hanya periodenya.",
   "SET-30": "Penanggung jawab klinik dan owner, dua orang berbeda.",
   "SET-31.layanan": null,
-  "SET-35": "Layar resepsionis dan kasir selalu terkunci setelah 2 menit tidak dipakai. Tanda tangan rekam medis selalu memakai kode autentikator.",
+  "SET-35": "Perangkat staf lain terkunci bila tidak dipakai selama batas waktu ini. Layar resepsionis dan kasir selalu terkunci setelah 2 menit tidak dipakai. Tanda tangan rekam medis selalu memakai kode autentikator.",
   "SET-44": "Cara hitung komisi dan siklus bulanannya tetap; yang bisa diubah hanya tanggal tutup.",
   "SET-47": "Persetujuan harus diambil ulang bila tindakan, area atau jumlahnya berubah.",
 };

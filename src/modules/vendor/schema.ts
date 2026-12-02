@@ -223,6 +223,9 @@ export const vendorRequests = pgTable(
     // An approved request is executed once, by the task that owns its effect, within 30
     // days of approval (vendor_request_consume). Dual identity is a standing state instead.
     consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    // Lifecycle kinds: the tenant's lifecycle version (highest tenant_lifecycle_events.seq) the request was made against; stamped on
+    // insert and immutable (trigger vendor_requests_lifecycle_seq, 0152). A later event makes the request superseded (HYG-AUDIT-4 RR1).
+    lifecycleSeq: bigint("lifecycle_seq", { mode: "number" }),
   },
   (t) => [
     check("vendor_requests_kind_check", sql`${t.kind} in ('clinical_grant','suspension','exit','server_fee_change','invoice_waiver','dual_identity','reactivation','closure')`),

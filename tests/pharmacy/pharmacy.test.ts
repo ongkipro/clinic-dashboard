@@ -75,6 +75,11 @@ async function visit(t: T, branch: string, by: P): Promise<string> {
   return (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`,
     [t.tenantId, branch, pid, by.staffId])).rows[0].id as string;
 }
+// 0154: only the examining doctor prescribes, so a prescribing test visit carries that doctor's open examination.
+async function examined(doc: P, v: string): Promise<string> {
+  await as(doc, (db) => openExam(db, key(), v));
+  return v;
+}
 // A visit with an open exam and one plan of `versions` (one item each, qty 1).
 async function planned(versions: string[]) {
   const v = await visit(A, A.b1, FO);
@@ -254,7 +259,7 @@ describe("scenario PR-18: automatic list", () => {
 
 describe("dispensing (CLIN-017, CLIN-018, CD-19)", () => {
   async function rx(items: { version: string; qty: string; external?: boolean }[], o: { acute?: boolean } = {}) {
-    const v = await visit(A, A.b1, FO);
+    const v = await examined(DOC, await visit(A, A.b1, FO));
     const { prescriptionId } = await as(DOC, (db) => createPrescription(db, key(), v, { isAcute: o.acute }));
     for (const i of items) await as(DOC, (db) => addPrescriptionItem(db, key(), prescriptionId, { catalogVersionId: i.version, quantity: i.qty, signa: "2x sehari 1 tetes", externalUse: i.external }));
     return { v, prescriptionId };
@@ -383,7 +388,7 @@ describe("dispensing (CLIN-017, CLIN-018, CD-19)", () => {
     const it = (await as(ph, (db) => saveItem(db, key(), null, { catalogItemId: v1.itemId, unit: "ml", storage: "ruang", highValue: false, active: true, vialSize: "10", openedUseHours: 24 }))).itemId;
     const batch = (await as(ph, (db) => receiveStock(db, key(), null, { itemId: it, batchNo: "VL-1", expiry: day(100), quantity: "30", reason: "stok_awal" }))).batchId;
     await as(ph, (db) => openVial(db, key(), batch));
-    const vv = await visit(t, t.b1, doc);
+    const vv = await examined(doc, await visit(t, t.b1, doc));
     const { prescriptionId } = await as(doc, (db) => createPrescription(db, key(), vv));
     await as(doc, (db) => addPrescriptionItem(db, key(), prescriptionId, { catalogVersionId: v1.versionId, quantity: "15", signa: "Oles tipis malam hari" }));
     await as(doc, (db) => signPrescription(db, key(), prescriptionId, STEP));
@@ -397,7 +402,7 @@ describe("dispensing (CLIN-017, CLIN-018, CD-19)", () => {
 
 describe("prescription (DATA-26, SET-48) and special items", () => {
   it("draft → signed by the prescriber with a second factor; valid per SET-48 (acute shorter); unsigned rows blocked on Siapkan; expired refused", async () => {
-    const v = await visit(A, A.b1, FO);
+    const v = await examined(DOC, await visit(A, A.b1, FO));
     const { prescriptionId } = await as(DOC, (db) => createPrescription(db, key(), v));
     expect(await why(as(DOC, (db) => signPrescription(db, key(), prescriptionId, STEP)))).toBe("ERR_INVALID_INPUT:empty_prescription");
     const { itemId } = await as(DOC, (db) => addPrescriptionItem(db, key(), prescriptionId, { catalogVersionId: serum, quantity: "1", signa: "1x sehari", kfaCode: "93001234" }));
@@ -421,7 +426,7 @@ describe("prescription (DATA-26, SET-48) and special items", () => {
     const ev = (await h.admin.query(`select payload from domain_events where type = 'PrescriptionSigned' and aggregate_id = $1`, [prescriptionId])).rows;
     expect(ev).toEqual([{ payload: { prescription_id: prescriptionId, visit_id: v } }]);
     // acute: 7 days; once lapsed, Siapkan and Serahkan refuse it
-    const v2 = await visit(A, A.b1, FO);
+    const v2 = await examined(DOC, await visit(A, A.b1, FO));
     const acute = (await as(DOC, (db) => createPrescription(db, key(), v2, { isAcute: true }))).prescriptionId;
     await as(DOC, (db) => addPrescriptionItem(db, key(), acute, { catalogVersionId: serum, quantity: "1", signa: "3x sehari" }));
     await as(DOC, (db) => signPrescription(db, key(), acute, STEP));
@@ -434,7 +439,7 @@ describe("prescription (DATA-26, SET-48) and special items", () => {
   });
 
   it("special items (narcotics, psychotropics) are refused at selection, prescription, preparation and handover", async () => {
-    const v = await visit(A, A.b1, FO);
+    const v = await examined(DOC, await visit(A, A.b1, FO));
     expect(await why(as(FO, (db) => confirmSelection(db, key(), v, { items: [{ catalogVersionId: pethidine, quantity: "1" }] })))).toBe("ERR_INVALID_INPUT:special_item");
     const { prescriptionId } = await as(DOC, (db) => createPrescription(db, key(), v));
     expect(await why(as(DOC, (db) => addPrescriptionItem(db, key(), prescriptionId, { catalogVersionId: pethidine, quantity: "1", signa: "Bila nyeri" })))).toBe("ERR_INVALID_INPUT:special_item");
@@ -512,7 +517,7 @@ describe("authority, readers, guards", () => {
   });
 
   it("guards: never deleted; frozen identities; prescriptions signed once; dispensings move forward once; unit frozen once used; replica mode", async () => {
-    const v = await visit(A, A.b1, FO);
+    const v = await examined(DOC, await visit(A, A.b1, FO));
     const { prescriptionId } = await as(DOC, (db) => createPrescription(db, key(), v));
     await as(DOC, (db) => addPrescriptionItem(db, key(), prescriptionId, { catalogVersionId: serum, quantity: "1", signa: "1x sehari" }));
     await as(DOC, (db) => signPrescription(db, key(), prescriptionId, STEP));

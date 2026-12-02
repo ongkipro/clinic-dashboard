@@ -8,6 +8,7 @@ import { examQueue, examSheet, type Queue, type Sheet } from "../../../modules/c
 import { getRecord, type SignedRecord } from "../../../modules/clinical/records/records";
 import { commercialCatalog } from "../../../modules/catalog/catalog";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
+import { getPrescription, type Prescription } from "../../../modules/pharmacy/pharmacy";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 
 const READERS = new Set(["doctor", "facility_head", "records_officer"]);
@@ -37,7 +38,10 @@ export type SheetData =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden" }
   | { kind: "not-found" }
-  | { kind: "ok"; ctx: RenderedContext; sheet: Sheet; staffId: string; isDoctor: boolean; catalog: CatalogOption[]; consents: PlanConsents; record: SignedRecord | null };
+  | { kind: "ok"; ctx: RenderedContext; sheet: Sheet; staffId: string; isDoctor: boolean; catalog: CatalogOption[]; consents: PlanConsents; record: SignedRecord | null;
+      prescriptions: SheetRx[] | null };
+// The visit's prescriptions for the Resep panel (D-06): `mine` marks the prescriber's own (only they edit or sign).
+export type SheetRx = Prescription & { mine: boolean };
 
 // Under a savepoint, as other optional page reads do (`modules/org/staff/staff.ts`): a refusal must not abort the
 // sheet's transaction.
@@ -69,6 +73,25 @@ async function signedRecord(db: Db, examId: string): Promise<SignedRecord | null
   }
 }
 
+// The visit's prescriptions (D-06, doctor only), under their own savepoint: the ids from the table's RLS read
+// (prescriptions_read: the clinical readers at their branch), each through prescription_get (one audited clinical
+// read). Null when a reader refuses: the sheet then shows the panel as unavailable.
+async function visitPrescriptions(db: Db, visitId: string, staffId: string): Promise<SheetRx[] | null> {
+  await db.query("savepoint sheet_rx");
+  try {
+    const rows = (await db.query<{ id: string; prescriber_staff_id: string }>(
+      `select id, prescriber_staff_id from prescriptions where visit_id = $1 order by created_at, id`, [visitId])).rows;
+    const out: SheetRx[] = [];
+    for (const r of rows) out.push({ ...(await getPrescription(db, r.id)), mine: r.prescriber_staff_id === staffId });
+    await db.query("release savepoint sheet_rx");
+    return out;
+  } catch (e) {
+    await db.query("rollback to savepoint sheet_rx");
+    if (e instanceof CommandError) return null;
+    throw e;
+  }
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function loadSheet(visitId: string): Promise<SheetData> {
   const rc = await requestContext();
@@ -86,7 +109,8 @@ export async function loadSheet(visitId: string): Promise<SheetData> {
         : [];
       const consents = isDoctor && sheet.plans.length > 0 ? await planConsents(db, visitId) : null;
       const record = sheet.examination?.state === "signed" ? await signedRecord(db, sheet.examination.id) : null;
-      return { kind: "ok" as const, ctx: renderedContext(c), sheet, staffId: c.staffId, isDoctor, catalog, consents, record };
+      const prescriptions = isDoctor && sheet.examination ? await visitPrescriptions(db, visitId, c.staffId) : null;
+      return { kind: "ok" as const, ctx: renderedContext(c), sheet, staffId: c.staffId, isDoctor, catalog, consents, record, prescriptions };
     });
   } catch (e) {
     if (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN")) return { kind: "not-found" };

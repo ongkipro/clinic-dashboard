@@ -322,7 +322,7 @@ describe("console functions under clinic_vendor: the caller is its session token
     expect(await me(token)).toMatchObject({ ok: true });
   });
 
-  it("the tenant list shows state, legal name and branch count only, to every vendor role", async () => {
+  it("the tenant list shows state, legal name, branch count and vendor billing / health facts only, to every vendor role", async () => {
     const t = (await h.admin.query(`insert into tenants_registry (lifecycle_state) values ('live') returning id`)).rows[0].id;
     await h.admin.query(`insert into tenants (id, legal_name, sak_framework) values ($1, 'PT Klinik Sintetis', 'emkm')`, [t]);
     await h.admin.query(`insert into branches (tenant_id, code, name, timezone) values ($1, 'A', 'Cabang A', 'Asia/Jakarta'), ($1, 'B', 'Cabang B', 'Asia/Jakarta')`, [t]);
@@ -339,7 +339,10 @@ describe("console functions under clinic_vendor: the caller is its session token
     for (const tok of [token, tokenOf(b)]) {
       const r = await tenants(tok);
       expect(r.ok).toBe(true);
-      expect(r.rows.find((x: { id: string }) => x.id === t)).toEqual({ id: t, state: "live", name: "PT Klinik Sintetis", branches: 2 });
+      // HYG-AUDIT-11 (0152): plus vendor billing facts and a health tone; still nothing from a clinic table but name and branch count.
+      expect(r.rows.find((x: { id: string }) => x.id === t)).toEqual({
+        id: t, state: "live", name: "PT Klinik Sintetis", branches: 2, fee: 1_000_000, fee_source: "default", go_live: null, payment: "none", health: "ok",
+      });
     }
     expect(await tenants(token, "198.51.100.7")).toMatchObject({ ok: false, reason: "ip_not_allowed" });
   });
@@ -429,11 +432,31 @@ describe("tenant strings are escaped in vendor tables", () => {
     const { renderToStaticMarkup } = await import("react-dom/server");
     const { TenantList } = await import("../../src/app/vendor/tenant/tenant-list");
     const hostile = `PT <img src=x onerror="alert(1)"><script>alert(2)</script> & "Klinik"`;
-    const html = renderToStaticMarkup(TenantList({ rows: [{ id: "x", state: "live", name: hostile, branches: 1 }] }));
+    const row = { id: "x", state: "live" as const, name: hostile, branches: 1, fee: 1_500_000, fee_source: "version" as const, go_live: "2026-11-02", payment: "overdue" as const, health: "warning" as const };
+    const html = renderToStaticMarkup(TenantList({ rows: [row] }));
     expect(html).not.toContain("<img");
     expect(html).not.toContain("<script");
     expect(html).not.toContain('onerror="');
     expect(html.split("PT &lt;img src=x onerror=&quot;alert(1)&quot;&gt;&lt;script&gt;alert(2)&lt;/script&gt; &amp; &quot;Klinik&quot;").length - 1).toBe(2);
+    // HYG-AUDIT-11: the four columns render in the table and the cards (fee in rupiah, go-live date, payment, health).
+    for (const text of ["Rp1.500.000", "2 Nov 2026", "Lewat jatuh tempo", "Perlu dicek"]) expect(html.split(text).length - 1, text).toBe(2);
+  });
+
+  it("HYG-AUDIT-11: the status tabs filter by state, and a default fee and a tenant before go-live read as such", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { TenantList } = await import("../../src/app/vendor/tenant/tenant-list");
+    const base = { branches: 1, fee: 1_000_000, fee_source: "default" as const, go_live: null, payment: "none" as const, health: "ok" as const };
+    const rows = [
+      { ...base, id: "a", state: "live" as const, name: "PT Aktif" },
+      { ...base, id: "b", state: "exit" as const, name: "PT Keluar" },
+    ];
+    const html = renderToStaticMarkup(TenantList({ rows, status: "keluar" }));
+    expect(html).toContain("PT Keluar");
+    expect(html).not.toContain("PT Aktif");
+    expect(html).toContain('href="/vendor/tenant?status=keluar"');
+    expect(html).toContain("Rp1.000.000 (standar)");
+    expect(html).toContain("Belum ada tagihan");
+    expect(html).toMatch(/<dd>Belum<\/dd>/);
   });
 });
 

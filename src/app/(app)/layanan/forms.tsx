@@ -66,8 +66,11 @@ function Group({ title, note, children }: { title: string; note?: string; childr
   );
 }
 
-export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
-  ctx: RenderedContext; itemId: string | null; initial: ServiceInitial; baseline: Baseline; staff: StaffOption[];
+// `hidden`: named rows of the version for staff the viewer cannot read (a manager and other-branch staff, 0151) that a save
+// keeps; `dropped`: how many such rows a save drops (member no longer active). The form never posts them; catalog_publish keeps
+// or drops them by the same rule (0154 catalog_eligibility_kept), so the review decision below matches the server's.
+export function ServiceForm({ ctx, itemId, initial, baseline, staff, hidden = [], dropped = 0 }: {
+  ctx: RenderedContext; itemId: string | null; initial: ServiceInitial; baseline: Baseline; staff: StaffOption[]; hidden?: Elig; dropped?: number;
 }) {
   const [state, action, pending] = useActionState<LayananState, FormData>(publishServiceAction, {});
   const sv = state.values;
@@ -114,9 +117,9 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
   // category, or for a staff member no longer offered (ended membership), renders as "not set" and is
   // not posted, so the review decision and the button follow the posted rows, not the raw state.
   const eligNow: Elig = cat
-    ? elig.filter((e) => e.role
+    ? [...hidden, ...elig.filter((e) => e.role
         ? (PROFESSIONS as readonly string[]).includes(e.role) && allowedModes(cat, e.role as Profession).includes(e.mode as never)
-        : staff.some((s) => s.id === e.staffId && staffModes(s).includes(e.mode as never)))
+        : staff.some((s) => s.id === e.staffId && staffModes(s).includes(e.mode as never)))]
     : [];
   const recipeNow: Recipe = recipe.filter((r) => r.material.trim() || r.qty.trim() || r.unit.trim())
     .map((r) => ({ material: r.material, qty: Number(r.qty.replace(",", ".")), unit: r.unit }));
@@ -226,6 +229,12 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
                   })}
                 </div>
               </details>
+            )}
+            {hidden.length > 0 && (
+              <p className={`m-0 ${hintCls}`}>{hidden.length} staf cabang lain juga ditetapkan untuk layanan ini. Anda tidak dapat mengubahnya; penetapan itu tetap berlaku selama staf tersebut masih aktif.</p>
+            )}
+            {dropped > 0 && (
+              <p className={`m-0 ${hintCls}`}>{dropped} staf cabang lain sudah tidak aktif. Penetapannya dihapus saat menyimpan, jadi perubahan ini direview Penanggung Jawab Klinik.</p>
             )}
           </>
         )}

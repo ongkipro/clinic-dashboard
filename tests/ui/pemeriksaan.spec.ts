@@ -6,7 +6,10 @@
 // examination is read-only; Tanda Tangani with the TOTP step-up locks the sheet with version 1, the Koreksi form and
 // the Riwayat versi (D-01, D-03, HYG-AUDIT-2); a patient with three earlier allergies and today's "Tidak ada alergi"
 // shows all three cautions (count in the queue, wrap-safe badges and one Verifikasi Alergi row named by each allergy) at 390
-// and 1440 (HYG-AUDIT-15, 0149); the nurse has no sheet. No console error.
+// and 1440 (HYG-AUDIT-15, 0149); Resep (D-06, HYG-AUDIT-8): a draft from the plan's product, a second line removed,
+// signed with the TOTP step-up and shown locked, while the pharmacist's Siapkan first shows the unsigned blocker with
+// "Dokter menandatangani resep di Pemeriksaan" and after the signature the item without it (needs seed.people.ph and an
+// active stock item for "Serum Cerah"); the nurse has no sheet. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/pemeriksaan.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -265,6 +268,67 @@ try {
   const versions = await d.getByRole("region", { name: "Riwayat versi" }).innerText();
   flow.push(["D-03: version 2 with its reason; version 1 kept in Riwayat versi", /Versi 2 · koreksi[\s\S]*Versi 1 · asli/.test(versions)]);
   await layouts(d, `/pemeriksaan/${seed.visits.sari}`, "tertanda");
+
+  // D-06 (HYG-AUDIT-8): Resep on the sheet, signed with the same step-up; the pharmacist sees it in Siapkan.
+  await d.goto(`${BASE}/pemeriksaan/${seed.visits.sari}`);
+  const resep = d.getByRole("region", { name: "Resep", exact: true });
+  await resep.getByRole("form", { name: "Buat resep" }).getByRole("button", { name: "Buat Resep" }).click();
+  await resep.getByRole("form", { name: "Tambah obat ke resep" }).waitFor();
+  const addRx = async (label: string, qty: string, dose: string, freq: string) => {
+    const f = resep.getByRole("form", { name: "Tambah obat ke resep" });
+    await pickOption(f.getByLabel("Obat", { exact: true }), { label });
+    await f.getByLabel("Jumlah").fill(qty);
+    await f.getByLabel("Dosis").fill(dose);
+    await f.getByLabel("Frekuensi").fill(freq);
+    await f.getByRole("button", { name: "Tambah ke Resep" }).click();
+    await resep.getByRole("list", { name: "Obat dalam resep" }).getByText(new RegExp(`^${label.replace(/ \(dari rencana\)$/, "")} ·`)).waitFor();
+  };
+  await addRx("Serum Cerah (dari rencana)", "1", "1 pump", "2 × sehari, malam hari");
+  await addRx("Toner Lembut (dari rencana)", "1", "Oles tipis", "pagi hari"); // also in the seed plan (stage 2)
+  await resep.getByRole("button", { name: "Hapus Toner Lembut dari resep" }).click();
+  // The row's own remove form unmounts with the row, so its "Obat dihapus dari resep." never renders; wait for the row to go.
+  await resep.getByRole("button", { name: "Hapus Toner Lembut dari resep" }).waitFor({ state: "detached" });
+  const draftRx = await resep.innerText();
+  flow.push(["D-06: a draft with the plan's product, dose and frequency as the signa; the removed line is gone", draftRx.includes("Draf resep")
+    && /Serum Cerah · 1 [^\n]*\n[\s\S]*1 pump, 2 × sehari, malam hari/.test(draftRx) && !draftRx.includes("Toner Lembut ·")
+    && (await resep.getByRole("form", { name: "Tanda tangani resep" }).getByLabel("Kode autentikator").count()) === 1]);
+  // The pharmacist (no second factor needed) before the signature: the blocker and who unblocks it.
+  const phCtx = seed.people.ph ? await ctxOf("203.0.113.193") : null;
+  const ph = phCtx ? await phCtx.newPage() : null;
+  if (ph) {
+    ph.on("console", onConsole);
+    await signIn(ph, seed.people.ph.email, false);
+    await ph.goto(`${BASE}/apotek/siapkan`);
+    await ph.getByRole("heading", { name: "Siapkan", level: 1 }).waitFor();
+    const before = await main(ph);
+    flow.push(["Siapkan before the signature: Resep belum ditandatangani with Dokter menandatangani resep di Pemeriksaan", before.includes("Resep belum ditandatangani (1 obat)")
+      && before.includes("Dokter menandatangani resep di Pemeriksaan")]);
+  } else flow.push(["Siapkan check skipped: seed.people.ph missing", false]);
+  await d.waitForTimeout(31_000); // a new TOTP window: the code used for the examination is not accepted twice
+  const rs = resep.getByRole("form", { name: "Tanda tangani resep" });
+  await rs.getByLabel("Kode autentikator").fill(totp(docSecret));
+  await rs.getByRole("button", { name: "Tanda Tangani" }).click();
+  await d.getByText(/Ditandatangani · .* · berlaku sampai/).first().waitFor();
+  await d.goto(`${BASE}/pemeriksaan/${seed.visits.sari}`);
+  await d.getByText(/Ditandatangani · .* · berlaku sampai/).first().waitFor();
+  const signedRx = await d.getByRole("region", { name: "Resep", exact: true }).innerText();
+  flow.push(["D-06: signed, locked: no add, remove or sign form; the line queued for the pharmacy", /Serum Cerah · 1/.test(signedRx)
+    && signedRx.includes("Apotek: menunggu disiapkan") && (await d.getByRole("form", { name: "Tambah obat ke resep" }).count()) === 0
+    && (await d.getByRole("form", { name: "Tanda tangani resep" }).count()) === 0 && (await d.getByRole("button", { name: /dari resep$/ }).count()) === 0]);
+  for (const w of [390, 1440]) {
+    await d.setViewportSize({ width: w, height: 900 });
+    await d.goto(`${BASE}/pemeriksaan/${seed.visits.sari}`);
+    await d.getByText(/Ditandatangani · .* · berlaku sampai/).first().waitFor();
+    await measure(d, `resep-${w}`, `resep-${w}`);
+  }
+  await d.setViewportSize({ width: 1440, height: 900 });
+  if (ph && phCtx) {
+    await ph.goto(`${BASE}/apotek/siapkan`);
+    await ph.getByRole("heading", { name: "Siapkan", level: 1 }).waitFor();
+    const after = await main(ph);
+    flow.push(["Siapkan after the signature: Serum Cerah listed, no Resep belum ditandatangani", after.includes("Serum Cerah") && !after.includes("Resep belum ditandatangani")]);
+    await phCtx.close();
+  }
 
   // HYG-AUDIT-15 (0149): three allergies from three earlier visits, today's intake says Tidak ada alergi.
   const LIA = ["Penisilin dan turunan beta-laktam (ruam gatal seluruh tubuh)", "Lateks sarung tangan medis", "Asam salisilat konsentrasi tinggi pada peeling kimia"];

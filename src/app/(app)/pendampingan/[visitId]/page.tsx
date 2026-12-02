@@ -117,7 +117,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
             {visit.closed && !intake && <p className={muted}>Kunjungan sudah selesai.</p>}
             {!visit.closed && !intake && <OpenIntake ctx={d.ctx} visit={visit.id} label={patient.name} />}
             {intake && intake.state === "draft" && mine && !visit.closed && (
-              <IntakeForm ctx={d.ctx} visit={visit.id} intake={intake.id} history={history} noAllergy={NO_ALLERGY}
+              <IntakeForm ctx={d.ctx} visit={visit.id} intake={intake.id} history={history} cautions={d.cautions} noAllergy={NO_ALLERGY}
                 draft={{ complaint: intake.complaint, facts: intake.facts, reviewedPrior: intake.reviewedPrior, chips: intake.observation?.chips ?? [], note: intake.observation?.note ?? null }} />
             )}
             {intake && intake.state === "draft" && !mine && <p className={muted}>Intake ini sedang diisi {intake.authorName}. Hanya BC pembimbingnya yang mengubah.</p>}

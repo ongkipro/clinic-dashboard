@@ -962,6 +962,7 @@ describe("functions (TEN-16)", () => {
     "room_upsert(uuid,uuid,text,text,text)",
     "tenant_data_key_ensure(text)",
     "tenant_data_keys_for()",
+    "catalog_eligibility_kept(uuid)", // W4 fix A (0154, review L2): a manager's kept other-branch eligibility ids of one version; ids only
     "catalog_publish(uuid,text,text,jsonb,text)",
     "catalog_review_target(uuid)",
     "catalog_service_requirements(uuid)", // T-034: active resources and eligibility for booking roles (DEC-047 (4))
@@ -997,6 +998,7 @@ describe("functions (TEN-16)", () => {
     "setting_set(text,uuid,jsonb,timestamp with time zone,text,boolean)",
     "staff_branch_set(uuid,text,uuid,boolean)",
     "staff_duty_set(uuid,text,boolean)",
+    "staff_manager_visible(uuid)", // HYG-AUDIT-6 (0151): manager branch scope in the identity read policies; boolean only
     "staff_end_membership(uuid)",
     "staff_invite(text,text,text[],uuid[],text,integer)",
     "staff_invite_accept(text,uuid)",

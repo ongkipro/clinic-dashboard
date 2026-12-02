@@ -5,11 +5,13 @@
 //                      (must match APP_HOST, where the proxy serves the auth API)
 //   APP_DATABASE_URL   login that is a member of clinic_app only; used for the roles an
 //                      account holds (account_memberships, ARCH-8) so the TOTP gate
-//                      applies the strictest role across memberships (T-007)
+//                      applies the strictest role across memberships (T-007), and for
+//                      each membership's SET-35 idle cutoff (PR-38)
 import "server-only";
 import { AUTH_GROUP_ROLE } from "../db/rls/context";
 import { openAppPool } from "../db/rls/pool";
 import { roleSource } from "../modules/org/identity";
+import { idleSource } from "./idle";
 import { type Auth, createAuth } from "./server";
 
 let instance: Promise<Auth> | undefined;
@@ -34,7 +36,7 @@ export function getAuth(): Promise<Auth> {
     if (env.APP_HOST && env.APP_HOST !== origin.host) throw new Error("APP_URL host must equal APP_HOST");
     const pool = await openAppPool({ connectionString: url, max: 5 }, AUTH_GROUP_ROLE);
     const appPool = await openAppPool({ connectionString: appUrlDb, max: 5 });
-    return createAuth({ pool, baseURL: origin.origin, secret, roles: roleSource(appPool) });
+    return createAuth({ pool, baseURL: origin.origin, secret, roles: roleSource(appPool), idle: idleSource(appPool) });
   })().catch((error) => {
     instance = undefined;
     throw error;
