@@ -26,4 +26,4 @@ Clone the private docs repository beside this repo (`../clinic-dashboard-docs`) 
 pnpm docs:check
 ```
 
-When the companion private repository is not checked out (e.g. public CI), `pnpm docs:check` validates this repository's pointer docs and extracted test contracts (`tests/contracts/`), while full spec traceability runs in `ongkipro/clinic-dashboard-docs`'s own GitHub Actions workflow.
+When the companion private repository is not checked out (e.g. public CI), `pnpm docs:check` validates this repository's pointer docs and extracted test contracts (`tests/contracts/`); full spec traceability and M9 evidence checks run locally whenever `../clinic-dashboard-docs` is present.

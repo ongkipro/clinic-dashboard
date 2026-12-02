@@ -41,5 +41,5 @@ if (existsSync(specDir) && existsSync(docsTasks)) {
     execFileSync(process.execPath, [m9Check], { stdio: "inherit" });
   }
 } else {
-  console.log("PASS docs:check (standalone contracts + docs/README.md verified; companion private docs repo runs full spec traceability in its own CI)");
+  console.log("PASS docs:check (standalone contracts + docs/README.md verified; full spec traceability runs locally when ../clinic-dashboard-docs is checked out)");
 }
