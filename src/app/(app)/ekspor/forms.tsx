@@ -13,20 +13,20 @@ import { FormInput } from "../../../components/ui/form-input";
 // F2-06 (c): the shared FIELD_INPUT style (FormInput default); only the width is narrowed for a 6-digit code.
 const codeCls = "max-w-48 tabular-nums";
 
+// The idempotency key is minted per mount of Key, remounted when the answer moves n (every known answer); an unknown outcome
+// keeps n, so a retry re-sends the same key and export_request replays instead of queueing a second export (HYG-AUDIT-22).
+function Key() {
+  const [k] = useState(() => crypto.randomUUID());
+  return <input type="hidden" name="key" value={k} />;
+}
+
 export function StartExportForm({ ctx }: { ctx: RenderedContext }) {
   const [state, action, pending] = useActionState<ExportActionState, FormData>(requestExportAction, {});
-  const [key, setKey] = useState(() => crypto.randomUUID());
 
   return (
-    <form
-      action={(fd) => {
-        if (state.ok) setKey(crypto.randomUUID());
-        return action(fd);
-      }}
-      className="grid min-w-0 gap-3"
-    >
+    <form action={action} className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} />
-      <input type="hidden" name="key" value={key} />
+      <Key key={state.n ?? 0} />
       {(state.error || state.ok) && (
         <p
           role={state.error ? "alert" : "status"}

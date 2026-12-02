@@ -100,8 +100,8 @@ const EXTRA_ROLES: Record<string, { roles: string[]; why: string }> = {
   "jam-operasional": { roles: ["owner", "manager"], why: "SET-2 changers admin_pusat, manager (registry); Owner full settings" },
   "ruang-alat": { roles: ["owner"], why: "07 Tenant/branch settings: Owner ●" },
   "permintaan-klinis": {
-    roles: ["nurse", "therapist", "facility_head"],
-    why: "19 'delegated clinician'; 07 Clinical requests decide: Nurse ◐ (delegated), Facility head ● (D-16, guard READERS)",
+    roles: ["nurse", "therapist"],
+    why: "19 'delegated clinician'; 07 Clinical requests decide: Nurse ◐ (delegated). Facility head is in the 19 row since HYG-AUDIT-22 (Tukar Sesi Paket)",
   },
   "persetujuan": { roles: ["pharmacist"], why: "catalog_materials_review approver (APPROVAL_TYPES, DEC-047)" },
   "satusehat": { roles: ["admin_pusat", "doctor"], why: "07 SATUSEHAT monitor: Admin Pusat ◐, Doctor ◐" },

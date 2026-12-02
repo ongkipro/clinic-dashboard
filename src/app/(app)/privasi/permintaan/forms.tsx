@@ -87,21 +87,24 @@ const BASES_BY_OUTCOME: Record<Outcome, readonly OutcomeBasisCode[]> = {
   withdrawn: ["withdrawn_by_requester"],
 };
 
+// The idempotency key is minted per mount of Key and remounted when the answer moves n (every known answer, success or refusal);
+// an unknown outcome keeps n, so the retry re-sends the same key and dsr_log replays instead of logging twice (HYG-AUDIT-22).
+function Key() {
+  const [k] = useState(() => crypto.randomUUID());
+  return <input type="hidden" name="key" value={k} />;
+}
+
 export function LogDsrForm({ ctx }: { ctx: RenderedContext }) {
   const [state, action, pending] = useActionState(logDsrAction, {});
-  const [key, setKey] = useState(() => crypto.randomUUID());
   const [right, setRight] = useState<Right>("access");
+  // React resets the form after every answer; the fields come back from the answer's values (a refusal or an unknown outcome), so a
+  // retry with the kept key sends the same request and replays (HYG-AUDIT-22 review L3). A success carries no values: the form clears.
+  const v = state.values ?? {};
 
   return (
-    <form
-      action={(fd) => {
-        if (state.ok) setKey(crypto.randomUUID());
-        return action(fd);
-      }}
-      className={cardCls}
-    >
+    <form action={action} className={cardCls}>
       <ContextFields ctx={ctx} />
-      <input type="hidden" name="key" value={key} />
+      <Key key={state.n ?? 0} />
       <h2 className="m-0 text-base font-semibold text-foreground">Catat permintaan data pasien</h2>
       <Notice state={state} />
       <div className="grid gap-3 sm:grid-cols-2">
@@ -115,7 +118,7 @@ export function LogDsrForm({ ctx }: { ctx: RenderedContext }) {
         </label>
         <label className={labelCls}>
           <span>Pemohon</span>
-          <FormSelect name="requester_kind" defaultValue="patient">
+          <FormSelect name="requester_kind" defaultValue={v.requester_kind ?? "patient"}>
             {REQUESTERS.map((r) => (
               <option key={r} value={r}>{REQUESTER_LABEL[r]}</option>
             ))}
@@ -123,7 +126,7 @@ export function LogDsrForm({ ctx }: { ctx: RenderedContext }) {
         </label>
         <label className={labelCls}>
           <span>Saluran diterima</span>
-          <FormSelect name="channel" defaultValue="in_person">
+          <FormSelect name="channel" defaultValue={v.channel ?? "in_person"}>
             {CHANNELS.map((c) => (
               <option key={c} value={c}>{CHANNEL_LABEL[c]}</option>
             ))}
@@ -131,13 +134,13 @@ export function LogDsrForm({ ctx }: { ctx: RenderedContext }) {
         </label>
         <label className={labelCls}>
           <span>Waktu pertama diterima (WIB)</span>
-          <FormDateTimePicker name="received_at" required />
+          <FormDateTimePicker name="received_at" defaultValue={v.received_at} required />
         </label>
       </div>
       {right === "correction" && (
         <label className={labelCls}>
           <span>Ruang lingkup perbaikan</span>
-          <FormSelect name="correction_scope" defaultValue="clinical">
+          <FormSelect name="correction_scope" defaultValue={v.correction_scope ?? "clinical"}>
             {CORRECTION_SCOPES.map((s) => (
               <option key={s} value={s}>{CORRECTION_SCOPE_LABEL[s]}</option>
             ))}
@@ -149,7 +152,7 @@ export function LogDsrForm({ ctx }: { ctx: RenderedContext }) {
           <legend className="px-1 text-sm font-medium">Tujuan pemrosesan yang dibatasi</legend>
           {RESTRICTION_PURPOSES.map((p) => (
             <label key={p} className="inline-flex min-h-[var(--target)] items-center gap-2">
-              <input type="checkbox" name="requested_purposes" value={p} className="h-5 w-5" />
+              <input type="checkbox" name="requested_purposes" value={p} defaultChecked={(v.requested_purposes ?? "").split(",").includes(p)} className="h-5 w-5" />
               <span>{RESTRICTION_PURPOSE_LABEL[p]}</span>
             </label>
           ))}
@@ -157,10 +160,10 @@ export function LogDsrForm({ ctx }: { ctx: RenderedContext }) {
       )}
       <label className={labelCls}>
         <span>ID Pasien (opsional — dapat diikat sebelum verifikasi identitas)</span>
-        <input name="patient_id" type="text" placeholder="Kosongkan bila belum diketahui" className={fieldCls} />
+        <input name="patient_id" type="text" defaultValue={v.patient_id ?? ""} placeholder="Kosongkan bila belum diketahui" className={fieldCls} />
       </label>
       <label className="inline-flex min-h-[var(--target)] items-start gap-2 py-1.5 text-sm">
-        <input type="checkbox" name="confirm_received_at" required className="mt-0.5 h-5 w-5 shrink-0 accent-primary" />
+        <input type="checkbox" name="confirm_received_at" required defaultChecked={v.confirm_received_at === "on"} className="mt-0.5 h-5 w-5 shrink-0 accent-primary" />
         <span>Saya mengonfirmasi waktu pertama permintaan diterima (tenggat 3×24 jam dihitung dari waktu ini).</span>
       </label>
       <div>

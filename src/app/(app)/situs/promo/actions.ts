@@ -10,7 +10,11 @@ import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/con
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { createPromoCode, setPromoCode } from "../../../../modules/promo/promo";
 
-export type PromoActionState = { error?: string; ok?: string; n?: number; saved?: number };
+// values: the form's own fields after a refusal or an unknown outcome (every value of a repeated field), so the form fills again and a
+// retry with the kept key is the same request (HYG-AUDIT-22 review L3). A saved code carries none: the form clears.
+export type PromoActionState = { error?: string; ok?: string; n?: number; saved?: number; values?: Record<string, string[]> };
+const FIELDS = ["code", "quota", "validFrom", "validTo", "discountKind", "discountValue", "itemIds", "branchIds", "perPatientLimit"];
+const keep = (f: FormData) => Object.fromEntries(FIELDS.map((k) => [k, f.getAll(k).filter((v): v is string => typeof v === "string")]));
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -33,7 +37,7 @@ const CODE_COPY: Record<string, string> = {
 async function runPromoAction(
   f: FormData,
   fn: (db: Parameters<Parameters<typeof withTenantContext>[2]>[0]) => Promise<PromoActionState>,
-): Promise<PromoActionState> {
+): Promise<PromoActionState & { unknown?: true }> {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
   if (rc.kind === "blocked") return { error: "Anda tidak memiliki akses ke kode promo." };
@@ -45,11 +49,19 @@ async function runPromoAction(
       const reason = (e as { reason?: string }).reason ?? "";
       return { error: REASON[reason] ?? CODE_COPY[e.code] ?? "Kode promo belum tersimpan. Periksa isian lalu coba lagi." };
     }
-    return { error: "Belum pasti tersimpan. Muat ulang halaman untuk memeriksa status." };
+    return { error: "Belum pasti tersimpan. Coba lagi, atau muat ulang halaman untuk memeriksa daftar kode.", unknown: true };
   }
 }
 
-export async function createPromoAction(_prev: PromoActionState, f: FormData): Promise<PromoActionState> {
+// Every known answer (saved, refused, invalid) moves n, so the form mints a new key; an unknown outcome keeps n and the key, so
+// the retry replays instead of creating a second code (HYG-AUDIT-22). `saved` counts saves (the form resets on a new one).
+export async function createPromoAction(prev: PromoActionState, f: FormData): Promise<PromoActionState> {
+  const r = await createPromo(f);
+  if ("unknown" in r) return { error: r.error, n: prev.n ?? 0, saved: prev.saved ?? 0, values: keep(f) };
+  return { ...r, n: (prev.n ?? 0) + 1, saved: (prev.saved ?? 0) + (r.ok ? 1 : 0), values: r.ok ? undefined : keep(f) };
+}
+
+async function createPromo(f: FormData): Promise<PromoActionState & { unknown?: true }> {
   const code = String(f.get("code") ?? "").trim().toUpperCase();
   const quota = Number.parseInt(String(f.get("quota") ?? ""), 10);
   const validFrom = String(f.get("validFrom") ?? "").trim();
@@ -62,8 +74,9 @@ export async function createPromoAction(_prev: PromoActionState, f: FormData): P
   const branchIds = [...new Set(f.getAll("branchIds").map(String).filter(Boolean))];
   const limitRaw = String(f.get("perPatientLimit") ?? "").trim();
   const perPatientLimit = limitRaw ? Number.parseInt(limitRaw, 10) : null;
-  const key = String(f.get("idempotencyKey") ?? "").trim() || randomUUID();
+  const key = String(f.get("idempotencyKey") ?? "").trim();
 
+  if (!UUID.test(key)) return { error: "Formulir kedaluwarsa. Muat ulang halaman lalu coba lagi." };
   if (!/^[A-Z0-9][A-Z0-9-]{2,31}$/.test(code)) return { error: "Kode promo harus 3–32 huruf kapital, angka atau tanda hubung." };
   if (!Number.isSafeInteger(quota) || quota < 1) return { error: "Kuota minimal 1." };
   if (!DATE.test(validFrom) || !DATE.test(validTo) || validTo < validFrom) return { error: "Rentang tanggal berlaku tidak valid." };

@@ -387,7 +387,7 @@ export const recordCopyRequests = pgTable(
     foreignKey({ name: "record_copy_requests_by_fk", columns: [t.tenantId, t.requestedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
     unique("record_copy_requests_tenant_id_id_key").on(t.tenantId, t.id),
     index("record_copy_requests_patient_idx").on(t.tenantId, t.patientId, t.requestedAt),
-    check("record_copy_requests_check", sql`${t.recordCount} >= 0 and ${t.requestedAs} in ('fo_cashier','records_officer','facility_head')
+    check("record_copy_requests_check", sql`${t.recordCount} >= 0 and ${t.requestedAs} in ('fo_cashier','doctor','records_officer','facility_head')
       and length(btrim(${t.reason})) between 3 and 300`),
   ],
 );

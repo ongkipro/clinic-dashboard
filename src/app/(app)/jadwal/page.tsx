@@ -50,7 +50,7 @@ function Row({ p, a, now, compact }: { p: Ready; a: CalendarRow; now: number; co
         <Link className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]" href={`/jadwal?cabang=${p.branch.id}&tampilan=hari&tanggal=${localDate(a.startsAt, tz)}`}>Kelola</Link>
       )}
       {!compact && p.write && (
-        <RowActions ctx={p.ctx} branch={p.branch.id} tz={tz} id={a.id} versionId={a.versionId} performerId={a.performerId} performers={p.cal.performers} dp={p.dp} state={a.state} label={label}
+        <RowActions ctx={p.ctx} branch={p.branch.id} tz={tz} id={a.id} versionId={a.versionId} performerId={a.performerId} performers={p.cal.performers} dp={p.dp} held={p.held[a.id] ?? null} clinic={p.clinic} state={a.state} label={label}
           noShowReady={now >= a.noShowFrom.getTime()} noShowLabel={`${time(a.noShowFrom, tz)} ${zone}`} date={localDate(a.startsAt, tz)} />
       )}
     </li>

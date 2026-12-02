@@ -5,6 +5,7 @@
 // adding a notice to it and editing B's processor are refused. As B's owner (positive control) every
 // attempt succeeds. Synthetic data on a local database (MIG-2).
 import { withTenantContext } from "../../../src/db/rls/context";
+import { publishConsentTextKeyed } from "../../../src/app/(app)/privasi/publish";
 import { CommandError } from "../../../src/lib/command";
 import { addNotice, assessBreach, noticeFile, overview, recordBreach, saveProcessor } from "../../../src/modules/privacy/privacy";
 import { assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
@@ -94,7 +95,17 @@ export default defineCases(
       const edit = await outcome(as(env, me, async (db) => {
         saved = (await saveProcessor(db, crypto.randomUUID(), v.processor, { name: "Diubah", service: "Server", data_categories: "Semua", location: "Jakarta", role: "processor", cross_border: false })).processorId;
       }));
-      return { attempts: { notice, edit }, body: { notice, edit, processor: saved } };
+      // HYG-AUDIT-22 Terbitkan Versi Baru (keyed): B's key from A publishes A's own version and never replays B's record.
+      const bKey = crypto.randomUUID();
+      const bText = `Teks publikasi rahasia ${v.secret}`;
+      const bVersion = (await as(env, env.victim.tenantId, (db) => publishConsentTextKeyed(db, bKey, { purpose: "publication", body: bText }))).id;
+      env.victimSecret(bVersion);
+      env.victimSecret(bText);
+      let published: string | null = null;
+      // "done" only when the caller got B's record replayed; A publishing its own first version is "not_seen".
+      const publish = await as(env, me, (db) => publishConsentTextKeyed(db, bKey, { purpose: "publication", body: bText })).then(
+        (r) => (r.replayed ? "done" : ((published = r.id), "not_seen")), (e) => (e instanceof CommandError ? e.code : Promise.reject(e)));
+      return { attempts: { notice, edit, publish }, body: { notice, edit, processor: saved, published } };
     },
   },
 );

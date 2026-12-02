@@ -39,7 +39,7 @@ export type SheetData =
   | { kind: "forbidden" }
   | { kind: "not-found" }
   | { kind: "ok"; ctx: RenderedContext; sheet: Sheet; staffId: string; isDoctor: boolean; catalog: CatalogOption[]; consents: PlanConsents; record: SignedRecord | null;
-      prescriptions: SheetRx[] | null };
+      prescriptions: SheetRx[] | null; selection: string | null };
 // The visit's prescriptions for the Resep panel (D-06): `mine` marks the prescriber's own (only they edit or sign).
 export type SheetRx = Prescription & { mine: boolean };
 
@@ -110,7 +110,12 @@ export async function loadSheet(visitId: string): Promise<SheetData> {
       const consents = isDoctor && sheet.plans.length > 0 ? await planConsents(db, visitId) : null;
       const record = sheet.examination?.state === "signed" ? await signedRecord(db, sheet.examination.id) : null;
       const prescriptions = isDoctor && sheet.examination ? await visitPrescriptions(db, visitId, c.staffId) : null;
-      return { kind: "ok" as const, ctx: renderedContext(c), sheet, staffId: c.staffId, isDoctor, catalog, consents, record, prescriptions };
+      // HYG-AUDIT-22: the visit's selection step (visits_read admits the doctor at the branch; no clinical field), so
+      // the examining doctor's Kirim ke Kasir shows only while nothing is chosen yet (the BC's Diskusi Pilihan rule).
+      const selection = isDoctor
+        ? (await db.query<{ selection: string }>(`select selection from visits where id = $1`, [visitId])).rows[0]?.selection ?? null
+        : null;
+      return { kind: "ok" as const, ctx: renderedContext(c), sheet, staffId: c.staffId, isDoctor, catalog, consents, record, prescriptions, selection };
     });
   } catch (e) {
     if (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN")) return { kind: "not-found" };

@@ -7,8 +7,9 @@ import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
-import { cancelRequestAction, createRequestAction, decideRequestAction, type RequestFormState } from "./actions";
-import { formatDose, KIND_LABEL, UNIT_LABEL } from "./labels";
+import { cancelRequestAction, createRequestAction, decideRequestAction, decideSubstitutionAction, type RequestFormState } from "./actions";
+import type { PendingSubstitution } from "../../../modules/packages/packages";
+import { formatDose, KIND_LABEL, roleLabel, UNIT_LABEL, when } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
@@ -159,5 +160,64 @@ export function NewRequestForm({ ctx, plans, catalog, preset, canDose }: {
       {s.id && <Link href={`/permintaan/${s.id}`} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Lihat permintaan</Link>}
       <Button type="submit" size="lg" aria-disabled={pending || plans.length === 0}>{pending ? "Mengirim…" : "Kirim Permintaan"}</Button>
     </form>
+  );
+}
+
+// Tukar Sesi Paket (HYG-AUDIT-22, 19 §2.7, BILL-11): the swaps Kasir asked at this branch, for the doctor or facility
+// head to decide. One state for the section, so the result stays visible after the decided card leaves the list; the
+// page mounts it for every decider on the pending tab and it renders nothing while there is nothing to show.
+const idr = (n: number) => `Rp${new Intl.NumberFormat("id-ID").format(Math.abs(n))}`;
+function impact(d: number) {
+  if (d > 0) return `Pasien membayar selisih ${idr(d)} di Kasir sebelum tindakan`;
+  if (d < 0) return `Selisih ${idr(d)} masuk saldo pasien`;
+  return "Tanpa selisih";
+}
+export function SubstitutionSection({ ctx, rows }: { ctx: RenderedContext; rows: PendingSubstitution[] }) {
+  const [s, act, pending] = useActionState<RequestFormState, FormData>(decideSubstitutionAction, {});
+  const [declining, setDeclining] = useState<string | null>(null);
+  const id = useId();
+  if (rows.length === 0 && !s.ok && !s.error) return null;
+  return (
+    <section aria-labelledby={`${id}-h`} className="grid min-w-0 gap-3">
+      <h2 id={`${id}-h`} className="m-0 text-lg font-semibold">Tukar Sesi Paket</h2>
+      <Notice s={s} />
+      <ul aria-label="Tukar Sesi Paket" className="m-0 grid min-w-0 list-none gap-3 p-0">
+        {rows.map((r) => (
+          <li key={r.id} className="grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+            <span className="font-semibold [overflow-wrap:anywhere]">{r.patient ? `${r.patient.name ?? "Pasien"} · ${r.patient.mrn}` : "Pasien"}</span>
+            <span className="text-sm [overflow-wrap:anywhere]">{`${r.package} · sesi ${r.seq}`}</span>
+            <span className="text-sm [overflow-wrap:anywhere]">{`${r.old_service ?? "Layanan lama"} → ${r.new_service ?? "Layanan baru"}`}</span>
+            <span className="text-sm tabular-nums">{`Nilai sesi ${idr(r.old_value)} · harga baru ${idr(r.new_price)}`}</span>
+            <span className="text-sm font-semibold tabular-nums">{impact(r.difference)}</span>
+            <span className="text-sm [overflow-wrap:anywhere]">{`Alasan: ${r.reason}`}</span>
+            <span className="text-xs text-[var(--label-2)] [overflow-wrap:anywhere]">{`Diajukan ${r.requested_by ?? "staf"} (${roleLabel(r.requested_as)}) · ${when(r.requested_at)}`}</span>
+            {r.own
+              ? <p className="m-0 text-sm text-muted-foreground">Anda yang mengajukan; dokter lain memutuskan.</p>
+              : (
+                <form action={act} key={`${r.id}:${s.n ?? 0}`} aria-label={`Putuskan tukar sesi ${r.patient?.name ?? ""}`} className="grid min-w-0 gap-2">
+                  <ContextFields ctx={ctx} /><Key /><input type="hidden" name="substitution" value={r.id} />
+                  {declining === r.id && (
+                    <div className="grid min-w-0 content-start gap-1">
+                      <label htmlFor={`${id}-${r.id}`}>Alasan penolakan</label>
+                      <input id={`${id}-${r.id}`} name="reason" required minLength={3} maxLength={500} placeholder="Tulis alasan penolakan" className={input} />
+                    </div>
+                  )}
+                  <div className="flex min-w-0 flex-wrap gap-2">
+                    {declining === r.id
+                      ? <>
+                          <Button type="submit" name="decision" value="decline" variant="destructive" aria-disabled={pending}>Tolak Tukar Sesi</Button>
+                          <Button type="button" variant="plain" onClick={() => setDeclining(null)}>Batal</Button>
+                        </>
+                      : <>
+                          <Button type="submit" name="decision" value="approve" variant="secondary" aria-disabled={pending}>Setujui</Button>
+                          <Button type="button" variant="plain" onClick={() => setDeclining(r.id)}>Tolak…</Button>
+                        </>}
+                  </div>
+                </form>
+              )}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

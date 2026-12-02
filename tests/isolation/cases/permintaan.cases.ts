@@ -3,18 +3,22 @@
 // fresh patient with a visit, a signed examination and a plan with one item by B's doctor, and a pending request
 // by B's nurse; then runs as a doctor or nurse of the caller's own branch: B's inbox, request and form are not
 // found or empty; every write on B's visit, plan or request is refused. As B's staff (positive control) everything
-// succeeds. Synthetic data on a local database (MIG-2).
+// succeeds. HYG-AUDIT-22 Tukar Sesi Paket: the inbox and the action case also seed, for B's patient, a sold package
+// whose first session B's FO asked to swap; A's doctor never lists it (package_substitution_pending) and cannot
+// decide it; B's doctor (positive control) lists and approves it. Synthetic data on a local database (MIG-2).
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { addPlanItem, createPlan, openExam } from "../../../src/modules/clinical/exam/exam";
 import { cancelRequest, createRequest, decideRequest, getRequest, listRequests, requestOptions } from "../../../src/modules/clinical/requests/requests";
+import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../../src/modules/cashier/kasir/kasir";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { decideSubstitution, pendingSubstitutions, requestSubstitution, setPackageContents } from "../../../src/modules/packages/packages";
 import { defineCases, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
 
-type CaseRole = "doctor" | "nurse" | "owner";
+type CaseRole = "doctor" | "nurse" | "owner" | "fo_cashier" | "facility_head";
 const accOf = new Map<string, string>();
 async function member(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole): Promise<string> {
   const k = `${tenantId}:${role}`;
@@ -42,7 +46,7 @@ const asMine = <T>(env: IsolationEnv, role: CaseRole, fn: (db: never) => Promise
 
 let runs = 0;
 const versions = new Map<string, string>();
-const latest = new Map<string, { name: string; visit: string; plan: string; item: string; version: string; pending: string; cancel: string }>();
+const latest = new Map<string, { name: string; patient: string; visit: string; plan: string; item: string; version: string; pending: string; cancel: string }>();
 async function victim(env: IsolationEnv) {
   const t = env.victim.tenantId;
   const b = env.victim.branchId;
@@ -71,9 +75,42 @@ async function victim(env: IsolationEnv) {
   const { requestId: pending } = await nur((db) => createRequest(db, crypto.randomUUID(), visit, { kind: "addition", planId: plan, catalogVersionId: version!, stage: 2, qty: 1, reason: "Alasan rahasia" }));
   const { requestId: cancel } = await nur((db) => createRequest(db, crypto.randomUUID(), visit, { kind: "addition", planId: plan, catalogVersionId: version!, stage: 3, qty: 1, reason: "Alasan rahasia dua" }));
   for (const s of [name, patient, visit, plan, item, pending, cancel]) env.victimSecret(s);
-  const r = { name, visit, plan, item, version: version!, pending, cancel };
+  const r = { name, patient, visit, plan, item, version: version!, pending, cancel };
   latest.set(t, r);
   return r;
+}
+// HYG-AUDIT-22: a package of two sessions sold to B's patient (paid in full), and a pending swap of its first session
+// to a cheaper service, asked by B's FO; a fresh one per call (a decision consumes it).
+const swapSetup = new Map<string, { pkg: string; cheaper: string }>();
+const SERVICE = { tax_category: "exempt_medical", tax_basis: "Jasa medis", category: "facial", prep_min: 10, treatment_min: 30, buffer_min: 10, indications: "Indikasi",
+  consent_template: "Templat.", delegation: "Dokter", aftercare_text: "Perawatan", eligibility: [{ role: "doctor", mode: "performs" }] };
+async function swap(env: IsolationEnv, patient: string): Promise<string> {
+  const t = env.victim.tenantId;
+  const b = env.victim.branchId;
+  const k = () => crypto.randomUUID();
+  let s = swapSetup.get(t);
+  if (!s) {
+    const code = t.slice(0, 6).toUpperCase();
+    const approve = async (id: string | null | undefined) => {
+      if (id) await as(env, t, b, "facility_head", (db) => (db as unknown as { query: (q: string, a: unknown[]) => Promise<unknown> }).query(`select approval_decide($1, true, null)`, [id]));
+    };
+    const svc = await as(env, t, b, "owner", (db) => publish(db, { kind: "service", code: `PRS-${code}` }, { ...SERVICE, name: "Layanan Rahasia Sesi", normal_price: 100_000 } as never, "Baru"));
+    await approve(svc.approvalId);
+    const cheap = await as(env, t, b, "owner", (db) => publish(db, { kind: "service", code: `PRC-${code}` }, { ...SERVICE, name: "Layanan Rahasia Pengganti", normal_price: 60_000 } as never, "Baru"));
+    await approve(cheap.approvalId);
+    const pk = await as(env, t, b, "owner", (db) => publish(db, { kind: "package", code: `PRP-${code}` },
+      { name: "Paket Rahasia Permintaan", tax_category: "exempt_medical", tax_basis: "Jasa medis", normal_price: 200_000 } as never, "Baru"));
+    await as(env, t, b, "owner", (db) => setPackageContents(db, k(), pk.versionId, [{ serviceItemId: svc.itemId, count: 2 }]));
+    s = { pkg: pk.itemId, cheaper: cheap.itemId };
+    swapSetup.set(t, s);
+  }
+  const { invoiceId } = await as(env, t, b, "fo_cashier", (db) => openKasirInvoice(db, k(), { patientId: patient }));
+  await as(env, t, b, "fo_cashier", (db) => issueKasirInvoice(db, k(), invoiceId, [{ itemId: s!.pkg, quantity: 1 }]));
+  await as(env, t, b, "fo_cashier", (db) => receivePayment(db, k(), invoiceId, [{ method: "cash", amount: 200_000, cashTendered: 200_000 }]));
+  const session = (await env.owner.query(`select s.id from package_sessions s join packages p on p.id = s.package_id where p.invoice_id = $1 order by s.seq limit 1`, [invoiceId])).rows[0].id as string;
+  const { substitutionId } = await as(env, t, b, "fo_cashier", (db) => requestSubstitution(db, k(), session, s!.cheaper, "Alasan tukar rahasia"));
+  env.victimSecret(substitutionId);
+  return substitutionId;
 }
 const outcome = (p: Promise<unknown>) => p.then(() => "done", (e) => (e instanceof CommandError ? e.code : Promise.reject(e)));
 const notFound = (e: unknown) => (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN") ? { status: 404, body: null } : Promise.reject(e));
@@ -87,8 +124,9 @@ export default defineCases(
     expect: "filtered",
     marker,
     async run(env) {
-      await victim(env);
-      return asMine(env, "doctor", (db) => listRequests(db as never, null).then(ok));
+      const v = await victim(env);
+      await swap(env, v.patient);
+      return asMine(env, "doctor", async (db) => ok({ requests: await listRequests(db as never, null), substitutions: await pendingSubstitutions(db as never) }));
     },
   },
   {
@@ -117,11 +155,13 @@ export default defineCases(
     marker,
     async run(env) {
       const v = await victim(env);
+      const sub = await swap(env, v.patient);
       const k = () => crypto.randomUUID();
       const attempts = {
         create: await outcome(asMine(env, "nurse", (db) => createRequest(db as never, k(), v.visit, { kind: "addition", planId: v.plan, catalogVersionId: v.version, stage: 4, qty: 1, reason: "Coba lintas" }))),
         decide: await outcome(asMine(env, "doctor", (db) => decideRequest(db as never, k(), v.pending, true, null))),
         cancel: await outcome(asMine(env, "nurse", (db) => cancelRequest(db as never, k(), v.cancel))),
+        decideSubstitution: await outcome(asMine(env, "doctor", (db) => decideSubstitution(db as never, k(), sub, true, null))),
       };
       const read = await asMine(env, "doctor", (db) => getRequest(db as never, v.pending).then((x) => x.patient_name, () => null));
       return { attempts, body: { ...attempts, read } };

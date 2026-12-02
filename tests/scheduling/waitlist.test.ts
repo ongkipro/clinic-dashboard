@@ -133,7 +133,7 @@ describe("T-099 offers", () => {
     const first = await add("Pasien Pertama");
     const second = await add("Pasien Kedua");
     const a1 = await booked(A, A.b1, x, facial.versionId, inDays(4), DOC);
-    await as(FO, (db) => cancelAppointmentByClinic(db, key(), a1, "Dokter berhalangan"));
+    await as(MGR, (db) => cancelAppointmentByClinic(db, key(), a1, "Dokter berhalangan")); // clinic cause: owner or manager (HYG-AUDIT-22 M1)
     expect([(await entry(first)).state, (await entry(second)).state]).toEqual(["offered", "waiting"]);
     const listed = (await as(CS, (db) => waitlistList(db, A.b1, facial.itemId))).map((r) => r.id); // oldest first
     expect(listed.indexOf(first)).toBeGreaterThanOrEqual(0);
@@ -302,7 +302,7 @@ describe("T-099 review r1 (Sol 629155a6): merges, stale outcomes, keyed replays,
     const w = (await as(CS, async (db) => addToWaitlist(db, key(), { branchId: A.b1, patientId: await patient(A, "Pasien Tunggu DP"), itemId: svc.itemId }))).entryId;
     const apt = await booked(A, A.b1, await patient(A, "Pasien DP"), svc.versionId, inDays(21), DOC);
     const { deposit_id } = await as(FO, (db) => receiveDeposit(db, key(), apt, { method: "edc" }));
-    await as(FO, (db) => refundDepositForClinic(db, key(), deposit_id, { method: "cash", reason: "Dokter berhalangan" }));
+    await as(MGR, (db) => refundDepositForClinic(db, key(), deposit_id, { method: "cash", reason: "Dokter berhalangan" }));
     expect((await h.admin.query(`select state from appointments where id = $1`, [apt])).rows[0].state).toBe("cancelled");
     expect(await entry(w)).toMatchObject({ state: "offered", offered_appointment_id: apt });
   });

@@ -9,8 +9,8 @@ import { Button } from "../../../components/ui/button";
 import type { Mark, Plan, SheetFact } from "../../../modules/clinical/exam/exam";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import {
-  closePlanAction, correctAction, type ExamState, itemAction, markAction, openAction, planAction, removeItemAction, removeMarkAction, saveAction, signAction,
-  verifyAction,
+  closePlanAction, correctAction, type ExamState, itemAction, markAction, openAction, planAction, removeItemAction, removeMarkAction, type RxState, saveAction,
+  sendToKasirAction, signAction, verifyAction,
 } from "./actions";
 import type { CatalogOption } from "./data";
 import {
@@ -432,14 +432,65 @@ function RemoveItem({ ids, item, name }: { ids: Ids; item: string; name: string 
     </form>
   );
 }
+// Hentikan Rencana is final (plan_close): it asks once more before it is sent (HYG-AUDIT-22 P2, as Tolak / Tarik do).
 function ClosePlan({ ids, plan, title }: { ids: Ids; plan: string; title: string }) {
   const [s, act, pending] = useActionState<ExamState, FormData>(closePlanAction, {});
+  const [stopping, setStopping] = useState(false);
   return (
-    <form action={act} key={`c${s.n ?? 0}`} aria-label={`Tutup ${title}`} className="flex min-w-0 flex-wrap gap-2">
+    <form action={act} key={`c${s.n ?? 0}`} aria-label={`Tutup ${title}`} className="flex min-w-0 flex-wrap items-center gap-2">
       <Hidden {...ids} /><Key /><input type="hidden" name="plan" value={plan} />
-      <Button type="submit" name="state" value="completed" variant="plain" aria-disabled={pending}>Tandai Selesai</Button>
-      <Button type="submit" name="state" value="stopped" variant="destructive" aria-disabled={pending}>Hentikan Rencana</Button>
+      {stopping ? (
+        <>
+          <p className="m-0 basis-full text-sm">{`Hentikan ${title}? Rencana yang dihentikan tidak dapat dilanjutkan.`}</p>
+          <Button type="submit" name="state" value="stopped" variant="destructive" aria-disabled={pending}>{pending ? "Menghentikan…" : "Ya, Hentikan"}</Button>
+          <Button type="button" variant="outline" onClick={() => setStopping(false)}>Batal</Button>
+        </>
+      ) : (
+        <>
+          <Button type="submit" name="state" value="completed" variant="plain" aria-disabled={pending}>Tandai Selesai</Button>
+          <Button type="button" variant="destructive" onClick={() => setStopping(true)}>Hentikan Rencana</Button>
+        </>
+      )}
       <Notice s={s} />
+    </form>
+  );
+}
+
+// Kirim ke Kasir (HYG-AUDIT-22; 19:87, C-01): the examining doctor of a visit without a BC confirms the plan items
+// the patient takes, with their quantity, as the visit's selection. Packages are bought at the Kasir (not selectable).
+// The key survives an unknown outcome (the action keeps n and returns the chosen rows), and rotates after an answer.
+export function SendToKasir({ ctx, visit, plans }: { ctx: RenderedContext; visit: string; plans: Plan[] }) {
+  const [s, act, pending] = useActionState<RxState, FormData>(sendToKasirAction, {});
+  const id = useId();
+  const v = s.values;
+  const rows = plans.flatMap((p) => p.items.map((i) => ({ plan: p.title, ...i })));
+  return (
+    <form action={act} key={`k${s.n ?? 0}`} aria-label="Kirim pilihan pasien ke Kasir" className="grid min-w-0 gap-3">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} />
+      <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
+        {rows.map((r) => {
+          const selectable = r.kind === "service" || r.kind === "product";
+          return (
+            <li key={r.id} className="grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--surface-2)] p-3 sm:grid-cols-[minmax(0,1fr)_8rem] sm:items-center">
+              <label className="flex min-h-[44px] min-w-0 items-center gap-2">
+                <input type="checkbox" name="item" value={r.id} defaultChecked={v ? v[`item_${r.id}`] === "1" : selectable} disabled={!selectable} className="size-5 shrink-0" />
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  <span className="font-semibold">{r.name}</span>
+                  <span className={`block ${hintCls}`}>{`${r.plan} · tahap ${r.stage}${r.unit_price != null ? ` · ${rupiah(r.unit_price)} / satuan` : ""}${selectable ? "" : " · paket dibeli di Kasir"}`}</span>
+                </span>
+              </label>
+              {selectable && (
+                <div className="grid min-w-0 content-start gap-1">
+                  <label htmlFor={`${id}-${r.id}`} className={hintCls}>Jumlah</label>
+                  <FormInput id={`${id}-${r.id}`} name={`qty_${r.id}`} lock="decimal" maxLength={9} defaultValue={v?.[`qty_${r.id}`] ?? String(r.qty)} className="tabular-nums" />
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <Notice s={s} />
+      <Button type="submit" aria-disabled={pending} className="justify-self-start max-md:w-full">{pending ? "Mengirim…" : "Konfirmasi & Kirim ke Kasir"}</Button>
     </form>
   );
 }

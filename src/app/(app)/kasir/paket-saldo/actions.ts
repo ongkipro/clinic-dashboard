@@ -9,13 +9,14 @@ import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
-import { cancelPackage, releaseSession, reserveSession, setPackageContents, topUpBalance } from "../../../../modules/packages/packages";
+import { issueKasirInvoice, openKasirInvoice } from "../../../../modules/cashier/kasir/kasir";
+import { cancelPackage, releaseSession, requestSubstitution, reserveSession, setPackageContents, topUpBalance } from "../../../../modules/packages/packages";
 import { setInstalmentSchedule } from "../../../../modules/packages/schedules/schedules";
 import { addBeneficiary, removeBeneficiary } from "../../../../modules/packages/sharing/sharing";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
 import { rp } from "../labels";
 
-export type PaketState = { error?: string; ok?: string; n?: number; receipt?: string };
+export type PaketState = { error?: string; ok?: string; n?: number; receipt?: string; invoice?: string };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MONEY = /^\d{1,13}$/;
 const COPY: Record<string, string> = {
@@ -53,6 +54,15 @@ const REASON: Record<string, string> = {
   instalments_not_allowed: "Paket ini harus dibayar penuh: tidak ada jadwal cicilan.",
   target_closed: "Paket atau piutang sudah ditutup.",
   target_paid: "Sudah lunas: tidak perlu jadwal pengingat.",
+  // HYG-AUDIT-22 Tukar Sesi (BILL-11)
+  substitution: "Pilih layanan pengganti dan tulis alasan (3–500 karakter).",
+  substitution_pending: "Sesi ini sudah punya pengajuan tukar yang menunggu dokter.",
+  substitution_dearer: "Sesi ini sudah ditukar ke layanan yang lebih mahal dan tidak dapat ditukar lagi. Pakai sesi ini (bayar selisihnya bila belum) atau batalkan paket.",
+  service: "Layanan pengganti harus layanan lain yang punya harga di cabang ini.",
+  "session not found": "Sesi tidak ditemukan. Muat ulang halaman.",
+  "substitution not found": "Selisih ini tidak dapat ditagih: belum disetujui dokter atau sudah ditagih. Muat ulang halaman.",
+  substitution_line: "Selisih ditagih untuk layanan pengganti yang disetujui, tanpa diskon.",
+  package_invoice: "Tagihan selisih berdiri sendiri: satu baris, atas nama pemilik paket.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 // Whole rupiah only ("12.500", "Rp 1.250.000"); "12.50" or "1,5" is refused, never read as 1250 (DEC-145 review K1).
@@ -65,6 +75,7 @@ const message = (e: unknown) => {
     const r = (e as { reason?: string }).reason ?? "";
     const need = /^need (\d+)$/.exec(r);
     if (need) return `Perlu bayar ${rp(Number(need[1]))} lagi.`;
+    if (e.code === "ERR_SESSION_NOT_UNLOCKED" && r === "substitution") return "Sesi ini tidak dapat ditukar: sudah dipakai, sedang di ruang tindakan, atau belum terbayar.";
     return REASON[r] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
   }
   console.error("paket-saldo: action failed", { error: e instanceof Error ? e.name : "unknown" });
@@ -176,4 +187,31 @@ export async function contentsAction(p: PaketState, f: FormData): Promise<PaketS
   }
   if (!rows.length) return next(p, { error: REASON.contents });
   return run(p, f, async (db, key) => { await setPackageContents(db, key, version, rows); return null; }, () => ({ ok: "Isi paket disimpan." }));
+}
+
+// ── Tukar Sesi (HYG-AUDIT-22; 19 §2.7, BILL-11): FO/cashier or a manager asks to swap an available or reserved session to another service
+// at this branch's price; a doctor or the facility head of the branch decides in Permintaan (package_substitution_decide). On approval a
+// cheaper swap moves the difference to the patient's balance (liability first: package liability → balance, BILL-25); a dearer one is
+// billed here (Tagih Selisih) and must be paid before the treatment starts. ─────────────────────────────────────────────────────────────
+export async function substitutionAction(p: PaketState, f: FormData): Promise<PaketState> {
+  const session = str(f, "session");
+  const service = str(f, "service");
+  const reason = str(f, "reason");
+  if (!UUID.test(session) || !UUID.test(service)) return next(p, { error: REASON.substitution });
+  if (reason.length < 3 || reason.length > 500) return next(p, { error: REASON.reason });
+  return run(p, f, (db, key) => requestSubstitution(db, key, session, service, reason),
+    () => ({ ok: "Tukar sesi diajukan. Menunggu persetujuan dokter di Permintaan." }));
+}
+// Tagih Selisih: one difference line (the new service, quantity 1, no discount) on its own patient tagihan; the database prices it at the
+// approved difference and refuses an unapproved, cheaper or already billed substitution. Keys derive from the form's one key.
+export async function substitutionBillAction(p: PaketState, f: FormData): Promise<PaketState> {
+  const substitution = str(f, "substitution");
+  const patient = str(f, "patient");
+  const service = str(f, "service");
+  const branch = str(f, "branch");
+  if (!UUID.test(substitution) || !UUID.test(patient) || !UUID.test(service) || (branch && !UUID.test(branch))) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  return run(p, f, async (db, key) => {
+    const { invoiceId } = await openKasirInvoice(db, key, { branchId: branch || null, patientId: patient });
+    return issueKasirInvoice(db, `${key}:i`, invoiceId, [{ itemId: service, quantity: 1, substitutionId: substitution }]);
+  }, (r) => ({ ok: `Tagihan selisih ${r.number} diterbitkan: ${rp(r.total)}. Bayar sebelum tindakan dimulai.`, invoice: r.invoice_id }));
 }

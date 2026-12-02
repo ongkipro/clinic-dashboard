@@ -6,7 +6,7 @@ import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import {
-  applyCreditAction, type BuyFormState, creditNoteAction, invoiceAction, payAction, poSaveAction, poTransitionAction, receiveAction, returnAction, supplierAction,
+  applyCreditAction, type BuyFormState, creditNoteAction, invoiceAction, payAction, poSaveAction, poTransitionAction, receiveAction, returnAction, reverseAction, supplierAction,
   transferActAction, transferSendAction,
 } from "./actions";
 import { RETURN_REASON, rp } from "./labels";
@@ -394,6 +394,30 @@ export function ApplyCreditForm({ ctx, credit, invoices }: { ctx: RenderedContex
       </F>
       <Notice s={s} />
       <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">Terapkan</Button>
+    </form>
+  );
+}
+
+// Batalkan (HYG-AUDIT-22): reverse a supplier invoice, payment or credit note with a reason — a second, destructive step naming the amount.
+const REVERSE_NOUN = { invoice: "Faktur", payment: "Pembayaran", credit_note: "Nota Kredit" } as const;
+export function ReverseForm({ ctx, kind, id, label, amount, effect }: {
+  ctx: RenderedContext; kind: keyof typeof REVERSE_NOUN; id: string; label: string; amount: number; effect: string;
+}) {
+  const [s, act, pending] = useActionState<BuyFormState, FormData>(reverseAction, {});
+  const [open, setOpen] = useState(false);
+  const fid = useId();
+  if (s.ok) return <Notice s={s} />;
+  if (!open && !s.error) return <Button type="button" variant="plain" className="justify-self-start text-[var(--danger)]" aria-label={`Batalkan ${label}`} onClick={() => setOpen(true)}>Batalkan…</Button>;
+  return (
+    <form action={act} key={`v${s.n ?? 0}`} aria-label={`Batalkan ${label}`} className="grid min-w-0 gap-2 border-t border-[var(--separator)] pt-3">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="kind" value={kind} /><input type="hidden" name="id" value={id} />
+      <p className="m-0 text-sm [overflow-wrap:anywhere]">{`Batalkan ${label} senilai ${rp(amount)}? ${effect} Catatan tidak dihapus; pembatalan tercatat dengan alasan.`}</p>
+      <F id={`${fid}-r`} label="Alasan pembatalan"><input id={`${fid}-r`} name="reason" required minLength={3} maxLength={300} placeholder="Contoh: nomor faktur salah" className={input} /></F>
+      <Notice s={s} />
+      <div className="flex min-w-0 flex-wrap gap-2">
+        <Button type="submit" variant="destructive" aria-disabled={pending}>{`Batalkan ${REVERSE_NOUN[kind]}`}</Button>
+        <Button type="button" variant="plain" onClick={() => setOpen(false)}>Kembali</Button>
+      </div>
     </form>
   );
 }

@@ -1026,6 +1026,9 @@ describe("functions (TEN-16)", () => {
     "kasir_sale_attribution(uuid)", // HYG-AUDIT-2 R3 cashier (0148): Atribusi BC card
     "kasir_addition_queue(uuid)", // HYG-AUDIT-2 R3 cashier (0148): Tindakan tambahan list
     "kasir_patient_sale_options(uuid,uuid)", // HYG-AUDIT-2 R3 cashier (0148): Jual Paket / Terima DP
+    "patient_update(uuid,jsonb,jsonb,text)", // HYG-AUDIT-22 (0158): Ubah Data — actor lock, 07 ● identity roles, data_request capability, real-patient gate
+    "package_substitution_pending()", // HYG-AUDIT-22 S5 money (0159): Permintaan Tukar Sesi decision list (doctor/facility head, active branch)
+    "package_substitution_states(uuid)", // HYG-AUDIT-22 S5 money (0159): Paket & Saldo Tukar Sesi state and billed flag (Kasir readers)
   ];
 
   it("the app executes no SECURITY DEFINER function outside the allow-list", async () => {

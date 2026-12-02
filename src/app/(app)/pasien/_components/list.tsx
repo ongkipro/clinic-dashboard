@@ -162,11 +162,22 @@ function SaveSegment({ ctx, filters }: { ctx: RenderedContext; filters: Filters 
 
 function DeleteSegment({ ctx, id, name }: { ctx: RenderedContext; id: string; name: string }) {
   const [s, act, pending] = useActionState<SegmentState, FormData>(deleteSegmentAction, {});
+  // Inline confirmation (HYG-AUDIT-22 P2): the first press only asks; Hapus deletes, Batal returns.
+  const [confirm, setConfirm] = useState(false);
+  if (!confirm) {
+    return (
+      <span className="inline-flex items-center gap-1">
+        <Button type="button" variant="plain" aria-label={`Hapus segmen ${name}`} onClick={() => setConfirm(true)}>×</Button>
+        {s.error && <span role="alert" className="text-[var(--danger)]">{s.error}</span>}
+      </span>
+    );
+  }
   return (
-    <form action={act} key={`d${s.n ?? 0}`} aria-label={`Hapus segmen ${name}`}>
+    <form action={(f) => { setConfirm(false); act(f); }} key={`d${s.n ?? 0}`} aria-label={`Hapus segmen ${name}`} className="inline-flex flex-wrap items-center gap-1">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="id" value={id} />
-      <Button type="submit" variant="plain" aria-disabled={pending} aria-label={`Hapus segmen ${name}`}>×</Button>
-      {s.error && <span role="alert" className="text-[var(--danger)]">{s.error}</span>}
+      <span className="text-sm">Hapus segmen {name}?</span>
+      <Button type="submit" variant="plain" className="text-[var(--danger)]" aria-disabled={pending}>Hapus</Button>
+      <Button type="button" variant="plain" onClick={() => setConfirm(false)}>Batal</Button>
     </form>
   );
 }

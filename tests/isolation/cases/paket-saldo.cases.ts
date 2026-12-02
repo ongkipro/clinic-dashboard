@@ -2,14 +2,17 @@
 // and the actions. Each run seeds in B a package template, a patient with a package (partly paid) and a balance, and an
 // open visit; then runs as the caller's own FO/cashier and owner: B's patient is absent from the search and not found
 // by id; B's package template is not listed; every write on B's rows is refused. As B's staff (positive control)
-// everything succeeds. Synthetic data (MIG-2).
+// everything succeeds. HYG-AUDIT-22 Tukar Sesi: each run also seeds an approved dearer swap on B's second session (B's FO
+// asks, B's doctor approves); A can neither ask a swap on B's session nor bill (Tagih Selisih) B's difference, and the
+// Paket & Saldo swap states of B's patient are not found for A. Synthetic data (MIG-2).
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../../src/modules/cashier/kasir/kasir";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import {
-  cancelPackage, packageContents, patientPackages, releaseSession, reserveSession, searchPatients, setPackageContents, topUpBalance,
+  cancelPackage, decideSubstitution, packageContents, patientPackages, releaseSession, requestSubstitution, reserveSession, searchPatients, sessionSubstitutions,
+  setPackageContents, topUpBalance,
 } from "../../../src/modules/packages/packages";
 import { addBeneficiary, packageSharing, removeBeneficiary, setPackageSharing } from "../../../src/modules/packages/sharing/sharing";
 import { cancelInstalmentSchedule, instalmentSchedules, setInstalmentSchedule } from "../../../src/modules/packages/schedules/schedules";
@@ -17,7 +20,7 @@ import { defineCases, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
 
-type CaseRole = "fo_cashier" | "owner" | "facility_head";
+type CaseRole = "fo_cashier" | "owner" | "facility_head" | "doctor";
 const accOf = new Map<string, string>();
 async function member(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole): Promise<string> {
   const k = `${tenantId}:${role}`;
@@ -45,9 +48,9 @@ const asMine = <T>(env: IsolationEnv, role: CaseRole, fn: (db: never) => Promise
 
 let runs = 0;
 type Seed = { name: string; mrn: string; patient: string; pkg: string; version: string; versionName: string; visit: string; session: string; service: string; draft: string;
-  item: string; beneficiary: string; child2: string; schedule: string };
+  item: string; beneficiary: string; child2: string; schedule: string; service2: string; substitution: string };
 const latest = new Map<string, Seed>();
-const templates = new Map<string, { item: string; version: string; versionName: string; service: string }>();
+const templates = new Map<string, { item: string; version: string; versionName: string; service: string; service2: string }>();
 async function victim(env: IsolationEnv): Promise<Seed> {
   const t = env.victim.tenantId;
   const b = env.victim.branchId;
@@ -64,7 +67,13 @@ async function victim(env: IsolationEnv): Promise<Seed> {
     const pk = await as(env, t, b, "owner", (db) => publish(db, { kind: "package", code: `PKG-${t.slice(0, 6).toUpperCase()}` },
       { name: versionName, tax_category: "exempt_medical", tax_basis: "Jasa medis", normal_price: 200_000 } as never, "Baru"));
     await as(env, t, b, "owner", (db) => setPackageContents(db, k(), pk.versionId, [{ serviceItemId: svc.itemId, count: 2 }]));
-    tpl = { item: pk.itemId, version: pk.versionId, versionName, service: svc.itemId };
+    // HYG-AUDIT-22: a dearer service for Tukar Sesi (the difference is billed in Kasir).
+    const svc2 = await as(env, t, b, "owner", (db) => publish(db, { kind: "service", code: `PKT-${t.slice(0, 6).toUpperCase()}` }, {
+      name: "Layanan Rahasia Tukar", tax_category: "exempt_medical", tax_basis: "Jasa medis", normal_price: 300_000, category: "facial", prep_min: 10, treatment_min: 30,
+      buffer_min: 10, indications: "Indikasi", consent_template: "Templat.", delegation: "Dokter", aftercare_text: "Perawatan", eligibility: [{ role: "doctor", mode: "performs" }],
+    } as never, "Baru"));
+    if (svc2.approvalId) await as(env, t, b, "facility_head", (db) => (db as unknown as { query: (s: string, a: unknown[]) => Promise<unknown> }).query(`select approval_decide($1, true, null)`, [svc2.approvalId]));
+    tpl = { item: pk.itemId, version: pk.versionId, versionName, service: svc.itemId, service2: svc2.itemId };
     // T-082: B's template shares (the owner's switch), so B's package can carry a beneficiary.
     await as(env, t, b, "owner", (db) => setPackageSharing(db as never, k(), pk.itemId, true, "Paket keluarga"));
     templates.set(t, tpl);
@@ -110,8 +119,17 @@ async function victim(env: IsolationEnv): Promise<Seed> {
   const due = new Date(Date.now() + 10 * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
   const { scheduleId: schedule } = await as(env, t, b, "fo_cashier", (db) => setInstalmentSchedule(db, k(), { packageId: pkg }, [{ dueOn: due, amount: 50_000 }]));
   env.victimSecret(schedule);
+  // HYG-AUDIT-22: an approved dearer swap, ready for Tagih Selisih, on a second package of B's patient paid in full (a swap needs an
+  // unlocked session; the first package is half paid for the instalment attempts).
+  const { invoiceId: inv2 } = await as(env, t, b, "fo_cashier", (db) => openKasirInvoice(db, k(), { patientId: patient }));
+  await as(env, t, b, "fo_cashier", (db) => issueKasirInvoice(db, k(), inv2, [{ itemId: tpl!.item, quantity: 1 }]));
+  await as(env, t, b, "fo_cashier", (db) => receivePayment(db, k(), inv2, [{ method: "cash", amount: 200_000, cashTendered: 200_000 }]));
+  const session2 = (await env.owner.query(`select s.id from package_sessions s join packages p on p.id = s.package_id where p.invoice_id = $1 order by s.seq limit 1`, [inv2])).rows[0].id as string;
+  const { substitutionId: substitution } = await as(env, t, b, "fo_cashier", (db) => requestSubstitution(db, k(), session2, tpl!.service2, "Seed"));
+  await as(env, t, b, "doctor", (db) => decideSubstitution(db, k(), substitution, true, null));
+  env.victimSecret(substitution);
   const r = { name, mrn: row.mrn as string, patient, pkg, version: tpl.version, versionName: tpl.versionName, visit, session, service: tpl.service, draft,
-    item: tpl.item, beneficiary, child2, schedule };
+    item: tpl.item, beneficiary, child2, schedule, service2: tpl.service2, substitution };
   latest.set(t, r);
   return r;
 }
@@ -126,7 +144,11 @@ export default defineCases(
   // The search for B's patient by name and by MRN finds nothing in the caller's tenant.
   route("/kasir/paket-saldo", "filtered", marker, (env, v) => asMine(env, "fo_cashier", async (db) =>
     ok([...(await searchPatients(db as never, v.name)), ...(await searchPatients(db as never, v.mrn))]))),
-  route("/kasir/paket-saldo/[patientId]", "not-found", marker, (env, v) => asMine(env, "owner", (db) => patientPackages(db as never, v.patient).then(ok, notFound))),
+  route("/kasir/paket-saldo/[patientId]", "not-found", marker, async (env, v) => {
+    // HYG-AUDIT-22: the page also reads the Tukar Sesi states (package_substitution_states); B's patient is not found there either.
+    const swaps = await asMine(env, "fo_cashier", (db) => sessionSubstitutions(db as never, v.patient).then((x) => JSON.parse(JSON.stringify(x)), (e) => (e instanceof CommandError ? e.code : Promise.reject(e))));
+    return asMine(env, "owner", (db) => patientPackages(db as never, v.patient).then((x) => ok({ packages: x, swaps }), (e) => Promise.resolve(notFound(e)).then((r) => ({ ...r, body: { swaps } }))));
+  }),
   // Isi Paket: B's package version (its id is the marker) is not found in the caller's tenant.
   route("/kasir/paket-saldo/isi-paket", "not-found", (env) => latest.get(env.victim.tenantId)?.version ?? "",
     (env, v) => asMine(env, "owner", (db) => packageContents(db as never, v.version).then(ok, notFound))),
@@ -156,6 +178,12 @@ export default defineCases(
         scheduleCancel: await outcome(asMine(env, "fo_cashier", (db) => cancelInstalmentSchedule(db as never, k(), v.schedule))),
         scheduleSet: await outcome(asMine(env, "fo_cashier", (db) => setInstalmentSchedule(db as never, k(), { packageId: v.pkg },
           [{ dueOn: new Date(Date.now() + 12 * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" }), amount: 40_000 }]))),
+        // HYG-AUDIT-22 Tukar Sesi (before the cancel): a swap on B's reserved session, and Tagih Selisih for B's approved dearer swap
+        substitution: await outcome(asMine(env, "fo_cashier", (db) => requestSubstitution(db as never, k(), v.session, v.service2, "Coba lintas"))),
+        bill: await outcome(asMine(env, "fo_cashier", async (db) => {
+          const { invoiceId } = await openKasirInvoice(db as never, k(), { patientId: v.patient });
+          return issueKasirInvoice(db as never, k(), invoiceId, [{ itemId: v.service2, quantity: 1, substitutionId: v.substitution }]);
+        })),
         cancel: await outcome(asMine(env, "owner", (db) => cancelPackage(db as never, k(), v.pkg, "Coba lintas"))),
       };
       const read = await asMine(env, "owner", (db) => patientPackages(db as never, v.patient).then((x) => x.patient?.name ?? null, () => null));

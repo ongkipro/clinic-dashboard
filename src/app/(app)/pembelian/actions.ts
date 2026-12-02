@@ -11,7 +11,7 @@ import { cancelTransfer, receiveTransfer, sendToBranch } from "../../../modules/
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import {
-  applyCredit, cancelPurchaseOrder, recordCreditNote, recordInvoice, recordPayment, receiveGoods, savePurchaseOrder, sendPurchaseOrder, type PaymentMethod,
+  applyCredit, cancelPurchaseOrder, recordCreditNote, recordInvoice, recordPayment, receiveGoods, reversePayable, savePurchaseOrder, sendPurchaseOrder, type PaymentMethod,
   type ReceiptLine,
 } from "../../../modules/purchasing/payables/payables";
 import { returnToSupplier, saveSupplier, type ReturnReason } from "../../../modules/purchasing/suppliers/suppliers";
@@ -51,11 +51,18 @@ const REASON: Record<string, string> = {
   "the supplier is inactive": "Pemasok nonaktif.",
   "the depot is inactive": "Depot nonaktif.",
   "same branch": "Pilih cabang tujuan yang lain.",
+  // HYG-AUDIT-22 Batalkan (pembalikan)
+  reversal: "Tulis alasan pembatalan (3–300 karakter).",
+  invoice_settled: "Faktur ini sudah dibayar atau dikreditkan. Batalkan pembayaran atau nota kreditnya dulu.",
+  expense_invoice: "Faktur ini milik catatan biaya. Batalkan dari Keuangan › Biaya.",
+  "payment reversed": "Pembayaran ini sudah dibatalkan.",
+  "credit note reversed": "Nota kredit ini sudah dibatalkan.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const dec = (s: string) => s.replace(",", ".");
 const money = (s: string) => s.replace(/[.\s]/g, "");
 const next = (p: BuyFormState, s: BuyFormState): BuyFormState => ({ ...s, n: (p.n ?? 0) + 1 });
+const known = (e: unknown) => e instanceof GoLiveBlockedError || e instanceof CommandError;
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) {
@@ -77,6 +84,8 @@ async function run<R>(p: BuyFormState, f: FormData, ok: string, fn: (db: Db, key
   try {
     r = await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
   } catch (e) {
+    // An unknown outcome may have committed: keep n so the form keeps its key and a retry replays (HYG-AUDIT-22, the kasir pattern).
+    if (!known(e)) return { ...p, error: message(e), ok: undefined, n: p.n ?? 0 };
     return next(p, { error: message(e) });
   }
   revalidatePath("/pembelian", "layout");
@@ -239,4 +248,17 @@ export async function applyCreditAction(p: BuyFormState, f: FormData): Promise<B
   const invoice = str(f, "invoice");
   if (!UUID.test(note) || !UUID.test(invoice)) return next(p, { error: "Pilih faktur." });
   return run(p, f, "Nota kredit diterapkan.", (db, key) => applyCredit(db, key, note, invoice));
+}
+
+// ── Batalkan (HYG-AUDIT-22): a supplier invoice (purchasing, finance; only while nothing is paid or credited), a payment or a credit note
+// (finance) is reversed with a reason, never deleted; a payment's or credit note's allocations are reversed and the invoices reopen.
+const REVERSED: Record<string, string> = { invoice: "Faktur dibatalkan (dibalik).", payment: "Pembayaran dibatalkan (dibalik). Fakturnya terbuka lagi.",
+  credit_note: "Nota kredit dibatalkan (dibalik). Fakturnya terbuka lagi." };
+export async function reverseAction(p: BuyFormState, f: FormData): Promise<BuyFormState> {
+  const kind = str(f, "kind");
+  const id = str(f, "id");
+  const reason = str(f, "reason");
+  if (!(kind in REVERSED) || !UUID.test(id)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (reason.length < 3 || reason.length > 300) return next(p, { error: REASON.reversal });
+  return run(p, f, REVERSED[kind], (db, key) => reversePayable(db, key, kind as "invoice" | "payment" | "credit_note", id, reason));
 }

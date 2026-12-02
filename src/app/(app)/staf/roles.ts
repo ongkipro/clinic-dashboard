@@ -1,11 +1,21 @@
-// The roles a staff admin offers on Undang and Ubah Peran (IAM-11): the Owner any role; Admin Pusat the Level 3
-// roles it assigns directly (role_assign turns any other into a request, so the list does not offer them).
+// The roles a staff admin offers on Undang and Ubah Peran (IAM-11): the Owner any role; Admin Pusat assigns the Level 3 roles
+// directly. On Ubah Peran Admin Pusat also sees every other role as a request: role_assign turns it into a pending role request
+// that the Owner decides on /staf (Permintaan Peran). Undang offers only the direct roles (staff_invite has no request path).
 import { ROLE_LABEL } from "../../../components/shell/nav";
 
+// role_assign's Level 3 list (0048): Admin Pusat assigns these directly; any other role becomes a request for the Owner.
 const ADMIN_PUSAT_ROLES = ["manager", "fo_cashier", "bc", "doctor", "nurse", "therapist", "pharmacist"];
 const BRANCH_ROLES = new Set(["manager", "facility_head", "records_officer", "fo_cashier", "bc", "doctor", "nurse", "therapist", "pharmacist"]);
+
+export type RoleChoice = { value: string; label: string; branch: boolean; request: boolean };
+
+const choice = (isOwner: boolean, [value, label]: [string, string]): RoleChoice =>
+  ({ value, label, branch: BRANCH_ROLES.has(value), request: !isOwner && !ADMIN_PUSAT_ROLES.includes(value) });
 
 export const roleChoices = (isOwner: boolean) =>
   Object.entries(ROLE_LABEL)
     .filter(([r]) => isOwner || ADMIN_PUSAT_ROLES.includes(r))
-    .map(([value, label]) => ({ value, label, branch: BRANCH_ROLES.has(value) }));
+    .map((e) => choice(isOwner, e));
+
+// Ubah Peran: the Owner every role; Admin Pusat every role, the non-Level 3 ones marked as a request (IAM-11).
+export const assignChoices = (isOwner: boolean) => Object.entries(ROLE_LABEL).map((e) => choice(isOwner, e));

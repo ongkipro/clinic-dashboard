@@ -8,7 +8,7 @@ import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import type { Outcome, Stage } from "../../../modules/treatment/treatment";
-import { extraMaterialAction, finishAction, type RoomFormState, startAction, timerAction } from "./actions";
+import { cancelMaterialAction, extraMaterialAction, finishAction, type RoomFormState, startAction, timerAction } from "./actions";
 import { CLINICAL_CONTROL, OUTCOME_LABEL, OUTCOME_NOTE, STAGE_LABEL } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT_CLINICAL } from "../../../components/ui/form-styles";
@@ -234,6 +234,31 @@ export function ExtraMaterialForm({ ctx, visit, item, depots, stock }: { ctx: Re
         <Button type="button" variant="plain" onClick={() => setOpen(false)} className={CLINICAL_CONTROL}>Tutup</Button>
       </div>
       {depots.length === 0 && <p className={hint}>Belum ada depot ruang di cabang ini. Apoteker membuatnya di Stok › Depot.</p>}
+    </form>
+  );
+}
+
+// Permintaan bahan menunggu apoteker (HYG-AUDIT-22): an open request blocks Simpan Hasil until the pharmacist issues it
+// on Siapkan, or it is cancelled here. Cancelling asks first (UI-5); nothing has moved, so nothing is reversed.
+export function OpenRequestForm({ ctx, request, label }: { ctx: RenderedContext; request: string; label: string }) {
+  const [s, act, pending] = useActionState<RoomFormState, FormData>(cancelMaterialAction, {});
+  const [confirm, setConfirm] = useState(false);
+  if (s.ok) return <Notice s={s} />;
+  return (
+    <form action={act} key={`c${s.n ?? 0}`} aria-label={`Batalkan permintaan ${label}`} className="grid min-w-0 gap-2">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="request" value={request} />
+      <Notice s={s} />
+      {confirm ? (
+        <>
+          <p className="m-0 [overflow-wrap:anywhere]">{`Batalkan permintaan ${label}? Apoteker tidak akan mengeluarkannya.`}</p>
+          <div className="flex min-w-0 flex-wrap gap-2">
+            <Button type="button" variant="plain" onClick={() => setConfirm(false)} className={CLINICAL_CONTROL}>Tidak</Button>
+            <Button type="submit" variant="destructive" aria-disabled={pending} className={CLINICAL_CONTROL}>{pending ? "Membatalkan…" : "Batalkan Permintaan"}</Button>
+          </div>
+        </>
+      ) : (
+        <Button type="button" variant="plain" onClick={() => setConfirm(true)} className={`${CLINICAL_CONTROL} justify-self-start`}>Batalkan Permintaan Bahan</Button>
+      )}
     </form>
   );
 }

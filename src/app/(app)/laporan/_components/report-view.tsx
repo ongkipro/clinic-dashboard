@@ -134,9 +134,10 @@ export function ReportView({ props: p, state }: { props: ReportProps; state: Rep
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
         <PageTitle title={p.title} />
         {state.kind === "ok" && p.exportHref && (
-          <Link href={p.exportHref} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")}>
+          // A plain link, never next/link: the CSV route writes an export audit row, so it must not be prefetched.
+          <a href={p.exportHref} download className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")}>
             <Download aria-hidden="true" className="size-4 text-muted-foreground" /> Unduh
-          </Link>
+          </a>
         )}
       </div>
       <p className="m-0 text-sm text-muted-foreground">

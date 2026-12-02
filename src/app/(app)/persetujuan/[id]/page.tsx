@@ -11,7 +11,7 @@ import type { StatusTone } from "../../../../components/ui/status-badge";
 import { rupiah } from "../../../../modules/approvals/inbox";
 import type { Clinical, ReviewTarget } from "../../../../modules/catalog/catalog";
 import { CATEGORY_LABEL, MODE_LABEL, PROFESSION_LABEL } from "../../../../modules/catalog/service/labels";
-import { loadDetail } from "../data";
+import { type CorrectionView, loadDetail } from "../data";
 import { DecideForm } from "../decide-form";
 
 export const metadata: Metadata = { title: "Detail Persetujuan — Clinic Dashboard" };
@@ -56,6 +56,11 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         {d.decisionReason ? ` · ${d.decisionReason}` : ""}
       </p>
     )
+    // HYG-AUDIT-22: a late record correction is never decided blind. When this reader cannot read the record here
+    // (another active branch, clinical reads suspended), Setujui / Tolak wait until they can.
+    : p.correction?.kind === "unavailable" ? (
+      <BlockedState reason="Isi koreksi tidak dapat ditampilkan di konteks ini" unblock={`Buka sebagai Petugas Rekam Medis atau Penanggung Jawab Klinik${d.branchName ? ` di cabang ${d.branchName}` : ""} untuk melihat dan memutuskannya`} />
+    )
     : <DecideForm id={d.id} ctx={p.ctx} />;
   return (
     <DetailPage
@@ -87,10 +92,36 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         // T-033 review round 1 (P1), T-034 (DEC-047): a catalog review names the item and shows what it
         // decides next to the active version: clinical text, aftercare and eligibility for the clinical
         // review; only the recipe for the materials review.
+        ...(p.correction ? [{ id: "koreksi", label: "Isi koreksi", content: <CorrectionChange c={p.correction} /> }] : []),
         ...(p.catalog ? [{ id: "katalog", label: p.catalog.reviewType === "catalog_materials_review" ? "Perubahan resep BHP" : "Perubahan klinis katalog", content: <CatalogChange t={p.catalog} /> }] : []),
         { id: "keputusan", label: "Keputusan", content: decision },
       ]}
     />
+  );
+}
+
+// The correction field by field (19:95, PR-13): what the record says now (or said before an approved correction) and
+// what the correction writes, with the sheet one tap away. Read through record_get (audited clinical read).
+function CorrectionChange({ c }: { c: CorrectionView }) {
+  if (c.kind === "unavailable") return <p className="m-0 text-[var(--label-2)]">Isi koreksi hanya dapat dibaca petugas rekam medis atau penanggung jawab klinik di cabang kunjungannya.</p>;
+  const [before, after] = c.applied ? ["Sebelum", "Sesudah"] : [`Sekarang (versi ${c.examVersion})`, "Usulan koreksi"];
+  return (
+    <div className="grid min-w-0 gap-3">
+      {c.rows.length === 0 ? <p className="m-0 text-[var(--label-2)]">Koreksi ini tidak mengubah isi rekam medis.</p> : (
+        <dl className="m-0 grid min-w-0 gap-3">
+          {c.rows.map((r) => (
+            <div key={r.label} className="grid min-w-0 gap-1 border-t border-[var(--separator)] pt-3 first:border-t-0 first:pt-0">
+              <dt className="font-semibold text-foreground">{r.label}</dt>
+              <dd className="m-0 grid min-w-0 gap-1 sm:grid-cols-2 sm:gap-3">
+                <span className="grid min-w-0 gap-0.5"><span className="text-xs text-[var(--label-2)]">{before}</span><span className="[overflow-wrap:anywhere]">{r.before}</span></span>
+                <span className="grid min-w-0 gap-0.5"><span className="text-xs text-[var(--label-2)]">{after}</span><span className="font-medium [overflow-wrap:anywhere]">{r.after}</span></span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <Link href={`/pemeriksaan/${c.visitId}`} className="inline-flex min-h-[var(--target)] items-center justify-self-start font-semibold text-[var(--tint)]">Buka Lembar Pemeriksaan</Link>
+    </div>
   );
 }
 

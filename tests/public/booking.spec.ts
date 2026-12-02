@@ -337,7 +337,9 @@ describe("T-126 public booking PostgreSQL seam & HTTP routes (PR-67, OD-1 Option
     ownerPool = testPool({ connectionString: h.ownerUrl(), max: 3 });
     A = await setupBookingTenant("Alpha");
     B = await setupBookingTenant("Beta");
-  }, 30_000);
+    // The harness runs the whole migration chain under the shared migrate lock; HYG-AUDIT-22 (0156-0160) lengthened that
+    // chain, and under the full suite this hook passed 30 s while alone it takes a few seconds. Still below the 300 s default.
+  }, 120_000);
 
   afterAll(async () => {
     if (prevDeployEnv === undefined) delete process.env.DEPLOY_ENV;

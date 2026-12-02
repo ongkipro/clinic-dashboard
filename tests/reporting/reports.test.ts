@@ -573,11 +573,12 @@ describe("T-116 route mounts: pages, error boundaries and page bodies (no databa
     expect(src).not.toMatch(/fetch\(|document\.cookie|localStorage|sessionStorage/);
   });
 
-  it("no mounted file sets an export link: exportHref is the view's own prop (Unduh is a later task, RATE-5); only report-view.tsx names it", () => {
+  it("only the loader sets the export link (HYG-AUDIT-22 Unduh): exportHref is the view's prop, set in load.ts for Owner and Finance only; no page links /ekspor", () => {
     const dir = join(__dirname, "../../src/app/(app)/laporan");
     const files = (readdirSync(dir, { recursive: true }) as string[]).filter((f) => /\.(ts|tsx)$/.test(f));
     expect(files.length).toBeGreaterThan(8);
-    for (const f of files.filter((x) => !x.endsWith("report-view.tsx"))) expect(readFileSync(join(dir, f), "utf8"), f).not.toMatch(/exportHref|\/ekspor/);
+    for (const f of files.filter((x) => !/(report-view\.tsx|load\.ts)$/.test(x))) expect(readFileSync(join(dir, f), "utf8"), f).not.toMatch(/exportHref|\/ekspor/);
+    expect(readFileSync(join(dir, "_components/load.ts"), "utf8")).toMatch(/EXPORTERS\.includes\(role\) && readersOf\(report\)\.includes\(role\)/);
   });
 });
 
@@ -1212,16 +1213,18 @@ describe("report_k20 … report_k27 on PostgreSQL (0130)", () => {
     expect(entry).toContain(BY_ID.get("K21")!.definition.replaceAll('"', "&quot;"));
     expect(entry).toContain('href="/laporan/pasien"'); // the dictionary names the report that uses it
   });
-  it("Laporan Penjualan body for the owner: K1 and K3 are the fixture's Rp1.000.000 with a definition link per KPI, period and branch chips, no export link; a branch role sees no branch chips", async () => {
+  it("Laporan Penjualan body for the owner: K1 and K3 are the fixture's Rp1.000.000 with a definition link per KPI, period and branch chips, the Unduh link (Owner, HYG-AUDIT-22); a branch role sees no branch chips and no Unduh", async () => {
     const out = await page(OWN, "penjualan");
     expect([...out.matchAll(/data-kpi="(K\d+)"/g)].map((m) => m[1])).toEqual(["K1", "K2", "K3"]);
     for (const k of ["K1", "K3"]) expect(text(out.split(`data-kpi="${k}"`)[1].split("</li>")[0]), k).toContain("Rp1.000.000");
     for (const k of ["K1", "K2", "K3"]) expect(out).toContain(`href="/laporan/kamus-kpi#${k.toLowerCase()}"`);
     expect(out).toContain('aria-label="Periode"');
     expect(out).toContain('aria-label="Cabang"'); // tenant-wide role: Semua Cabang + each branch
-    expect(out).not.toMatch(/Unduh|\/ekspor/);
+    expect(out).toContain('href="/laporan/unduh/penjualan"');
+    expect(out).not.toMatch(/\/ekspor/);
     const mgr = await page(MGR, "operasional");
     expect(mgr).toContain("Laporan Operasional");
+    expect(mgr).not.toMatch(/Unduh/);
     expect(mgr).not.toContain('aria-label="Cabang"'); // a branch role has its own branch only
   });
   const NEEDS_FACTS = new Set<ReportId>(["perawatan", "stok", "marketing"]); // pages that are the honest EMPTY state until their own fact exists (reportState: every KPI a real zero or "no data")

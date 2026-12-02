@@ -4,6 +4,7 @@ import "server-only";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { getRequest, listRequests, requestOptions, type RequestOptions, type RequestRow } from "../../../modules/clinical/requests/requests";
+import { type PendingSubstitution, pendingSubstitutions } from "../../../modules/packages/packages";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { PROPOSERS, READERS } from "./labels";
@@ -20,11 +21,29 @@ async function context(roles: Set<string>) {
   return { kind: "ok" as const, c };
 }
 
-export type ListData = Base | { kind: "ok"; ctx: RenderedContext; role: string; requests: RequestRow[] };
+// HYG-AUDIT-22 (BILL-11): the pending tab also carries the Tukar Sesi Paket requests the doctor or facility head decides
+// (package_substitution_pending; other roles never call it: it refuses them). Under a savepoint: a refusal (for example
+// a suspended clinic) leaves the section empty and the clinical list, and its audit rows, intact.
+export const SUBSTITUTION_DECIDERS = new Set(["doctor", "facility_head"]);
+export type ListData = Base | { kind: "ok"; ctx: RenderedContext; role: string; requests: RequestRow[]; substitutions: PendingSubstitution[] };
 export async function loadList(state: "pending" | "decided"): Promise<ListData> {
   const x = await context(READERS);
   if (x.kind !== "ok") return x;
-  return withTenantContext(await appPool(), x.c, async (db) => ({ kind: "ok" as const, ctx: renderedContext(x.c), ...(await listRequests(db, state)) }));
+  return withTenantContext(await appPool(), x.c, async (db) => {
+    const list = await listRequests(db, state);
+    let substitutions: PendingSubstitution[] = [];
+    if (state === "pending" && SUBSTITUTION_DECIDERS.has(x.c.actingRole)) {
+      await db.query("savepoint permintaan_substitutions");
+      try {
+        substitutions = await pendingSubstitutions(db);
+        await db.query("release savepoint permintaan_substitutions");
+      } catch (e) {
+        await db.query("rollback to savepoint permintaan_substitutions");
+        if (!(e instanceof CommandError)) throw e;
+      }
+    }
+    return { kind: "ok" as const, ctx: renderedContext(x.c), ...list, substitutions };
+  });
 }
 
 export type DetailData = Base | { kind: "not-found" } | { kind: "ok"; ctx: RenderedContext; role: string; staffId: string; request: RequestRow };

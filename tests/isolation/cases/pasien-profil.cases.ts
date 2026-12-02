@@ -1,9 +1,13 @@
 // Profil Pasien (UX-29, PR-49, T-040): the page loads B's patient by id (patient_get) with its consents;
 // the actions grant and withdraw a consent on it. As A's FO: B's patient is not found; granting on B's
 // patient and withdrawing B's consent are refused. As B's FO (positive control) both succeed; each run
-// seeds a fresh patient so the attempts never consume earlier state. Synthetic data (MIG-2).
+// seeds a fresh patient so the attempts never consume earlier state. HYG-AUDIT-22: Ubah Data (patient_update) is one more
+// attempt, and the Salinan Rekam Medis route (record_copy_request, records officer since DEC-147) must not find B's patient.
+// Synthetic data (MIG-2).
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
+import { requestRecordCopy } from "../../../src/modules/clinical/records/records";
+import { updatePatient } from "../../../src/modules/patients/patients";
 import { currentText, grantConsent, publishConsentText } from "../../../src/modules/patients/consents/consents";
 import { loadProfile, withdrawFromProfile } from "../../../src/modules/patients/profile";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
@@ -11,8 +15,9 @@ import { defineCases, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
 
+type Role = "fo_cashier" | "owner" | "records_officer";
 const accounts = new Map<string, string>();
-async function accountOf(env: IsolationEnv, tenantId: string, role: "fo_cashier" | "owner"): Promise<string> {
+async function accountOf(env: IsolationEnv, tenantId: string, role: Role): Promise<string> {
   const k = `${tenantId}:${role}`;
   const known = accounts.get(k);
   if (known) return known;
@@ -23,14 +28,14 @@ async function accountOf(env: IsolationEnv, tenantId: string, role: "fo_cashier"
   const c = await env.owner.connect();
   try {
     const rid = await assignRole(c, { tenantId, staffId, role });
-    if (role === "fo_cashier") await assignBranch(c, { tenantId, staffRoleId: rid, branchId: env.victim.tenantId === tenantId ? env.victim.branchId : env.actor.branchId });
+    if (role !== "owner") await assignBranch(c, { tenantId, staffRoleId: rid, branchId: env.victim.tenantId === tenantId ? env.victim.branchId : env.actor.branchId });
   } finally {
     c.release();
   }
   accounts.set(k, acc);
   return acc;
 }
-async function as<T>(env: IsolationEnv, tenantId: string, fn: (db: never) => Promise<T>, role: "fo_cashier" | "owner" = "fo_cashier"): Promise<T> {
+async function as<T>(env: IsolationEnv, tenantId: string, fn: (db: never) => Promise<T>, role: Role = "fo_cashier"): Promise<T> {
   const branch = role === "owner" ? undefined : env.victim.tenantId === tenantId ? env.victim.branchId : env.actor.branchId;
   const ctx = await resolveContext(env.app, await accountOf(env, tenantId, role), { tenantId, actingRole: role, activeBranchId: branch });
   return withTenantContext(env.app, ctx, (db) => fn(db as never));
@@ -54,6 +59,8 @@ async function victimPatient(env: IsolationEnv) {
              (select s.id from staff s where s.tenant_id = $1 limit 1), 'fo_cashier') returning id`,
     [t, name, env.victim.branchId],
   )).rows[0].id as string;
+  // A visit at B's branch, so B's records officer may request a copy (record_copy_request needs one there).
+  await env.owner.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', (select s.id from staff s where s.tenant_id = $1 limit 1))`, [t, env.victim.branchId, id]);
   const g = await as(env, t, (db) => grantConsent(db, crypto.randomUUID(), { patientId: id, purpose: "marketing_wa", textId: tx!.wa, channel: "in_person" }));
   if (!g.ok) throw new Error("victim consent not granted");
   env.victimSecret(name);
@@ -66,6 +73,22 @@ async function victimPatient(env: IsolationEnv) {
 const outcome = (p: Promise<unknown>) => p.then((r) => ((r as { ok?: boolean })?.ok === false ? `refused:${(r as { code?: string }).code}` : "done"), (e) => (e instanceof CommandError ? e.code : Promise.reject(e)));
 
 export default defineCases(
+  {
+    kind: "route",
+    id: "/pasien/[id]/salinan#route",
+    expect: "not-found",
+    marker: (env) => latest.get(env.victim.tenantId)?.name ?? "",
+    async run(env) {
+      const v = await victimPatient(env);
+      return as(env, env.actor.tenantId, (db) => requestRecordCopy(db, crypto.randomUUID(), v.id, "Uji isolasi"), "records_officer").then(
+        (r) => ({ status: 200, body: { pdf: r.pdf.toString("latin1"), n: r.recordCount } }),
+        (e) => {
+          if (e instanceof CommandError) return { status: 404, body: null };
+          throw e;
+        },
+      );
+    },
+  },
   {
     kind: "route",
     id: "/pasien/[id]",
@@ -89,7 +112,9 @@ export default defineCases(
       const w = as(env, env.actor.tenantId, (db) => withdrawFromProfile(db, crypto.randomUUID(), { patientId: v.id, consentId: v.consent, channel: "whatsapp", reason: "Uji isolasi" }));
       const withdraw = await outcome(w);
       const returned = await w.then((r) => (r.ok ? r.consentId : null), () => null);
-      return { attempts: { grant, withdraw }, body: { grant, withdraw, returned } };
+      const snap = { full_name: v.name, birth_date: "1990-01-01", sex: "female", religion: "islam", occupation: "Karyawan", education: "s1", marital_status: "kawin", address: null, phone: null };
+      const update = await outcome(as(env, env.actor.tenantId, (db) => updatePatient(db, crypto.randomUUID(), v.id, snap, { ...snap, occupation: "Guru Lintas", phone: "+6281200000001" }, "Uji isolasi")));
+      return { attempts: { grant, withdraw, update }, body: { grant, withdraw, update, returned } };
     },
   },
 );

@@ -9,7 +9,7 @@ import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { CHECKS } from "../../../modules/pharmacy/checks";
 import type { ItemRef } from "../../../modules/pharmacy/pharmacy";
-import { cancelAction, handOverAction, labelAction, mapAction, type PharmacyFormState, prepareAction, prepareMaterialsAction } from "./actions";
+import { cancelAction, cancelRequestAction, handOverAction, issueRequestAction, labelAction, mapAction, type PharmacyFormState, prepareAction, prepareMaterialsAction } from "./actions";
 import { CHECK_LABEL, depotLabel } from "./labels";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
@@ -171,6 +171,53 @@ export function CancelForm({ ctx, dispensing }: { ctx: RenderedContext; dispensi
         <Button type="submit" variant="destructive" aria-disabled={pending}>Batalkan</Button>
         <Button type="button" variant="plain" onClick={() => setOpen(false)}>Tutup</Button>
       </div>
+    </form>
+  );
+}
+
+// Permintaan bahan terbuka (HYG-AUDIT-22): Keluarkan the whole request from the chosen depot into its room depot; a
+// request from the room may be cancelled after a confirm step (UI-5).
+export function IssueRequestForm({ ctx, request, label, depots, cancellable }: { ctx: RenderedContext; request: string; label: string; depots: Depot[]; cancellable: boolean }) {
+  const [s, act, pending] = useActionState<PharmacyFormState, FormData>(issueRequestAction, {});
+  const id = useId();
+  const sources = depots.filter((d) => d.kind !== "ruang").sort((a, b) => Number(b.kind === "gudang") - Number(a.kind === "gudang"));
+  if (s.ok) return <Notice s={s} />;
+  return (
+    <div className="grid min-w-0 gap-2">
+      <form action={act} key={`r${s.n ?? 0}`} aria-label={`Keluarkan ${label}`} className="grid min-w-0 gap-2">
+        <ContextFields ctx={ctx} /><Key /><input type="hidden" name="request" value={request} />
+        <div className="grid min-w-0 max-w-md gap-1">
+          <label htmlFor={`${id}-f`} className="text-xs font-medium text-muted-foreground">Keluarkan dari</label>
+          <FormSelect id={`${id}-f`} name="from" required defaultValue={sources[0]?.id ?? ""}>
+            {sources.map((d) => <option key={d.id} value={d.id}>{depotLabel(d)}</option>)}
+          </FormSelect>
+        </div>
+        <Notice s={s} />
+        <Button type="submit" variant="secondary" aria-disabled={pending || sources.length === 0} className="justify-self-start">{pending ? "Mengeluarkan…" : "Keluarkan"}</Button>
+      </form>
+      {cancellable && <CancelRequestForm ctx={ctx} request={request} label={label} />}
+    </div>
+  );
+}
+function CancelRequestForm({ ctx, request, label }: { ctx: RenderedContext; request: string; label: string }) {
+  const [s, act, pending] = useActionState<PharmacyFormState, FormData>(cancelRequestAction, {});
+  const [confirm, setConfirm] = useState(false);
+  if (s.ok) return <Notice s={s} />;
+  return (
+    <form action={act} key={`q${s.n ?? 0}`} aria-label={`Batalkan permintaan ${label}`} className="grid min-w-0 gap-2">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="request" value={request} />
+      <Notice s={s} />
+      {confirm ? (
+        <>
+          <p className="m-0 [overflow-wrap:anywhere]">{`Batalkan permintaan ${label}? Ruang tindakan perlu meminta ulang bila masih perlu.`}</p>
+          <div className="flex min-w-0 flex-wrap gap-2">
+            <Button type="button" variant="plain" onClick={() => setConfirm(false)}>Tidak</Button>
+            <Button type="submit" variant="destructive" aria-disabled={pending}>{pending ? "Membatalkan…" : "Batalkan Permintaan"}</Button>
+          </div>
+        </>
+      ) : (
+        <Button type="button" variant="plain" onClick={() => setConfirm(true)} className="justify-self-start">Batalkan Permintaan</Button>
+      )}
     </form>
   );
 }

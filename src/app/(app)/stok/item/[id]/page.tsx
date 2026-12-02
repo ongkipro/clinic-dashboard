@@ -9,7 +9,7 @@ import { LoadingList } from "../../../../../components/ui/states";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
 import { loadItem } from "../../data";
 import { NotOkState, RecallRecipients } from "../../frame";
-import { BatchActions, ClassForm, ItemForm, LevelForm, ReceiveForm } from "../../forms";
+import { BatchActions, ClassForm, ItemForm, LevelForm, ReceiveForm, SpecialForm } from "../../forms";
 import { BATCH_STATE, CLASS_LABEL, date, KIND_LABEL, MOVE_LABEL, qty, STORAGE_LABEL, UNFIT_LABEL, when } from "../../labels";
 
 export const metadata: Metadata = { title: "Item — Stok — Clinic Dashboard" };
@@ -70,7 +70,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
             {d.stock.can_set_levels && <LevelForm ctx={d.ctx} item={i.id} branch={d.branch.id} min={i.level?.min_qty ?? null} target={i.level?.target_qty ?? null} unit={i.unit} />}
           </div>
         ) },
-        { id: "data", label: "Data Item", content: d.stock.can_edit_items ? (
+        { id: "data", label: "Data Item", content: (<div className="grid min-w-0 gap-6">{d.stock.can_edit_items ? (
           <div className="grid min-w-0 gap-6">
             <ItemForm ctx={d.ctx} value={{ id: i.id, unit: i.unit, vial_size: i.vial_size, opened_use_hours: i.opened_use_hours, storage: i.storage, registration_no: i.registration_no, high_value: i.high_value, active: i.active, material_class: d.cls }}
               unitLocked={i.batches.length > 0 || i.level !== null} />
@@ -84,7 +84,15 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
             {i.vial_size !== null && <><dt className="text-[var(--label-2)]">Vial</dt><dd className="m-0">{`${qty(i.vial_size, i.unit)} · ${i.opened_use_hours} jam setelah dibuka`}</dd></>}
             {i.registration_no && <><dt className="text-[var(--label-2)]">Izin edar</dt><dd className="m-0">{i.registration_no}</dd></>}
           </dl>
-        ) },
+        )}
+          {/* PR-18 special list (HYG-AUDIT-22): shown to its readers; only the pharmacist may add (special_item_add). */}
+          {d.special ? (
+            <div className="grid min-w-0 gap-1">
+              <StatusBadge tone="danger" className="justify-self-start">Obat khusus</StatusBadge>
+              <p className="m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]">{`${d.special.reason} · tidak dapat diresepkan atau diserahkan`}</p>
+            </div>
+          ) : d.stock.role === "pharmacist" && <SpecialForm ctx={d.ctx} catalog={i.catalog_item_id} name={i.name} />}
+        </div>) },
       ]}
       timeline={d.card.map((m) => ({ at: m.created_at, label: `${MOVE_LABEL[m.kind]} ${m.quantity > 0 ? "+" : ""}${qty(m.quantity, i.unit)}`, detail: `Batch ${m.batch_no} · saldo batch ${qty(m.balance_after, i.unit)}` }))}
     />

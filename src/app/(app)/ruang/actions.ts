@@ -1,12 +1,13 @@
 "use server";
-// Ruang Tindakan actions (UX-9, PR-14; T-064): Mulai, stage / Jeda / Lanjut, Selesai Tindakan, Bahan Tambahan. Each
-// refuses a form rendered in another context first (HYG-009 B2-1), carries the form's idempotency key (rotated after
-// every answer: n) and lets the database decide authority and validity.
+// Ruang Tindakan actions (UX-9, PR-14; T-064): Mulai, stage / Jeda / Lanjut, Selesai Tindakan, Bahan Tambahan and its
+// cancel. Each refuses a form rendered in another context first (HYG-009 B2-1), carries the form's idempotency key
+// (rotated after a known answer: n; kept after an unknown outcome so a retry replays) and lets the database decide
+// authority and validity.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
-import { requestMaterials } from "../../../modules/inventory/materials/materials";
+import { cancelRequest, requestMaterials } from "../../../modules/inventory/materials/materials";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import {
@@ -32,9 +33,13 @@ const COPY: Record<string, string> = {
 };
 const REASON: Record<string, string> = {
   material_request_open: "Masih ada permintaan bahan yang belum dikeluarkan apoteker. Minta apoteker mengeluarkannya atau batalkan permintaannya.",
+  "request issued": "Apoteker sudah mengeluarkan bahan ini; permintaan tidak dapat dibatalkan lagi.",
+  "request cancelled": "Permintaan bahan ini sudah dibatalkan.",
+  "request prepared": "Permintaan ini dibuat dari Siapkan Bahan; apoteker mengeluarkannya, tidak dibatalkan.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: RoomFormState, s: RoomFormState): RoomFormState => ({ ...s, n: (p.n ?? 0) + 1 });
+const known = (e: unknown) => e instanceof GoLiveBlockedError || e instanceof CommandError;
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
@@ -54,6 +59,8 @@ async function run(p: RoomFormState, f: FormData, ok: string, fn: (db: Db, key: 
   } catch (e) {
     const b = blockersOf(e);
     if (b.length) return next(p, { error: COPY.ERR_START_BLOCKED, blockers: b.map((x) => BLOCKER_LABEL[x] ?? x) });
+    // An unknown outcome may have committed: keep n so the form keeps its key and a retry replays (HYG-AUDIT-2 MINOR-4).
+    if (!known(e)) return { ...p, error: message(e), ok: undefined, blockers: undefined, n: p.n ?? 0 };
     return next(p, { error: message(e) });
   }
   revalidatePath("/ruang", "layout");
@@ -120,4 +127,12 @@ export async function extraMaterialAction(p: RoomFormState, f: FormData): Promis
   if (!QTY.test(qty) || Number(qty) <= 0) return next(p, { error: "Tulis jumlah bahan." });
   return run(p, f, "Permintaan bahan tambahan dikirim ke apoteker.", (db, key) =>
     requestMaterials(db, key, { visitId: visit, roomDepotId: depot, planItemId: item, lines: [{ itemId: stock, quantity: qty }] }));
+}
+
+// Batalkan Permintaan Bahan (HYG-AUDIT-22): an open request not yet issued is cancelled (material_request_cancel: the
+// room roles and the pharmacist at the branch); nothing moved, so nothing is reversed. The finish then no longer waits.
+export async function cancelMaterialAction(p: RoomFormState, f: FormData): Promise<RoomFormState> {
+  const request = str(f, "request");
+  if (!UUID.test(request)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  return run(p, f, "Permintaan bahan dibatalkan.", (db, key) => cancelRequest(db, key, request));
 }

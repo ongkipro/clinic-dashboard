@@ -2,7 +2,8 @@
 // penerimaan, retur, transfer, utang) and the actions. Each run seeds in B a fresh supplier, a sent PO with a receipt,
 // an invoice, a return and an inter-branch transfer; then runs as the caller's own purchasing / finance / pharmacist:
 // B's rows are absent from the lists or not found; every write on B's rows is refused. As B's staff (positive control)
-// everything succeeds. Synthetic data (MIG-2).
+// everything succeeds. HYG-AUDIT-22 Batalkan (reversal): a fresh B invoice, B payment and B credit note are seeded per
+// attempt, and A's purchasing / finance cannot reverse them. Synthetic data (MIG-2).
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { publish } from "../../../src/modules/catalog/catalog";
@@ -11,7 +12,7 @@ import { saveItem } from "../../../src/modules/inventory/stock";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import {
   applyCredit, cancelPurchaseOrder, getPurchaseOrder, listPurchaseOrders, listReceipts, payableOverview, purchasingContext, receiveGoods, recordCreditNote, recordInvoice, recordPayment,
-  savePurchaseOrder, sendPurchaseOrder,
+  reversePayable, savePurchaseOrder, sendPurchaseOrder,
 } from "../../../src/modules/purchasing/payables/payables";
 import { getSupplier, listReturns, listSuppliers, returnToSupplier, saveSupplier } from "../../../src/modules/purchasing/suppliers/suppliers";
 import { defineCases, type IsolationEnv } from "../case";
@@ -80,6 +81,7 @@ async function victim(env: IsolationEnv): Promise<Seed> {
   latest.set(t, r);
   return r;
 }
+const asB = <T>(env: IsolationEnv, role: CaseRole, fn: (db: never) => Promise<T>) => as(env, env.victim.tenantId, env.victim.branchId, role, fn);
 const outcome = (p: Promise<unknown>) => p.then(() => "done", (e) => (e instanceof CommandError ? e.code : Promise.reject(e)));
 const notFound = (e: unknown) => (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN") ? { status: 404, body: null } : Promise.reject(e));
 const marker = (env: IsolationEnv) => latest.get(env.victim.tenantId)?.name ?? "";
@@ -128,6 +130,19 @@ export default defineCases(
         apply: await outcome(as(env, env.victim.tenantId, env.victim.branchId, "finance", (db) => recordCreditNote(db as never, k(), env.victim.branchId, { supplierId: v.supplier,
           number: `NKA-${k().slice(0, 8)}`, amount: 1, issuedOn: "2026-11-12", invoiceId: v.invoice })).then((c) =>
           asMine(env, "finance", (db) => applyCredit(db as never, k(), c.creditNoteId, v.invoice)))),
+        // HYG-AUDIT-22 Batalkan Faktur / Pembayaran / Nota Kredit (supplier_payable_reverse), each on a fresh row of B
+        reverseInvoice: await outcome(asB(env, "pharmacist", (db) => receiveGoods(db as never, k(), null, { supplierId: v.supplier, poId: v.po,
+          lines: [{ itemId: v.item, batchNo: `RVI-${k().slice(0, 6)}`, expiry: "2099-01-01", quantity: "1" }] }))
+          .then(async ({ receiptId }) => (await env.owner.query(`select id from supplier_receipts where source_id = $1`, [receiptId])).rows[0].id as string)
+          .then((row) => asB(env, "purchasing", (db) => recordInvoice(db as never, k(), env.victim.branchId, { supplierId: v.supplier, number: `RVI-${k().slice(0, 8)}`,
+            invoiceDate: "2026-11-12", lines: [{ receiptId: row }] })))
+          .then(({ invoiceId }) => asMine(env, "purchasing", (db) => reversePayable(db as never, k(), "invoice", invoiceId, "Coba lintas")))),
+        reversePayment: await outcome(asB(env, "finance", (db) => recordPayment(db as never, k(), env.victim.branchId, { supplierId: v.supplier, amount: 1, method: "cash",
+          paidOn: "2026-11-12", allocations: [{ invoiceId: v.invoice }] }))
+          .then(({ paymentId }) => asMine(env, "finance", (db) => reversePayable(db as never, k(), "payment", paymentId, "Coba lintas")))),
+        reverseCredit: await outcome(asB(env, "finance", (db) => recordCreditNote(db as never, k(), env.victim.branchId, { supplierId: v.supplier,
+          number: `NKR-${k().slice(0, 8)}`, amount: 1, issuedOn: "2026-11-12", invoiceId: v.invoice }))
+          .then(({ creditNoteId }) => asMine(env, "finance", (db) => reversePayable(db as never, k(), "credit_note", creditNoteId, "Coba lintas")))),
       };
       const read = await asMine(env, "purchasing", (db) => getPurchaseOrder(db as never, v.po).then((x) => x.supplier_name, () => null));
       return { attempts, body: { ...attempts, read } };

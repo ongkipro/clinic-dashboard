@@ -13,6 +13,7 @@ import {
   startCount, stockCard, stockContext, submitCount,
 } from "../../../src/modules/inventory/stock";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { addSpecialItem } from "../../../src/modules/pharmacy/pharmacy";
 import { defineCases, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
@@ -98,7 +99,13 @@ export default defineCases(
     marker,
     async run(env) {
       const v = await victim(env);
-      return asMine(env, "pharmacist", (db) => getItem(db as never, v.item, null).then(ok, notFound));
+      // HYG-AUDIT-22: the page's Data Item reads the PR-18 special-list row; B's reason never reaches A.
+      const reason = `Alasan khusus rahasia ${v.catalog.slice(0, 8)}`;
+      await as(env, env.victim.tenantId, env.victim.branchId, "pharmacist", (db) => addSpecialItem(db, crypto.randomUUID(), v.catalog, reason));
+      env.victimSecret(reason);
+      const special = await asMine(env, "pharmacist", async (db) => (await (db as { query: (q: string, p: unknown[]) => Promise<{ rows: unknown[] }> }).query(
+        `select reason from pharmacy_special_items where catalog_item_id = $1`, [v.catalog])).rows);
+      return asMine(env, "pharmacist", (db) => getItem(db as never, v.item, null).then((x) => ok({ item: x, special }), (e) => Promise.resolve(notFound(e)).then((r) => ({ ...r, body: JSON.parse(JSON.stringify({ special })) }))));
     },
   },
   {
@@ -181,6 +188,8 @@ export default defineCases(
           const witness = (await env.owner.query(`select s.id from staff s join memberships m on m.tenant_id = s.tenant_id and m.id = s.membership_id where m.account_id = $1 and s.tenant_id = $2`, [acc, env.actor.tenantId])).rows[0].id as string;
           return disposeBatch(db as never, k(), { batchId: v.batch, quantity: "1", witnessId: witness, reason: "Coba lintas" });
         })),
+        // HYG-AUDIT-22 (PR-18): Tandai obat khusus on B's catalog item
+        special: await outcome(asMine(env, "pharmacist", (db) => addSpecialItem(db as never, k(), v.catalog, "Uji lintas"))),
       };
       const read = await asMine(env, "pharmacist", (db) => getItem(db as never, v.item, null).then((x) => x.name, () => null));
       // The caller's Pemusnahan list: B's disposal (and its batch) never appears for A.

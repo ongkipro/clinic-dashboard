@@ -151,6 +151,20 @@ const refusedSql = (p: Promise<unknown>) => p.then(() => "done", (e) => {
 const requesters = new Map<string, string>();
 async function victimRoleRequest(env: IsolationEnv, staffId: string): Promise<string> {
   const t = env.victim.tenantId;
+  const acc = await adminPusatOf(env, t);
+  const ctx = await resolveContext(env.app, acc, { tenantId: t, actingRole: "admin_pusat" });
+  const r = await withTenantContext(env.app, ctx, (db) => grantRole(db, staffId, "finance"));
+  if (r.state !== "pending") throw new Error("isolation seed: B's role request is not pending");
+  env.victimSecret(r.requestId);
+  return r.requestId;
+}
+// HYG-AUDIT-22: the caller's own Admin Pusat (Ubah Peran: Level 3 directly, any other role as a request to the Owner).
+async function asAdminPusat<T>(env: IsolationEnv, fn: (db: never) => Promise<T>): Promise<T> {
+  const t = env.actor.tenantId;
+  const ctx = await resolveContext(env.app, await adminPusatOf(env, t), { tenantId: t, actingRole: "admin_pusat" });
+  return withTenantContext(env.app, ctx, (db) => fn(db as never));
+}
+async function adminPusatOf(env: IsolationEnv, t: string): Promise<string> {
   let acc = requesters.get(t);
   if (!acc) {
     acc = (await env.owner.query(`insert into auth_user (name, email) values ('AP', $1) returning id`, [`peminta.${t}@klinik-sintetis.test`])).rows[0].id as string;
@@ -163,11 +177,7 @@ async function victimRoleRequest(env: IsolationEnv, staffId: string): Promise<st
     }
     requesters.set(t, acc);
   }
-  const ctx = await resolveContext(env.app, acc, { tenantId: t, actingRole: "admin_pusat" });
-  const r = await withTenantContext(env.app, ctx, (db) => grantRole(db, staffId, "finance"));
-  if (r.state !== "pending") throw new Error("isolation seed: B's role request is not pending");
-  env.victimSecret(r.requestId);
-  return r.requestId;
+  return acc;
 }
 
 export default defineCases(
@@ -239,6 +249,10 @@ export default defineCases(
         // role_request_decide on B's pending request are not found (P0002) for A's owner.
         assign: await refusedSql(asOwner(env, (db) => grantRole(db, v.staffId, "bc"))),
         decide: await refusedSql(asOwner(env, (db) => decideRoleRequest(db, request, false))),
+        // HYG-AUDIT-22 Tambah Peran by Admin Pusat: a Level 3 role directly and another role as a request; neither reaches B's staff
+        // and no role request of B is written.
+        apDirect: await refusedSql(asAdminPusat(env, (db) => grantRole(db, v.staffId, "nurse"))),
+        apRequest: await refusedSql(asAdminPusat(env, (db) => grantRole(db, v.staffId, "marketing"))),
         end: await refused(asOwner(env, (db) => endMembership(db, v.staffId))),
       };
       // The caller's own staff list contains the victim only for B (positive control marker); its Permintaan Peran list

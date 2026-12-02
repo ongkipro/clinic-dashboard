@@ -1,12 +1,14 @@
 "use server";
-// Permintaan Klinis actions (UX-27, PR-45; T-056): Usul Permintaan, Setujui / Tolak, Batalkan. Each refuses a form
-// rendered in another context first (HYG-009 B2-1), carries the form's idempotency key (rotated after every
-// answer: n), and lets the database decide authority and validity.
+// Permintaan Klinis actions (UX-27, PR-45; T-056): Usul Permintaan, Setujui / Tolak, Batalkan, and the doctor's
+// Tukar Sesi Paket decision (HYG-AUDIT-22, BILL-11). Each refuses a form rendered in another context first (HYG-009
+// B2-1), carries the form's idempotency key (rotated after every known answer: n; kept after an unknown outcome so a
+// retry replays, the kasir rule), and lets the database decide authority and validity.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { cancelRequest, createRequest, decideRequest, type DoseUnit, type RequestKind } from "../../../modules/clinical/requests/requests";
+import { decideSubstitution } from "../../../modules/packages/packages";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
@@ -37,9 +39,13 @@ const REASON: Record<string, string> = {
   no_examination: "Pemeriksaan untuk kunjungan ini belum dimulai.",
   decided: "Permintaan ini sudah diputuskan.",
   reason: "Tulis alasan penolakan (minimal 3 huruf).",
+  // Tukar Sesi Paket (package_substitution_decide)
+  substitution_decided: "Sudah diputuskan atau sesinya berubah. Muat ulang.",
+  session_changed: "Sudah diputuskan atau sesinya berubah. Muat ulang.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: RequestFormState, s: RequestFormState): RequestFormState => ({ ...s, n: (p.n ?? 0) + 1 });
+const known = (e: unknown) => e instanceof GoLiveBlockedError || e instanceof CommandError;
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
@@ -58,6 +64,8 @@ async function run<R>(p: RequestFormState, f: FormData, ok: string, fn: (db: Db,
   try {
     r = await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
   } catch (e) {
+    // Unknown outcome: keep n (and so the form's key) so a retry replays (the kasir rule, HYG-AUDIT-22).
+    if (!known(e)) return { ...p, error: message(e), ok: undefined, n: p.n ?? 0 };
     return next(p, { error: message(e) });
   }
   revalidatePath("/permintaan", "layout");
@@ -111,4 +119,20 @@ export async function cancelRequestAction(p: RequestFormState, f: FormData): Pro
   const request = str(f, "request");
   if (!UUID.test(request)) return next(p, { error: COPY.ERR_NOT_FOUND });
   return run(p, f, "Permintaan dibatalkan.", (db, key) => cancelRequest(db, key, request));
+}
+
+// Tukar Sesi Paket (HYG-AUDIT-22, 19 §2.7, BILL-11): the doctor or facility head of the branch approves or declines a
+// package-session swap that Kasir asked. The database decides (package_substitution_decide: role, branch, never the
+// requester; a cheaper approval moves the difference to the patient's balance once, a dearer one is billed in Kasir).
+export async function decideSubstitutionAction(p: RequestFormState, f: FormData): Promise<RequestFormState> {
+  const id = str(f, "substitution");
+  const decision = str(f, "decision");
+  const reason = str(f, "reason");
+  if (!UUID.test(id)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (decision !== "approve" && decision !== "decline") return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (decision === "decline" && (reason.length < 3 || reason.length > 500)) return next(p, { error: "Tulis alasan penolakan (3–500 karakter)." });
+  const out = await run(p, f, decision === "approve" ? "Tukar sesi disetujui." : "Tukar sesi ditolak.",
+    (db, key) => decideSubstitution(db, key, id, decision === "approve", decision === "decline" ? reason : null));
+  if (out.ok) revalidatePath("/kasir", "layout");
+  return out;
 }

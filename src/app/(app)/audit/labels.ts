@@ -78,6 +78,7 @@ const REASON_LABEL: Record<string, string> = {
   treatment_clinic_stop: "Menghentikan tindakan (kendala klinik)", treatment_patient_stop: "Menghentikan tindakan (pilihan pasien)",
   contraindication_reviewed: "Meninjau kontraindikasi", record_copy_produced: "Membuat salinan rekam medis",
   record_copy_handoff_confirmed: "Menyerahkan salinan rekam medis",
+  record_copy_rendered: "Mencetak salinan rekam medis",
   // Approvals
   approval_requested: "Mengajukan persetujuan", approval_approved: "Menyetujui pengajuan", approval_rejected: "Menolak pengajuan",
   approval_cancelled: "Membatalkan pengajuan", approval_owner_self: "Diputuskan langsung oleh Owner",
@@ -99,6 +100,7 @@ const REASON_LABEL: Record<string, string> = {
   manual_journal_posted: "Memposting jurnal manual", payment_charge_created: "Membuat tagihan pembayaran",
   payment_charge_cancelled: "Membatalkan tagihan pembayaran", payment_refunded: "Mengembalikan pembayaran", package_cancelled: "Membatalkan paket",
   interrupted_to_balance: "Tindakan terhenti, nilainya ke saldo",
+  clinic_cause: "Membatalkan janji karena kendala klinik",
   // Exports
   journal_exported: "Mengekspor jurnal", evidence_downloaded: "Mengunduh bukti kepatuhan", breach_notice_downloaded: "Mengunduh bukti pemberitahuan kebocoran",
   export_requested: "Meminta ekspor data klinik", export_released: "Ekspor data klinik dirilis", expense_receipt_read: "Membuka bukti biaya",
@@ -109,7 +111,7 @@ const REASON_LABEL: Record<string, string> = {
   setting_changed: "Mengubah pengaturan", setting_drafted: "Menyusun draf pengaturan", setting_draft_applied: "Draf pengaturan diterapkan",
   setting_draft_rejected: "Draf pengaturan ditolak", setting_draft_cancelled: "Draf pengaturan dibatalkan", setting_restored: "Memulihkan pengaturan",
   appointment_booked: "Reservasi dibuat", appointment_held: "Slot reservasi ditahan", appointment_confirmed: "Reservasi dikonfirmasi",
-  patient_registered: "Pasien didaftarkan", patient_merged: "Data pasien digabung", patient_unmerged: "Gabungan data pasien dipisah",
+  patient_registered: "Pasien didaftarkan", patient_updated: "Data pasien diubah", patient_merged: "Data pasien digabung", patient_unmerged: "Gabungan data pasien dipisah",
   intake_opened: "Intake dibuka", intake_saved: "Intake disimpan", intake_sent: "Intake dikirim ke dokter", invoice_issued: "Tagihan diterbitkan",
   complaint_flagged: "Keluhan ditandai", clinical_request_created: "Permintaan klinis diajukan", clinical_request_cancelled: "Permintaan klinis dibatalkan",
   consent_granted: "Persetujuan pasien dicatat", consent_text_published: "Teks persetujuan diterbitkan", incident_reported: "Insiden klinis dilaporkan",

@@ -5,8 +5,12 @@
 // T-099 (PR-81; no new surface — the waitlist goes with the Jadwal cases): B also has a waitlist entry for its service; A's waitlist list of
 // B's branch is not found and A's add / remove on B's branch, patient or entry are refused (the outcome cross-tenant in waitlist.test.ts, on an offered entry); as B they succeed (a fresh entry
 // per run: a removal consumes it).
+// HYG-AUDIT-22 (DEC-146): "Kendala klinik" (cancelAppointmentByClinic, owner or manager) on a fresh booked B appointment per run is
+// refused for A. The clinic-caused DP refund the Jadwal sheet also offers is the same command as Kasir's (refundDepositForClinic); its
+// cross-tenant attempt, with a B deposit under SET-10, is kasir.cases.ts `depositRefund`.
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
+import { cancelAppointmentByClinic } from "../../../src/modules/cashier/deposits/deposits";
 import { decideApproval } from "../../../src/modules/approvals/approvals";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { setHours, setServices, upsertRoom } from "../../../src/modules/org/branches/branches";
@@ -50,7 +54,8 @@ const monday = (d: string) => {
 };
 const at = (d: string, t: string) => new Date(`${d}T${t}:00+07:00`);
 
-const seeded = new Map<string, { appt: string; appts: string[]; name: string; d: string; item: string; pt: string }>();
+type Seeded = { appt: string; appts: string[]; name: string; d: string; item: string; pt: string; doc: string; version: string; room: string };
+const seeded = new Map<string, Seeded>();
 async function victim(env: IsolationEnv) {
   const t = env.victim.tenantId;
   const known = seeded.get(t);
@@ -103,9 +108,26 @@ async function victim(env: IsolationEnv) {
   }
   const appt = appts[3];
   for (const s of [name, pt, ...appts]) env.victimSecret(s);
-  const r = { appt, appts, name, d, item: v.itemId, pt };
+  const r = { appt, appts, name, d, item: v.itemId, pt, doc: doc.staffId, version: v.versionId, room };
   seeded.set(t, r);
   return r;
+}
+// HYG-AUDIT-22: a fresh booked B appointment (inserted like the fixture ones), each in its own half hour from 17:00 on the fixture day.
+let slots = 0;
+async function bookedB(env: IsolationEnv, v: Seeded): Promise<string> {
+  const t = env.victim.tenantId;
+  const b = env.victim.branchId;
+  const s0 = new Date(at(v.d, "17:00").getTime() + slots++ * 30 * 60_000);
+  const e0 = new Date(s0.getTime() + 30 * 60_000);
+  const id = (await env.owner.query(
+    `insert into appointments (tenant_id, branch_id, patient_id, catalog_version_id, performer_staff_id, starts_at, ends_at, state, channel, created_by, created_as)
+     values ($1, $2, $3, $4, $5, $6, $7, 'booked', 'phone', $5, 'fo_cashier') returning id`, [t, b, v.pt, v.version, v.doc, s0, e0])).rows[0].id as string;
+  for (const [kind, rid] of [["staff", v.doc], ["room", v.room]]) {
+    await env.owner.query(`insert into resource_reservations (tenant_id, branch_id, appointment_id, kind, resource_id, starts_at, ends_at) values ($1, $2, $3, $4, $5, $6, $7)`,
+      [t, b, id, kind, rid, s0, e0]);
+  }
+  env.victimSecret(id);
+  return id;
 }
 const refused = (p: Promise<unknown>) => p.then(() => "done", (e) => (e instanceof CommandError ? e.code : Promise.reject(e)));
 
@@ -141,6 +163,7 @@ export default defineCases(
       const v = await victim(env);
       const me = env.actor.tenantId;
       const [a1, a2, a3, a4] = v.appts;
+      const fresh2 = await bookedB(env, v);
       const confirm = await refused(as(env, me, (db) => confirmAttendance(db, crypto.randomUUID(), a1)));
       const move = await refused(as(env, me, (db) => reschedule(db, crypto.randomUUID(), a2, at(v.d, "13:00"), null)));
       const noShow = await refused(as(env, me, (db) => markNoShow(db, crypto.randomUUID(), a3)));
@@ -157,7 +180,8 @@ export default defineCases(
       env.victimSecret(other);
       const wlAdd = await refused(as(env, me, (db) => addToWaitlist(db, crypto.randomUUID(), { branchId: env.victim.branchId, patientId: other, itemId: v.item })));
       const wlRemove = await refused(as(env, me, (db) => removeFromWaitlist(db, crypto.randomUUID(), entry)));
-      const attempts = { confirm, move, noShow, cancel, wlAdd, wlRemove };
+      const clinicCancel = await refused(as(env, me, (db) => cancelAppointmentByClinic(db, crypto.randomUUID(), fresh2, "Uji isolasi")));
+      const attempts = { confirm, move, noShow, cancel, wlAdd, wlRemove, clinicCancel };
       return { attempts, body: { ...attempts, appt: cancel === "done" ? v.appt : null } };
     },
   },

@@ -1,21 +1,24 @@
 "use client";
 // Profil Pasien forms (UX-29, PR-49, T-040): Catat Persetujuan (the current text is shown before it is
-// recorded) and Tarik Persetujuan (channel and reason). Every write form posts its rendered context
+// recorded), Tarik Persetujuan (channel and reason), Ubah Data and Salinan Rekam Medis (HYG-AUDIT-22). Every write form posts its rendered context
 // (HYG-009 B2-1) and a per-mount idempotency key (a retry replays; a remount after an answer gets a new key).
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
-import { type ConsentState, grantAction, withdrawAction } from "./actions";
+import type { PatientEdit } from "../../../../modules/patients/patients";
+import { type ConsentState, type EditState, grantAction, updateAction, withdrawAction } from "./actions";
 import type { Texts } from "./data";
-import { CHANNEL, PURPOSE } from "./labels";
+import { CHANNEL, EDUCATION, MARITAL, PURPOSE, RELIGION, SEX } from "./labels";
+import { FormDatePicker } from "../../../../components/ui/form-date";
+import { FormInput } from "../../../../components/ui/form-input";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
 const hintCls = "m-0 text-xs text-muted-foreground";
 
-function Notice({ s }: { s: ConsentState }) {
+function Notice({ s }: { s: { error?: string; ok?: string } }) {
   return (
     <>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
@@ -109,5 +112,141 @@ export function WithdrawConsent({ ctx, patient, consent, label }: { ctx: Rendere
         </form>
       )}
     </div>
+  );
+}
+
+// Ubah Data: identity and contact fields (not the identity number, its type or guardians) with a reason. The form posts the
+// snapshot it showed, so an edit made meanwhile by someone else is refused, not overwritten. The key rotates after a known
+// answer and is kept after an unknown one (a resend replays); the fields remount from the posted values after every answer.
+export function EditPatient({ ctx, patient, before }: { ctx: RenderedContext; patient: string; before: PatientEdit }) {
+  const [s, act, pending] = useActionState<EditState, FormData>(updateAction, {});
+  const [open, setOpen] = useState(false);
+  const [key, setKey] = useState(() => crypto.randomUUID());
+  const [seen, setSeen] = useState(0);
+  if ((s.n ?? 0) !== seen) {
+    setSeen(s.n ?? 0);
+    if (!s.keep) setKey(crypto.randomUUID());
+    if (s.ok) setOpen(false);
+  }
+  const v = s.values ?? {};
+  const val = (k: keyof PatientEdit) => v[k] ?? before[k] ?? "";
+  const [birth, setBirth] = useState(val("birth_date"));
+  if (!open) {
+    return (
+      <div className="grid min-w-0 gap-2">
+        <div><Button type="button" variant="secondary" aria-expanded={false} onClick={() => setOpen(true)}>Ubah Data</Button></div>
+        <Notice s={s} />
+      </div>
+    );
+  }
+  return (
+    <form action={act} key={`e${s.n ?? 0}`} aria-label="Ubah data pasien" className="grid min-w-0 gap-3 rounded-[var(--radius-field)] border border-[var(--separator)] p-3">
+      <ContextFields ctx={ctx} />
+      <input type="hidden" name="key" value={key} />
+      <input type="hidden" name="patient" value={patient} />
+      <input type="hidden" name="before" value={JSON.stringify(before)} />
+      <p className={hintCls}>Nomor identitas dan wali tidak diubah di sini. Setiap perubahan dicatat dengan nama Anda, waktu dan alasannya.</p>
+      <Field label="Nama lengkap">{(id) => <FormInput id={id} lock="letters" name="full_name" defaultValue={val("full_name")} autoComplete="off" />}</Field>
+      <div className="grid min-w-0 items-start gap-3 min-[700px]:grid-cols-2">
+        <Field label="Tanggal lahir">{(id) => <FormDatePicker id={id} name="birth_date" value={birth} onChange={(e) => setBirth(e.target.value)} />}</Field>
+        <Field label="Jenis kelamin">
+          {(id) => (
+            <FormSelect id={id} name="sex" defaultValue={val("sex")}>
+              {Object.entries(SEX).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </FormSelect>
+          )}
+        </Field>
+        <Field label="Nomor HP (WhatsApp)">{(id) => <FormInput id={id} lock="phone" name="phone" defaultValue={val("phone")} placeholder="Contoh: 081234567890" autoComplete="off" />}</Field>
+        <Field label="Alamat (opsional)">{(id) => <input id={id} className={input} name="address" defaultValue={val("address")} maxLength={300} placeholder="Masukkan alamat lengkap" autoComplete="off" />}</Field>
+        <Field label="Agama">
+          {(id) => (
+            <FormSelect id={id} name="religion" defaultValue={val("religion")}>
+              {Object.entries(RELIGION).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </FormSelect>
+          )}
+        </Field>
+        <Field label="Pekerjaan">{(id) => <FormInput id={id} lock="letters" name="occupation" defaultValue={val("occupation")} />}</Field>
+        <Field label="Pendidikan">
+          {(id) => (
+            <FormSelect id={id} name="education" defaultValue={val("education")}>
+              {Object.entries(EDUCATION).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </FormSelect>
+          )}
+        </Field>
+        <Field label="Status perkawinan">
+          {(id) => (
+            <FormSelect id={id} name="marital_status" defaultValue={val("marital_status")}>
+              {Object.entries(MARITAL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </FormSelect>
+          )}
+        </Field>
+      </div>
+      <Field label="Alasan perubahan">{(id) => <input id={id} className={input} name="reason" defaultValue={v.reason ?? ""} maxLength={300} placeholder="Contoh: salah ketik nama saat pendaftaran" />}</Field>
+      <Notice s={s} />
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={pending} aria-disabled={pending}>Simpan Perubahan</Button>
+        <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Batal</Button>
+      </div>
+    </form>
+  );
+}
+
+// Salinan Rekam Medis: a reason, then the PDF downloads (POST /pasien/[id]/salinan; never a GET link or prefetch). The key
+// stays for a resend after a network failure or a 5xx (the copy may have been logged) and rotates after any other answer.
+export function RecordCopy({ ctx, patient }: { ctx: RenderedContext; patient: string }) {
+  const [key, setKey] = useState(() => crypto.randomUUID());
+  const [busy, setBusy] = useState(false);
+  const [s, setS] = useState<{ error?: string; ok?: string }>({});
+  const [reason, setReason] = useState("");
+  const href = `/pasien/${patient}/salinan`;
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy) return;
+    if (reason.trim().length < 3) return setS({ error: "Tulis alasan permintaan salinan (minimal 3 huruf)." });
+    setBusy(true);
+    try {
+      const res = await fetch(href, { method: "POST", body: new FormData(e.currentTarget) });
+      if (!res.ok) {
+        let msg = "Salinan belum pasti dibuat. Kirim ulang untuk memastikan.";
+        try {
+          const b = (await res.json()) as { message?: string };
+          if (typeof b.message === "string" && b.message) msg = b.message;
+        } catch {
+          // non-JSON body: keep the generic message
+        }
+        if (res.status < 500) setKey(crypto.randomUUID());
+        return setS({ error: msg });
+      }
+      const blob = await res.blob();
+      const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "salinan-rekam-medis.pdf";
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const n = Number(res.headers.get("x-record-count") ?? "0");
+      setKey(crypto.randomUUID());
+      setReason("");
+      setS({ ok: n > 0 ? `Salinan dibuat (${n} rekam medis) dan tercatat.` : "Salinan dibuat dan tercatat. Belum ada rekam medis yang ditandatangani." });
+    } catch {
+      setS({ error: "Koneksi gagal. Kirim ulang untuk memastikan; salinan yang sama tidak tercatat dua kali." });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form method="post" action={href} onSubmit={submit} aria-label="Salinan rekam medis" className="grid min-w-0 gap-3">
+      <ContextFields ctx={ctx} />
+      <input type="hidden" name="key" value={key} />
+      <p className={hintCls}>Salinan isi rekam medis yang sudah ditandatangani, untuk diserahkan kepada pasien. Setiap salinan dicatat.</p>
+      <Field label="Alasan permintaan">
+        {(id) => <input id={id} className={input} name="reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder="Contoh: permintaan pasien untuk berobat di tempat lain" />}
+      </Field>
+      <Notice s={s} />
+      <div><Button type="submit" variant="secondary" disabled={busy} aria-disabled={busy}>{busy ? "Membuat Salinan…" : "Buat Salinan (PDF)"}</Button></div>
+    </form>
   );
 }

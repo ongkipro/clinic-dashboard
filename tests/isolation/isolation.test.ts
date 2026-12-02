@@ -3,7 +3,7 @@
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { APP_GROUP_ROLE } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { createHarness, type Harness } from "../rls/harness";
@@ -18,6 +18,9 @@ import {
   foreignRouters,
   routeId,
 } from "./surfaces";
+
+// Server-only modules a case drives directly (for example privasi/publish.ts, HYG-AUDIT-22) load outside Next.js.
+vi.mock("server-only", () => ({}));
 
 const ROOT = join(import.meta.dirname, "../..");
 const CASES_DIR = join(import.meta.dirname, "cases");

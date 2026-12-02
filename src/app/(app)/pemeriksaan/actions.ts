@@ -17,7 +17,7 @@ import { verifyStepUp } from "../../../auth/server";
 import { correctRecord, RecordError, signRecord, type StepUp } from "../../../modules/clinical/records/records";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
-import { addPrescriptionItem, createPrescription, removePrescriptionItem, signPrescription } from "../../../modules/pharmacy/pharmacy";
+import { addPrescriptionItem, confirmSelection, createPrescription, removePrescriptionItem, type SelectionItem, signPrescription } from "../../../modules/pharmacy/pharmacy";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { parseC10, parseDose, SECTION_LABEL, TEMPLATE_FIELDS, VITALS } from "./labels";
 
@@ -349,4 +349,57 @@ export async function signRxAction(p: RxState, f: FormData): Promise<RxState> {
   const rx = rxId(f, "rx");
   if (!rx) return next(p, { error: COPY.ERR_NOT_FOUND });
   return rxRun(p, f, "Resep ditandatangani dan terkunci.", (db, key, proof) => signPrescription(db, key, rx, proof!), true);
+}
+
+// ── Kirim ke Kasir (HYG-AUDIT-22; 19:87, C-01, PR-18) ──────────────────────────────────────────────────
+// A visit without a BC: the examining doctor confirms the items the patient takes (`item`, repeated; `qty_<item>`,
+// blank = the plan's quantity) as the visit's selection through the same command as the BC's Diskusi Pilihan
+// (selection_confirm, bound in the database by 0156 to the examining doctor, a signed examination and a visit without an
+// intake; once per visit; an open visit only; no guiding or closing BC). The visit then
+// waits in Kasir ▸ Siap ditagih. Same key rule as Resep: an unknown outcome keeps the key and the chosen rows (`values`).
+const SELECTION_REASON: Record<string, string> = {
+  special_item: "Item khusus disiapkan apoteker lewat resep, bukan lewat pilihan.",
+  product_without_stock_item: "Produk ini belum terhubung ke stok. Minta admin melengkapi katalog.",
+  "services and products only": "Paket dibeli di Kasir, bukan lewat pilihan ini.",
+  "the selection of this visit is confirmed": "Pilihan kunjungan ini sudah dikonfirmasi dan dikirim ke Kasir.",
+  "the visit is closed": "Kunjungan sudah selesai.",
+  "plan item not found": "Item rencana tidak ditemukan atau rencananya sudah ditutup. Muat ulang halaman.",
+  quantity: "Jumlah diisi angka lebih dari 0 (paling banyak 1000).",
+  // The doctor path's database rules (0156): the examining doctor, after signing, on a visit no BC accompanies.
+  "only the examining doctor confirms": "Hanya dokter pemeriksa kunjungan ini yang mengirim pilihan ke Kasir.",
+  "the examination is not signed": "Tanda tangani pemeriksaan dulu, lalu kirim ke Kasir.",
+  "a BC accompanies this visit": "Kunjungan ini didampingi BC: pilihan dikonfirmasi BC di Pendampingan.",
+};
+export async function sendToKasirAction(p: RxState, f: FormData): Promise<RxState> {
+  const visit = str(f, "visit");
+  const key = str(f, "key");
+  if (!UUID.test(visit)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  const chosen = [...new Set(f.getAll("item").filter((x): x is string => typeof x === "string" && UUID.test(x)))];
+  if (chosen.length === 0) return next(p, { error: "Pilih minimal satu item yang diambil pasien." });
+  if (chosen.length > 50) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  const items: SelectionItem[] = [];
+  const values: Record<string, string> = {};
+  for (const id of chosen) {
+    const q = str(f, `qty_${id}`).replace(",", ".");
+    if (q && !/^\d{1,4}(\.\d{1,4})?$/.test(q)) return next(p, { error: SELECTION_REASON.quantity });
+    items.push(q ? { planItemId: id, quantity: q } : { planItemId: id });
+    values[`item_${id}`] = "1";
+    values[`qty_${id}`] = str(f, `qty_${id}`);
+  }
+  const rc = await requestContext();
+  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
+  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  try {
+    await withTenantContext(await appPool(), rc.active.context, (db) => confirmSelection(db, key, visit, { items }));
+  } catch (e) {
+    if (!(e instanceof CommandError) && !(e instanceof GoLiveBlockedError)) return { error: RETRY, n: p.n ?? 0, retry: true, values };
+    const reason = e instanceof CommandError ? SELECTION_REASON[(e as { reason?: string }).reason ?? ""] : undefined;
+    return next(p, { error: reason ?? message(e) });
+  }
+  revalidatePath(`/pemeriksaan/${visit}`);
+  revalidatePath("/pemeriksaan");
+  revalidatePath("/kasir");
+  return next(p, { ok: "Pilihan dikonfirmasi dan dikirim ke Kasir (Siap ditagih)." });
 }

@@ -381,3 +381,54 @@ describe("authority, readers, guards", () => {
     }
   });
 });
+
+// HYG-AUDIT-22 (button sweep P1): Pembelian › Utang "Batalkan…" calls reversePayable for an invoice, a payment and a credit note. Money
+// paths: a replayed key reverses once, amounts stay integer rupiah, nothing is deleted, a second reversal is refused, other tenant refused.
+describe("HYG-AUDIT-22 Batalkan (pembalikan) from Utang", () => {
+  it("each reversal replays on its key without a second effect; integer amounts; rows kept; roles; other tenant refused", async () => {
+    const r = await received(SUP, "4", 12_500);
+    const { invoiceId } = await invoice([r]);
+    const { paymentId } = await as(FIN, (db) => recordPayment(db, key(), A.b1, { supplierId: SUP, amount: 20_000, method: "bank_transfer", paidOn: day(0), allocations: [{ invoiceId }] }));
+    const { creditNoteId } = await as(FIN, (db) => recordCreditNote(db, key(), A.b1, { supplierId: SUP, number: `NK-H22-${++n}`, amount: 10_000, issuedOn: day(0), invoiceId }));
+    await as(FIN, (db) => applyCredit(db, key(), creditNoteId, invoiceId));
+    expect(await inv(invoiceId)).toMatchObject({ paid: 20_000, credited: 10_000, outstanding: 20_000, state: "open" });
+    // the invoice is settled in part: its reversal waits for the payment and the note
+    expect(await why(as(PUR, (db) => reversePayable(db, key(), "invoice", invoiceId, "Salah faktur")))).toBe("ERR_VERSION_CONFLICT:invoice_settled");
+    // roles: purchasing never reverses money; the auditor and the manager never write
+    for (const p of [PUR, AUD, MGR]) expect(await code(as(p, (db) => reversePayable(db, key(), "payment", paymentId, "Alasan uji"))), p.role).toBe("ERR_FORBIDDEN");
+    // other tenant: not found, nothing changed
+    for (const [kind, id] of [["invoice", invoiceId], ["payment", paymentId], ["credit_note", creditNoteId]] as const)
+      expect(await code(as(BFIN, (db) => reversePayable(db, key(), kind, id, "Uji tenant lain"))), kind).toBe("ERR_NOT_FOUND");
+    // payment: one key twice → one reversal; a fresh key → refused (no double reopening)
+    const pk = key();
+    expect((await as(FIN, (db) => reversePayable(db, pk, "payment", paymentId, "Transfer gagal"))).replayed).toBe(false);
+    expect((await as(FIN, (db) => reversePayable(db, pk, "payment", paymentId, "Transfer gagal"))).replayed).toBe(true);
+    expect(await why(as(FIN, (db) => reversePayable(db, key(), "payment", paymentId, "Lagi")))).toBe("ERR_VERSION_CONFLICT:payment reversed");
+    expect(await inv(invoiceId)).toMatchObject({ paid: 0, credited: 10_000, outstanding: 40_000, state: "open" });
+    // credit note: the same
+    const ck = key();
+    await as(FIN, (db) => reversePayable(db, ck, "credit_note", creditNoteId, "Nota salah"));
+    expect((await as(FIN, (db) => reversePayable(db, ck, "credit_note", creditNoteId, "Nota salah"))).replayed).toBe(true);
+    expect(await why(as(FIN, (db) => reversePayable(db, key(), "credit_note", creditNoteId, "Lagi")))).toBe("ERR_VERSION_CONFLICT:credit note reversed");
+    // invoice: now unsettled, purchasing reverses it once
+    const ik = key();
+    await as(PUR, (db) => reversePayable(db, ik, "invoice", invoiceId, "Salah faktur"));
+    expect((await as(PUR, (db) => reversePayable(db, ik, "invoice", invoiceId, "Salah faktur"))).replayed).toBe(true);
+    expect(await why(as(PUR, (db) => reversePayable(db, key(), "invoice", invoiceId, "Lagi")))).toBe("ERR_VERSION_CONFLICT:invoice_settled");
+    // a key reused with another body is a conflict, never a silent replay
+    expect(await code(as(FIN, (db) => reversePayable(db, pk, "payment", paymentId, "Alasan lain")))).toBe("ERR_IDEMPOTENCY_CONFLICT");
+    // nothing deleted: every row is kept as reversed, with its integer amount and reason
+    const rows = (await h.admin.query(
+      `select 'invoice' k, state, total::text a, reverse_reason from supplier_invoices where id = $1
+       union all select 'payment', state, amount::text, reverse_reason from supplier_payments where id = $2
+       union all select 'credit_note', state, amount::text, reverse_reason from supplier_credit_notes where id = $3 order by 1`, [invoiceId, paymentId, creditNoteId])).rows;
+    expect(rows).toEqual([
+      { k: "credit_note", state: "reversed", a: "10000", reverse_reason: "Nota salah" },
+      { k: "invoice", state: "reversed", a: "50000", reverse_reason: "Salah faktur" },
+      { k: "payment", state: "reversed", a: "20000", reverse_reason: "Transfer gagal" },
+    ]);
+    expect(num((await h.admin.query(`select count(*) n from supplier_payment_allocations where payment_id = $1`, [paymentId])).rows[0].n)).toBe(1);
+    expect((await h.admin.query(`select type from domain_events where aggregate_id = any($1::uuid[]) and type like '%Reversed' order by type`, [[invoiceId, paymentId, creditNoteId]])).rows.map((e) => e.type))
+      .toEqual(["SupplierCreditReversed", "SupplierInvoiceReversed", "SupplierPaymentReversed"]);
+  });
+});

@@ -1,5 +1,5 @@
 "use server";
-// Profil Pasien actions (UX-29, PR-49, T-040): Catat Persetujuan and Tarik Persetujuan. Each refuses a
+// Profil Pasien actions (UX-29, PR-49, T-040): Catat Persetujuan, Tarik Persetujuan and Ubah Data (HYG-AUDIT-22). Each refuses a
 // form rendered in another context first (HYG-009 B2-1); the database decides authority (the six
 // recorders), the shown text and the rules (care notice not withdrawable). Every write carries the
 // form's per-mount idempotency key.
@@ -10,6 +10,7 @@ import { CommandError } from "../../../../lib/command";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { type ConsentChannel, type GrantablePurpose, grantConsent } from "../../../../modules/patients/consents/consents";
+import { type PatientEdit, updatePatient } from "../../../../modules/patients/patients";
 import { withdrawFromProfile } from "../../../../modules/patients/profile";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
 
@@ -33,7 +34,7 @@ const COPY: Record<string, string> = {
   choice: "Pilih jenis persetujuan dan salurannya.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
-const done = (prev: ConsentState, s: ConsentState): ConsentState => ({ ...s, n: (prev.n ?? 0) + 1 });
+const done = <S extends { n?: number }>(prev: S, s: S): S => ({ ...s, n: (prev.n ?? 0) + 1 });
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) return COPY[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
@@ -80,4 +81,69 @@ export async function withdrawAction(prev: ConsentState, f: FormData): Promise<C
   if (!CHANNELS.includes(channel)) return done(prev, { error: COPY.choice, values });
   if (reason.length < 3) return done(prev, { error: COPY.reason, values });
   return write(prev, f, (db, key) => withdrawFromProfile(db, key, { patientId: str(f, "patient"), consentId: consent, channel: channel as ConsentChannel, reason }), "Persetujuan ditarik.", values);
+}
+
+// ── Ubah Data (HYG-AUDIT-22, 17:235) ────────────────────────────────────────────────────────────────
+// `keep` marks an unknown outcome: the form keeps its idempotency key so a resend replays (it may have committed).
+export type EditState = { error?: string; ok?: string; values?: Record<string, string>; n?: number; keep?: boolean };
+const EDIT_FIELDS = ["full_name", "birth_date", "sex", "religion", "occupation", "education", "marital_status", "address", "phone"] as const;
+const EDIT_COPY: Record<string, string> = {
+  ERR_FORBIDDEN: "Peran Anda tidak dapat mengubah data pasien.",
+  ERR_NOT_FOUND: "Pasien tidak ditemukan. Muat ulang halaman.",
+  ERR_TENANT_SUSPENDED: "Klinik sedang tidak menerima perubahan data pasien.",
+  ERR_IDEMPOTENCY_CONFLICT: "Perubahan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
+  ERR_VERSION_CONFLICT: "Data pasien sudah diubah orang lain. Muat ulang halaman, lalu ulangi perubahan.",
+  ERR_INVALID_INPUT: "Periksa kembali isian.",
+  patient_merged: "Data ini sudah digabung ke pasien lain. Ubah data di profil pasien utama.",
+  patient_changed: "Data pasien sudah diubah orang lain. Muat ulang halaman, lalu ulangi perubahan.",
+  no_change: "Tidak ada data yang berubah.",
+  reason: "Tulis alasan perubahan (minimal 3 huruf).",
+  phone: "Nomor HP tidak valid. Contoh: 081234567890.",
+  "birth date": "Tanggal lahir tidak valid.",
+  guardian_required: "Pasien di bawah 18 tahun memerlukan wali tercatat. Catat wali lebih dulu.",
+  required_fields: "Lengkapi nama, jenis kelamin, agama, pekerjaan, pendidikan dan status perkawinan.",
+};
+const editMessage = (e: unknown) => {
+  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof CommandError) return EDIT_COPY[(e as { reason?: string }).reason ?? ""] ?? EDIT_COPY[e.code] ?? EDIT_COPY.ERR_FORBIDDEN;
+  console.error("profil-pasien: edit failed", { error: e instanceof Error ? e.name : "unknown" });
+  return "Perubahan belum pasti tersimpan. Kirim ulang untuk memastikan, atau muat ulang untuk melihat keadaannya.";
+};
+// The snapshot the form showed, posted back as JSON: exactly the nine fields, each a string or null.
+function parseBefore(raw: string): PatientEdit | null {
+  try {
+    const j = JSON.parse(raw) as Record<string, unknown>;
+    if (!j || typeof j !== "object" || Array.isArray(j) || Object.keys(j).length !== EDIT_FIELDS.length) return null;
+    for (const k of EDIT_FIELDS) if (!(k in j) || (j[k] !== null && typeof j[k] !== "string")) return null;
+    return j as PatientEdit;
+  } catch {
+    return null;
+  }
+}
+
+export async function updateAction(prev: EditState, f: FormData): Promise<EditState> {
+  const values: Record<string, string> = Object.fromEntries([...EDIT_FIELDS, "reason"].map((k) => [k, str(f, k)]));
+  const key = str(f, "key");
+  const patient = str(f, "patient");
+  const before = parseBefore(str(f, "before"));
+  if (!UUID.test(key) || !UUID.test(patient) || !before) return done(prev, { error: EDIT_COPY.ERR_VERSION_CONFLICT, values });
+  if (values.reason.length < 3) return done(prev, { error: EDIT_COPY.reason, values });
+  const rc = await requestContext();
+  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "blocked") return done(prev, { error: EDIT_COPY.ERR_FORBIDDEN, values });
+  if (staleContext(f, rc.active.context)) return done(prev, { error: STALE_CONTEXT, values });
+  const after: PatientEdit = {
+    full_name: values.full_name, birth_date: values.birth_date, sex: values.sex, religion: values.religion, occupation: values.occupation,
+    education: values.education, marital_status: values.marital_status, address: values.address || null, phone: values.phone,
+  };
+  let changed: string[];
+  try {
+    ({ changed } = await withTenantContext(await appPool(), rc.active.context, (db) => updatePatient(db, key, patient, before, after, values.reason)));
+  } catch (e) {
+    // An unknown outcome may have committed: keep the form's key so a resend replays instead of writing twice.
+    if (!(e instanceof CommandError || e instanceof GoLiveBlockedError)) return done(prev, { error: editMessage(e), values, keep: true });
+    return done(prev, { error: editMessage(e), values });
+  }
+  revalidatePath(`/pasien/${patient}`);
+  return done(prev, { ok: `Data pasien diperbarui (${changed.length} isian berubah).` });
 }

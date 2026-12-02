@@ -15,7 +15,7 @@ import { DepositReceiveForm, DepositRefundForm, PackageSaleForm } from "../../fo
 import { Main, muted, NotOkState } from "../../frame";
 import { day, DP_REFUNDERS, PAYERS, rp, when } from "../../labels";
 import { loadPatient } from "../data";
-import { AddBeneficiaryForm, CancelForm, ReleaseForm, RemoveBeneficiaryForm, ReserveForm, ScheduleBlock, TopUpForm } from "../forms";
+import { AddBeneficiaryForm, CancelForm, ReleaseForm, RemoveBeneficiaryForm, ReserveForm, ScheduleBlock, SubstitutionBillForm, SubstitutionForm, TopUpForm } from "../forms";
 
 export const metadata: Metadata = { title: "Paket & Saldo — Kasir — Clinic Dashboard" };
 
@@ -57,6 +57,7 @@ async function Body({ params }: { params: Promise<{ patientId: string }> }) {
   const active = p.packages.filter((x) => x.state === "active");
   const closed = p.packages.filter((x) => x.state !== "active");
   const owner = p.patient?.id ?? patientId;
+  const subs = new Map(d.subs.map((u) => [u.session_id, u]));
   const label = p.patient ? `${p.patient.name ?? "Pasien"} · ${p.patient.mrn}` : "Pasien";
   const sell = PAYERS.has(d.role) && p.patient && p.patient.id === patientId;
   // DESIGN.md: one prominent button per view, chosen by the state's main intent. Jual Paket when it shows (its Terbitkan, then
@@ -97,16 +98,26 @@ async function Body({ params }: { params: Promise<{ patientId: string }> }) {
               {x.sessions.map((s) => {
                 const st = SESSION[s.state === "available" ? (ready?.get(s.id) ?? "available") : s.state];
                 const other = s.patient && s.patient.id !== owner ? s.patient.name ?? s.patient.mrn : null;
-                const meta = [s.redeemed_at && day(s.redeemed_at), s.redeemed_branch, other && `oleh ${other}`, s.pending_substitution && "tukar menunggu"].filter(Boolean).join(" · ");
+                // Tukar Sesi (HYG-AUDIT-22): the session's latest swap request and what it still needs (doctor, or the difference paid).
+                const u = subs.get(s.id);
+                const swap = u && (u.state === "pending" ? `tukar ke ${d.names[u.new_service_item_id] ?? "layanan lain"} menunggu dokter`
+                  : u.state === "declined" ? "tukar ditolak dokter" : u.difference > 0 && !u.billed ? `tukar disetujui · selisih ${rp(u.difference)} belum ditagih` : null);
+                const meta = [s.redeemed_at && day(s.redeemed_at), s.redeemed_branch, other && `oleh ${other}`, swap].filter(Boolean).join(" · ");
+                const canSwap = p.can_reserve && d.swap.length > 0 && (s.state === "available" || s.state === "reserved") && !s.pending_substitution && !(u?.state === "approved" && u.difference > 0); // review H1: one dearer swap per session (0159)
                 return (
                   <li key={s.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--separator)] py-1.5">
                     <span className="grid min-w-0 gap-0.5">
                       <span className="[overflow-wrap:anywhere]">{`${s.seq}. ${s.service ?? "Layanan"}`} <span className="tabular-nums text-muted-foreground">{`· ${rp(s.value)}`}</span></span>
                       {meta && <span className={muted}>{meta}</span>}
                     </span>
-                    <span className="flex items-center gap-2">
+                    <span className="flex flex-wrap items-center gap-2">
                       <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
                       {s.state === "reserved" && p.can_reserve && <ReleaseForm ctx={d.ctx} session={s.id} />}
+                      {u?.state === "approved" && u.difference > 0 && (u.billed
+                        ? <Link href={`/kasir/${u.invoice_id}`} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Tagihan Selisih</Link>
+                        : PAYERS.has(d.role) && d.ctx.b && (s.state === "available" || s.state === "reserved")
+                          && <SubstitutionBillForm ctx={d.ctx} substitution={u.id} patient={owner} service={u.new_service_item_id} branch={d.ctx.b} amount={u.difference} />)}
+                      {canSwap && <SubstitutionForm ctx={d.ctx} session={s.id} label={`${s.seq}. ${s.service ?? "Layanan"}`} value={s.value} current={s.service_item_id} services={d.swap} />}
                     </span>
                   </li>
                 );

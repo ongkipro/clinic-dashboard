@@ -195,10 +195,11 @@ describe("M2 exit flow", () => {
     await as(DOC, (db) => correctLetter(db, key(), letterId, letter.body.replace("perlu istirahat", "perlu istirahat dua hari"), "Lama istirahat"));
     expect((await as(RO, (db) => getLetter(db, letterId))).versions.map((v) => [v.version, v.kind])).toEqual([[2, "correction"], [1, "original"]]);
 
-    // ── T-053: a record correction within 48 h (version 2, net delta); the patient copy as FO (a PDF).
+    // ── T-053: a record correction within 48 h (version 2, net delta); the patient copy as the records officer (a PDF;
+    // 0158 F4 / DEC-138 (7): the copy carries clinical content, so front office no longer requests it).
     await as(DOC, (db) => correctRecord(db, key(), examId, { plan_note: "Kontrol dua minggu" }, "Rencana kontrol terlewat"));
     expect((await as(RO, (db) => getRecord(db, examId))).versions.map((v) => [v.version, v.kind])).toEqual([[1, "original"], [2, "correction"]]);
-    const copy = await as(FO, (db) => requestRecordCopy(db, key(), patient, "Permintaan pasien"));
+    const copy = await as(RO, (db) => requestRecordCopy(db, key(), patient, "Permintaan pasien"));
     expect(copy.pdf.subarray(0, 8).toString("latin1")).toBe("%PDF-1.4");
 
     // Content-free: events, audit reasons and notifications carry no patient or clinical text.

@@ -1,12 +1,13 @@
 "use server";
 // Siapkan & Serahkan actions (UX-10, PR-18; T-065): Petakan Resep, Siapkan Bahan (+ Keluarkan), Siapkan Produk,
-// Serahkan (seven checks), Cetak Etiket, Batalkan. Each refuses a form rendered in another context first (HYG-009
-// B2-1), carries the form's idempotency key (rotated after every answer: n) and lets the database decide authority.
+// Serahkan (seven checks), Cetak Etiket, Batalkan, and Keluarkan / Batalkan an open material request. Each refuses a form
+// rendered in another context first (HYG-009 B2-1), carries the form's idempotency key (rotated after a known answer: n;
+// kept after an unknown outcome so a retry replays) and lets the database decide authority.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
-import { issueMaterials } from "../../../modules/inventory/materials/materials";
+import { cancelRequest, issueMaterials } from "../../../modules/inventory/materials/materials";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import {
@@ -33,9 +34,15 @@ const REASON: Record<string, string> = {
   ...BLOCKER_LABEL,
   checks_incomplete: "Centang ketujuh cek, atau tulis catatan pengecualian untuk cek yang tidak dicentang.",
   label_not_printed: "Cetak etiket biru (obat luar) sebelum menyerahkan.",
+  "request issued": "Permintaan ini sudah dikeluarkan.",
+  "request cancelled": "Permintaan ini sudah dibatalkan.",
+  "request prepared": "Permintaan ini dibuat dari Siapkan Bahan; apoteker mengeluarkannya, tidak dibatalkan.",
+  "source depot": "Pilih depot asal selain depot ruang tujuan, dan yang masih aktif.",
+  "depot not found": "Depot asal tidak ditemukan di cabang ini. Muat ulang halaman.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: PharmacyFormState, s: PharmacyFormState): PharmacyFormState => ({ ...s, n: (p.n ?? 0) + 1 });
+const known = (e: unknown) => e instanceof GoLiveBlockedError || e instanceof CommandError;
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
@@ -53,6 +60,8 @@ async function run(p: PharmacyFormState, f: FormData, ok: string, fn: (db: Db, k
   try {
     await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
   } catch (e) {
+    // An unknown outcome may have committed: keep n so the form keeps its key and a retry replays (HYG-AUDIT-2 MINOR-4).
+    if (!known(e)) return { ...p, error: message(e), ok: undefined, n: p.n ?? 0 };
     return next(p, { error: message(e) });
   }
   revalidatePath("/apotek", "layout");
@@ -116,4 +125,21 @@ export async function cancelAction(p: PharmacyFormState, f: FormData): Promise<P
   if (!UUID.test(id)) return next(p, { error: COPY.ERR_NOT_FOUND });
   if (reason.length < 3) return next(p, { error: "Tulis alasan pembatalan (minimal 3 huruf)." });
   return run(p, f, "Penyerahan dibatalkan.", (db, key) => cancelDispensing(db, key, id, reason));
+}
+
+// Keluarkan (HYG-AUDIT-22): one open material request issued whole from the chosen depot into its room depot
+// (material_issue: pharmacist, once per request, FEFO; the room's consumption later moves nothing again).
+export async function issueRequestAction(p: PharmacyFormState, f: FormData): Promise<PharmacyFormState> {
+  const request = str(f, "request");
+  const from = str(f, "from");
+  if (!UUID.test(request)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(from)) return next(p, { error: "Pilih depot asal bahan." });
+  return run(p, f, "Bahan dikeluarkan ke depot ruang.", (db, key) => issueMaterials(db, key, request, { fromDepotId: from }));
+}
+
+// Batalkan permintaan bahan (HYG-AUDIT-22): an open request not issued yet; nothing moved, nothing to reverse.
+export async function cancelRequestAction(p: PharmacyFormState, f: FormData): Promise<PharmacyFormState> {
+  const request = str(f, "request");
+  if (!UUID.test(request)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  return run(p, f, "Permintaan bahan dibatalkan.", (db, key) => cancelRequest(db, key, request));
 }

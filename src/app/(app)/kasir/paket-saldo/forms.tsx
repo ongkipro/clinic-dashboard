@@ -10,7 +10,8 @@ import type { InstalmentSchedules } from "../../../../modules/packages/schedules
 import { findPatientAction, type FindState } from "../actions";
 import { day, rp } from "../labels";
 import {
-  addBeneficiaryAction, cancelAction, contentsAction, type PaketState, releaseAction, removeBeneficiaryAction, reserveAction, scheduleAction, topUpAction,
+  addBeneficiaryAction, cancelAction, contentsAction, type PaketState, releaseAction, removeBeneficiaryAction, reserveAction, scheduleAction,
+  substitutionAction, substitutionBillAction, topUpAction,
 } from "./actions";
 import { FormCombobox } from "../../../../components/ui/form-select";
 import { FormSegmented } from "../../../../components/ui/form-segmented";
@@ -275,5 +276,63 @@ export function ScheduleBlock({ ctx, target, data, prominent = true }: { ctx: Re
         </form>
       ))}
     </div>
+  );
+}
+
+// ── Tukar Sesi (HYG-AUDIT-22; 19 §2.7, BILL-11): ask a doctor to swap one session to another service at this branch's price. The price
+// effect is said before sending: dearer → the patient pays the difference in Kasir; cheaper → the difference moves to the balance.
+export function SubstitutionForm({ ctx, session, label, value, current, services }: {
+  ctx: RenderedContext; session: string; label: string; value: number; current: string; services: { id: string; name: string; price: number }[];
+}) {
+  const [s, act, pending] = useActionState<PaketState, FormData>(substitutionAction, {});
+  const options = services.filter((x) => x.id !== current);
+  const [open, setOpen] = useState(false);
+  const [pick, setPick] = useState(options[0]?.id ?? "");
+  const id = useId();
+  if (options.length === 0) return null;
+  if (!open && !s.error && !s.ok) return <Button type="button" variant="plain" aria-label={`Tukar sesi ${label}`} onClick={() => setOpen(true)}>Tukar Sesi</Button>;
+  if (s.ok) return <Notice s={s} />;
+  const price = options.find((x) => x.id === pick)?.price ?? 0;
+  const diff = price - value;
+  return (
+    <form action={act} key={`u${s.n ?? 0}`} aria-label={`Tukar sesi ${label}`} className="grid w-full min-w-0 gap-2 border-t border-[var(--separator)] pt-3">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="session" value={session} />
+      <label htmlFor={`${id}-s`} className={field}><span>Layanan pengganti</span>
+        <FormCombobox id={`${id}-s`} name="service" value={pick} onChange={(e) => setPick(e.target.value)} searchPlaceholder="Cari layanan…">
+          {options.map((x) => <option key={x.id} value={x.id}>{`${x.name} · ${rp(x.price)}`}</option>)}
+        </FormCombobox>
+      </label>
+      <p className={`${hint} tabular-nums`}>{diff > 0 ? `Lebih mahal: pasien membayar selisih ${rp(diff)} di Kasir setelah dokter setuju, sebelum tindakan dimulai.`
+        : diff < 0 ? `Lebih murah: selisih ${rp(-diff)} masuk saldo pasien setelah dokter setuju.` : "Nilai sama: tidak ada selisih."}</p>
+      <label htmlFor={`${id}-r`} className={field}><span>Alasan</span>
+        <textarea id={`${id}-r`} name="reason" rows={2} minLength={3} maxLength={500} required placeholder="Contoh: kulit pasien lebih sensitif" className={`${input} py-2`} />
+      </label>
+      <p className={hint}>Dokter atau kepala fasilitas cabang ini memutuskan di Permintaan.</p>
+      <Notice s={s} />
+      <div className="flex min-w-0 flex-wrap gap-2">
+        <Button type="submit" variant="secondary" aria-disabled={pending}>Ajukan Tukar Sesi</Button>
+        <Button type="button" variant="plain" onClick={() => setOpen(false)}>Batal</Button>
+      </div>
+    </form>
+  );
+}
+
+// Tagih Selisih: an approved dearer swap becomes its own tagihan of the difference (paid like any tagihan before the treatment starts).
+export function SubstitutionBillForm({ ctx, substitution, patient, service, branch, amount }: {
+  ctx: RenderedContext; substitution: string; patient: string; service: string; branch: string | null; amount: number;
+}) {
+  const [s, act, pending] = useActionState<PaketState, FormData>(substitutionBillAction, {});
+  if (s.invoice) return (
+    <span className="grid min-w-0 gap-1"><Notice s={s} />
+      <Link href={`/kasir/${s.invoice}`} className="inline-flex min-h-[44px] items-center self-start font-semibold text-[var(--tint)]">Bayar Selisih</Link></span>
+  );
+  return (
+    <form action={act} key={`d${s.n ?? 0}`} aria-label="Tagih selisih tukar sesi" className="grid min-w-0 content-start gap-1">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="substitution" value={substitution} />
+      <input type="hidden" name="patient" value={patient} /><input type="hidden" name="service" value={service} />
+      {branch && <input type="hidden" name="branch" value={branch} />}
+      <Notice s={s} />
+      <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start tabular-nums">{`Tagih Selisih ${rp(amount)}`}</Button>
+    </form>
   );
 }

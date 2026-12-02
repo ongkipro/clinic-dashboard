@@ -5,7 +5,8 @@
 // per point; plans in parallel with live prices and their consent state. A signed examination (T-053) is
 // read-only with the locked badge and its version; Tanda Tangani asks for the TOTP step-up (D-01, DEC-138); the author
 // corrects a signed record as a new version, and every version stays readable (D-03, PR-13). Later parts are shown
-// with their state, not dead buttons: Foto & Bandingkan (T-055), Kirim ke Kasir. Resep (D-06): the examining doctor
+// with their state, not dead buttons: Foto & Bandingkan (T-055). Kirim ke Kasir (HYG-AUDIT-22): on a visit without a BC
+// the examining doctor confirms the selection after signing (selection_confirm, as the BC does). Resep (D-06): the examining doctor
 // drafts and signs the visit's prescription with the same step-up; a signed one is locked.
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -20,7 +21,7 @@ import type { RecordContent, SignedRecord } from "../../../../modules/clinical/r
 import { CHIP_LABEL } from "../../pendampingan/labels";
 import { CONSENT_STATE } from "../../persetujuan-tindakan/labels";
 import { loadSheet } from "../data";
-import { FaceMap, NewPlan, OpenExam, PlanCard, SignExam, SoapForm, VerifyFact } from "../forms";
+import { FaceMap, NewPlan, OpenExam, PlanCard, SendToKasir, SignExam, SoapForm, VerifyFact } from "../forms";
 import { ResepPanel } from "../resep";
 import { ageAt, FACT_LABEL, formatDose, formatVital, ICD10, isNegated, SECTION_LABEL, TEMPLATE_FIELDS, TEMPLATE_LABEL, UNIT_LABEL, VITALS } from "../labels";
 
@@ -129,6 +130,21 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
     : { tone: "neutral" as const, label: "Draf pemeriksaan" };
   // The examining doctor writes the letter of this visit (19:92; the letter page refuses anyone else).
   const letters = d.isDoctor && exam?.author_id === d.staffId;
+  // Kirim ke Kasir (HYG-AUDIT-22; 19:87, C-01): the BC's Diskusi Pilihan rule (signed, open visit, nothing chosen yet),
+  // on a visit no BC accompanies (no intake opened): with a BC the BC confirms, so the guiding BC stays attributed.
+  // selection_confirm enforces the same rules for a doctor (0156); this only chooses what the sheet shows.
+  // lazy: a BC who accompanies the visit but has not opened the intake yet cannot be told apart from "no BC" (no
+  // check-in marker exists); the doctor's confirmation then leaves the closing BC empty, repaired with
+  // commission_attribute_sale. Upgrade: a "tanpa BC" marker at check-in (owner decision, see S5-clinical report).
+  const chosen = d.selection === "done" || d.selection === "not_needed";
+  const kasir = !exam || exam.state !== "signed" ? "Kirim ke Kasir tersedia setelah pemeriksaan ditandatangani."
+    : chosen ? "Pilihan sudah dikonfirmasi. Kunjungan menunggu di Kasir ▸ Siap ditagih."
+    : visit.closed ? "Kunjungan sudah selesai."
+    : intake ? "Pilihan pasien dikonfirmasi BC pendamping di Pendampingan, lalu dikirim ke Kasir."
+    : !own ? "Dokter pemeriksa mengirim pilihan pasien ke Kasir."
+    : !plans.some((p) => p.items.length > 0) ? "Belum ada item di rencana perawatan untuk dikirim ke Kasir."
+    : !plans.some((p) => p.items.some((i) => i.kind === "service" || i.kind === "product")) ? "Rencana hanya berisi paket; paket dibeli langsung di Kasir."
+    : null;
   return (
     <>
       <PageTitle title={patient.name} subtitle={[patient.mrn, age != null ? `${age} tahun` : "", exam ? `Dokter pemeriksa ${exam.author_name}` : ""].filter(Boolean).join(" · ")} />
@@ -239,7 +255,9 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
               {letters && (
                 <Link href={`/templat/surat/baru?visit=${visit.id}`} className="inline-flex min-h-[var(--target)] items-center justify-self-start font-semibold text-[var(--tint)]">Buat Surat</Link>
               )}
-              <p className={muted}>Kirim ke Kasir belum tersedia di lembar ini.</p>
+              {kasir === null
+                ? <><p className={muted}>Centang yang diambil pasien dan sesuaikan jumlahnya, lalu kirim ke Kasir.</p><SendToKasir ctx={d.ctx} visit={visit.id} plans={plans} /></>
+                : <p className={muted}>{kasir}</p>}
               {exam.state === "signed" ? (
                 <p className={muted}>Pemeriksaan sudah ditandatangani dan terkunci; perubahan hanya lewat koreksi, dan tindakan di Ruang Tindakan dapat dimulai.</p>
               ) : signable && ids ? (

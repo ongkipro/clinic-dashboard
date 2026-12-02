@@ -225,7 +225,7 @@ describe("scenario PR-18: automatic list", () => {
     expect((await steps(vv)).preparation).toBe("in_progress");
     // A treatment without a recipe: listed with no_recipe; nothing to prepare; it does not hold preparation open.
     const s = await planned([laserNoRecipe]);
-    await as(DOC, (db) => confirmSelection(db, key(), s.v, { items: [{ planItemId: s.items[0] }] }));
+    await as(BC, (db) => confirmSelection(db, key(), s.v, { items: [{ planItemId: s.items[0] }] })); // HYG-AUDIT-22 (0156): a doctor confirms only a signed exam
     const r0 = (await as(PH, prepList)).treatments.find((x) => x.patient.visit_id === s.v)!;
     expect(r0.blocker).toBe("no_recipe");
     expect(await why(as(PH, (db) => prepareMaterials(db, key(), r0.selection_item_id)))).toBe("ERR_VERSION_CONFLICT:no_recipe");

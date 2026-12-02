@@ -1,8 +1,8 @@
 "use server";
 // Stok actions (UX-11, PR-17; T-060): Simpan Item, Terima Stok, Tahan / Tarik / Lepas batch, Buka Vial, Atur
 // Min/Target, Hitung Stok (mulai, catat, ajukan, batalkan). Each refuses a form rendered in another context first
-// (HYG-009 B2-1), carries the form's idempotency key (rotated after every answer: n), and lets the database decide
-// authority and validity.
+// (HYG-009 B2-1), carries the form's idempotency key (rotated after a known answer: n; kept after an unknown outcome so a
+// retry replays), and lets the database decide authority and validity.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
@@ -15,6 +15,7 @@ import { receiveFromSupplier } from "../../../modules/purchasing/suppliers/suppl
 import { parseWhole } from "../../../modules/settings/spec";
 import { startDepotCount } from "../../../modules/inventory/depots/depots";
 import { type MaterialClass, setItemClass } from "../../../modules/inventory/materials/materials";
+import { addSpecialItem } from "../../../modules/pharmacy/pharmacy";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
@@ -59,11 +60,15 @@ const REASON: Record<string, string> = {
   unit_cost_required: "Isi harga satuan (rupiah, angka bulat).",
   "supplier not found": "Pemasok tidak ditemukan. Muat ulang halaman.",
   "the supplier is inactive": "Pemasok ini nonaktif.",
+  "already listed": "Item ini sudah tercatat sebagai obat khusus.",
+  "catalog item not found": "Item katalog tidak ditemukan. Muat ulang halaman.",
+  reason: "Tulis alasan (3–300 huruf).",
   "unit cost or delivery note": "Periksa harga satuan dan nomor surat jalan (huruf, angka, titik, garis miring, spasi atau tanda hubung).",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const dec = (s: string) => s.replace(",", ".");
 const next = (p: StockFormState, s: StockFormState): StockFormState => ({ ...s, n: (p.n ?? 0) + 1 });
+const known = (e: unknown) => e instanceof GoLiveBlockedError || e instanceof CommandError;
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
@@ -82,6 +87,8 @@ async function run<R>(p: StockFormState, f: FormData, ok: string, fn: (db: Db, k
   try {
     r = await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
   } catch (e) {
+    // An unknown outcome may have committed: keep n so the form keeps its key and a retry replays (HYG-AUDIT-2 MINOR-4).
+    if (!known(e)) return { ...p, error: message(e), ok: undefined, n: p.n ?? 0 };
     return next(p, { error: message(e) });
   }
   revalidatePath("/stok", "layout");
@@ -225,4 +232,15 @@ export async function disposeAction(p: StockFormState, f: FormData): Promise<Sto
   return run(p, f, "", (db, key) => disposeBatch(db, key, { batchId: batch, quantity, witnessId: witness, reason }), (r) => ({
     ok: r.state === "posted" ? "Pemusnahan dicatat; stok batch dikurangi." : r.level === "owner" ? "Menunggu persetujuan Owner di Persetujuan." : "Menunggu persetujuan kedua di Persetujuan.",
   }));
+}
+
+// PR-18 Tandai Obat Khusus (HYG-AUDIT-22): the pharmacist lists a narcotic/psychotropic catalog item (special_item_add:
+// pharmacist only, insert-only; it is then never prescribed or dispensed). There is no removal by design (PR-18: a
+// special drug cannot be enabled until its controls are approved).
+export async function specialAction(p: StockFormState, f: FormData): Promise<StockFormState> {
+  const catalog = str(f, "catalog");
+  const reason = str(f, "reason");
+  if (!UUID.test(catalog)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (reason.length < 3 || reason.length > 300) return next(p, { error: "Tulis alasan (3–300 huruf)." });
+  return run(p, f, "Item ditandai sebagai obat khusus; tidak dapat diresepkan atau diserahkan.", (db, key) => addSpecialItem(db, key, catalog, reason));
 }

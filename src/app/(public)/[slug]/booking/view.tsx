@@ -313,6 +313,7 @@ function StepBody({ p }: { p: BookingViewProps }) {
             .
           </p>
           {p.turnstileSiteKey && <TurnstileField siteKey={p.turnstileSiteKey} />}
+          <input type="hidden" name="tanggal" value={p.chosenDate} />
           <HiddenContext prefill={p.prefill} chosenSlot={p.chosenSlot} />
           <PrimaryAction label="Kirim Kode" />
         </form>

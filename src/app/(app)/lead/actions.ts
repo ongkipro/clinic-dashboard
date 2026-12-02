@@ -8,6 +8,7 @@ import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { type DoneOutcome, type FollowupUpdate, updateFollowup } from "../../../modules/crm/followups/followups";
+import { recordSurvey, type SurveyScore } from "../../../modules/crm/surveys/surveys";
 import { type CampaignChannel, createLead, type LeadSource, type LostReason, saveCampaign, setLeadStage, updateLead } from "../../../modules/crm/leads/leads";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
@@ -50,6 +51,11 @@ const REASON: Record<string, string> = {
   note: "Tulis alasan (minimal 3 karakter).",
   due_on: "Pilih tanggal setelah jatuh tempo, paling lambat 90 hari dari hari ini.",
   "staff not found": "Staf tidak ditemukan atau tidak melayani antrean ini.",
+  // survey_record (0113)
+  "visit not found": "Kunjungan tidak ditemukan di cabang Anda. Muat ulang halaman.",
+  visit_open: "Kunjungan ini belum ditutup; survei dicatat setelah kunjungan selesai.",
+  visit_surveyed: "Kunjungan ini sudah punya survei.",
+  survey: "Pilih kunjungan dan skor 1–5.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: LeadState, s: LeadState): LeadState => ({ ...s, n: (p.n ?? 0) + 1 });
@@ -72,6 +78,8 @@ async function run<R>(p: LeadState, f: FormData, fn: (db: Db, key: string) => Pr
   try {
     r = await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
   } catch (e) {
+    // An unknown outcome may have committed: keep n so the form keeps its key and a retry replays (HYG-AUDIT-22, the kasir rule).
+    if (!(e instanceof CommandError) && !(e instanceof GoLiveBlockedError)) return { ...p, error: message(e), ok: undefined, values: keep(f), n: p.n ?? 0 };
     return next(p, { error: message(e), values: keep(f) });
   }
   revalidatePath(path);
@@ -181,4 +189,15 @@ export async function campaignAction(p: LeadState, f: FormData): Promise<LeadSta
   if (!/^[a-z0-9][a-z0-9_-]{1,40}$/.test(code)) return next(p, { error: "Kode: huruf kecil, angka, garis bawah atau tanda hubung.", values: keep(f) });
   if (!CHANNELS.includes(channel)) return next(p, { error: "Pilih kanal.", values: keep(f) });
   return run(p, f, (db, key) => saveCampaign(db, key, { name, code, channel: channel as CampaignChannel }), "Kampanye disimpan.", true, "/lead");
+}
+
+// Survei Kepuasan (19:170, PR-78; HYG-AUDIT-22): Catat Survei records one score 1–5 for a closed visit (survey_record: owner, central CS,
+// manager at its branches). Keyed; a score ≤ 2 opens the branch manager's follow-up in the same transaction, ≥ 4 marks it review-eligible.
+export async function surveyAction(p: LeadState, f: FormData): Promise<LeadState> {
+  const visit = str(f, "visit");
+  const score = Number(str(f, "score"));
+  if (!UUID.test(visit) || !Number.isInteger(score) || score < 1 || score > 5) return next(p, { error: REASON.survey, values: keep(f) });
+  const ok = score <= 2 ? "Survei dicatat. Skor rendah: tindak lanjut dibuat untuk manajer cabang."
+    : score >= 4 ? "Survei dicatat. Pasien layak diminta ulasan." : "Survei dicatat.";
+  return run(p, f, (db, key) => recordSurvey(db, key, { visitId: visit, score: score as SurveyScore }), ok, true, "/lead/survei");
 }

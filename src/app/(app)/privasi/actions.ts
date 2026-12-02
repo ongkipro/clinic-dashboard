@@ -10,7 +10,7 @@ import { CommandError } from "../../../lib/command";
 import { MAX_BYTES } from "../../../modules/compliance/compliance";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
-import { publishConsentText } from "../../../modules/patients/consents/consents";
+import { publishConsentTextKeyed } from "./publish";
 import {
   addNotice, assessBreach, closeBreach, concludeBreach, NoticeFileError, recordBreach, saveProcessor, setProcessorActive,
 } from "../../../modules/privacy/privacy";
@@ -47,27 +47,31 @@ const message = (e: unknown) => {
 // datetime-local values are Jakarta wall time (the page shows WIB).
 const wib = (v: string) => (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v) ? new Date(`${v}:00+07:00`) : null);
 
-async function write(prev: PrivState, f: FormData, work: (db: Parameters<Parameters<typeof withTenantContext>[2]>[0], key: string) => Promise<unknown>, ok: string) {
+async function write<R>(prev: PrivState, f: FormData, work: (db: Parameters<Parameters<typeof withTenantContext>[2]>[0], key: string) => Promise<R>, ok: string | ((r: R) => string)) {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
   if (rc.kind === "blocked") return done(prev, { error: COPY.ERR_FORBIDDEN });
   if (staleContext(f, rc.active.context)) return done(prev, { error: STALE_CONTEXT });
   const key = str(f, "key");
   if (!UUID.test(key)) return done(prev, { error: COPY.ERR_VERSION_CONFLICT, values: keep(f) });
+  let r: R;
   try {
-    await withTenantContext(await appPool(), rc.active.context, (db) => work(db, key));
+    r = await withTenantContext(await appPool(), rc.active.context, (db) => work(db, key));
   } catch (e) {
+    // An unknown outcome may have committed: keep n so the form keeps its key and a retry replays (HYG-AUDIT-22, the kasir rule).
+    if (!(e instanceof CommandError) && !(e instanceof NoticeFileError)) return { ...prev, error: message(e), ok: undefined, values: keep(f), n: prev.n ?? 0 };
     return done(prev, { error: message(e), values: keep(f) });
   }
   revalidatePath("/privasi");
-  return done(prev, { ok });
+  return done(prev, { ok: typeof ok === "string" ? ok : ok(r) });
 }
 
 export async function publishTextAction(prev: PrivState, f: FormData): Promise<PrivState> {
   const purpose = str(f, "purpose");
   const body = str(f, "body");
   if (!PURPOSES.includes(purpose) || body.length < 10 || body.length > 5000) return done(prev, { error: "Pilih jenis persetujuan dan tulis teksnya (10–5000 huruf).", values: keep(f) });
-  return write(prev, f, (db) => publishConsentText(db, { purpose: purpose as never, body }), "Versi baru diterbitkan.");
+  return write(prev, f, (db, key) => publishConsentTextKeyed(db, key, { purpose: purpose as never, body }),
+    (r) => (r.replayed ? `Versi ${r.version} sudah diterbitkan sebelumnya; tidak ada versi baru.` : `Versi ${r.version} diterbitkan.`));
 }
 
 export async function processorAction(prev: PrivState, f: FormData): Promise<PrivState> {

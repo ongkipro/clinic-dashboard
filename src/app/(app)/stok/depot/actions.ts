@@ -44,7 +44,8 @@ async function run(prev: DepotState, f: FormData, ok: string, work: (db: Paramet
     if (e instanceof GoLiveBlockedError) return { error: "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).", n };
     if (e instanceof CommandError) return { error: COPY[e.code] ?? COPY.ERR_FORBIDDEN, n };
     console.error("depot: action failed", { error: e instanceof Error ? e.name : "unknown" });
-    return { error: "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.", n };
+    // An unknown outcome may have committed: keep n so the form keeps its key and a retry replays (HYG-AUDIT-2 MINOR-4).
+    return { error: "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.", n: prev.n ?? 0 };
   }
   revalidatePath("/stok/depot");
   return { ok, n };

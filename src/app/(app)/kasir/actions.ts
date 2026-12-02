@@ -97,6 +97,7 @@ const REASON: Record<string, string> = {
   // E1-10 DP booking (T-077)
   deposit_off: "DP booking tidak aktif untuk layanan atau cabang ini.",
   deposit_exists: "Janji ini sudah punya DP.",
+  clinic_cause: "Refund DP karena kendala klinik hanya oleh manajer cabang atau owner.",
   deposit_decided: "DP ini sudah diputuskan (dipakai, dipindah, hangus, atau dikembalikan). Muat ulang halaman.",
   not_scheduled: "Janji ini tidak lagi terjadwal.",
   hold_expired: "Waktu tahan janji sudah habis. Buat janji baru.",

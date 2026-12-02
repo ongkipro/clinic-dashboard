@@ -1,14 +1,15 @@
 // Pembelian ▸ Utang (UX-52 ▸ Utang, 17:186, 19:142): money readers at a branch — open invoices with due date,
 // outstanding and overdue; Catat Faktur from uninvoiced receipts (purchasing, finance); Bayar (finance); expected
 // credits from returns → Catat Nota Kredit; credit notes with their available amount → Terapkan (finance); per
-// supplier the balance (open payable and net of unallocated payments).
+// supplier the balance (open payable and net of unallocated payments). HYG-AUDIT-22: Batalkan… reverses an invoice (purchasing, finance;
+// unpaid and uncredited, not an expense's), a payment or a credit note (finance) with a reason — never deleted (supplier_payable_reverse).
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { KpiRow, ListPage } from "../../../../components/templates/templates";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { loadPayables } from "../data";
-import { ApplyCreditForm, CreditNoteForm, InvoiceForm, PayForm } from "../forms";
+import { ApplyCreditForm, CreditNoteForm, InvoiceForm, PayForm, ReverseForm } from "../forms";
 import { BranchChips, card, Main, muted, NotOkState, branchQ, wideRole } from "../frame";
 import { canSee, date, INVOICE_STATE, METHOD, qty, rp, SEGMENTS } from "../labels";
 
@@ -47,6 +48,9 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                         i.state === "open" && `sisa ${rp(i.outstanding)}`].filter(Boolean).join(" · ")}
                     </span>
                     {d.p.can_pay && i.state === "open" && <PayForm ctx={d.ctx} branch={branch} invoice={i.id} supplier={i.supplier_id} outstanding={Number(i.outstanding)} today={o.today} />}
+                    {d.p.can_invoice && i.state === "open" && i.kind !== "expense" && (Number(i.paid) > 0 || Number(i.credited) > 0
+                      ? <p className={muted}>Untuk membatalkan faktur ini, batalkan dulu pembayaran atau nota kredit yang sudah diterapkan.</p>
+                      : <ReverseForm ctx={d.ctx} kind="invoice" id={i.id} label={`faktur ${i.number}`} amount={Number(i.total)} effect="Penerimaannya kembali menjadi belum difakturkan." />)}
                   </li>
                 ))}
               </ul>
@@ -83,6 +87,10 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                     {d.p.can_pay && c.state === "live" && Number(c.available) > 0 && (
                       <ApplyCreditForm ctx={d.ctx} credit={c.id} invoices={open.filter((i) => i.supplier_id === c.supplier_id).map((i) => ({ id: i.id, label: `${i.number} · sisa ${rp(i.outstanding)}` }))} />
                     )}
+                    {d.p.can_pay && c.state === "live" && (
+                      <ReverseForm ctx={d.ctx} kind="credit_note" id={c.id} label={`nota kredit ${c.number}`} amount={Number(c.amount)}
+                        effect="Kredit yang sudah diterapkan ditarik dan fakturnya terbuka lagi." />
+                    )}
                   </li>
                 ))}
               </ul>
@@ -91,8 +99,16 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           {o.payments.length > 0 && (
             <section aria-label="Pembayaran" className={card}>
               <h2 className="m-0 text-base font-semibold text-foreground">Pembayaran</h2>
-              <ul className="m-0 grid gap-1 pl-5">
-                {o.payments.map((p) => <li key={p.id} className="[overflow-wrap:anywhere]">{`${date(p.paid_on)} · ${p.supplier_name} · ${METHOD[p.method]} · ${rp(p.amount)}${Number(p.unallocated) > 0 ? ` · belum dialokasikan ${rp(p.unallocated)}` : ""}${p.state === "reversed" ? " · dibatalkan" : ""}`}</li>)}
+              <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
+                {o.payments.map((p) => (
+                  <li key={p.id} className="grid min-w-0 gap-2">
+                    <span className="[overflow-wrap:anywhere]">{`${date(p.paid_on)} · ${p.supplier_name} · ${METHOD[p.method]} · ${rp(p.amount)}${Number(p.unallocated) > 0 ? ` · belum dialokasikan ${rp(p.unallocated)}` : ""}${p.state === "reversed" ? " · dibatalkan" : ""}`}</span>
+                    {d.p.can_pay && p.state === "live" && (
+                      <ReverseForm ctx={d.ctx} kind="payment" id={p.id} label={`pembayaran ${p.supplier_name} ${date(p.paid_on)}`} amount={Number(p.amount)}
+                        effect="Alokasinya ditarik dan faktur yang dibayar terbuka lagi." />
+                    )}
+                  </li>
+                ))}
               </ul>
             </section>
           )}

@@ -76,7 +76,11 @@ export async function loadItem(id: string, cabang?: string, lacak?: string) {
       const suppliers = f.stock.can_receive
         ? (await db.query<{ id: string; name: string }>(`select id, name from suppliers where active order by name, id`)).rows
         : [];
-      return { item, card, cls, suppliers, recalls: await recalls(db, f.stock.role, item.batches.filter((b) => b.state === "recalled").map((b) => b.id), lacak) };
+      // PR-18 special list (HYG-AUDIT-22): whether the item's catalog item is a narcotic/psychotropic on the list
+      // (pharmacy_special_items_read: the pharmacy config readers; other roles read no row and see nothing).
+      const special = (await db.query<{ reason: string; added_at: string }>(
+        `select reason, added_at::text from pharmacy_special_items where catalog_item_id = $1`, [item.catalog_item_id])).rows[0] ?? null;
+      return { item, card, cls, suppliers, special, recalls: await recalls(db, f.stock.role, item.batches.filter((b) => b.state === "recalled").map((b) => b.id), lacak) };
     });
   } catch (e) {
     if (notFound(e)) return { kind: "not-found" as const };

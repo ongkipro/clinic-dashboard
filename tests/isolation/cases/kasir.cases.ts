@@ -292,7 +292,8 @@ export default defineCases(
         bill: await outcome(asMine(env, "fo_cashier", (db) => sendWhatsappBill(db as never, k(), x.billVisit))),
         consultationCharge: await outcome(asMine(env, "fo_cashier", (db) => chargeConsultationFee(db as never, k(), x.consultVisit))),
         depositReceive: await outcome(asMine(env, "fo_cashier", (db) => receiveDeposit(db as never, k(), x.appointment, { method: "cash", cashTendered: 200_000 }))),
-        depositRefund: await outcome(asMine(env, "fo_cashier", (db) => refundDepositForClinic(db as never, k(), x.deposit, { method: "cash", reason: "Uji isolasi" }))),
+        // HYG-AUDIT-22 (DEC-146): a clinic-caused DP refund is the owner's or a branch manager's, so B's positive control refunds as its manager
+        depositRefund: await outcome(asMine(env, "manager", (db) => refundDepositForClinic(db as never, k(), x.deposit, { method: "cash", reason: "Uji isolasi" }))),
         // a tagihan for B's patient or B's visit at the caller's branch
         open: await outcome(asMine(env, "fo_cashier", (db) => openKasirInvoice(db as never, k(), { patientId: v.patient, visitId: v.visit }))),
         counterPatient: await outcome(asMine(env, "fo_cashier", (db) => openKasirInvoice(db as never, k(), { counter: true, patientId: v.patient }))),

@@ -10,7 +10,7 @@ import { StatusBadge } from "../../../../components/ui/status-badge";
 import { type Credential, completeSet, credentialStatus, statusBadge } from "../../../../modules/org/licences/licences";
 import { loadStaffDetail } from "../../../../modules/org/staff/page-data";
 import { AssignRoleSheet, EndMembership, RemoveRole, RevokeSession } from "../forms";
-import { roleChoices } from "../roles";
+import { assignChoices } from "../roles";
 import { DecideCredential, EndCredential, RecordCredentialSheet } from "../kredensial-forms";
 import { DECIDE_BLOCKED, KIND_LABEL, PROFESSION_LABEL } from "../kredensial-labels";
 
@@ -133,7 +133,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
               </ul>
               {/* E2-02: staff admins only, never on their own record (SET-34: nobody changes their own role). */}
               {manage && d.staff.active && (
-                <AssignRoleSheet staffId={d.staff.staffId} roles={roleChoices(d.isOwner)} held={d.staff.roles} branches={d.branches} ctx={d.ctx} />
+                <AssignRoleSheet staffId={d.staff.staffId} roles={assignChoices(d.isOwner)} held={d.staff.roles} branches={d.branches} ctx={d.ctx} />
               )}
             </div>
           ),

@@ -1,7 +1,8 @@
 // Permintaan Klinis (UX-27, 17:153, 19:93, PR-45; T-056): the inbox of cards at the active branch. Segments
 // Menunggu · Diputuskan. Each card: type, patient, requester, reason, item and price impact; plain Setujui / Tolak
 // for an eligible decider (doctor or facility head, not the requester) outside the card link. A BC sees its own
-// requests without doses. "Usul Permintaan" is the one prominent action.
+// requests without doses. "Usul Permintaan" is the one prominent action. HYG-AUDIT-22: on Menunggu, the doctor and
+// facility head also decide the Tukar Sesi Paket requests from Kasir (section above the clinical cards).
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -9,8 +10,8 @@ import { Suspense } from "react";
 import { ListPage } from "../../../components/templates/templates";
 import { LoadingList } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
-import { loadList } from "./data";
-import { DecideForm } from "./forms";
+import { loadList, SUBSTITUTION_DECIDERS } from "./data";
+import { DecideForm, SubstitutionSection } from "./forms";
 import { KIND_LABEL, PROPOSERS, roleLabel, rupiah, STATE, when } from "./labels";
 
 export const metadata: Metadata = { title: "Permintaan Klinis — Clinic Dashboard" };
@@ -23,11 +24,15 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   if (d.kind === "forbidden") return <ListPage as="section" title="Permintaan Klinis" state={{ kind: "permission", object: "permintaan klinis" }} />;
   if (d.kind === "no-branch") return <ListPage as="section" title="Permintaan Klinis" state={{ kind: "empty", message: "Pilih cabang aktif di Saya › Ganti Cabang." }} />;
   const propose = PROPOSERS.has(d.role) ? { label: "Usul Permintaan", href: "/permintaan/baru" } : undefined;
+  // A Tukar Sesi decider on Menunggu always gets the rows view, so the swap section (and its result message) stays mounted.
+  const swaps = tab === "pending" && SUBSTITUTION_DECIDERS.has(d.role);
   return (
     <ListPage as="section" title="Permintaan Klinis" primaryAction={propose}
       filters={[{ label: "Menunggu", href: "/permintaan", active: tab === "pending" }, { label: "Diputuskan", href: "/permintaan?status=diputuskan", active: tab === "decided" }]}
-      state={d.requests.length === 0 ? { kind: "empty", message: tab === "pending" ? `Tidak ada permintaan yang menunggu keputusan di cabang ini.${propose ? " Usulkan tindakan tambahan atau perubahan rencana; dokter yang memutuskan." : ""}` : "Belum ada permintaan yang diputuskan dalam 7 hari terakhir." } : { kind: "rows" }}>
-      <ul aria-label="Permintaan" className="m-0 grid min-w-0 list-none gap-3 p-0">
+      state={d.requests.length === 0 && !swaps ? { kind: "empty", message: tab === "pending" ? `Tidak ada permintaan yang menunggu keputusan di cabang ini.${propose ? " Usulkan tindakan tambahan atau perubahan rencana; dokter yang memutuskan." : ""}` : "Belum ada permintaan yang diputuskan dalam 7 hari terakhir." } : { kind: "rows" }}>
+      {swaps && <SubstitutionSection ctx={d.ctx} rows={d.substitutions} />}
+      {d.requests.length === 0 && <p className="m-0 text-sm text-muted-foreground">Tidak ada permintaan klinis yang menunggu keputusan di cabang ini.</p>}
+      {d.requests.length > 0 && <ul aria-label="Permintaan" className="m-0 grid min-w-0 list-none gap-3 p-0">
         {d.requests.map((r) => {
           const st = STATE[r.state];
           return (
@@ -50,7 +55,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
             </li>
           );
         })}
-      </ul>
+      </ul>}
     </ListPage>
   );
 }

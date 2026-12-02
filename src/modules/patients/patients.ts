@@ -5,13 +5,13 @@
 import type pg from "pg";
 import { blindIndex, decryptField, encryptField, type KekRing, type TenantKeys } from "../../lib/keys/envelope";
 import { EncryptionUnavailableError, ensureTenantKeys, kekRing, tenantKeys } from "../../lib/keys/runtime";
-import { CommandError, type ErrorCode } from "../../lib/command";
+import { CommandError, runCommand, type ErrorCode } from "../../lib/command";
 import { bindResidencyContext } from "../platform/residency";
 import { assertProductionGoLive } from "../vendor/profile/profile";
 
 export const IDENTITY_PURPOSE = "patient.identity";
 const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
-const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_VERSION_CONFLICT", "ERR_INVALID_INPUT", "ERR_TENANT_SUSPENDED"]);
+const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_VERSION_CONFLICT", "ERR_INVALID_INPUT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT"]);
 
 export class PatientError extends CommandError {
   constructor(code: ErrorCode, readonly reason?: string) {
@@ -22,6 +22,7 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (e) {
+    if (e instanceof CommandError) throw e;
     const m = CODE.exec((e as { message?: string }).message ?? "");
     if (m && KNOWN.has(m[1])) throw new PatientError(m[1] as ErrorCode, m[2]);
     throw e;
@@ -151,4 +152,33 @@ export async function getPatient(db: pg.ClientBase, id: string): Promise<Patient
     occupation: j.occupation, education: j.education, maritalStatus: j.marital_status, address: j.address, registeredBranchId: j.registered_branch_id,
     createdAt: j.created_at, phone: j.phone, guardians: j.guardians,
   };
+}
+
+// ── Ubah Data (UX-29 17:235, PRIV-2; HYG-AUDIT-22, migration 0158) ─────────────────────────────────
+// The demographic snapshot patient_update compares and records. Identity number, identity type and guardians are not
+// edited here. Phone is the primary contact point (E.164), address plain text, as patient_register stores them.
+export type PatientEdit = {
+  full_name: string; birth_date: string; sex: string; religion: string; occupation: string; education: string;
+  marital_status: string; address: string | null; phone: string | null;
+};
+// Who may edit: the ● "Patient identity" roles of 07:41 (patient_update decides; this only hides the form from other roles).
+export const PATIENT_EDITORS = ["owner", "manager", "facility_head", "records_officer", "fo_cashier", "doctor"] as const;
+
+export const editSnapshot = (p: PatientView): PatientEdit => ({
+  full_name: p.fullName, birth_date: p.birthDate, sex: p.sex, religion: p.religion, occupation: p.occupation, education: p.education,
+  marital_status: p.maritalStatus, address: p.address, phone: p.phone,
+});
+
+// One edit: `before` is the snapshot the form showed (a difference is ERR_VERSION_CONFLICT patient_changed). The
+// database records a revision (who, role, when, reason, before/after), rewrites the row and audits patient_updated.
+// The idempotency key makes a retry replay; the stored result holds the revision number and field names only.
+export async function updatePatient(db: pg.ClientBase, key: string, patientId: string, before: PatientEdit, after: PatientEdit, reason: string) {
+  await assertProductionGoLive(db);
+  await bindResidencyContext(db);
+  const out = await call(() =>
+    runCommand<{ revision: number; changed: string[] }>(db, { command: "patient_update", key, body: { patient_id: patientId, before, after, reason } }, async (c) =>
+      (await c.query(`select patient_update($1, $2::jsonb, $3::jsonb, $4) as r`, [patientId, JSON.stringify(before), JSON.stringify(after), reason])).rows[0].r),
+  );
+  if (!out.ok) throw out.error;
+  return { revision: out.result.revision, changed: out.result.changed, replayed: out.replayed };
 }

@@ -7,6 +7,8 @@
 // T-098 (plan r1 P2-3; no new surface: the survey writer and readers go with the follow-up cases): B also has a survey on a closed visit
 // (score 1, its survey_low follow-up); the caller's survey list and summary never show it, and recording a survey on B's fresh closed visit
 // is refused; as B's central CS the write succeeds (a fresh visit per run: one survey per visit).
+// HYG-AUDIT-22 Catat Survei (manager, the form's writer): the manager's candidate list (unsurveyed) never lists B's fresh closed visit,
+// and recording a survey on it as A's manager is refused; as B's manager it succeeds.
 // Synthetic data (MIG-2); no network (DEC-082).
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
@@ -14,14 +16,16 @@ import { setKekRingForTests } from "../../../src/lib/keys/runtime";
 import { followupGet, followupList, updateFollowup } from "../../../src/modules/crm/followups/followups";
 import { campaignList, createLead, leadGet, leadList, saveCampaign, setLeadStage, updateLead } from "../../../src/modules/crm/leads/leads";
 import { recordSurvey, surveyList, surveySummary } from "../../../src/modules/crm/surveys/surveys";
-import { assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { unsurveyed } from "../../../src/app/(app)/lead/survei/visits";
+import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { defineCases, expectLive, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
 setKekRingForTests({ current: 1, keys: new Map([[1, Buffer.alloc(32, 7)]]) });
 
-type CaseRole = "central_cs" | "marketing";
+type CaseRole = "central_cs" | "marketing" | "manager";
 const accOf = new Map<string, { acc: string; staffId: string }>();
+const branchOf = (env: IsolationEnv, tenantId: string) => (tenantId === env.victim.tenantId ? env.victim.branchId : env.actor.branchId);
 async function member(env: IsolationEnv, tenantId: string, role: CaseRole) {
   const k = `${tenantId}:${role}`;
   const known = accOf.get(k);
@@ -30,7 +34,8 @@ async function member(env: IsolationEnv, tenantId: string, role: CaseRole) {
   const { staffId } = await createMembership(env.owner, { tenantId, accountId: acc, displayName: `Staf Lead ${role} ${tenantId}` });
   const c = await env.owner.connect();
   try {
-    await assignRole(c, { tenantId, staffId, role });
+    const rid = await assignRole(c, { tenantId, staffId, role });
+    if (role === "manager") await assignBranch(c, { tenantId, staffRoleId: rid, branchId: branchOf(env, tenantId) });
   } finally {
     c.release();
   }
@@ -39,7 +44,7 @@ async function member(env: IsolationEnv, tenantId: string, role: CaseRole) {
 }
 async function as<T>(env: IsolationEnv, tenantId: string, role: CaseRole, fn: (db: never) => Promise<T>): Promise<T> {
   const m = await member(env, tenantId, role);
-  const ctx = await resolveContext(env.app, m.acc, { tenantId, actingRole: role });
+  const ctx = await resolveContext(env.app, m.acc, { tenantId, actingRole: role, activeBranchId: role === "manager" ? branchOf(env, tenantId) : undefined });
   return withTenantContext(env.app, ctx, (db) => fn(db as never));
 }
 const asMine = <T>(env: IsolationEnv, role: CaseRole, fn: (db: never) => Promise<T>) => as(env, env.actor.tenantId, role, fn);
@@ -153,6 +158,10 @@ export default defineCases(
       const { leadId } = await as(env, env.victim.tenantId, "central_cs", (db) => createLead(db, crypto.randomUUID(), { source: "walk_in", contactName: "Kontak Isolasi", branchId: env.victim.branchId }));
       await expectLive(env, "B's new lead", `exists (select 1 from leads where id = $1 and stage = 'new' and assignee_staff_id is null)`, [leadId]);
       const cs = await member(env, env.actor.tenantId, "central_cs");
+      // HYG-AUDIT-22: B's fresh closed visit never appears in the caller's Catat Survei candidates
+      const candidate = await closedVisitFor(env, env.victim.tenantId, env.victim.branchId);
+      env.victimSecret(candidate);
+      const candidates = await asMine(env, "manager", (db) => unsurveyed(db as never)).then((r) => r.map((x) => x.id));
       const attempts = {
         stage: await outcome(asMine(env, "central_cs", (db) => setLeadStage(db, crypto.randomUUID(), leadId, { to: "contacted" }))),
         assign: await outcome(asMine(env, "central_cs", (db) => updateLead(db, leadId, { action: "assign", staffId: cs.staffId }))),
@@ -164,8 +173,10 @@ export default defineCases(
         // T-098: a fresh closed visit in B each run (the positive control surveys it)
         survey: await outcome(asMine(env, "central_cs", async (db) => recordSurvey(db, crypto.randomUUID(),
           { visitId: await closedVisitFor(env, env.victim.tenantId, env.victim.branchId), score: 2 }))),
+        // HYG-AUDIT-22 Catat Survei: the manager's form on a fresh closed visit of B
+        surveyManager: await outcome(asMine(env, "manager", (db) => recordSurvey(db, crypto.randomUUID(), { visitId: candidate, score: 4 }))),
       };
-      return { attempts, body: { ...attempts, lead: attempts.stage === "done" ? v.lead : null } };
+      return { attempts, body: { ...attempts, lead: attempts.stage === "done" ? v.lead : null, candidates } };
     },
   },
 );

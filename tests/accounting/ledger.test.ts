@@ -738,7 +738,7 @@ describe("T-105 posting rules — booking DP (scenarios 6, 17) and PKP VAT (16, 
     const pt = await patient(A, A.b1, "Pasien DP 17");
     const apt = await appointment(pt, quarter(5 * H));
     const { deposit_id } = await as(FO, (db) => receiveDeposit(db, key(), apt, { method: "cash", cashTendered: 200_000 }));
-    await as(FO, (db) => refundDepositForClinic(db, key(), deposit_id, { method: "cash", reason: "Dokter sakit" }));
+    await as(MGR, (db) => refundDepositForClinic(db, key(), deposit_id, { method: "cash", reason: "Dokter sakit" })); // HYG-AUDIT-22 M1: clinic cause is owner/manager only
     await drain();
     expect(await journal(`deposit_refunded:${deposit_id}`)).toEqual(sorted([["cash_shift", 0, 200_000], ["liability_booking_dp", 200_000, 0]]));
   });
@@ -804,7 +804,8 @@ describe("T-105 posting rules — booking DP (scenarios 6, 17) and PKP VAT (16, 
     const p17 = await patient(C, C.b1, "Pasien DP PKP 17");
     const a17 = await book(p17, quarter(5 * H));
     const d17 = await as(cfo, (db) => receiveDeposit(db, key(), a17, { method: "cash", cashTendered: 222_000 }));
-    await as(cfo, (db) => refundDepositForClinic(db, key(), d17.deposit_id, { method: "cash", reason: "Dokter sakit" }));
+    const cmgr = await person(C, "manager", C.b1); // HYG-AUDIT-22 M1: clinic cause is owner/manager only
+    await as(cmgr, (db) => refundDepositForClinic(db, key(), d17.deposit_id, { method: "cash", reason: "Dokter sakit" }));
     await drain();
     const j1 = sorted([["cash_shift", 222_000, 0], ["liability_booking_dp", 0, 200_000], ["vat_payable", 0, 22_000]]);
     expect(await journal(`deposit_received:${d6.deposit_id}`)).toEqual(j1); // S6P-J1

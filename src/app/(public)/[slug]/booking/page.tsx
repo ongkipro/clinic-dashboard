@@ -161,11 +161,15 @@ async function BookingContent({
       kirim_gagal: "Kode OTP belum dapat dikirim. Silakan coba lagi beberapa saat.",
       slot_penuh: "Waktu yang dipilih sudah terisi. Silakan pilih waktu lain.",
       tidak_tersedia: "Janji online sedang tidak dapat dibuat untuk pilihan ini. Coba lagi beberapa saat lagi.",
-      verifikasi: "Verifikasi keamanan belum berhasil. Muat ulang halaman lalu coba lagi, atau buat janji lewat WhatsApp klinik.",
+      verifikasi: "Verifikasi keamanan belum berhasil. Selesaikan verifikasi lalu kirim lagi, atau buat janji lewat WhatsApp klinik.",
+      data_diri: "Periksa nama (2–120 huruf), nomor WhatsApp (contoh 081234567890), tanggal lahir dan jenis kelamin.",
     };
+    // HYG-AUDIT-22: a step 3 refusal returns here with the choices kept (otp route); the personal data never travels in the URL,
+    // so the patient is told to fill it in again.
+    const again = step === 3 ? " Layanan dan waktu pilihan Anda tetap; isi ulang data diri lalu kirim lagi." : "";
     state = {
       kind: "error",
-      message: messages[errCode] ?? "Permintaan tidak dapat diproses. Silakan coba lagi.",
+      message: `${messages[errCode] ?? "Permintaan tidak dapat diproses. Silakan coba lagi."}${again}`,
       retryHref: `/${encodeURIComponent(catalogRes.slug)}/booking`,
     };
   }

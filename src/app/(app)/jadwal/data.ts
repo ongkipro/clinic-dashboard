@@ -13,6 +13,10 @@ import { settingValue } from "../../../modules/settings/settings";
 
 export const READERS = ["owner", "admin_pusat", "manager", "fo_cashier", "central_cs", "bc", "doctor", "nurse", "therapist"];
 export const WRITERS = ["owner", "admin_pusat", "manager", "fo_cashier", "central_cs"];
+// HYG-AUDIT-22 (BILL-13, PR-22; review M1, revisable — DEC-146): declaring "Kendala klinik" keeps a DP the SET-10 cutoff would
+// forfeit, so only the owner or a branch manager may (appointment_cancel_clinic and deposit_refund_clinic, 0159): the DP moves to the
+// patient's balance or, on the patient's request, is refunded. Every other writer cancels on the patient's request.
+export const CLINIC_CAUSE = ["owner", "manager"];
 export const SEARCHERS = ["fo_cashier", "central_cs"]; // patient_matches (T-037); the other writers start from the patient's profile (Buat Janji)
 // SET-10 (CD-06): the DP rule shown before Batalkan; the cancel definer applies it (deposit_on_patient_change).
 export type DpRule = { dp_booking: boolean; batas_ubah: number };
@@ -28,7 +32,7 @@ export type JadwalData =
   | {
       kind: "ok"; ctx: RenderedContext; role: string; write: boolean; search: boolean; branches: Branch[]; branch: Branch; view: View; day: string; days: string[];
       today: string; cal: Calendar; services: { versionId: string; itemId: string; name: string }[]; patient: Picked | null; openNew: boolean; nowMs: number;
-      dp: DpRule | null;
+      dp: DpRule | null; held: Record<string, { id: string; amount: number }>; clinic: boolean;
     };
 
 const addDays = (d: string, n: number) => {
@@ -85,9 +89,17 @@ export async function loadJadwal(q: { cabang?: string; tampilan?: string; tangga
       )).rows[0];
       if (r) patient = { id: r.id, mrn: r.mrn, fullName: r.full_name, birthYear: r.y, maskedPhone: r.phone ?? null };
     }
+    const cal = await calendar(db, branch.id, days[0], days[days.length - 1]);
+    // The held DP of each listed appointment, under RLS booking_deposits_read (the Kasir readers of the branch); other writers read none and
+    // the Batalkan sheet then states the rule without an amount.
+    const held: Record<string, { id: string; amount: number }> = {};
+    if (write && cal.appointments.length) {
+      for (const r of (await db.query(`select d.appointment_id, d.id, d.amount::bigint as amount from booking_deposits d where d.state = 'held' and d.appointment_id = any($1::uuid[])`,
+        [cal.appointments.map((x) => x.id)])).rows) held[r.appointment_id as string] = { id: r.id as string, amount: Number(r.amount) };
+    }
     return {
       kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, write, search: SEARCHERS.includes(c.actingRole), branches, branch, view, day, days, today,
-      cal: await calendar(db, branch.id, days[0], days[days.length - 1]), services, patient, openNew: write && (q.aksi === "baru" || patient !== null),
+      cal, services, patient, openNew: write && (q.aksi === "baru" || patient !== null), held, clinic: CLINIC_CAUSE.includes(c.actingRole),
       nowMs: Number(clock.ms), // the database clock (render-time decisions use it, never Date.now in render)
       dp,
     };

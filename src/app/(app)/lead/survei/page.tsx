@@ -12,12 +12,17 @@ import { StatusBadge } from "../../../../components/ui/status-badge";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
 import { type SurveyRow, surveyList, type SurveySummary, surveySummary } from "../../../../modules/crm/surveys/surveys";
+import { renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
+import { RecordSurveyForm, type SurveyVisit } from "../forms";
+import { unsurveyed } from "./visits";
 import { avgText, FOLLOWUP, lowText, totals, who } from "./model";
 
 export const metadata: Metadata = { title: "Survei Kepuasan & Ulasan — Clinic Dashboard" };
 const TITLE = "Survei Kepuasan & Ulasan";
 export const READERS = ["manager", "marketing"];
+// Catat Survei on this page: the manager (survey_record also admits owner and central CS, who do not open this page; 19:169).
+const RECORDERS = ["manager"];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 const jakarta = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
@@ -33,8 +38,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const from = typeof sp.dari === "string" && DAY.test(sp.dari) ? sp.dari : ago(29);
   let sum: SurveySummary[];
   let list: { role: string; rows: SurveyRow[] };
+  let open: SurveyVisit[] = [];
+  const records = RECORDERS.includes(rc.active.context.actingRole);
   try {
-    [sum, list] = await withTenantContext(await appPool(), rc.active.context, async (db) => [await surveySummary(db, { from, to }), await surveyList(db, { from, to })] as const);
+    [sum, list, open] = await withTenantContext(await appPool(), rc.active.context, async (db) =>
+      [await surveySummary(db, { from, to }), await surveyList(db, { from, to }), records ? await unsurveyed(db) : []] as const);
   } catch (e) {
     if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "survei" }} />;
     if (e instanceof CommandError) return <ListPage as="section" title={TITLE} state={{ kind: "filtered-empty", message: "Rentang tanggal ini tidak dapat ditampilkan.", clearHref: "/lead/survei" }} />;
@@ -46,9 +54,18 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     { label: "30 hari", href: "/lead/survei", active: from === ago(29) },
     { label: "90 hari", href: `/lead/survei?dari=${ago(89)}`, active: from === ago(89) },
   ];
-  if (t.total === 0) return <ListPage as="section" title={TITLE} filters={filters} state={{ kind: "empty", message: "Belum ada survei pada periode ini." }} />;
+  const record = records ? <RecordSurveyForm ctx={renderedContext(rc.active.context)} visits={open} /> : null;
+  if (t.total === 0) {
+    return (
+      <>
+        <ListPage as="section" title={TITLE} filters={filters} state={{ kind: "empty", message: "Belum ada survei pada periode ini." }} />
+        {record}
+      </>
+    );
+  }
   return (
     <ListPage as="section" title={TITLE} filters={filters} state={{ kind: "rows" }}>
+      {record}
       <p className={muted}>{`${fmtDay(from)} – ${fmtDay(to)} · dihitung menurut cabang tempat kunjungan`}</p>
       <KpiRow items={[
         { label: "Rata-rata skor", value: avgText(t), basis: `${t.total} survei · KPI K26` },

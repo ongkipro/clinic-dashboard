@@ -5,7 +5,10 @@ import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
 import { patientBalance, type PatientBalance } from "../../../../modules/balance/balance";
 import { kasirBranchStaff, kasirPatientSaleOptions, type BranchStaff, type PatientSaleOptions } from "../../../../modules/cashier/kasir/kasir";
-import { packageContents, patientPackages, searchPatients, type PackageContents, type PatientHit, type PatientPackages } from "../../../../modules/packages/packages";
+import { commercialCatalog } from "../../../../modules/catalog/catalog";
+import {
+  packageContents, patientPackages, searchPatients, sessionSubstitutions, type PackageContents, type PatientHit, type PatientPackages, type SessionSubstitution,
+} from "../../../../modules/packages/packages";
 import { instalmentSchedules, type InstalmentSchedules } from "../../../../modules/packages/schedules/schedules";
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
@@ -55,7 +58,17 @@ export async function loadPatient(id: string) {
     const packages = (opts?.packages ?? []).map((x) => ({ ...x, price: x.price == null ? null : Number(x.price) }));
     const dpDue = (opts?.dp_due ?? []).map((x) => ({ ...x, amount: Number(x.amount) }));
     const bcs = branch ? ((await kasirBranchStaff(db, branch)) as BranchStaff).bcs : [];
-    return { p, b, schedules, deposits, packages, bcs, dpDue };
+    // HYG-AUDIT-22 Tukar Sesi (19 §2.7, BILL-11): the latest substitution of each session of the active packages, and for FO/manager at the
+    // active branch the services to swap to with the branch price (catalog_commercial names; catalog_branch_price, the price the request takes).
+    const live = p.packages.filter((x) => x.state === "active").map((x) => x.id);
+    const subs: SessionSubstitution[] = live.length && p.patient ? await sessionSubstitutions(db, p.patient.id) : [];
+    const names = new Map<string, string>();
+    for (const c of await commercialCatalog(db)) if (c.kind === "service") names.set(c.itemId, c.name);
+    const swap = p.can_reserve && branch && live.length && names.size ? (await db.query(
+      `select x::text as id, catalog_branch_price(x, $2, clock_timestamp())::bigint as price from unnest($1::uuid[]) x`, [[...names.keys()], branch])).rows
+      .filter((r) => r.price != null && Number(r.price) >= 1).map((r) => ({ id: r.id as string, name: names.get(r.id as string) ?? "Layanan", price: Number(r.price) }))
+      .sort((x, y) => x.name.localeCompare(y.name, "id")) : [];
+    return { p, b, schedules, deposits, packages, bcs, dpDue, subs, swap, names: Object.fromEntries(names) as Record<string, string> };
   });
 }
 // The package items of the tenant with their active version (Isi Paket picks one) and the services to put in.

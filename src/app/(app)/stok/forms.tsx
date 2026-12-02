@@ -7,7 +7,7 @@ import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import {
-  cancelCountAction, disposeAction, holdAction, levelAction, openVialAction, receiveAction, recordCountAction, saveItemAction, setClassAction, startCountAction, submitCountAction,
+  cancelCountAction, disposeAction, holdAction, levelAction, openVialAction, receiveAction, recordCountAction, saveItemAction, setClassAction, specialAction, startCountAction, submitCountAction,
   type StockFormState,
 } from "./actions";
 import { CLASS_LABEL, STORAGE_LABEL } from "./labels";
@@ -332,15 +332,17 @@ export function DisposeForm({ ctx, batch, label, unit, max, witnesses }: {
   ctx: RenderedContext; batch: string; label: string; unit: string; max: number; witnesses: { id: string; name: string }[];
 }) {
   const [s, act, pending] = useActionState<StockFormState, FormData>(disposeAction, {});
+  const [confirm, setConfirm] = useState(false);
+  const [quantity, setQuantity] = useState(String(max));
   const id = useId();
   return (
     <Sheet label="Catat Pemusnahan">
-      <form action={act} key={`d${s.n ?? 0}`} aria-label={`Catat pemusnahan batch ${label}`} className="grid min-w-0 gap-3">
+      <form action={act} key={`d${s.n ?? 0}`} onSubmit={(e) => { if (!confirm) { e.preventDefault(); setConfirm(true); } }} aria-label={`Catat pemusnahan batch ${label}`} className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key /><input type="hidden" name="batch" value={batch} />
         <div className="grid min-w-0 gap-3 min-[820px]:grid-cols-2 items-start">
           <div className={field}>
             <label htmlFor={`${id}-q`}>{`Jumlah (${unit})`}</label>
-            <FormInput id={`${id}-q`} lock="decimal" name="quantity" required defaultValue={String(max)} />
+            <FormInput id={`${id}-q`} lock="decimal" name="quantity" required value={quantity} onChange={(e) => { setQuantity(e.target.value); setConfirm(false); }} />
             <p className={hint}>{`Paling banyak sisa batch: ${max} ${unit}.`}</p>
           </div>
           <div className={field}>
@@ -356,7 +358,51 @@ export function DisposeForm({ ctx, batch, label, unit, max, witnesses }: {
           <textarea id={`${id}-r`} name="reason" required minLength={3} maxLength={500} rows={2} className={FIELD_TEXTAREA} placeholder="Contoh: kedaluwarsa, dimusnahkan dengan berita acara No. 12" />
         </div>
         <Notice s={s} />
-        <Button type="submit" aria-disabled={pending} className="justify-self-start">Catat Pemusnahan</Button>
+        {/* P2 sweep: below the SET-43 threshold the disposal posts at once and is irreversible, so it asks first (UI-5). */}
+        {confirm ? (
+          <>
+            <p className="m-0 [overflow-wrap:anywhere]">{`Musnahkan ${quantity || "0"} ${unit} batch ${label}? Stok dikurangi dan tidak dapat dibatalkan.`}</p>
+            <div className="flex min-w-0 flex-wrap gap-2">
+              <Button type="button" variant="plain" onClick={() => setConfirm(false)}>Tidak</Button>
+              <Button type="submit" variant="destructive" aria-disabled={pending}>{pending ? "Mencatat…" : "Catat Pemusnahan"}</Button>
+            </div>
+          </>
+        ) : (
+          <Button type="button" variant="destructive" onClick={() => setConfirm(true)} className="justify-self-start">Catat Pemusnahan</Button>
+        )}
+      </form>
+    </Sheet>
+  );
+}
+
+// PR-18 Tandai Obat Khusus (HYG-AUDIT-22): pharmacist only; irreversible, so the reason is followed by a confirm step
+// (Enter in the reason opens the confirm instead of submitting: review S5 F2).
+export function SpecialForm({ ctx, catalog, name }: { ctx: RenderedContext; catalog: string; name: string }) {
+  const [s, act, pending] = useActionState<StockFormState, FormData>(specialAction, {});
+  const [confirm, setConfirm] = useState(false);
+  const id = useId();
+  if (s.ok) return <Notice s={s} />;
+  return (
+    <Sheet label="Tandai Obat Khusus">
+      <form action={act} key={`o${s.n ?? 0}`} onSubmit={(e) => { if (!confirm) { e.preventDefault(); setConfirm(true); } }} aria-label={`Tandai ${name} sebagai obat khusus`} className="grid min-w-0 gap-3">
+        <ContextFields ctx={ctx} /><Key /><input type="hidden" name="catalog" value={catalog} />
+        <div className={field}>
+          <label htmlFor={`${id}-r`}>Alasan</label>
+          <input id={`${id}-r`} name="reason" required minLength={3} maxLength={300} placeholder="Contoh: golongan psikotropika" className={input} />
+          <p className={hint}>Obat khusus (narkotika/psikotropika) tidak dapat diresepkan atau diserahkan. Tanda ini tidak dapat dicabut.</p>
+        </div>
+        <Notice s={s} />
+        {confirm ? (
+          <>
+            <p className="m-0 [overflow-wrap:anywhere]">{`Tandai ${name} sebagai obat khusus? Tidak dapat dibatalkan.`}</p>
+            <div className="flex min-w-0 flex-wrap gap-2">
+              <Button type="button" variant="plain" onClick={() => setConfirm(false)}>Tidak</Button>
+              <Button type="submit" variant="destructive" aria-disabled={pending}>{pending ? "Menyimpan…" : "Tandai Obat Khusus"}</Button>
+            </div>
+          </>
+        ) : (
+          <Button type="button" variant="secondary" onClick={() => setConfirm(true)} className="justify-self-start">Lanjut</Button>
+        )}
       </form>
     </Sheet>
   );

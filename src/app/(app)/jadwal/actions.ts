@@ -10,6 +10,7 @@ import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
+import { cancelAppointmentByClinic, refundDepositForClinic } from "../../../modules/cashier/deposits/deposits";
 import { findMatches, type Match } from "../../../modules/patients/patients";
 import { calendar, cancelAppointment, confirmAttendance, markNoShow, reschedule } from "../../../modules/scheduling/appointments/appointments";
 import { book, type BookingChannel, slots } from "../../../modules/scheduling/booking/booking";
@@ -44,6 +45,13 @@ const COPY: Record<string, string> = {
   not_offered: "Slot untuk entri ini sudah tidak ditawarkan. Muat ulang halaman.",
   offer_changed: "Tawaran slot sudah berganti. Muat ulang halaman.",
   booked_appointment: "Buat janji untuk layanan ini di cabang ini dulu, lalu catat setuju.",
+  // HYG-AUDIT-22 clinic-caused cancel (BILL-13)
+  cause: "Pilih siapa yang membatalkan: pasien atau klinik.",
+  clinic_cause: "Pembatalan karena kendala klinik hanya oleh manajer cabang atau owner. Pilih Permintaan pasien, atau minta manajer.",
+  refund: "Pilih cara refund DP dan tulis alasan.",
+  deposit_decided: "DP ini sudah diputuskan (dipakai, dipindah, hangus, atau dikembalikan). Muat ulang halaman.",
+  "deposit not found": "DP tidak ditemukan di cabang ini. Muat ulang halaman.",
+  method_disabled: "Metode ini dimatikan di Pengaturan › Uang & Kasir.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$") && k !== "key")) as Record<string, string>;
@@ -72,6 +80,8 @@ async function write(prev: JadwalState, f: FormData, work: (db: Parameters<Param
   try {
     await withTenantContext(await appPool(), c.ctx, (db) => work(db, key));
   } catch (e) {
+    // An unknown outcome may have committed: keep n so the form keeps its key and a retry replays (HYG-AUDIT-22, the kasir pattern).
+    if (!(e instanceof CommandError || e instanceof GoLiveBlockedError)) return { ...prev, error: message(e), ok: undefined, values: keep(f), n: prev.n ?? 0 };
     return done(prev, { error: message(e), values: keep(f) });
   }
   revalidatePath(path);
@@ -165,10 +175,29 @@ export async function confirmAction(prev: JadwalState, f: FormData): Promise<Jad
   if (!UUID.test(id)) return done(prev, { error: COPY.ERR_NOT_FOUND });
   return write(prev, f, (db, key) => confirmAttendance(db, key, id), "Kedatangan dikonfirmasi.");
 }
+// Batalkan Janji (UX-5, PR-22/BILL-13; HYG-AUDIT-22): cause=pasien applies the SET-10 rule (appointment_cancel: before the cutoff the DP
+// moves to balance, after it is forfeited); cause=klinik never forfeits — the held DP moves to the patient's balance
+// (appointment_cancel_clinic), or on the patient's request is refunded (deposit_refund_clinic, which also cancels). Clinic cause: owner and
+// manager only, checked in both definers (0159, review M1); the reason is required and kept on the appointment, the cause audited.
 export async function cancelAction(prev: JadwalState, f: FormData): Promise<JadwalState> {
   const id = str(f, "id");
+  const cause = str(f, "cause");
+  const reason = str(f, "reason");
   if (!UUID.test(id)) return done(prev, { error: COPY.ERR_NOT_FOUND });
-  return write(prev, f, (db, key) => cancelAppointment(db, key, id, str(f, "reason")), "Janji dibatalkan.");
+  if (cause !== "pasien" && cause !== "klinik") return done(prev, { error: COPY.cause, values: keep(f) });
+  if (cause === "pasien") return write(prev, f, (db, key) => cancelAppointment(db, key, id, reason), "Janji dibatalkan atas permintaan pasien.");
+  if (reason.length < 3 || reason.length > 500) return done(prev, { error: COPY.reason, values: keep(f) });
+  const deposit = str(f, "deposit");
+  const dp = str(f, "dp");
+  if (dp !== "refund") return write(prev, f, (db, key) => cancelAppointmentByClinic(db, key, id, reason), "Janji dibatalkan oleh klinik. DP yang ditahan (bila ada) masuk saldo pasien.");
+  const method = str(f, "method");
+  if (!UUID.test(deposit) || !["cash", "edc", "transfer"].includes(method)) return done(prev, { error: COPY.refund, values: keep(f) });
+  return write(prev, f, async (db, key) => {
+    // The DP must be this appointment's (deposit_refund_clinic cancels the DP's own appointment); RLS hides another branch's.
+    if (!(await db.query(`select 1 from booking_deposits where id = $1 and appointment_id = $2`, [deposit, id])).rowCount) throw new CommandError("ERR_NOT_FOUND");
+    return refundDepositForClinic(db, key, deposit, { method: method as "cash" | "edc" | "transfer", reason });
+  },
+    "Janji dibatalkan oleh klinik. DP dikembalikan ke pasien.");
 }
 export async function noShowAction(prev: JadwalState, f: FormData): Promise<JadwalState> {
   const id = str(f, "id");

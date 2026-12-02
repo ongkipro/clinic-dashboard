@@ -18,12 +18,14 @@ import { CHANNEL } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormDatePicker } from "../../../components/ui/form-date";
+import { FormSegmented } from "../../../components/ui/form-segmented";
 
 type Performer = { id: string; name: string };
 export type DpRule = { dp_booking: boolean; batas_ubah: number };
 
 const input = FIELD_INPUT;
 const hintCls = "text-xs text-muted-foreground";
+const rupiah = (n: number) => `Rp${new Intl.NumberFormat("id-ID").format(n)}`;
 
 function Notice({ s }: { s: { error?: string; ok?: string } }) {
   return (
@@ -210,11 +212,14 @@ export function NewAppointment({ ctx, branch, tz, date, services, performers, pa
 
 // Row actions of one appointment (writers only). Tandai Tidak Datang is disabled until noShowFrom.
 // noShowReady is decided on the server at render time (the database re-checks it on submit).
-export function RowActions({ ctx, branch, tz, id, versionId, performerId, performers, dp, state, label, noShowReady, noShowLabel, date }: {
+export function RowActions({ ctx, branch, tz, id, versionId, performerId, performers, dp, held, clinic, state, label, noShowReady, noShowLabel, date }: {
   ctx: RenderedContext; branch: string; tz: string; id: string; versionId: string; performerId: string; performers: Performer[]; dp: DpRule | null;
-  state: string; label: string; noShowReady: boolean; noShowLabel: string; date: string;
+  held: { id: string; amount: number } | null; clinic: boolean; state: string; label: string; noShowReady: boolean; noShowLabel: string; date: string;
 }) {
   const [open, setOpen] = useState<"" | "batal" | "ubah">("");
+  // Without the clinic-cause right (owner, manager: review M1) the cancel is on the patient's request.
+  const [cause, setCause] = useState(clinic ? "" : "pasien");
+  const [dpWay, setDpWay] = useState("saldo");
   const [staff, setStaff] = useState(performerId);
   const [c, actC, pC] = useActionState<JadwalState, FormData>(confirmAction, {});
   const [n, actN, pN] = useActionState<JadwalState, FormData>(noShowAction, {});
@@ -244,16 +249,50 @@ export function RowActions({ ctx, branch, tz, id, versionId, performerId, perfor
       {!noShowReady && <p className={hintCls}>Tidak Datang tersedia mulai {noShowLabel}.</p>}
       <Notice s={c} /><Notice s={n} />
       {open === "batal" && (
-        <form action={actX} key={`x${x.n ?? 0}`} aria-label={`Batalkan ${label}`} className="grid min-w-0 gap-2 rounded-[var(--radius-field)] border border-[var(--separator)] p-3">
+        <form action={actX} key={`x${x.n ?? 0}`} aria-label={`Batalkan ${label}`} className="grid min-w-0 gap-3 rounded-[var(--radius-field)] border border-[var(--separator)] p-3">
           <ContextFields ctx={ctx} /><Key /><input type="hidden" name="id" value={id} />
-          {/* SET-10 (CD-06, DEC-089): the rule appointment_cancel applies, shown only while DP booking is on. */}
-          {dp?.dp_booking && (
-            <p className="m-0 text-sm">{`Aturan DP: pembatalan oleh pasien paling lambat ${dp.batas_ubah} jam sebelum jadwal membuat DP menjadi saldo pasien; kurang dari itu DP hangus.`}</p>
+          {/* HYG-AUDIT-22 (BILL-13, PR-22): who caused the cancel decides the DP; both choices and their DP effect are shown before confirming. */}
+          {clinic ? (
+            <div className="grid min-w-0 gap-1">
+              <span id={`${id}-cause`} className="font-semibold">Dibatalkan karena</span>
+              <FormSegmented name="cause" value={cause} onValueChange={setCause} allowEmpty required aria-labelledby={`${id}-cause`}
+                options={[{ value: "pasien", label: "Permintaan pasien" }, { value: "klinik", label: "Kendala klinik" }]} />
+            </div>
+          ) : (
+            <>
+              <input type="hidden" name="cause" value="pasien" />
+              <p className="m-0 text-sm">Dibatalkan atas permintaan pasien. Bila klinik yang berhalangan, minta manajer cabang membatalkannya agar DP pasien tidak hangus.</p>
+            </>
           )}
-          <Field label="Alasan pembatalan">{(fid) => <input id={fid} className={input} name="reason" defaultValue={x.values?.reason ?? ""} placeholder="Tulis alasan pembatalan" />}</Field>
+          {held && <p className="m-0 text-sm tabular-nums">{`DP ditahan: ${rupiah(held.amount)}.`}</p>}
+          {cause === "pasien" && (dp?.dp_booking || held) && (
+            <p className="m-0 text-sm">{`Aturan DP: pembatalan oleh pasien paling lambat ${dp?.batas_ubah ?? 24} jam sebelum jadwal membuat DP menjadi saldo pasien; kurang dari itu DP hangus.`}</p>
+          )}
+          {cause === "klinik" && (
+            <>
+              <p className="m-0 text-sm">Kendala klinik (dokter berhalangan, alat rusak, klinik tutup): DP tidak pernah hangus.</p>
+              {held ? (
+                <div className="grid min-w-0 gap-1">
+                  <span id={`${id}-dp`} className="font-semibold">DP pasien</span>
+                  <FormSegmented name="dp" value={dpWay} onValueChange={setDpWay} aria-labelledby={`${id}-dp`}
+                    options={[{ value: "saldo", label: "Masuk saldo pasien" }, { value: "refund", label: "Dikembalikan (pasien minta)" }]} />
+                  {dpWay === "refund" && (
+                    <>
+                      <input type="hidden" name="deposit" value={held.id} />
+                      <span id={`${id}-m`} className="mt-2">Cara pengembalian</span>
+                      <FormSegmented name="method" defaultValue="cash" aria-labelledby={`${id}-m`}
+                        options={[{ value: "cash", label: "Tunai" }, { value: "transfer", label: "Transfer" }, { value: "edc", label: "EDC" }]} />
+                      <p className={`m-0 ${hintCls}`}>{`Uang ${rupiah(held.amount)} keluar dari kas cabang sekarang.`}</p>
+                    </>
+                  )}
+                </div>
+              ) : <p className="m-0 text-sm">DP yang ditahan (bila ada) masuk saldo pasien.</p>}
+            </>
+          )}
+          <Field label={cause === "klinik" ? "Alasan (kendala klinik, tercatat)" : "Alasan pembatalan"}>{(fid) => <input id={fid} className={input} name="reason" maxLength={500} defaultValue={x.values?.reason ?? ""} placeholder={cause === "klinik" ? "Contoh: dokter berhalangan" : "Tulis alasan pembatalan"} />}</Field>
           <Notice s={x} />
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" variant="destructive" aria-disabled={pX}>Batalkan Janji</Button>
+            <Button type="submit" variant="destructive" aria-disabled={pX || !cause}>{cause === "klinik" && dpWay === "refund" && held ? "Batalkan & Kembalikan DP" : "Batalkan Janji"}</Button>
             <Button type="button" variant="secondary" onClick={() => setOpen("")}>Batal</Button>
           </div>
         </form>

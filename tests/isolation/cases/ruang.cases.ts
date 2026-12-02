@@ -2,7 +2,8 @@
 // actions (start, timer, finish, Bahan Tambahan). Each run seeds in B a fresh patient with a visit, a signed
 // examination and a plan with one item by B's doctor, and a started execution of a second item; then runs as a
 // nurse of the caller's own branch: B's visit is absent from the list and not found; every write on B's visit or
-// execution is refused. As B's staff (positive control) everything succeeds. Synthetic data (MIG-2).
+// execution is refused. As B's staff (positive control) everything succeeds. HYG-AUDIT-22: each run also seeds an open
+// room request by B's nurse on the first item, which A's nurse cannot cancel (Batalkan Permintaan Bahan). Synthetic data (MIG-2).
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { publish } from "../../../src/modules/catalog/catalog";
@@ -11,7 +12,7 @@ import { addPlanItem, createPlan, openExam } from "../../../src/modules/clinical
 import { signRecord } from "../../../src/modules/clinical/records/records";
 import { createDepot } from "../../../src/modules/inventory/depots/depots";
 import { saveItem } from "../../../src/modules/inventory/stock";
-import { requestMaterials } from "../../../src/modules/inventory/materials/materials";
+import { cancelRequest, requestMaterials } from "../../../src/modules/inventory/materials/materials";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { finishTreatment, getTreatment, pauseTreatment, roomList, startTreatment } from "../../../src/modules/treatment/treatment";
 import { defineCases, type IsolationEnv } from "../case";
@@ -70,7 +71,7 @@ function png(): Buffer {
 
 let runs = 0;
 const setup = new Map<string, { version: string; depot: string; stock: string }>();
-const latest = new Map<string, { name: string; visit: string; item: string; item2: string; execution: string }>();
+const latest = new Map<string, { name: string; visit: string; item: string; item2: string; execution: string; request: string }>();
 async function victim(env: IsolationEnv) {
   const t = env.victim.tenantId;
   const b = env.victim.branchId;
@@ -108,8 +109,10 @@ async function victim(env: IsolationEnv) {
   const text = await doc((db) => consentText(db, visit, planId));
   await doc((db) => captureConsent(db, crypto.randomUUID(), { visitId: visit, planId, signer: "patient", expectedHash: text.content_hash, signature: png() }));
   const { executionId: execution } = await doc((db) => startTreatment(db, crypto.randomUUID(), visit, { planItemId: item2, performerId: docStaff, identityConfirmed: true }));
-  for (const x of [name, patient, visit, item, item2, execution]) env.victimSecret(x);
-  const r = { name, visit, item, item2, execution };
+  // on the first item, not the running item2: an open request would rightly block item2's finish (P1-1)
+  const { requestId: request } = await as(env, t, b, "nurse", (db) => requestMaterials(db, crypto.randomUUID(), { visitId: visit, roomDepotId: s!.depot, planItemId: item, lines: [{ itemId: s!.stock, quantity: "1" }] }));
+  for (const x of [name, patient, visit, item, item2, execution, request]) env.victimSecret(x);
+  const r = { name, visit, item, item2, execution, request };
   latest.set(t, r);
   return r;
 }
@@ -155,6 +158,7 @@ export default defineCases(
         // on the other item: an open request of the running item would rightly block its finish (P1-1)
         extra: await outcome(asMine(env, (db) => requestMaterials(db as never, k(), { visitId: v.visit, roomDepotId: s.depot, planItemId: v.item, lines: [{ itemId: s.stock, quantity: "1" }] }))),
         finish: await outcome(asMine(env, (db) => finishTreatment(db as never, k(), v.execution, { outcome: "medical_stop", reason: "Coba lintas" }))),
+        cancelMaterial: await outcome(asMine(env, (db) => cancelRequest(db as never, k(), v.request))),
       };
       const read = await asMine(env, (db) => getTreatment(db as never, v.visit).then((x) => x.patient.name, () => null));
       return { attempts, body: { ...attempts, read } };

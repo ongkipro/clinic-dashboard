@@ -4,6 +4,7 @@
 import "server-only";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { issueQueue, type MaterialRequest } from "../../../modules/inventory/materials/materials";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { type DispensingDetail, getDispensing, handoverList, type HandoverList, prepList, type PrepList } from "../../../modules/pharmacy/pharmacy";
@@ -21,11 +22,15 @@ async function context() {
   return { kind: "ok" as const, c };
 }
 
-export type PrepData = Base | { kind: "ok"; ctx: RenderedContext; list: PrepList };
+// HYG-AUDIT-22: the open material requests of the branch (Ruang "Bahan Tambahan" included) from the pharmacist's issue
+// queue (material_issue_queue), so every request reaches the pharmacist.
+export type PrepData = Base | { kind: "ok"; ctx: RenderedContext; list: PrepList; requests: MaterialRequest[] };
 export async function loadPrep(): Promise<PrepData> {
   const x = await context();
   if (x.kind !== "ok") return x;
-  return withTenantContext(await appPool(), x.c, async (db) => ({ kind: "ok" as const, ctx: renderedContext(x.c), list: await prepList(db) }));
+  return withTenantContext(await appPool(), x.c, async (db) => ({
+    kind: "ok" as const, ctx: renderedContext(x.c), list: await prepList(db), requests: (await issueQueue(db)).to_issue,
+  }));
 }
 
 export type HandoverData = Base | { kind: "ok"; ctx: RenderedContext; list: HandoverList };

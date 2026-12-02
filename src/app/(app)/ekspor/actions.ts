@@ -59,6 +59,7 @@ export async function requestExportAction(prev: ExportActionState, f: FormData):
       return done(prev, { error: COPY[reason] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN });
     }
     console.error("ekspor: request failed", { error: e instanceof Error ? e.name : "unknown" });
-    return done(prev, { error: "Permintaan ekspor gagal disimpan. Muat ulang halaman untuk memeriksa status." });
+    // An unknown outcome may have committed: keep n so the form keeps its key and a retry replays (HYG-AUDIT-22).
+    return { ...prev, error: "Permintaan ekspor belum pasti tersimpan. Coba lagi, atau muat ulang halaman untuk memeriksa status.", ok: undefined, exportId: undefined, n: prev.n ?? 0 };
   }
 }

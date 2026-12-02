@@ -23,6 +23,9 @@ export function readersOf(report: ReportId): readonly Role[] {
   return page?.roles ?? [];
 }
 export const TENANT_WIDE: readonly Role[] = ["owner", "admin_pusat", "finance", "auditor", "marketing", "central_cs", "purchasing"];
+// Unduh (CSV, DEC-138 (7)): Owner and Finance only, and only on a report page the role can open (export.ts checks both server-side).
+export const EXPORTERS: readonly Role[] = ["owner", "finance"];
+export const exportPath = (report: ReportId) => `/laporan/unduh/${report}`;
 
 export type Query = { periode?: string; dari?: string; sampai?: string; cabang?: string };
 export type Filters = { from: string; to: string; branch: string | null; preset: "bulan-ini" | "bulan-lalu" | "rentang" };
@@ -123,7 +126,8 @@ export async function reportIn(db: pg.ClientBase, report: ReportId, role: Role, 
     const more = await breakdowns(db, report, r.kpis, { from: f.from, to: f.to, branchId: f.branch }, new Map(all.map((b) => [b.id, b.name])));
     await db.query("release savepoint report_page");
     const table: ReportTableData | undefined = r.tables[0] ? { caption: r.tables[0].caption, columns: r.tables[0].columns, rows: r.tables[0].rows } : undefined;
-    const props: ReportProps = { ...base, kpis: r.kpis, table, more, links: LINKS[report], generatedAt: now.toISOString() };
+    const exportHref = EXPORTERS.includes(role) && readersOf(report).includes(role) ? href(exportPath(report), { ...keep, cabang: f.branch }) : undefined;
+    const props: ReportProps = { ...base, kpis: r.kpis, table, more, links: LINKS[report], generatedAt: now.toISOString(), exportHref };
     const state = reportState({ allowed: !r.allForbidden, ok: true, filtered: f.branch !== null, kpis: r.kpis,
       rows: r.tables.reduce((s, t) => s + t.rows.length, 0) + more.reduce((s, t) => s + t.rows.length, 0), retryHref, object: REPORTS[report].title.toLowerCase() });
     return { kind: "ok", props, state };

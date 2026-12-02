@@ -114,3 +114,19 @@ export const searchPatients = (db: pg.ClientBase, query: string) =>
 export type PackageContents = { version_id: string; sold: boolean; can_edit: boolean; rows: { seq: number; service_item_id: string; service: string | null; count: number }[] };
 export const packageContents = (db: pg.ClientBase, versionId: string) =>
   call(async () => (await db.query(`select package_contents_get($1) as r`, [versionId])).rows[0].r as PackageContents);
+// Tukar Sesi waiting for a doctor at the active branch (HYG-AUDIT-22, 0159 package_substitution_pending): doctor and facility head only.
+// difference > 0 the patient pays it in Kasir (Tagih Selisih); < 0 it moves to the patient's balance on approval (BILL-11, BILL-25).
+export type PendingSubstitution = {
+  id: string; requested_at: string; patient: { id: string; name: string | null; mrn: string } | null; package: string; seq: number;
+  old_service: string | null; new_service: string | null; old_value: number; new_price: number; difference: number; reason: string;
+  requested_by: string | null; requested_as: "fo_cashier" | "manager" | "bc"; own: boolean;
+};
+export const pendingSubstitutions = (db: pg.ClientBase) =>
+  call(async () => (await db.query(`select package_substitution_pending() as r`)).rows[0].r as PendingSubstitution[]);
+// The substitutions of a patient's active packages for Paket & Saldo (0159 package_substitution_states, the Kasir readers): the latest request
+// per session, and for an approved dearer one the issued tagihan billing the difference (billed).
+export type SessionSubstitution = {
+  id: string; session_id: string; new_service_item_id: string; state: "pending" | "approved" | "declined"; difference: number; billed: boolean; invoice_id: string | null;
+};
+export const sessionSubstitutions = (db: pg.ClientBase, patientId: string) =>
+  call(async () => (await db.query(`select package_substitution_states($1) as r`, [patientId])).rows[0].r as SessionSubstitution[]);

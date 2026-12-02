@@ -344,10 +344,12 @@ describe("scenario PR-22 and PR-83, money scenario 6a–6d: patient and clinic c
     expect((await events(deposit_id)).map((e) => e.type)).toEqual(["BookingDepositReceived", "BookingDepositForfeited"]);
   });
 
-  it("6d: a clinic cancellation moves the DP to balance at any time; central CS and admin pusat may do it", async () => {
-    for (const p of [MGR, CS, AP]) {
+  it("6d: a clinic cancellation moves the DP to balance at any time; owner and manager only (HYG-AUDIT-22 review M1)", async () => {
+    for (const p of [MGR, OWN]) {
       const pt = await patient(A, `Pasien Klinik ${p.role}`);
-      const apt = await appointment(A, pt, quarter(2 * H + [MGR, CS, AP].indexOf(p) * H), DOC);
+      const apt = await appointment(A, pt, quarter(2 * H + [MGR, OWN].indexOf(p) * H), DOC);
+      // FO/cashier, central CS and admin pusat cancel only on the patient's request: the clinic cause is refused before anything changes
+      for (const x of [FO, CS, AP]) expect(await why(as(x, (db) => cancelAppointmentByClinic(db, key(), apt, "Dokter berhalangan"))), x.role).toBe("ERR_FORBIDDEN:clinic_cause");
       const { deposit_id } = await as(FO, (db) => receiveDeposit(db, key(), apt, { method: "edc" }));
       await as(p, (db) => cancelAppointmentByClinic(db, key(), apt, "Dokter berhalangan"));
       const d = await dep(deposit_id);
@@ -357,7 +359,7 @@ describe("scenario PR-22 and PR-83, money scenario 6a–6d: patient and clinic c
     }
     // A decided deposit is not decided again: a second cancel finds the appointment cancelled.
     const done = (await h.admin.query(`select appointment_id from booking_deposits where decision_code = 'clinic_cancel' limit 1`)).rows[0].appointment_id as string;
-    expect(await code(as(FO, (db) => cancelAppointmentByClinic(db, key(), done, "Lagi")))).toBe("ERR_VERSION_CONFLICT");
+    expect(await code(as(MGR, (db) => cancelAppointmentByClinic(db, key(), done, "Lagi")))).toBe("ERR_VERSION_CONFLICT");
   });
 });
 
@@ -408,26 +410,25 @@ describe("6e: applied on arrival", () => {
 });
 
 describe("scenario 17: a clinic-caused cancellation refunded in cash", () => {
-  it("cancels the appointment and records the refund on the deposit; no balance; FO, manager, owner only", async () => {
+  it("cancels the appointment and records the refund on the deposit; no balance; manager and owner only (HYG-AUDIT-22 review M1)", async () => {
     const pt = await patient(A, "Pasien Refund");
     const apt = await appointment(A, pt, quarter(5 * H), DOC);
     const { deposit_id } = await as(FO, (db) => receiveDeposit(db, key(), apt, { method: "cash", cashTendered: 200_000 }));
-    for (const p of [DOC, FIN, AU, CS]) expect(await code(as(p, (db) => refundDepositForClinic(db, key(), deposit_id, { method: "cash", reason: "Dokter sakit" }))), p.role).toBe("ERR_FORBIDDEN");
-    expect(await code(as(FO2, (db) => refundDepositForClinic(db, key(), deposit_id, { method: "cash", reason: "Dokter sakit" })))).toBe("ERR_NOT_FOUND");
+    for (const p of [DOC, FIN, AU, CS, FO, FO2]) expect(await code(as(p, (db) => refundDepositForClinic(db, key(), deposit_id, { method: "cash", reason: "Dokter sakit" }))), p.role).toBe("ERR_FORBIDDEN");
     // HYG-AUDIT-2 (Refund DP at the Kasir): another tenant's FO gets not-found, the deposit stays held
-    expect(await code(as(BFO, (db) => refundDepositForClinic(db, key(), deposit_id, { method: "cash", reason: "Dokter sakit" })))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(BFO, (db) => refundDepositForClinic(db, key(), deposit_id, { method: "cash", reason: "Dokter sakit" })))).toBe("ERR_FORBIDDEN"); // refused before any row is read
     const k = key();
-    expect(await as(FO, (db) => refundDepositForClinic(db, k, deposit_id, { method: "cash", reason: "Dokter sakit" }))).toEqual({ deposit_id, state: "refunded", replayed: false });
+    expect(await as(MGR, (db) => refundDepositForClinic(db, k, deposit_id, { method: "cash", reason: "Dokter sakit" }))).toEqual({ deposit_id, state: "refunded", replayed: false });
     const d = await dep(deposit_id);
     expect([d.state, d.refund_method, d.decision_code]).toEqual(["refunded", "cash", "clinic_refund"]);
     expect((await h.admin.query(`select state from appointments where id = $1`, [apt])).rows[0].state).toBe("cancelled");
     expect(await balance(pt)).toBe(0);
     expect((await events(deposit_id)).map((e) => e.type)).toEqual(["BookingDepositReceived", "BookingDepositRefunded"]);
-    expect((await as(FO, (db) => refundDepositForClinic(db, k, deposit_id, { method: "cash", reason: "Dokter sakit" }))).replayed).toBe(true);
+    expect((await as(MGR, (db) => refundDepositForClinic(db, k, deposit_id, { method: "cash", reason: "Dokter sakit" }))).replayed).toBe(true);
     // A transfer refund names its reference; details on cash are refused.
     const apt2 = await appointment(A, pt, quarter(6 * H), DOC);
     const d2 = await as(FO, (db) => receiveDeposit(db, key(), apt2, { method: "edc" }));
-    expect(await code(as(FO, (db) => refundDepositForClinic(db, key(), d2.deposit_id, { method: "cash", reason: "Klinik tutup", details: { bank: "BCA" } })))).toBe("ERR_INVALID_INPUT");
+    expect(await code(as(MGR, (db) => refundDepositForClinic(db, key(), d2.deposit_id, { method: "cash", reason: "Klinik tutup", details: { bank: "BCA" } })))).toBe("ERR_INVALID_INPUT");
     await as(MGR, (db) => refundDepositForClinic(db, key(), d2.deposit_id, { method: "transfer", reason: "Klinik tutup", details: { bank: "BCA", reference: "RF-1" } }));
     expect((await dep(d2.deposit_id)).refund_details).toEqual({ bank: "BCA", reference: "RF-1" });
   });
@@ -502,7 +503,7 @@ describe("the PKP gross variants (6 and 17): VAT reversed on a move or refund, c
     const pt = await patient(C, "Pasien PKP Refund");
     const apt = await appointment(C, pt, quarter(3 * H), CDOC, tx.versionId);
     const { deposit_id } = await as(CFO, (db) => receiveDeposit(db, key(), apt, { method: "cash", cashTendered: 222_000 }));
-    await as(CFO, (db) => refundDepositForClinic(db, key(), deposit_id, { method: "cash", reason: "Klinik tutup" }));
+    await as(COWN, (db) => refundDepositForClinic(db, key(), deposit_id, { method: "cash", reason: "Klinik tutup" }));
     const d = await dep(deposit_id);
     expect([d.state, Number(d.amount), Number(d.vat_recognised_amount)]).toEqual(["refunded", 222_000, 0]);
     expect(await balance(pt)).toBe(0);
@@ -547,7 +548,7 @@ describe("the guard", () => {
     const raw = (x: Promise<unknown>) => x.then(() => "ok", (e) => e.message as string);
     expect(await raw(h.admin.query(`delete from booking_deposits where id = $1`, [deposit_id]))).toBe("booking deposits are never deleted");
     expect(await raw(h.admin.query(`update booking_deposits set amount = 1 where id = $1`, [deposit_id]))).toBe("a deposit is decided once");
-    await as(FO, (db) => cancelAppointmentByClinic(db, key(), apt, "Klinik tutup"));
+    await as(MGR, (db) => cancelAppointmentByClinic(db, key(), apt, "Klinik tutup"));
     expect(await raw(h.admin.query(`update booking_deposits set state = 'forfeited', decision_code = 'x_y_z' where id = $1`, [deposit_id]))).toBe("a deposit is decided once");
     const pay = (await h.admin.query(`select * from payments where receipt_id = $1`, [receipt_id])).rows[0];
     expect(await raw(h.admin.query(
@@ -575,5 +576,58 @@ describe("HYG-AUDIT-2 E1-10: appointments owing a DP for the Kasir", () => {
     expect(await code(as(OWN, (db) => kasirPatientSaleOptions(db, null as never, pt)))).toBe("ERR_NOT_FOUND");
     await as(FO, (db) => receiveDeposit(db, key(), apt, { method: "cash", cashTendered: 200_000 }));
     expect(await due()).toEqual([]);
+  });
+});
+
+// HYG-AUDIT-22 (button sweep P1): Jadwal "Batalkan Janji" now asks who caused it. Kendala klinik → appointment_cancel_clinic (DP to the
+// balance, at any time) or, on the patient's request, deposit_refund_clinic (Kasir DP refunders). Money paths: replay, integer rupiah,
+// liability first (the DP liability moves to the balance liability; no cash leaves on the balance path), no double refund, other tenant.
+describe("HYG-AUDIT-22 Jadwal: clinic-caused cancel inside the cutoff", () => {
+  it("inside the SET-10 cutoff the clinic path moves the DP to balance once (the patient path would forfeit it); replay; no refund after", async () => {
+    const pt = await patient(A, "Pasien Batal Klinik");
+    const apt = await appointment(A, pt, quarter(5 * H), DOC); // 5 h ahead: inside the 24 h cutoff
+    const { deposit_id } = await as(FO, (db) => receiveDeposit(db, key(), apt, { method: "cash", cashTendered: 200_000 }));
+    // the Jadwal sheet reads the held DP under RLS: the Kasir readers of the branch see it; central CS and admin pusat read none
+    const held = (p: P) => as(p, (db) => db.query(`select id, amount::bigint a from booking_deposits where state = 'held' and appointment_id = $1`, [apt]));
+    expect((await held(FO)).rows).toEqual([{ id: deposit_id, a: "200000" }]);
+    for (const p of [CS, AP, BFO]) expect((await held(p)).rowCount, p.role).toBe(0);
+    // other tenant: refused, nothing decided
+    expect(await code(as(BFO, (db) => cancelAppointmentByClinic(db, key(), apt, "Uji tenant lain")))).toBe("ERR_NOT_FOUND");
+    // roles: the clinical and money-only roles never cancel
+    for (const p of [DOC, FIN, AU, FO, CS, AP]) expect(await code(as(p, (db) => cancelAppointmentByClinic(db, key(), apt, "Dokter berhalangan"))), p.role).toBe("ERR_FORBIDDEN");
+    expect((await dep(deposit_id)).state).toBe("held");
+    const k = key();
+    await as(MGR, (db) => cancelAppointmentByClinic(db, k, apt, "Dokter berhalangan"));
+    await as(MGR, (db) => cancelAppointmentByClinic(db, k, apt, "Dokter berhalangan")); // a retry after an unknown outcome replays
+    const d = await dep(deposit_id);
+    expect([d.state, d.decision_code, Number(d.amount)]).toEqual(["moved_to_balance", "clinic_cancel", 200_000]);
+    expect(await balance(pt)).toBe(200_000);
+    expect((await h.admin.query(`select kind, amount::bigint a from balance_entries where source_id = $1`, [deposit_id])).rows)
+      .toEqual([{ kind: "dp_transfer", a: "200000" }]);
+    expect((await events(deposit_id)).map((e) => e.type)).toEqual(["BookingDepositReceived", "BookingDepositMovedToBalance"]);
+    // the cause is audited on the appointment (who, role, when), and the required reason is kept on it
+    expect((await h.admin.query(`select staff_id, acting_role from audit_events where object_id = $1 and reason_code = 'clinic_cause'`, [apt])).rows).toEqual([{ staff_id: MGR.staffId, acting_role: "manager" }]);
+    expect((await h.admin.query(`select state_reason, state_changed_by from appointments where id = $1`, [apt])).rows[0]).toEqual({ state_reason: "Dokter berhalangan", state_changed_by: MGR.staffId });
+    // no second effect: a fresh clinic cancel, a cash refund and a patient cancel are all refused; the balance stays once
+    expect(await why(as(MGR, (db) => cancelAppointmentByClinic(db, key(), apt, "Lagi")))).toBe("ERR_VERSION_CONFLICT:not_scheduled");
+    expect(await why(as(MGR, (db) => refundDepositForClinic(db, key(), deposit_id, { method: "cash", reason: "Pasien minta" })))).toBe("ERR_VERSION_CONFLICT:deposit_decided");
+    expect(await code(as(FO, (db) => cancelAppointment(db, key(), apt, "Pasien batal")))).toBe("ERR_VERSION_CONFLICT");
+    expect(await balance(pt)).toBe(200_000);
+  });
+
+  it("the refund choice: refunded once, never also moved to balance; a clinic cancel after it is refused", async () => {
+    const pt = await patient(A, "Pasien Refund Jadwal");
+    const apt = await appointment(A, pt, quarter(7 * H), DOC);
+    const { deposit_id } = await as(FO, (db) => receiveDeposit(db, key(), apt, { method: "edc" }));
+    // the jadwal action's guard: the DP must belong to the appointment being cancelled
+    const other = await appointment(A, pt, quarter(9 * H), DOC);
+    expect((await as(FO, (db) => db.query(`select 1 from booking_deposits where id = $1 and appointment_id = $2`, [deposit_id, other]))).rowCount).toBe(0);
+    await as(MGR, (db) => refundDepositForClinic(db, key(), deposit_id, { method: "transfer", reason: "Dokter berhalangan, pasien minta uang kembali" }));
+    expect(await why(as(MGR, (db) => cancelAppointmentByClinic(db, key(), apt, "Lagi")))).toBe("ERR_VERSION_CONFLICT:not_scheduled");
+    expect(await why(as(MGR, (db) => refundDepositForClinic(db, key(), deposit_id, { method: "cash", reason: "Lagi" })))).toBe("ERR_VERSION_CONFLICT:deposit_decided");
+    expect((await dep(deposit_id)).state).toBe("refunded");
+    expect(await balance(pt)).toBe(0);
+    expect((await h.admin.query(`select acting_role from audit_events where object_id = $1 and reason_code = 'clinic_cause'`, [apt])).rows).toEqual([{ acting_role: "manager" }]);
+    expect((await h.admin.query(`select state_reason from appointments where id = $1`, [apt])).rows[0].state_reason).toBe("Dokter berhalangan, pasien minta uang kembali");
   });
 });

@@ -1,6 +1,6 @@
 # Status — clinic-dashboard
 
-Checked: 2026-12-02 against `main` `11c7a4df` (+ uncommitted `HYG-AUDIT-1`). Read this block first; everything below "Earlier status lines" is history
+Checked: 2026-12-03 (HYG-AUDIT-22 hand-off); earlier 2026-12-02 against `main` `11c7a4df` (+ uncommitted `HYG-AUDIT-1`). Read this block first; everything below "Earlier status lines" is history
 kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). The ledger fields (`State`, `Review-Risk`,
 `Independent-Review*`) stay below, unchanged, because `delivery-ledger` and `production-gate` read them.
 
@@ -28,17 +28,26 @@ kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). T
   staff RLS narrowed to own branches, `-7` `StockReceived` GL posting (`DEC-143`, A-02 pending), `-8` Resep panel, `-11`/`-12` vendor
   tenant and integration columns; migrations `0150`–`0153` (slots `0154`/`0155` reserved). Fix lane B: calendar day cells 44 × 44 px
   on touch, the BC intake lists every un-cleared prior allergy.
+- `HYG-AUDIT-22` (button sweep P1, run `RUN-20261202T180948Z-b57cff3d`, uncommitted on `audit-fixes`): five lanes (clinical,
+  materials, patient, money, admin), each independently reviewed, migrations `0156`–`0159` (`0160` holds `SELECT 1`), plus the
+  integration hand-off: definer allow-list (`patient_update`, `package_substitution_pending`, `package_substitution_states`), isolation
+  cases for every new action and route (`/pasien/[id]/salinan`, `/laporan/unduh/[report]`), the doctor's Tukar Sesi Paket decision on
+  Permintaan, tests moved to the new rules, `DEC-146`–`DEC-149`. Typecheck, lint, `docs:check` and the focused DB suites pass; build,
+  full `pnpm test` and browser evidence (390/820/1180/1440) are not run yet.
 
 ## Next
 
-1. Wave 4 integration: independent review of fix lane A, `record-checks.sh`, review boundary, finish the run, then commit on the
-   owner's instruction.
-2. Owner: instruct push and staging deploy of `audit-fixes` (staging needs `EXECUTOR_DATABASE_URL` for the worker and the app, a
+1. `HYG-AUDIT-22` integration gate (lead): build, full `pnpm test`, browser evidence at 390/820/1180/1440 for the new screens (exam
+   sheet Kirim ke Kasir, Persetujuan "Isi koreksi", Ruang and Siapkan material requests, Stok special item, Profil Pasien Ubah Data and
+   Salinan, Paket & Saldo Tukar Sesi, Permintaan Tukar Sesi Paket, Utang Batalkan, Jadwal Batalkan, Laporan Unduh, Catat Survei,
+   booking step 3), then commit on the owner's instruction (wave 4 is committed on `audit-fixes` as `0fbd68f4`).
+2. Owner answers (`HYG-AUDIT-23`–`-33`): "tanpa BC" check-in flag, break-glass (IAM-6), special-item removal and scope, requester-only
+   material cancel, doctor editing patient data, Salinan roles (`DEC-147`), owner access to the Operasional / Stok / Marketing reports,
+   WhatsApp OTP sender, Google review link and review replies, Admin Pusat role removal by request. Earlier: accountant A-02 for
+   `DEC-143`; still open `HYG-AUDIT-9` Foto, `-10` public media, `-14` legal republish, `-21` `StockAdjusted` GL rule.
+3. Owner: instruct push and staging deploy of `audit-fixes` (staging needs `EXECUTOR_DATABASE_URL` for the worker and the app, a
    `clinic_executor` login that `roles.sh` does not create yet, `IMPORT_HMAC_SECRET`, optional `TURNSTILE_SITE_KEY` /
    `TURNSTILE_SECRET_KEY`; see `deploy/staging/README.md`).
-3. Owner answers (would be `DEC-145`): `HYG-AUDIT-18` facility-head branch narrowing (IAM-8), `-19` SET-41 shows `cicilan_maks` only,
-   `-13` corrections need TOTP, `-20` manual receipts need a supplier / "Pembelian Tunai"; accountant A-02 for `DEC-143`. Still open:
-   `HYG-AUDIT-9` Foto, `-10` public media, `-14` legal republish, `-21` `StockAdjusted` GL rule.
 4. Production stays gated by `RELEASE.md`, `production-gate` and the server hardening checklist (TSK-083).
 
 ## Blockers (open before production; none is claimed passed)

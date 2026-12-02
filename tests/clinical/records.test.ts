@@ -92,7 +92,7 @@ const audits = async (id: string) => (await h.admin.query(`select action, outcom
 let A: T;
 let B: T;
 let OWN: P; let DOC: P; let DOC2: P; let DOCB2: P; let RO: P; let FH: P; let FO: P; let NUR: P; let BC: P; let FIN: P; let OD: P;
-let BDOC: P; let BFO: P;
+let BDOC: P;
 
 beforeAll(async () => {
   h = await createHarness();
@@ -105,7 +105,7 @@ beforeAll(async () => {
   RO = await person(A, "records_officer", A.b1); FH = await person(A, "facility_head", A.b1); FO = await person(A, "fo_cashier", A.b1);
   NUR = await person(A, "nurse", A.b1); BC = await person(A, "bc", A.b1); FIN = await person(A, "finance");
   OD = await person(A, ["owner", "doctor"], A.b1); // PR-3: an owner who also holds Dokter
-  BDOC = await person(B, "doctor", B.b1); BFO = await person(B, "fo_cashier", B.b1);
+  BDOC = await person(B, "doctor", B.b1);
 }, 300_000);
 afterAll(async () => {
   await app?.end();
@@ -303,7 +303,7 @@ describe("CLIN-014: a new assessment is a new timepoint; the old record is uncha
 });
 
 describe("PR-49: the patient record copy", () => {
-  it("FO requests a copy: logged (content-free), a PDF of the signed records across the merge cluster; drafts left out", async () => {
+  it("the records officer requests a copy (FO removed per 07, DEC-147): logged (content-free), a PDF of the signed records across the merge cluster; drafts left out", async () => {
     const dup = await patient(A, "Rina Salinan Lama");
     const p = await patient(A, "Rina Salinan");
     const old = await draft(A, DOC, dup, "Dermatitis kontak", 20);
@@ -315,7 +315,7 @@ describe("PR-49: the patient record copy", () => {
     await close(now.v);
     await draft(A, DOC, p, "Draf belum ditandatangani");
     const k = key();
-    const out = await as(FO, (db) => requestRecordCopy(db, k, p, "Permintaan pasien"));
+    const out = await as(RO, (db) => requestRecordCopy(db, k, p, "Permintaan pasien"));
     expect(out.recordCount).toBe(2);
     const pdf = out.pdf.toString("latin1");
     expect(pdf.startsWith("%PDF-1.4")).toBe(true);
@@ -329,30 +329,30 @@ describe("PR-49: the patient record copy", () => {
     expect(pdf.slice(xref, xref + 4)).toBe("xref");
     const offs = [...pdf.slice(xref).matchAll(/^(\d{10}) 00000 n $/gm)].map((m) => Number(m[1]));
     offs.forEach((o, i) => expect(pdf.slice(o, o + `${i + 1} 0 obj`.length)).toBe(`${i + 1} 0 obj`));
-    // A replay renders the same request again; the log has one row, content-free.
-    const again = await as(FO, (db) => requestRecordCopy(db, k, p, "Permintaan pasien"));
+    // A replay renders the same request again; one request row, content-free; every render is audited (0158 F5).
+    const again = await as(RO, (db) => requestRecordCopy(db, k, p, "Permintaan pasien"));
     expect(again).toMatchObject({ requestId: out.requestId, replayed: true, recordCount: 2 });
     const rows = (await h.admin.query(`select * from record_copy_requests where patient_id = $1`, [p])).rows;
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ record_count: 2, requested_by: FO.staffId, requested_as: "fo_cashier", branch_id: A.b1 });
+    expect(rows[0]).toMatchObject({ record_count: 2, requested_by: RO.staffId, requested_as: "records_officer", branch_id: A.b1 });
     expect(JSON.stringify(rows)).not.toMatch(/Akne|Dermatitis/);
-    expect((await audits(out.requestId)).map((r) => [r.action, r.reason_code])).toEqual([["export", "record_copy_produced"]]);
+    expect((await audits(out.requestId)).map((r) => [r.action, r.reason_code])).toEqual([["export", "record_copy_produced"], ["export", "record_copy_rendered"], ["export", "record_copy_rendered"]]);
     const idem = (await h.admin.query(`select result from idempotency_records where key = $1`, [k])).rows;
     expect(JSON.stringify(idem)).not.toMatch(/Akne|Dermatitis|Rina/);
-    // Who may: FO, RO, FH; not the doctor, nurse, finance; not another branch's patient.
-    for (const who of [RO, FH]) expect((await as(who, (db) => requestRecordCopy(db, key(), p, "Permintaan pasien"))).recordCount).toBe(2);
-    for (const who of [DOC, NUR, FIN, BC]) expect(await code(as(who, (db) => requestRecordCopy(db, key(), p, "Permintaan pasien"))), who.role).toBe("ERR_FORBIDDEN");
+    // Who may: doctor, RO, FH (07 clinical content, DEC-147); not FO, nurse, finance, BC; not another branch's patient.
+    for (const who of [DOC, FH]) expect((await as(who, (db) => requestRecordCopy(db, key(), p, "Permintaan pasien"))).recordCount).toBe(2);
+    for (const who of [FO, NUR, FIN, BC]) expect(await code(as(who, (db) => requestRecordCopy(db, key(), p, "Permintaan pasien"))), who.role).toBe("ERR_FORBIDDEN");
     const elsewhere = await patient(A, "Hanya Cabang Dua");
     await visit(A, elsewhere, A.b2);
-    expect(await code(as(FO, (db) => requestRecordCopy(db, key(), elsewhere, "Permintaan pasien")))).toBe("ERR_NOT_FOUND");
-    expect(await code(as(FO, (db) => requestRecordCopy(db, key(), p, "ab")))).toBe("ERR_INVALID_INPUT");
-    // Another FO cannot read this request's content.
-    const fo2 = await person(A, "fo_cashier", A.b1);
-    expect(await code(as(fo2, (db) => db.query(`select record_copy_data($1)`, [out.requestId])))).toBe("raw:P0002"); // not found
+    expect(await code(as(RO, (db) => requestRecordCopy(db, key(), elsewhere, "Permintaan pasien")))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(RO, (db) => requestRecordCopy(db, key(), p, "ab")))).toBe("ERR_INVALID_INPUT");
+    // Another records officer cannot read this request's content.
+    const ro2 = await person(A, "records_officer", A.b1);
+    expect(await code(as(ro2, (db) => db.query(`select record_copy_data($1)`, [out.requestId])))).toBe("raw:P0002"); // not found
     // A patient with no signed record gets an empty copy.
     const none = await patient(A, "Belum Ada Rekam");
     await visit(A, none);
-    const empty = await as(FO, (db) => requestRecordCopy(db, key(), none, "Permintaan pasien"));
+    const empty = await as(RO, (db) => requestRecordCopy(db, key(), none, "Permintaan pasien"));
     expect(empty.recordCount).toBe(0);
     expect(empty.pdf.toString("latin1")).toContain("Belum ada rekam medis yang ditandatangani.");
   });
@@ -405,14 +405,14 @@ describe("retention, guards, readers, events, cross-tenant", () => {
     expect(JSON.stringify(ev)).not.toMatch(/rahasia/i);
     expect(Object.keys(ev[0].payload).sort()).toEqual(["branch_id", "examination_id", "version_id", "visit_id"]);
     expect(Object.keys(ev[1].payload).sort()).toEqual(["change", "examination_id", "version_id"]);
-    // Copy requests: FO, RO, FH of the branch on the wall clock.
+    // Copy requests: doctor, RO, FH of the branch on the wall clock (DEC-147).
     const p = (await h.admin.query(`select patient_id from examinations where id = $1`, [examId])).rows[0].patient_id as string;
-    const { requestId } = await as(FO, (db) => requestRecordCopy(db, key(), p, "Permintaan pasien"));
+    const { requestId } = await as(RO, (db) => requestRecordCopy(db, key(), p, "Permintaan pasien"));
     const reqs = (who: P) => as(who, async (db) => (await db.query(`select count(*)::int as n from record_copy_requests where id = $1`, [requestId])).rows[0].n as number);
-    for (const who of [FO, RO, FH]) expect(await reqs(who)).toBe(1);
-    for (const who of [DOC, NUR, OWN]) expect(await reqs(who)).toBe(0);
-    const f = await person(A, "fo_cashier", A.b1);
-    const ctx = await resolveContext(app, f.acc, { tenantId: A.tenantId, actingRole: "fo_cashier", activeBranchId: A.b1 });
+    for (const who of [DOC, RO, FH]) expect(await reqs(who)).toBe(1);
+    for (const who of [FO, NUR, OWN]) expect(await reqs(who)).toBe(0);
+    const f = await person(A, "records_officer", A.b1);
+    const ctx = await resolveContext(app, f.acc, { tenantId: A.tenantId, actingRole: "records_officer", activeBranchId: A.b1 });
     await h.admin.query(`delete from staff_branches where staff_id = $1`, [f.staffId]);
     expect(await withTenantContext(app, ctx, async (db) => (await db.query(`select count(*)::int as n from record_copy_requests where id = $1`, [requestId])).rows[0].n)).toBe(0);
   });
@@ -433,6 +433,6 @@ describe("retention, guards, readers, events, cross-tenant", () => {
     expect(await code(as(BDOC, (db) => signRecord(db, key(), examId, STEP)))).toBe("ERR_NOT_FOUND");
     expect(await code(as(BDOC, (db) => correctRecord(db, key(), examId, { plan_note: "x" }, "Alasan uji")))).toBe("ERR_NOT_FOUND");
     expect(await code(as(BDOC, (db) => getRecord(db, examId)))).toBe("ERR_NOT_FOUND");
-    expect(await code(as(BFO, (db) => requestRecordCopy(db, key(), p, "Permintaan pasien")))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(BDOC, (db) => requestRecordCopy(db, key(), p, "Permintaan pasien")))).toBe("ERR_NOT_FOUND"); // B's FO is refused by role first (DEC-147)
   });
 });

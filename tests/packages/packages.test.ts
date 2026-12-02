@@ -24,8 +24,8 @@ import { signRecord, type StepUp } from "../../src/modules/clinical/records/reco
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { runPackageExpiryScan } from "../../src/modules/packages/expiry";
 import {
-  cancelPackage, decideSubstitution, interruptedToBalance, packageContents, patientPackages, releaseSession, requestSubstitution, reserveSession,
-  searchPatients, setPackageContents, topUpBalance,
+  cancelPackage, decideSubstitution, interruptedToBalance, packageContents, patientPackages, pendingSubstitutions, releaseSession, requestSubstitution, reserveSession,
+  searchPatients, sessionSubstitutions, setPackageContents, topUpBalance,
 } from "../../src/modules/packages/packages";
 import { mergePatients } from "../../src/modules/patients/merge/merge";
 import { SIGNATURE_HEADER } from "../../src/modules/payments/mock";
@@ -698,5 +698,153 @@ describe("HYG-AUDIT-2 E1-01: package items for Jual Paket", () => {
     // a replay of the whole sale with the same key returns the same tagihan, nothing posted twice
     expect(await sale(k, BC.staffId)).toBe(inv);
     expect(await count(`select count(*)::int n from invoices where patient_id = $1`)).toBe(1);
+  });
+});
+
+// HYG-AUDIT-22 (button sweep P1, 19 §2.7, BILL-11): Tukar Sesi wired on Paket & Saldo (request, Tagih Selisih) and the doctor's decision
+// list (0159 package_substitution_pending). Money paths: replay, integer rupiah, liability first, no double credit or bill, other tenant.
+describe("HYG-AUDIT-22 Tukar Sesi: request, doctor's pending list, decide, Tagih Selisih", () => {
+  it("the request and the decision replay on their key; a cheaper swap credits the balance once from the package liability", async () => {
+    const { item } = await packageItem("H22A", 3_000_000, [{ serviceItemId: facial, count: 5 }]);
+    const pid = await patient(A, A.b1, "Pasien Tukar Sesi");
+    const { pkg } = await sell(FO, pid, item, 3_000_000);
+    const ss = (await h.admin.query(`select id from package_sessions where package_id = $1 order by seq`, [pkg])).rows.map((r) => r.id as string);
+    const k = key();
+    const r1 = await as(FO, (db) => requestSubstitution(db, k, ss[0], peel, "Kulit lebih sensitif"));
+    const r2 = await as(FO, (db) => requestSubstitution(db, k, ss[0], peel, "Kulit lebih sensitif"));
+    expect(r2.substitutionId).toBe(r1.substitutionId);
+    expect(Number((await h.admin.query(`select count(*)::int n from package_substitutions where session_id = $1`, [ss[0]])).rows[0].n)).toBe(1);
+    expect(await code(as(FO, (db) => requestSubstitution(db, k, ss[0], pricey, "Kulit lebih sensitif")))).toBe("ERR_IDEMPOTENCY_CONFLICT");
+    // a second open request on the same session is refused
+    expect(await why(as(MGR, (db) => requestSubstitution(db, key(), ss[0], pricey, "Lagi")))).toBe("ERR_VERSION_CONFLICT:substitution_pending");
+    // the Kasir page sees it pending
+    expect((await as(FO, (db) => sessionSubstitutions(db, pid))).map((u) => [u.session_id, u.state, u.difference])).toEqual([[ss[0], "pending", -150_000]]);
+    // the doctor's list: integer rupiah, the reason, own = false; the requester's role sees the list refused
+    const list = await as(DOC, (db) => pendingSubstitutions(db));
+    const row = list.find((x) => x.id === r1.substitutionId)!;
+    expect(row).toMatchObject({ seq: 1, old_service: "Facial Paket", new_service: "Peeling Paket", old_value: 600_000, new_price: 450_000, difference: -150_000,
+      reason: "Kulit lebih sensitif", requested_as: "fo_cashier", own: false, package: "Paket H22A" });
+    expect(row.patient).toMatchObject({ id: pid, name: "Pasien Tukar Sesi" });
+    for (const n of [row.old_value, row.new_price, row.difference]) expect(Number.isInteger(n)).toBe(true);
+    for (const p of [FO, MGR, OWN, FIN, NUR, BC]) expect(await code(as(p, (db) => pendingSubstitutions(db))), p.role).toBe("ERR_FORBIDDEN");
+    expect((await as(FH, (db) => pendingSubstitutions(db))).some((x) => x.id === r1.substitutionId)).toBe(true);
+    // decide twice on one key: one balance entry; a fresh key after the decision is a conflict, never a second credit
+    const dk = key();
+    const d1 = await as(DOC, (db) => decideSubstitution(db, dk, r1.substitutionId, true, null));
+    const d2 = await as(DOC, (db) => decideSubstitution(db, dk, r1.substitutionId, true, null));
+    expect([d1, d2]).toEqual([{ state: "approved", difference: -150_000 }, { state: "approved", difference: -150_000 }]);
+    expect(await why(as(DOC, (db) => decideSubstitution(db, key(), r1.substitutionId, true, null)))).toBe("ERR_VERSION_CONFLICT:substitution_decided");
+    expect(await balance(pid)).toBe(150_000);
+    // liability first: the credit comes out of the package liability (moved_to_balance), as one from_substitution entry; no cash moves
+    expect(Number((await pkgRow(pkg)).moved_to_balance)).toBe(150_000);
+    expect((await h.admin.query(`select kind, amount::bigint a from balance_entries where source_id = $1`, [r1.substitutionId])).rows).toEqual([{ kind: "from_substitution", a: "150000" }]);
+    expect(Number((await h.admin.query(`select count(*)::int n from payments where patient_id = $1`, [pid])).rows[0].n)).toBe(1); // the sale's payment only
+    expect((await as(DOC, (db) => pendingSubstitutions(db))).some((x) => x.id === r1.substitutionId)).toBe(false);
+  });
+
+  it("a dearer swap: Tagih Selisih bills the difference once (replay returns the same tagihan; a new key is refused); branch and tenant scoped", async () => {
+    const { item } = await packageItem("H22B", 3_000_000, [{ serviceItemId: facial, count: 5 }]);
+    const pid = await patient(A, A.b1, "Pasien Selisih");
+    const { pkg } = await sell(FO, pid, item, 3_000_000);
+    const ss = (await h.admin.query(`select id from package_sessions where package_id = $1 order by seq`, [pkg])).rows.map((r) => r.id as string);
+    // requested at branch 2: only a decider of branch 2 sees and decides it
+    const { substitutionId: u } = await as(FOB2, (db) => requestSubstitution(db, key(), ss[1], pricey, "Hasil lebih baik"));
+    expect((await as(DOC2, (db) => pendingSubstitutions(db))).some((x) => x.id === u)).toBe(false);
+    expect(await code(as(DOC2, (db) => decideSubstitution(db, key(), u, true, null)))).toBe("ERR_NOT_FOUND");
+    const DOCB2 = { ...DOC, branch: A.b2 };
+    expect((await as(DOCB2, (db) => pendingSubstitutions(db))).find((x) => x.id === u)).toMatchObject({ difference: 200_000, own: false });
+    // the bill before approval is refused (nothing to bill yet)
+    const bill = (k: string) => as(FOB2, async (db) => {
+      const { invoiceId } = await openKasirInvoice(db, k, { patientId: pid });
+      return issueKasirInvoice(db, `${k}:i`, invoiceId, [{ itemId: pricey, quantity: 1, substitutionId: u }]);
+    });
+    expect(await why(bill(key()))).toBe("ERR_NOT_FOUND:substitution not found");
+    expect(await as(DOCB2, (db) => decideSubstitution(db, key(), u, true, null))).toEqual({ state: "approved", difference: 200_000 });
+    expect(await balance(pid)).toBe(0); // dearer: nothing to the balance
+    expect((await as(FOB2, (db) => sessionSubstitutions(db, pid))).find((x) => x.id === u)).toMatchObject({ state: "approved", difference: 200_000, billed: false, invoice_id: null });
+    const bk = key();
+    const b1 = await bill(bk);
+    const b2 = await bill(bk);
+    expect([b2.invoice_id, b1.total, Number.isInteger(b1.total)]).toEqual([b1.invoice_id, 200_000, true]);
+    expect(await why(bill(key()))).toBe("ERR_NOT_FOUND:substitution not found"); // no second bill
+    expect(Number((await h.admin.query(`select count(*)::int n from invoice_lines l join invoices i on i.id = l.invoice_id where l.substitution_id = $1 and i.state = 'issued'`, [u])).rows[0].n)).toBe(1);
+    expect((await as(FOB2, (db) => sessionSubstitutions(db, pid))).find((x) => x.id === u)).toMatchObject({ billed: true, invoice_id: b1.invoice_id });
+    // other tenant: B's FO cannot request on A's session, B's doctor sees none of A's and cannot decide; B's FO reads no A substitution
+    const BDOC = await person(B, "doctor", B.b1);
+    expect(await code(as(BFO, (db) => requestSubstitution(db, key(), ss[2], pricey, "Uji tenant lain")))).toBe("ERR_NOT_FOUND");
+    expect((await as(BDOC, (db) => pendingSubstitutions(db))).length).toBe(0);
+    expect(await code(as(BDOC, (db) => decideSubstitution(db, key(), u, false, "Uji tenant lain")))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(BFO, (db) => sessionSubstitutions(db, pid)))).toBe("ERR_NOT_FOUND");
+    for (const p of [DOC, BC, NUR]) expect(await code(as(p, (db) => sessionSubstitutions(db, pid))), p.role).toBe("ERR_FORBIDDEN");
+  });
+});
+
+// HYG-AUDIT-22 review H1: a dearer swap keeps the session value and bills the difference on its own line, so a chained swap measured from
+// that value would bill again (dearer → dearer) or keep the paid difference (dearer → cheaper). One dearer swap per session (0159): every
+// later request is refused with substitution_dearer, before or after billing; the session stays usable once its difference is paid. A
+// cheaper swap first still chains, accounted against the swapped service.
+describe("HYG-AUDIT-22 review H1: chained swaps", () => {
+  const setup = async (c: string) => {
+    const { item } = await packageItem(c, 3_000_000, [{ serviceItemId: facial, count: 5 }]);
+    const pid = await patient(A, A.b1, `Pasien Rantai ${c}`);
+    const { pkg } = await sell(FO, pid, item, 3_000_000);
+    const ss = (await h.admin.query(`select id from package_sessions where package_id = $1 order by seq`, [pkg])).rows.map((r) => r.id as string);
+    return { pid, pkg, ss };
+  };
+  const swap = async (session: string, to: string) => {
+    const { substitutionId } = await as(FO, (db) => requestSubstitution(db, key(), session, to, "Alasan uji rantai"));
+    return { id: substitutionId, d: await as(DOC, (db) => decideSubstitution(db, key(), substitutionId, true, null)) };
+  };
+  const bill = (pid: string, item: string, u: string) => as(FO, async (db) => {
+    const { invoiceId } = await openKasirInvoice(db, key(), { patientId: pid });
+    return issueKasirInvoice(db, key(), invoiceId, [{ itemId: item, quantity: 1, substitutionId: u }]);
+  });
+  const drafts = async (pid: string) => Number((await h.admin.query(`select count(*)::int n from invoices where patient_id = $1 and state = 'draft'`, [pid])).rows[0].n);
+
+  it("dearer then cheaper, and dearer then dearer: refused before billing, after billing and after paying; the difference is billed once; the session redeems", async () => {
+    const { pid, pkg, ss } = await setup("H1A");
+    const first = await swap(ss[0], pricey); // 600,000 → 800,000
+    expect(first.d).toEqual({ state: "approved", difference: 200_000 });
+    // before billing: neither a cheaper nor a dearer swap may follow (the unpaid first difference stays visible and billable)
+    expect(await why(as(FO, (db) => requestSubstitution(db, key(), ss[0], peel, "Lebih murah")))).toBe("ERR_VERSION_CONFLICT:substitution_dearer");
+    expect(await why(as(MGR, (db) => requestSubstitution(db, key(), ss[0], laser, "Lebih mahal")))).toBe("ERR_VERSION_CONFLICT:substitution_dearer");
+    expect((await as(FO, (db) => sessionSubstitutions(db, pid))).find((x) => x.session_id === ss[0])).toMatchObject({ id: first.id, billed: false });
+    const b = await bill(pid, pricey, first.id);
+    expect(b.total).toBe(200_000);
+    // after billing and after paying: still refused (a rejected swap after billing); nothing billed twice, no balance moved
+    expect(await why(as(FO, (db) => requestSubstitution(db, key(), ss[0], peel, "Lebih murah")))).toBe("ERR_VERSION_CONFLICT:substitution_dearer");
+    await pay(FO, b.invoice_id, 200_000);
+    expect(await why(as(FO, (db) => requestSubstitution(db, key(), ss[0], laser, "Lebih mahal")))).toBe("ERR_VERSION_CONFLICT:substitution_dearer");
+    expect(Number((await h.admin.query(`select count(*)::int n from package_substitutions where session_id = $1`, [ss[0]])).rows[0].n)).toBe(1);
+    expect(Number((await h.admin.query(`select coalesce(sum(l.line_total), 0)::bigint s from invoice_lines l join invoices i on i.id = l.invoice_id
+                                         where l.substitution_id = $1 and i.state = 'issued'`, [first.id])).rows[0].s)).toBe(200_000);
+    expect(await balance(pid)).toBe(0);
+    // a refused Tagih Selisih (already billed) leaves no draft tagihan behind (open + issue are one transaction: review L1)
+    const before = await drafts(pid);
+    expect(await why(bill(pid, pricey, first.id))).toBe("ERR_NOT_FOUND:substitution not found");
+    expect(await drafts(pid)).toBe(before);
+    // the session stays usable on its swapped service: reserved and started now that the difference is paid
+    const premiumV = (await h.admin.query(`select id from catalog_versions where item_id = $1 and state = 'active'`, [pricey])).rows[0].id;
+    const { v, items } = await visitWith(pid, A.b1, [premiumV]);
+    await as(FO, (db) => reserveSession(db, key(), pkg, v, pricey));
+    const e = await start(v, items[0]);
+    await finish(e.executionId);
+    expect((await sessions(pkg))[0].state).toBe("redeemed");
+  });
+
+  it("cheaper then dearer chains against the swapped service: −150,000 to balance once, then +350,000 billed once", async () => {
+    const { pid, ss } = await setup("H1B");
+    const a = await swap(ss[1], peel); // 600,000 → 450,000: the session value becomes 450,000
+    expect(a.d).toEqual({ state: "approved", difference: -150_000 });
+    const b2 = await swap(ss[1], pricey); // 450,000 → 800,000
+    expect(b2.d).toEqual({ state: "approved", difference: 350_000 });
+    expect(await balance(pid)).toBe(150_000);
+    expect((await bill(pid, pricey, b2.id)).total).toBe(350_000);
+    expect(await why(as(FO, (db) => requestSubstitution(db, key(), ss[1], laser, "Lagi")))).toBe("ERR_VERSION_CONFLICT:substitution_dearer");
+    // a declined request never blocks: another session declined, then swapped
+    const { substitutionId: d1 } = await as(FO, (db) => requestSubstitution(db, key(), ss[2], pricey, "Coba"));
+    await as(DOC, (db) => decideSubstitution(db, key(), d1, false, "Tidak sesuai indikasi"));
+    expect((await swap(ss[2], peel)).d).toEqual({ state: "approved", difference: -150_000 });
+    expect(await balance(pid)).toBe(300_000);
   });
 });

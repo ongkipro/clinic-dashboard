@@ -121,6 +121,8 @@ async function roleCall<T>(fn: () => Promise<T>): Promise<T | ActionState> {
   }
 }
 
+// role_assign's Level 3 list (0048): Admin Pusat assigns these directly; any other role is a request for the Owner.
+const ADMIN_PUSAT_DIRECT = ["manager", "fo_cashier", "bc", "doctor", "nurse", "therapist", "pharmacist"];
 // Ubah Peran on /staf/[id] (audit E2-02, IAM-11, SET-34): add a role, or add branches to a branch role already held.
 // role_assign decides who may (Owner any role; Admin Pusat Level 3 directly, any other role as a request to the Owner)
 // and refuses the actor's own role set; the action refuses it first too. A new branch role needs at least one branch,
@@ -131,10 +133,13 @@ export async function assignRoleAction(_p: ActionState, f: FormData): Promise<Ac
   const branchIds = [...new Set(f.getAll("branches").filter((b): b is string => typeof b === "string" && UUID.test(b)))];
   if (!UUID.test(staffId) || !(ROLES as readonly string[]).includes(role)) return { error: "Pilih peran." };
   const branchRole = BRANCH_ROLES.includes(role);
-  if (branchRole && branchIds.length === 0) return { error: "Pilih minimal satu cabang untuk peran ini." };
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
   if (rc.kind === "blocked") return { error: MESSAGES.ERR_FORBIDDEN };
+  // HYG-AUDIT-22: Admin Pusat asking a role outside role_assign's Level 3 list makes a request; branches are added after
+  // the Owner approves, so none is needed now.
+  const request = rc.active.context.actingRole === "admin_pusat" && !ADMIN_PUSAT_DIRECT.includes(role);
+  if (branchRole && !request && branchIds.length === 0) return { error: "Pilih minimal satu cabang untuk peran ini." };
   if (rc.active.context.staffId === staffId) return { error: "Anda tidak dapat mengubah peran Anda sendiri." };
   // roleCall outside inContext: a raw refusal aborts and rolls back the transaction before its copy is chosen.
   const r = await roleCall(() =>
@@ -148,7 +153,7 @@ export async function assignRoleAction(_p: ActionState, f: FormData): Promise<Ac
         return { ok: "Cabang ditambahkan." } as ActionState;
       }
       const a = await assignRole(db, staffId, role as Role);
-      if (a.state === "pending") return { ok: "Menunggu persetujuan Owner. Cabang dipilih setelah disetujui." } as ActionState;
+      if (a.state === "pending") return { ok: "Menunggu persetujuan Owner. Cabang ditetapkan Owner setelah disetujui." } as ActionState;
       if (a.state === "awaiting_confirmation") return { ok: "Menunggu konfirmasi staf." } as ActionState;
       if (branchRole) for (const b of branchIds) await setBranch(db, staffId, role as Role, b, true);
       return { ok: "Peran ditambahkan." } as ActionState;

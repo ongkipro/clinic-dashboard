@@ -5,12 +5,13 @@ import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
-import { campaignAction, createLeadAction, followupAction, type LeadState, leadUpdateAction, type MatchFindState, matchSearchAction, stageAction } from "./actions";
+import { campaignAction, createLeadAction, followupAction, type LeadState, leadUpdateAction, type MatchFindState, matchSearchAction, stageAction, surveyAction } from "./actions";
 import { CHANNEL, DONE_OUTCOME, LOST, SOURCE } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
 import { FormDatePicker } from "../../../components/ui/form-date";
+import { FormSegmented } from "../../../components/ui/form-segmented";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -323,6 +324,38 @@ export function CampaignForm({ ctx }: { ctx: RenderedContext }) {
         <Notice s={s} />
         <Button type="submit" aria-disabled={pending} className="justify-self-start">Simpan</Button>
       </form>
+    </Sheet>
+  );
+}
+
+// Survei Kepuasan › Catat Survei (19:170; HYG-AUDIT-22): a closed visit without a survey and its score 1–5. Keyed per mount and
+// remounted when n moves (every known answer); an unknown outcome keeps the key so the retry replays.
+export type SurveyVisit = { id: string; label: string };
+export function RecordSurveyForm({ ctx, visits }: { ctx: RenderedContext; visits: SurveyVisit[] }) {
+  const [s, act, pending] = useActionState<LeadState, FormData>(surveyAction, {});
+  const id = useId();
+  return (
+    <Sheet label="Catat Survei">
+      {visits.length === 0 ? (
+        <p className={hint}>Tidak ada kunjungan selesai 14 hari terakhir yang belum disurvei di cabang Anda.</p>
+      ) : (
+        <form action={act} key={`v${s.n ?? 0}`} aria-label="Catat survei" className="grid min-w-0 gap-3">
+          <ContextFields ctx={ctx} /><Key />
+          <F id={`${id}-v`} label="Kunjungan" help="Kunjungan selesai 14 hari terakhir yang belum punya survei.">
+            <FormCombobox id={`${id}-v`} name="visit" defaultValue={s.values?.visit ?? ""} required placeholder="Pilih kunjungan" searchPlaceholder="Cari pasien atau No. RM…"
+              options={visits.map((v) => ({ value: v.id, label: v.label }))} />
+          </F>
+          <div className="grid min-w-0 gap-1">
+            <span id={`${id}-s`}>Skor kepuasan</span>
+            <FormSegmented name="score" defaultValue={s.values?.score} allowEmpty required aria-labelledby={`${id}-s`} aria-describedby={`${id}-sh`}
+              options={["1", "2", "3", "4", "5"].map((v) => ({ value: v, label: v }))} />
+            <p id={`${id}-sh`} className={hint}>1 sangat tidak puas, 5 sangat puas. Skor 2 atau kurang membuat tindak lanjut untuk manajer cabang.</p>
+          </div>
+          <Notice s={s} />
+          <Button type="submit" aria-disabled={pending} className="justify-self-start">{pending ? "Menyimpan…" : "Catat Survei"}</Button>
+        </form>
+      )}
+      {visits.length === 0 && <Notice s={s} />}
     </Sheet>
   );
 }

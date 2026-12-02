@@ -65,8 +65,16 @@ const COPY: Record<string, string> = {
 
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const done = (prev: DsrActionState, s: DsrActionState): DsrActionState => ({ ...s, n: (prev.n ?? 0) + 1 });
-const keep = (f: FormData) =>
-  Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$") && k !== "key")) as Record<string, string>;
+// The answer's copy of the form (no context, no key), so the form can be filled again; a repeated field (requested_purposes) is joined
+// with "," (its values are codes).
+const keep = (f: FormData) => {
+  const out: Record<string, string> = {};
+  for (const [k, v] of f.entries()) {
+    if (typeof v !== "string" || k.startsWith("ctx_") || k.startsWith("$") || k === "key") continue;
+    out[k] = k in out ? `${out[k]},${v}` : v;
+  }
+  return out;
+};
 
 // Explicit WIB wall-time parser (Finding #7: never silently default to "now").
 const parseWib = (v: string): Date | null => {
@@ -102,6 +110,9 @@ async function runWrite<T>(
     if (revalidateId) revalidatePath(`/privasi/permintaan/${revalidateId}`);
     return done(prev, onOk(res));
   } catch (e) {
+    // An unknown outcome (not a domain refusal) may have committed: keep n so a keyed form keeps its key and the retry replays
+    // (HYG-AUDIT-22, the kasir rule). Every known answer moves n, so the next request gets a fresh key.
+    if (!(e instanceof CommandError)) return { ...prev, error: errMsg(e), ok: undefined, createdId: undefined, values: keep(f), n: prev.n ?? 0 };
     return done(prev, { error: errMsg(e), values: keep(f) });
   }
 }
@@ -145,7 +156,7 @@ export async function logDsrAction(prev: DsrActionState, f: FormData): Promise<D
     prev,
     f,
     (db) => logDsr(db, key, { patientId, requester, right, channel, receivedAt, correctionScope, requestedPurposes }),
-    (r) => ({ ok: "Permintaan dicatat. Tenggat 3×24 jam berjalan dari waktu diterima.", createdId: r.id }),
+    (r) => ({ ok: r.replayed ? "Permintaan ini sudah tercatat sebelumnya; tidak ada permintaan baru." : "Permintaan dicatat. Tenggat 3×24 jam berjalan dari waktu diterima.", createdId: r.id }),
   );
 }
 

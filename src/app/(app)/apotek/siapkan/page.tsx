@@ -1,7 +1,8 @@
 // Siapkan (UX-10, 19:134; T-065): today's preparation list at the active branch, from confirmed selections (PR-18):
 // per patient the selected treatments' materials (recipe map × quantity, FEFO issue into the room depot) and the
 // products to dispense (FEFO batch suggestion); draft prescriptions as blocked rows ("Resep belum ditandatangani").
-// Pharmacist only; blocked rows stay listed with their blocker.
+// Pharmacist only; blocked rows stay listed with their blocker. Open material requests (Ruang "Bahan Tambahan" included)
+// are listed first with Keluarkan (HYG-AUDIT-22).
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -11,7 +12,7 @@ import { BlockedState, LoadingList, PermissionState } from "../../../../componen
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import type { DispensingRow, TreatmentPrep } from "../../../../modules/pharmacy/pharmacy";
 import { loadPrep } from "../data";
-import { MapForm, PrepareForm, PrepareMaterialsForm } from "../forms";
+import { IssueRequestForm, MapForm, PrepareForm, PrepareMaterialsForm } from "../forms";
 import { BLOCKER_LABEL, SEGMENTS } from "../labels";
 
 export const metadata: Metadata = { title: "Siapkan — Clinic Dashboard" };
@@ -20,6 +21,8 @@ const card = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-bor
 const muted = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 const date = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(iso));
 const time = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso));
+
+const REQUEST_STATE: Record<string, string> = { open: "Menunggu dikeluarkan", issued: "Sudah dikeluarkan", reconciled: "Sudah dikeluarkan", cancelled: "Permintaan dibatalkan" };
 
 type Patient = { visit_id: string; name: string; mrn: string | null; checked_in_at: string; treatments: TreatmentPrep[]; products: DispensingRow[]; unsigned: number };
 
@@ -39,9 +42,35 @@ async function Body() {
   for (const p of l.products) at(p.patient).products.push(p);
   for (const u of l.unsigned) at(u.patient).unsigned += u.items;
   const rows = [...byVisit.values()].sort((a, b) => a.checked_in_at.localeCompare(b.checked_in_at));
+  // A request made on Siapkan (Siapkan Bahan) belongs to its selection: it is issued, never cancelled (the selection could
+  // not be prepared again); only a room request may be cancelled here.
+  const fromSelection = new Set(l.treatments.flatMap((t) => (t.request ? [t.request.id] : [])));
+  const requests = d.requests;
   return (
     <ListPage as="section" title="Siapkan" filters={SEGMENTS("siapkan")}
-      state={rows.length === 0 ? { kind: "empty", message: `Belum ada yang perlu disiapkan di ${l.branch_name}.` } : { kind: "rows" }}>
+      state={rows.length === 0 && requests.length === 0 ? { kind: "empty", message: `Belum ada yang perlu disiapkan di ${l.branch_name}.` } : { kind: "rows" }}>
+      {requests.length > 0 && (
+        <section aria-label="Permintaan bahan" className={card}>
+          <h2 className="m-0 text-base font-semibold text-foreground">Permintaan bahan</h2>
+          <p className={muted}>Bahan diminta ruang tindakan dan belum dikeluarkan. Simpan Hasil di ruang menunggu sampai bahan dikeluarkan atau permintaan dibatalkan.</p>
+          <ul aria-label="Permintaan bahan terbuka" className="m-0 grid min-w-0 list-none gap-3 p-0">
+            {requests.map((r) => {
+              const label = r.lines.map((x) => `${x.name} ${x.requested} ${x.unit}`).join(", ");
+              const who = byVisit.get(r.visit_id)?.name;
+              return (
+                <li key={r.id} className="grid min-w-0 gap-2 border-t border-[var(--separator)] pt-3">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <h3 className="m-0 text-[1.06rem] font-semibold [overflow-wrap:anywhere]">{label}</h3>
+                    <StatusBadge tone="warning">Menunggu dikeluarkan</StatusBadge>
+                  </div>
+                  <p className={muted}>{[who, `Ke ${r.room_depot}`, r.requested_by_name ? `diminta ${r.requested_by_name}` : null, time(r.requested_at)].filter(Boolean).join(" · ")}</p>
+                  <IssueRequestForm ctx={d.ctx} request={r.id} label={label} depots={l.depots} cancellable={!fromSelection.has(r.id) && r.requested_as !== "pharmacist"} />
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
       <ul aria-label="Pasien" className="m-0 grid min-w-0 list-none gap-4 p-0">
         {rows.map((p) => (
           <li key={p.visit_id} className={card}>
@@ -54,7 +83,7 @@ async function Body() {
               <section key={t.selection_item_id} aria-label={`Bahan ${t.name}`} className="grid min-w-0 gap-2 border-t border-[var(--separator)] pt-3">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <h3 className="m-0 text-[1.06rem] font-semibold [overflow-wrap:anywhere]">{`${t.name}${Number(t.quantity) !== 1 ? ` × ${Number(t.quantity)}` : ""}`}</h3>
-                  {t.request ? <StatusBadge tone="warning">Menunggu dikeluarkan</StatusBadge>
+                  {t.request ? <StatusBadge tone={t.request.state === "open" ? "warning" : "neutral"}>{REQUEST_STATE[t.request.state] ?? "Menunggu dikeluarkan"}</StatusBadge>
                     : t.blocker === "no_recipe" ? <StatusBadge tone="neutral">Tanpa bahan</StatusBadge>
                     : t.blocker ? <StatusBadge tone="blocked">Belum dapat disiapkan</StatusBadge> : <StatusBadge tone="neutral">Siap disiapkan</StatusBadge>}
                 </div>
@@ -76,7 +105,7 @@ async function Body() {
                   <MapForm key={x.row_index} ctx={d.ctx} version={t.catalog_version_id} row={x.row_index} material={x.material} items={l.stock_items} />
                 ))}
                 {!t.request && !t.blocker && <PrepareMaterialsForm ctx={d.ctx} item={t.selection_item_id} name={t.name} depots={l.depots} />}
-                {t.request && <p className={muted}>Permintaan bahan dibuat; keluarkan dari Stok bila belum.</p>}
+                {t.request?.state === "open" && <p className={muted}>Permintaan bahan dibuat; keluarkan di Permintaan bahan di atas.</p>}
               </section>
             ))}
             {p.products.map((x) => (

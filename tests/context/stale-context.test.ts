@@ -105,7 +105,7 @@ const ACTIONS: [string, (f: FormData) => Promise<{ error?: string }>, () => Reco
   ["jadwal slotsAction", (f) => kalender.slotsAction({}, f), () => ({ branch: BRANCH_1, version: U(54), date: today })],
   ["jadwal createAction", (f) => kalender.createAction({}, f), () => ({ key: U(55), branch: BRANCH_1, patient: U(56), version: U(54), start: new Date(Date.now() + 86_400_000).toISOString(), channel: "phone" })],
   ["jadwal confirmAction", (f) => kalender.confirmAction({}, f), () => ({ key: U(57), id: U(58) })],
-  ["jadwal cancelAction", (f) => kalender.cancelAction({}, f), () => ({ key: U(59), id: U(58), reason: "Uji konteks" })],
+  ["jadwal cancelAction", (f) => kalender.cancelAction({}, f), () => ({ key: U(59), id: U(58), cause: "pasien", reason: "Uji konteks" })], // HYG-AUDIT-22: the cause is required
   ["jadwal noShowAction", (f) => kalender.noShowAction({}, f), () => ({ key: U(60), id: U(58) })],
   ["jadwal rescheduleAction", (f) => kalender.rescheduleAction({}, f), () => ({ key: U(61), id: U(58), start: new Date(Date.now() + 86_400_000).toISOString() })],
   ["profil grantAction", (f) => profil.grantAction({}, f), () => ({ key: U(62), patient: U(56), purpose: "marketing_wa", channel: "in_person", text: U(63) })],
@@ -141,6 +141,7 @@ const ACTIONS: [string, (f: FormData) => Promise<{ error?: string }>, () => Reco
   ["pemeriksaan itemAction", (f) => pemeriksaan.itemAction({}, f), () => ({ key: U(110), visit: U(101), exam: U(103), plan: U(111), version: U(112), stage: "1", qty: "1" })],
   ["pemeriksaan removeItemAction", (f) => pemeriksaan.removeItemAction({}, f), () => ({ key: U(113), visit: U(101), exam: U(103), item: U(114) })],
   ["pemeriksaan closePlanAction", (f) => pemeriksaan.closePlanAction({}, f), () => ({ key: U(115), visit: U(101), exam: U(103), plan: U(111), state: "completed" })],
+  ["pemeriksaan sendToKasirAction", (f) => pemeriksaan.sendToKasirAction({}, f), () => ({ key: U(924), visit: U(101), item: U(925) })], // HYG-AUDIT-22
   ["persetujuan-tindakan captureAction", (f) => persetujuanTindakan.captureAction({}, f), () => ({ key: U(116), visit: U(117), plan: U(118), hash: "a".repeat(64), signer: "patient",
     signature: "data:image/png;base64,iVBORw0KGgo=" })],
   ["persetujuan-tindakan withdrawAction", (f) => persetujuanTindakan.withdrawAction({}, f), () => ({ key: U(119), visit: U(117), consent: U(120), reason: "Uji konteks" })],

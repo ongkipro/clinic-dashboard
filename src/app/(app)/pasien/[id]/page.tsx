@@ -3,6 +3,8 @@
 // Resep) for clinical roles only, never for the cashier or other non-clinical roles (scenario PR-49).
 // The identity number is never shown (no masked column yet, DEC-056). The visit, package and clinical sections are not shown on the
 // profile yet (C-06, R3): each says where that data lives today, with a link for the roles that may open it, never "setelah fitur … aktif".
+// Ubah Data (patient_update, revisioned) sits under Ringkasan for its editors; Salinan Rekam Medis is its own section for the
+// copy roles (HYG-AUDIT-22, 17:235).
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -10,12 +12,13 @@ import { Suspense } from "react";
 import { DetailPage, PageTitle } from "../../../../components/templates/templates";
 import { LoadingList, PermissionState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
+import { editSnapshot, PATIENT_EDITORS } from "../../../../modules/patients/patients";
 import type { SectionId } from "../../../../modules/patients/profile";
 import { READERS as KASIR_READERS } from "../../kasir/labels";
 import { WRITERS as BOOKERS } from "../../jadwal/data";
 import { INBOX_READERS } from "../../pesan/data";
 import { loadPatientProfile } from "./data";
-import { GrantConsent, WithdrawConsent } from "./forms";
+import { EditPatient, GrantConsent, RecordCopy, WithdrawConsent } from "./forms";
 import { CHANNEL, EDUCATION, IDENTITY, MARITAL, PURPOSE, RELATION, RELIGION, SEX } from "./labels";
 
 export const metadata: Metadata = { title: "Profil Pasien — Clinic Dashboard" };
@@ -31,6 +34,8 @@ const grouped = (p: string) => {
 };
 // Where the record behind each section lives today, per role (the section ids are already the role projection, profile.ts).
 const DOCTOR_DESK = ["doctor", "facility_head", "records_officer"];
+// Salinan Rekam Medis (PR-49): the roles record_copy_actor admits (0158, 07 clinical-content rule); the database decides again.
+const RECORD_COPIERS = ["doctor", "records_officer", "facility_head"];
 
 // The container query sits on the wrapper, the grid query on the inner <dl> (an element cannot query its own size): the label column
 // turns on at 30 rem of card width, as /pasien/gabung does.
@@ -77,6 +82,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
     ringkasan: {
       label: "Ringkasan",
       node: (
+        <div className="grid min-w-0 gap-4">
         <Facts rows={[
           ["No. RM", p.mrn], ["Tanggal lahir", `${day(p.birthDate)} (${d.age} tahun)`], ["Jenis kelamin", SEX[p.sex] ?? p.sex],
           ["Identitas", p.identityType === "newborn_via_guardian" ? "Belum punya nomor identitas (lewat wali)" : `${IDENTITY[p.identityType] ?? p.identityType} tercatat`],
@@ -84,6 +90,8 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
           ["Pendidikan", EDUCATION[p.education] ?? p.education], ["Status perkawinan", MARITAL[p.maritalStatus] ?? p.maritalStatus],
           ["Cabang pendaftaran", d.branchName], ["Terdaftar", at(p.createdAt)],
         ]} />
+        {(PATIENT_EDITORS as readonly string[]).includes(role) && <EditPatient ctx={d.ctx} patient={p.id} before={editSnapshot(p)} />}
+        </div>
       ),
     },
     wali: {
@@ -150,7 +158,10 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       subtitle={`${p.mrn} · ${d.age} tahun · ${SEX[p.sex] ?? p.sex}`}
       primaryAction={BOOKERS.includes(role) ? { label: "Buat Janji", href: `/jadwal?pasien=${p.id}` } : undefined}
       related={related}
-      sections={sections.map((s) => ({ id: s, label: content[s].label, content: content[s].node }))}
+      sections={[
+        ...sections.map((s) => ({ id: s, label: content[s].label, content: content[s].node })),
+        ...(RECORD_COPIERS.includes(role) ? [{ id: "salinan", label: "Salinan Rekam Medis", content: <RecordCopy ctx={d.ctx} patient={p.id} /> }] : []),
+      ]}
     />
   );
 }

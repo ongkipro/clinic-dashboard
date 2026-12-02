@@ -97,9 +97,8 @@ const row = (r: Raw): InboxRow => ({
   subjectKind: r.subject_kind as string,
 });
 
-// The types a role decides (UX-26 "by type"): the inbox lists only these. Facility head
-// and records officer decide none of today's types (late record correction and its
-// approvers arrive with the clinical-record tasks), so their inbox is empty for now.
+// The types a role decides (UX-26 "by type"): the inbox lists only these (for example the
+// facility head and records officer decide record_late_correction).
 export function decidableTypes(role: Role): string[] {
   return Object.entries(APPROVAL_TYPES).filter(([, t]) => t.approverRoles.includes(role)).map(([k]) => k);
 }

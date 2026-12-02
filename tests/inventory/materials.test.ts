@@ -18,6 +18,7 @@ import {
   wasteMaterials,
 } from "../../src/modules/inventory/materials/materials";
 import { holdBatch, receiveStock, saveItem, stockCard } from "../../src/modules/inventory/stock";
+import { addSpecialItem } from "../../src/modules/pharmacy/pharmacy";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { wibDay } from "../support/dates";
@@ -508,5 +509,97 @@ describe("readers, roles, tenants, guards, events, masking (open point 8)", () =
     expect(await code(as(BNUR, (db) => requestMaterials(db, key(), { visitId: bv, roomDepotId: BROOM, lines: [{ itemId: needle, quantity: "1" }] })))).toMatch(/ERR_TENANT_SUSPENDED|ERR_FORBIDDEN/);
     await h.admin.query(`update tenants_registry set lifecycle_state = 'live' where id = $1`, [B.tenantId]);
     expect(await code(as(BNUR, (db) => requestMaterials(db, key(), { visitId: v, roomDepotId: BROOM, lines: [{ itemId: needle, quantity: "1" }] })))).toBe("ERR_NOT_FOUND");
+  });
+});
+
+// HYG-AUDIT-22 (button sweep P1): the Ruang "Bahan Tambahan" request reaches the pharmacist's queue (Siapkan), is issued
+// once (a retried Keluarkan replays: one issue, one pair of legs) or cancelled by the nurse who asked (a retried cancel
+// replays); Stok "Tandai Obat Khusus" is the pharmacist's alone. Another tenant can neither see nor act on any of it.
+describe("HYG-AUDIT-22: room request → pharmacist issue or cancel; special list", () => {
+  it("a room request is in the pharmacist's queue; a retried issue replays with one deduction; another tenant cannot issue, cancel or see it", async () => {
+    const v = await visit(A);
+    const batch = await receive(gel, "GEL-S22", "10");
+    const k = key();
+    const { requestId } = await as(NUR, (db) => requestMaterials(db, k, { visitId: v, roomDepotId: ROOM, lines: [{ itemId: gel, quantity: "2" }] }));
+    expect((await as(PH, (db) => issueQueue(db))).to_issue.map((r) => r.id)).toContain(requestId);
+    expect((await as(BPH, (db) => issueQueue(db))).to_issue.map((r) => r.id)).not.toContain(requestId);
+    expect(await code(as(BPH, (db) => issueMaterials(db, key(), requestId, { fromDepotId: BG })))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(BPH, (db) => cancelRequest(db, key(), requestId)))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(BNUR, (db) => cancelRequest(db, key(), requestId)))).toBe("ERR_NOT_FOUND");
+    // The other branch's pharmacist does not reach it either.
+    expect(await code(as(PHB2, (db) => issueMaterials(db, key(), requestId, { fromDepotId: G1 })))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(NUR, (db) => issueMaterials(db, key(), requestId, { fromDepotId: G1 })))).toBe("ERR_FORBIDDEN");
+    const ik = key();
+    const first = await as(PH, (db) => issueMaterials(db, ik, requestId, { fromDepotId: G1 }));
+    const again = await as(PH, (db) => issueMaterials(db, ik, requestId, { fromDepotId: G1 }));
+    expect(again).toEqual({ issueId: first.issueId, replayed: true });
+    // FEFO may pick another gel batch of an earlier case: the legs, not one batch, carry the proof.
+    const legs = await moves(first.issueId);
+    expect(legs.every((m) => m.kind === "issue")).toBe(true);
+    expect(legs.filter((m) => m.leg === "out").reduce((t, m) => t + m.q, 0)).toBe(-2);
+    expect(legs.filter((m) => m.leg === "in").reduce((t, m) => t + m.q, 0)).toBe(2);
+    expect(legs.filter((m) => m.leg === "in").every((m) => m.depot_id === ROOM)).toBe(true);
+    expect(await batchQty(batch)).toBe(10);
+    expect((await as(PH, (db) => issueQueue(db))).to_issue.map((r) => r.id)).not.toContain(requestId);
+    // Issued: the nurse can no longer cancel it (stock moved; it is consumed or returned instead).
+    expect(await code(as(NUR, (db) => cancelRequest(db, key(), requestId)))).toBe("ERR_VERSION_CONFLICT");
+    await invariant();
+  });
+
+  it("the nurse cancels her own open request; a retried cancel replays; the request leaves the queue and moved nothing", async () => {
+    const v = await visit(A);
+    const before = (await h.admin.query(`select count(*)::int n from stock_movements`)).rows[0].n;
+    const { requestId } = await as(NUR, (db) => requestMaterials(db, key(), { visitId: v, roomDepotId: ROOM, lines: [{ itemId: needle, quantity: "1" }] }));
+    const ck = key();
+    expect(await as(NUR, (db) => cancelRequest(db, ck, requestId))).toEqual({ replayed: false });
+    expect(await as(NUR, (db) => cancelRequest(db, ck, requestId))).toEqual({ replayed: true });
+    expect((await as(NUR, (db) => getRequest(db, requestId))).state).toBe("cancelled");
+    expect((await as(PH, (db) => issueQueue(db))).to_issue.map((r) => r.id)).not.toContain(requestId);
+    expect((await h.admin.query(`select count(*)::int n from stock_movements`)).rows[0].n).toBe(before);
+    for (const p of [FO, MGR, PU]) {
+      const { requestId: r } = await as(NUR, (db) => requestMaterials(db, key(), { visitId: v, roomDepotId: ROOM, lines: [{ itemId: needle, quantity: "1" }] }));
+      expect(await code(as(p, (db) => cancelRequest(db, key(), r)))).toMatch(/ERR_FORBIDDEN|ERR_NOT_FOUND/);
+      await as(NUR, (db) => cancelRequest(db, key(), r));
+    }
+  });
+
+  it("review F1: a request a selection holds (Siapkan Bahan) is never cancelled, by the room or the pharmacist; it stays issuable", async () => {
+    const v = await visit(A);
+    await receive(needle, "JAR-S22F1", "5");
+    const { requestId } = await as(PH, (db) => requestMaterials(db, key(), { visitId: v, roomDepotId: ROOM, lines: [{ itemId: needle, quantity: "1" }] }));
+    // Fixture: the selection link selection_prepare_materials writes (a selection item opens without a request; set once).
+    const sel = (await h.admin.query(
+      `insert into selections (tenant_id, branch_id, visit_id, patient_id, command_key, confirmed_by, confirmed_as)
+       select v.tenant_id, v.branch_id, v.id, v.patient_id, $2, $3, 'bc' from visits v where v.id = $1 returning id`, [v, `sel-${key()}`, NUR.staffId])).rows[0].id as string;
+    const ver = (await h.admin.query(`select id from catalog_versions where tenant_id = $1 limit 1`, [A.tenantId])).rows[0].id as string;
+    const si = (await h.admin.query(
+      `insert into selection_items (tenant_id, branch_id, visit_id, selection_id, kind, catalog_version_id, quantity)
+       values ($1, $2, $3, $4, 'service', $5, 1) returning id`, [A.tenantId, A.b1, v, sel, ver])).rows[0].id as string;
+    await h.admin.query(`update selection_items set material_request_id = $2 where id = $1`, [si, requestId]);
+    for (const p of [NUR, DOC, THR, PH]) {
+      const e = await as(p, (db) => cancelRequest(db, key(), requestId)).then(() => null, (x) => x);
+      expect([e?.code, e?.reason]).toEqual(["ERR_VERSION_CONFLICT", "request prepared"]);
+    }
+    expect((await as(PH, (db) => getRequest(db, requestId))).state).toBe("open");
+    await as(PH, (db) => issueMaterials(db, key(), requestId, { fromDepotId: G1 }));
+    expect((await as(PH, (db) => getRequest(db, requestId))).state).toBe("issued");
+    await invariant();
+  });
+
+  it("Tandai Obat Khusus: pharmacist only, once, replayed on retry; another tenant cannot list or read A's item", async () => {
+    const cat = (await h.admin.query(`select catalog_item_id from stock_items where id = $1`, [toxin])).rows[0].catalog_item_id as string;
+    for (const p of [NUR, MGR, PU, OWN, DOC]) expect(await code(as(p, (db) => addSpecialItem(db, key(), cat, "golongan psikotropika")))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(BPH, (db) => addSpecialItem(db, key(), cat, "golongan psikotropika")))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(PH, (db) => addSpecialItem(db, key(), cat, "x")))).toBe("ERR_INVALID_INPUT");
+    const sk = key();
+    const first = await as(PH, (db) => addSpecialItem(db, sk, cat, "golongan psikotropika"));
+    expect(await as(PH, (db) => addSpecialItem(db, sk, cat, "golongan psikotropika"))).toEqual({ id: first.id, replayed: true });
+    expect(await code(as(PH, (db) => addSpecialItem(db, key(), cat, "golongan psikotropika")))).toBe("ERR_VERSION_CONFLICT");
+    // The Stok page reads the row under RLS: A's pharmacist sees it, B's sees nothing.
+    const read = (p: P) => as(p, async (db) => (await db.query(`select reason from pharmacy_special_items where catalog_item_id = $1`, [cat])).rows);
+    expect(await read(PH)).toEqual([{ reason: "golongan psikotropika" }]);
+    expect(await read(BPH)).toEqual([]);
+    // Insert-only: never removed (PR-18: cannot be enabled until its controls are approved).
+    expect(await code(h.admin.query(`delete from pharmacy_special_items where catalog_item_id = $1`, [cat]))).toMatch(/^raw:/);
   });
 });

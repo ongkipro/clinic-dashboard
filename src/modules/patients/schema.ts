@@ -294,3 +294,32 @@ export const patientMerges = pgTable(
       or (${t.undoneAt} is not null and ${t.undoneBy} is not null and ${t.undoneAs} = 'records_officer' and length(btrim(coalesce(${t.undoReason}, ''))) between 10 and 500 and ${t.undoneAt} >= ${t.mergedAt})`),
   ],
 );
+
+// Ubah Data revisions (HYG-AUDIT-22, PRIV-2; migration 0158): one immutable row per patient_update with the demographic
+// snapshot before and after, the changed field names, reason, editor and role. No app grant (earlier personal values).
+export const patientRevisions = pgTable(
+  "patient_revisions",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    patientId: uuid("patient_id").notNull(),
+    revision: integer("revision").notNull(),
+    changed: text("changed").array().notNull(),
+    before: jsonb("before").notNull(),
+    after: jsonb("after").notNull(),
+    reason: text("reason").notNull(),
+    createdBy: uuid("created_by").notNull(),
+    createdAs: text("created_as").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    txid: bigint("txid", { mode: "number" }).notNull().default(sql`txid_current()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "patient_revisions_patient_fk", columns: [t.tenantId, t.patientId], foreignColumns: [patients.tenantId, patients.id] }).onDelete("restrict"),
+    foreignKey({ name: "patient_revisions_by_fk", columns: [t.tenantId, t.createdBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("patient_revisions_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("patient_revisions_patient_revision_key").on(t.tenantId, t.patientId, t.revision),
+    check("patient_revisions_check", sql`${t.revision} >= 1 and cardinality(${t.changed}) >= 1 and jsonb_typeof(${t.before}) = 'object' and jsonb_typeof(${t.after}) = 'object'
+      and length(btrim(${t.reason})) between 3 and 300 and ${t.createdAs} in ('owner','manager','facility_head','records_officer','fo_cashier','doctor')`),
+  ],
+);

@@ -17,7 +17,7 @@ import { publish } from "../../../src/modules/catalog/catalog";
 import { openIntake, saveIntake, sendIntake } from "../../../src/modules/clinical/intake/intake";
 import { correctRecord, getRecord, signRecord } from "../../../src/modules/clinical/records/records";
 import { saveItem } from "../../../src/modules/inventory/stock";
-import { addPrescriptionItem, createPrescription, getPrescription, removePrescriptionItem, signPrescription } from "../../../src/modules/pharmacy/pharmacy";
+import { addPrescriptionItem, confirmSelection, createPrescription, getPrescription, removePrescriptionItem, signPrescription } from "../../../src/modules/pharmacy/pharmacy";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { defineCases, type IsolationEnv } from "../case";
 import { stepUpForTests } from "../../support/step-up";
@@ -109,6 +109,25 @@ async function victim(env: IsolationEnv) {
   latest.set(t, r);
   return r;
 }
+// HYG-AUDIT-22 Kirim ke Kasir: a fresh B visit with no BC intake, whose examination B's doctor signed with one plan item (the doctor
+// path of selection_confirm, 0156); a confirmation consumes it.
+async function kasirVisit(env: IsolationEnv): Promise<{ visit: string; item: string }> {
+  const t = env.victim.tenantId;
+  const b = env.victim.branchId;
+  const doc = <T>(fn: (db: never) => Promise<T>) => as(env, t, b, "doctor", fn);
+  const by = (await env.owner.query(`select s.id from staff s join memberships m on m.id = s.membership_id where m.account_id = $1 and s.tenant_id = $2`, [await member(env, t, b, "doctor"), t])).rows[0].id as string;
+  const patient = (await env.owner.query(
+    `insert into patients (tenant_id, mrn, full_name, birth_date, sex, identity_type, no_identity_reason, religion, occupation, education, marital_status, registered_branch_id, created_by, created_as)
+     values ($1, 'RM-' || (1000000000000 + floor(random() * 8999999999999))::bigint::text, 'Pasien Rahasia Kasir', '1990-01-01', 'female', 'newborn_via_guardian', 'Fixture', 'islam', 'Karyawan', 's1', 'kawin', $2, $3, 'fo_cashier') returning id`,
+    [t, b, by])).rows[0].id as string;
+  const visit = (await env.owner.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`, [t, b, patient, by])).rows[0].id as string;
+  const { examId } = await doc((db) => openExam(db, crypto.randomUUID(), visit));
+  const { planId } = await doc((db) => createPlan(db, crypto.randomUUID(), examId, "Program Kasir", "Kondisi rahasia"));
+  const { itemId: item } = await doc((db) => addPlanItem(db, crypto.randomUUID(), examId, planId, { stage: 1, catalog_version_id: versions.get(t)!, qty: 1 }));
+  await doc((db) => signRecord(db, crypto.randomUUID(), examId, stepUpForTests()));
+  for (const x of [patient, visit, examId, planId, item]) env.victimSecret(x);
+  return { visit, item };
+}
 const outcome = (p: Promise<unknown>) => p.then(() => "done", (e) => (e instanceof CommandError ? e.code : Promise.reject(e)));
 const notFound = (e: unknown) => (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN") ? { status: 404, body: null } : Promise.reject(e));
 const marker = (env: IsolationEnv) => latest.get(env.victim.tenantId)?.name ?? "";
@@ -150,8 +169,11 @@ export default defineCases(
     marker: (env) => latest.get(env.victim.tenantId)?.name ?? "",
     async run(env) {
       const v = await victim(env);
+      const kv = await kasirVisit(env);
       const k = () => crypto.randomUUID();
       const attempts = {
+        // HYG-AUDIT-22 Kirim ke Kasir (sendToKasirAction): the examining doctor confirms the selection of B's signed visit
+        sendToKasir: await outcome(asDoctor(env, (db) => confirmSelection(db as never, k(), kv.visit, { items: [{ planItemId: kv.item }] }))),
         open: await outcome(asDoctor(env, (db) => openExam(db as never, k(), v.visit))),
         save: await outcome(asDoctor(env, (db) => saveExam(db as never, k(), v.exam, { assessment: "Uji isolasi" }))),
         verify: await outcome(asDoctor(env, (db) => verifyFact(db as never, k(), v.exam, v.fact, "confirmed"))),

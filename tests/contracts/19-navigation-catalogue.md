@@ -38,7 +38,7 @@ Alerts and primary actions per home (research §6): **Owner** — alerts: refund
 
 | Page | Content | Roles | UX | Release |
 |---|---|---|---|---|
-| Kalender | ▸ Hari · Minggu · Bulan · Daftar; kolom per dokter / terapis / ruang / alat; kartu: jam, pasien (baru), layanan, staf, ruang, status, DP, paket; seret untuk pindah dan tarik untuk ubah durasi dengan cek bentrok dan slot alternatif; blok istirahat dan waktu diblokir; tekan lama: Datang, Tidak Datang, Batal; libur abu-abu; ponsel: agenda + hari | FO/cashier, CS, manager, clinical (own) | UX-5 | R1 |
+| Kalender | ▸ Hari · Minggu · Bulan · Daftar; kolom per dokter / terapis / ruang / alat; kartu: jam, pasien (baru), layanan, staf, ruang, status, DP, paket; seret untuk pindah dan tarik untuk ubah durasi dengan cek bentrok dan slot alternatif; blok istirahat dan waktu diblokir; tekan lama: Datang, Tidak Datang, Batal (pilih penyebab: permintaan pasien mengikuti SET-10; kendala klinik hanya owner/manager, DP tidak hangus, DEC-146); libur abu-abu; ponsel: agenda + hari | FO/cashier, CS, manager, clinical (own) | UX-5 | R1 |
 | Reservasi Baru (sheet) | Pasien → layanan → staf (bebas/tertentu) → slot valid (durasi = persiapan + tindakan + jeda dari Master Layanan) → ruang/alat otomatis → catatan → DP & link bayar (tahan slot SET-17) → konfirmasi WA; teks kebijakan; bila bentrok, tampilkan 3 slot alternatif | FO/cashier, CS | UX-5 sheet | R1 |
 | Daftar Reservasi | Status: dibuat, dikonfirmasi, datang, dalam tindakan, selesai, tidak datang, batal, dijadwal ulang; balasan "Ubah Jadwal" | FO, CS | UX-5 ▸ Daftar | R1 |
 | Booking Online Masuk | Booking dari situs publik menunggu konfirmasi | FO, CS | UX-5 ▸ Online | R1 |
@@ -52,7 +52,7 @@ Alerts and primary actions per home (research §6): **Owner** — alerts: refund
 | Page | Content | Roles | UX | Release |
 |---|---|---|---|---|
 | Daftar Pasien | Cari; filter (cabang, tag, terakhir datang, paket aktif, saldo, piutang, sumber); segmen tersimpan; kolom per peran (klinis melihat alergi & kunjungan terakhir; keuangan melihat saldo & piutang; marketing hanya kontak yang setuju promosi) | Every role with patient identity in 07 (owner, Admin Pusat, manager, facility head, records officer, FO/cashier, CS, BC, doctor, nurse, therapist, pharmacist, finance, marketing ◐) | UX-29 ▸ list | R1 |
-| Profil Pasien (360°) | Kartu kiri: foto, nama, umur, No. RM, HP, alergi (banner), tag, cabang, BC; aksi cepat (Buat Janji, Jual, Chat, Catatan). ▸ Ringkasan/Linimasa · Kunjungan · Rekam Medis* · Foto & Dokumen* · Paket & Saldo (berbagi keluarga bila diaktifkan) · DP · Transaksi · Kode Promo dipakai · Resep* · Persetujuan · Catatan Internal · Komunikasi (WA) · Keluhan · Survei | Role projection (* clinical roles only) | UX-29 | R1 |
+| Profil Pasien (360°) | Kartu kiri: foto, nama, umur, No. RM, HP, alergi (banner), tag, cabang, BC; aksi cepat (Buat Janji, Jual, Chat, Catatan). ▸ Ringkasan/Linimasa · Kunjungan · Rekam Medis* · Foto & Dokumen* · Paket & Saldo (berbagi keluarga bila diaktifkan) · DP · Transaksi · Kode Promo dipakai · Resep* · Persetujuan · Catatan Internal · Komunikasi (WA) · Keluhan · Survei. Ubah Data (identitas demografis, dengan alasan; setiap perubahan disimpan sebagai revisi: peran ● "Patient identity" 07) · Salinan Rekam Medis (PDF isi rekam tertanda; dokter, petugas rekam medis, penanggung jawab klinik; FO tidak, DEC-147) | Role projection (* clinical roles only) | UX-29 | R1 |
 | Gabung Data Ganda | Pilih dua pasien, bandingkan, gabung dengan alasan; dapat dibatalkan | Records officer | UX-29 action | R1 |
 | Keluarga / Wali | Hubungan wali–anak; satu HP untuk beberapa pasien tanpa saling melihat | FO | UX-29 ▸ Keluarga | R1 |
 | Impor Pasien | Unggah CSV → uji coba → laporan baris → setujui (owner) | Owner (onboarding) | UX-1 / UX-41 step | R1 |
@@ -63,13 +63,13 @@ Alerts and primary actions per home (research §6): **Owner** — alerts: refund
 |---|---|---|---|---|
 | Antrean Dokter | Pasien saya hari ini dengan status; ringkasan alergi, terakhir, paket | Doctor | UX-8 ▸ Antrean | R1 |
 | Pendampingan (BC) | Intake & Foto → Dokter → Diskusi Pilihan → Konfirmasi; riwayat singkat | BC | UX-7 | R1 |
-| Lembar Pemeriksaan | Header pasien + alergi + kontraindikasi + paket aktif; linimasa kiri; tanda vital; SOAP/asesmen dengan templat per perawatan (Fitzpatrick, keluhan kulit, skala terstruktur); Peta Wajah & Tubuh (keluhan · pemeriksaan · tindakan) dengan **dosis per titik**; foto dengan sudut dan bandingkan; rencana bertahap dengan harga dan bahan (otomatis berharga, Kirim ke Kasir); resep; status persetujuan; simpan draf otomatis; Tanda Tangani (PIN/OTP) mengunci; koreksi = versi baru dengan alasan | Doctor | UX-8 | R1 |
+| Lembar Pemeriksaan | Header pasien + alergi + kontraindikasi + paket aktif; linimasa kiri; tanda vital; SOAP/asesmen dengan templat per perawatan (Fitzpatrick, keluhan kulit, skala terstruktur); Peta Wajah & Tubuh (keluhan · pemeriksaan · tindakan) dengan **dosis per titik**; foto dengan sudut dan bandingkan; rencana bertahap dengan harga dan bahan (otomatis berharga, Kirim ke Kasir: dokter pemeriksa setelah tanda tangan bila tidak ada BC yang membuka intake, DEC-149); resep; status persetujuan; simpan draf otomatis; Tanda Tangani (PIN/OTP) mengunci; koreksi = versi baru dengan alasan | Doctor | UX-8 | R1 |
 | Foto & Bandingkan | Sisi-ke-sisi / slider, filter sudut, label tanggal, anotasi, panduan pengambilan foto (sudut, cahaya); kolase hanya untuk internal, ekspor butuh persetujuan foto pasien per tujuan | Clinical | UX-8 ▸ Foto | R1 |
 | Persetujuan Tindakan | Dari rencana dan dosis; tanda tangan pasien/wali; persetujuan ulang bila dosis naik | Doctor (+ capturing role, Q-07), patient | UX-39 | R1 |
 | Rencana Perawatan | Tahap, item, status pilih, jadwal kunjungan berikutnya; **proyeksi BC/FO: item, tahap dan harga saja** (tanpa asesmen, diagnosis, dosis, alasan klinis — 07 "Plan options & prices") | Doctor; BC, FO/cashier, nurse, therapist (projection) | UX-8 ▸ Rencana | R1 |
 | Resep | Resep elektronik dari rencana, KFA, tanda tangan | Doctor | UX-8 ▸ Resep | R1 |
 | Surat | Surat keterangan, rujukan, resume medis dari templat; ditandatangani | Doctor | UX-8 / UX-29 | R1 |
-| Permintaan Klinis | Tindakan tambahan, ubah rencana, tukar treatment: Setujui / Tolak | Doctor, delegated clinician | UX-27 | R1 |
+| Permintaan Klinis | Tindakan tambahan, ubah rencana, tukar treatment: Setujui / Tolak; Tukar Sesi Paket dari Kasir (dampak selisih: bayar di Kasir atau masuk saldo; Setujui / Tolak dengan alasan; pengaju tidak memutuskan, DEC-148) | Doctor, delegated clinician; facility head (Tukar Sesi Paket) | UX-27 | R1 |
 | Keluhan | ▸ Klinis (dokter, perawat, apoteker, PJ) · Layanan (manager); target respons SET-31; eskalasi bila lewat | Clinical, manager (Layanan only) | UX-28 | R1 |
 | Koreksi Rekam Medis | Daftar koreksi menunggu persetujuan; riwayat versi | Records officer, facility head | UX-26 filter | R1 |
 | Insiden Keselamatan Pasien | KTD/KNC/KTC/KPC/sentinel: petugas, klasifikasi, respons segera, investigasi, keputusan pelaporan, bukti kirim, tindakan korektif | Facility head | UX-28 ▸ Insiden | R1 |
@@ -79,7 +79,7 @@ Alerts and primary actions per home (research §6): **Owner** — alerts: refund
 | Page | Content | Roles | UX | Release |
 |---|---|---|---|---|
 | Ruang (daftar hari ini) | Per ruang/bed; pasien, tindakan, jam, VisitTrack | Nurse, therapist, doctor | UX-9 | R1 |
-| Ceklis Tindakan | Sebelum mulai (identitas, persetujuan, bahan, pelaksana); timer bertahap: persiapan → anestesi topikal (mis. 30 menit) → tindakan → pemulihan; bahan tambahan; usul tindakan tambahan; Selesai Tindakan (4 hasil) | Same | UX-9 | R1 |
+| Ceklis Tindakan | Sebelum mulai (identitas, persetujuan, bahan, pelaksana); timer bertahap: persiapan → anestesi topikal (mis. 30 menit) → tindakan → pemulihan; bahan tambahan (Batalkan Permintaan Bahan yang belum dikeluarkan apoteker, dengan konfirmasi); usul tindakan tambahan; Selesai Tindakan (4 hasil) | Same | UX-9 | R1 |
 | Konfirmasi Bahan (BHP) | Bahan sesuai formula; hanya penyimpangan yang dikonfirmasi; sisa vial | Same | UX-9 sheet | R1 |
 | Logbook Alat, Sterilisasi & Limbah | Sterilisasi (siklus, alat, petugas), kalibrasi & perawatan alat (jatuh tempo), limbah medis B3 (tanggal, kategori, jumlah, pengangkut berizin, bukti serah) | Nurse, manager | UX-9 ▸ Logbook | R1 |
 
@@ -91,7 +91,7 @@ Alerts and primary actions per home (research §6): **Owner** — alerts: refund
 | Jual Cepat | Penjualan produk tanpa kunjungan; penyerahan apoteker untuk produk terdaftar | FO/cashier | UX-12 mode | R1 |
 | Tagihan Terbuka | Belum dibayar, sebagian, link bayar tertunda, gagal | FO/cashier | UX-12 ▸ Terbuka | R1 |
 | Struk & Invoice | Cetak 58/80 mm, A4, kirim link WA (tanpa nama tindakan) | FO/cashier | UX-12 after-pay | R1 |
-| Paket & Saldo | Paket dimiliki (dibeli/terpakai/sisa per layanan, kedaluwarsa), cicilan & jadwal kesepakatan (PR-96), sesi siap pakai/terkunci, penerima manfaat keluarga (bila templat mengizinkan, PR-93), tukar tindakan (persetujuan dokter), ajukan refund; saldo dan riwayat | FO/cashier | UX-13 | R1 |
+| Paket & Saldo | Paket dimiliki (dibeli/terpakai/sisa per layanan, kedaluwarsa), cicilan & jadwal kesepakatan (PR-96), sesi siap pakai/terkunci, penerima manfaat keluarga (bila templat mengizinkan, PR-93), tukar tindakan (Tukar Sesi, persetujuan dokter di Permintaan; selisih lebih mahal ditagih lewat Tagih Selisih; satu kali tukar ke layanan lebih mahal per sesi, DEC-148), ajukan refund; saldo dan riwayat | FO/cashier | UX-13 | R1 |
 | Piutang & Refund | Piutang (aging per SET-41), jadwal cicilan, tagih via WA, refund ke saldo/tunai (persetujuan), write-off | FO/cashier, owner, finance | UX-14 | R1 |
 | Void & Koreksi | Permintaan void invoice dengan alasan → Persetujuan | FO/cashier | UX-12 action | R1 |
 | Shift Kasir | Ekspektasi per tender vs hitung, selisih + alasan, tagihan terbuka, penjualan per shift, cetak ringkasan | FO/cashier, manager | UX-15 | R1 |
@@ -111,15 +111,15 @@ Alerts and primary actions per home (research §6): **Owner** — alerts: refund
 
 | Page | Content | Roles | UX | Release |
 |---|---|---|---|---|
-| Siapkan | Daftar siap dari pilihan pasien; batch FEFO | Pharmacist | UX-10 | R1 |
+| Siapkan | Daftar siap dari pilihan pasien; batch FEFO; Permintaan bahan dari ruang: Keluarkan (dari depot sumber) atau Batalkan Permintaan (permintaan ruang, dengan konfirmasi) | Pharmacist | UX-10 | R1 |
 | Serahkan | 7 cek apoteker, konseling, label (etiket biru), serah | Pharmacist | UX-10 | R1 |
-| Master Item | Obat, produk, BHP: satuan beli/pakai, konversi, BPOM/KFA, suhu simpan, min/maks per depot | Pharmacist, purchasing, Admin Pusat | UX-11 ▸ Item | R1 |
+| Master Item | Obat, produk, BHP: satuan beli/pakai, konversi, BPOM/KFA, suhu simpan, min/maks per depot; Tandai obat khusus (narkotika/psikotropika, PR-18; apoteker, dengan alasan, tidak dapat dibatalkan) | Pharmacist, purchasing, Admin Pusat | UX-11 ▸ Item | R1 |
 | Kartu Stok | Mutasi per item per cabang | Pharmacist, purchasing, auditor | UX-11 ▸ Kartu | R1 |
 | Batch & Kedaluwarsa | Hampir kedaluwarsa, vial terbuka (batas pakai), karantina, recall | Pharmacist | UX-11 ▸ Batch | R1 |
 | Hitung Stok (Opname) | Hitung buta, selisih → persetujuan | Pharmacist, manager | UX-11 sheet | R1 |
 | Gudang & Depot | Depot per cabang (gudang, ruang tindakan, apotek), stok per depot, transfer antar depot | Pharmacist, purchasing | UX-11 ▸ Depot | R1 |
 | Pemasok | Master pemasok, kontak, syarat bayar | Purchasing | UX-52 ▸ Pemasok | R1 |
-| Utang Pemasok | Faktur pemasok terhadap penerimaan, jatuh tempo, saldo, pembayaran, nota kredit | Purchasing, finance | UX-52 ▸ Utang | R1 |
+| Utang Pemasok | Faktur pemasok terhadap penerimaan, jatuh tempo, saldo, pembayaran, nota kredit; Batalkan Faktur / Pembayaran / Nota Kredit (pembalikan dengan alasan, tidak ada yang dihapus) | Purchasing, finance | UX-52 ▸ Utang | R1 |
 | Purchase Order & Penerimaan | PO → terima sebagian/penuh dengan batch & kedaluwarsa | Purchasing, pharmacist | UX-52 ▸ PO | R1 |
 | Transfer Antar Cabang | Permintaan, kirim, terima | Purchasing, pharmacist | UX-52 ▸ Transfer | R1 |
 | Retur ke Pemasok | Alasan, batch, nota kredit | Purchasing | UX-52 ▸ Retur | R1 |
@@ -130,7 +130,7 @@ Alerts and primary actions per home (research §6): **Owner** — alerts: refund
 | Page | Content | Roles | UX | Release |
 |---|---|---|---|---|
 | Data Staf | Peran, cabang, STR (registrasi) dan SIP per cabang dengan masa berlaku, kompetensi, status; ▸ Verifikasi Kredensial (PJ klinik) | Owner, Admin Pusat; facility head (verifikasi); manager (view own branch) | UX-3 | R1 |
-| Undangan | Undang, peran (Level 2 butuh Owner), status | Owner, Admin Pusat | UX-3 ▸ Undangan | R1 |
+| Undangan | Undang, peran (Level 2 butuh Owner), status; Ubah Peran di Data Staf: Admin Pusat mengajukan peran Level 2 ke Owner (Permintaan Peran), cabang dipilih setelah disetujui | Owner, Admin Pusat | UX-3 ▸ Undangan | R1 |
 | Jadwal Staf | Lihat 2.3 | Manager | UX-33 | R1 |
 | Aturan Komisi | Peran, layanan/kategori, tetap/%, override individu, prioritas, periode berlaku, uji aturan (simulator) | Owner (edit), finance (prepare), manager (view) | UX-16 ▸ Aturan | R1 |
 | Rekap Komisi & Batch | Per periode, detail baris, persetujuan, status bayar, ekspor | Owner, finance | UX-16 | R1 |
@@ -146,7 +146,7 @@ Alerts and primary actions per home (research §6): **Owner** — alerts: refund
 | Otomasi, Pengingat & Aftercare | Skenario (PR-94): pengingat H-3/H-1/hari H, aftercare H+1, tindak lanjut H+7/H+14/H+21, kontrol, paket hampir habis, isi ulang produk, ulang tahun, reaktivasi; on/off, jarak hari, batas frekuensi; teks aftercare per item (review klinis); log pengiriman | Admin Pusat (changes); marketing (scenario drafts for Admin Pusat); facility head (aftercare text); manager (proposals); CS (log read) | UX-55 | R1 |
 | Templat WhatsApp | Templat utilitas & perawatan (netral); status persetujuan Meta | Admin Pusat, marketing | UX-17 ▸ Templat | R1 |
 | Kampanye & Segmen | Segmen, jadwal, batas frekuensi (hanya dengan persetujuan promosi; menunggu Q-15) | Marketing | UX-19 | R1 (sending switched off until Q-15) |
-| Survei Kepuasan & Ulasan | Survei pasca kunjungan; skor rendah → tugas manager dulu; tautan ulasan Google hanya setelah skor baik; balasan ulasan dicatat | Manager, marketing | UX-18 ▸ Survei | R1 |
+| Survei Kepuasan & Ulasan | Survei pasca kunjungan (Catat Survei: manager, kunjungan selesai 14 hari terakhir di cabang aktif); skor rendah → tugas manager dulu; tautan ulasan Google hanya setelah skor baik; balasan ulasan dicatat | Manager, marketing | UX-18 ▸ Survei | R1 |
 | Atribusi & Sumber Rujukan | Lead → pembayaran per sumber, cabang, petugas (K13); sumber rujukan (pasien, staf, partner) tanpa hadiah poin | Marketing, owner | UX-38 report | R1 |
 | Situs Klinik | Status terbit, pratinjau, bagian aktif, ceklis kepatuhan, editor field web per perawatan/cabang/dokter (dari Master Layanan dan profil), halaman legal dari templat | Marketing, Admin Pusat, owner | UX-50 | R1 |
 
@@ -168,7 +168,7 @@ Alerts and primary actions per home (research §6): **Owner** — alerts: refund
 
 | Page | Content | Roles | UX | Release |
 |---|---|---|---|---|
-| Laporan Penjualan & Uang | Uang masuk, layanan selesai, penjualan per cabang/kategori/periode | Owner, finance, manager | UX-38 | R1 |
+| Laporan Penjualan & Uang | Uang masuk, layanan selesai, penjualan per cabang/kategori/periode; Unduh CSV (owner dan finance pada laporan yang dapat mereka buka, diaudit; DEC-138 (7)) | Owner, finance, manager | UX-38 | R1 |
 | Laporan Perawatan | Top perawatan, kontribusi setelah bahan & komisi (K7), biaya BHP per perawatan | Owner, manager | UX-38 | R1 |
 | Laporan Pasien | Baru vs kembali (K10), kunjungan kedua (K11), retensi, churn, pasien teratas, lifetime value, sumber | Owner, marketing | UX-38 | R1 |
 | Laporan Staf | Utilisasi (K15), komisi (K17), target BC (K19), aktivitas dokter (kunjungan, rekam belum ditandatangani), scorecard | Owner, manager | UX-38 | R1 |

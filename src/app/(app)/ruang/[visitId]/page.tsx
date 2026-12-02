@@ -15,7 +15,7 @@ import { VisitTrack } from "../../../../components/visit-track/visit-track";
 import { STAGES, type TreatmentView } from "../../../../modules/treatment/treatment";
 import { isNegated } from "../../pemeriksaan/labels";
 import { loadDetail } from "../data";
-import { ExtraMaterialForm, FinishForm, StageTimer, StartForm, TimerControls } from "../forms";
+import { ExtraMaterialForm, FinishForm, OpenRequestForm, StageTimer, StartForm, TimerControls } from "../forms";
 import { BLOCKER_LABEL, CLINICAL_LINK, OUTCOME_LABEL, STAGE_LABEL, STATE_LABEL } from "../labels";
 import { track } from "../track";
 
@@ -47,6 +47,14 @@ function startable(view: TreatmentView, planItem: string) {
     .filter((r) => r.state === "issued" && !r.consumed_at && !linked.has(r.id) && (r.plan_item_id === planItem || r.plan_item_id === null))
     .sort((a, b) => Number(b.plan_item_id === planItem) - Number(a.plan_item_id === planItem))
     .map((r) => ({ id: r.id, name: r.room_depot }));
+}
+
+// The open (not yet issued) requests that hold this item's finish (treatment_requests: its own or the linked one). A
+// request the pharmacist made on Siapkan is issued there, never cancelled here: its selection could not be prepared again.
+function waiting(view: TreatmentView, planItem: string, linked: string | null) {
+  return view.material_requests
+    .filter((r) => r.state === "open" && (r.id === linked || r.plan_item_id === planItem))
+    .map((r) => ({ id: r.id, own: r.requested_as !== "pharmacist", label: r.lines.map((l) => `${l.name} ${l.requested} ${l.unit}`).join(", ") }));
 }
 
 async function Body({ params }: { params: Promise<{ visitId: string }> }) {
@@ -122,6 +130,16 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
                   <ExtraMaterialForm ctx={d.ctx} visit={v.visit.id} item={i.plan_item_id} depots={v.room_depots} stock={v.stock_items} />
                   <Link href={`/permintaan/baru?visit=${v.visit.id}`} className="inline-flex min-h-[var(--target-clinical)] items-center px-5 font-semibold text-[var(--tint)]">Usul Tindakan Tambahan</Link>
                 </div>
+                {waiting(v, i.plan_item_id, e.material_request_id).map((r) => (
+                  <div key={r.id} className="grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--surface-2)] p-3">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <StatusBadge tone="warning">Menunggu apoteker</StatusBadge>
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{r.label}</span>
+                    </div>
+                    <p className={muted}>Simpan Hasil menunggu sampai apoteker mengeluarkan bahan ini di Siapkan, atau permintaan dibatalkan.</p>
+                    {r.own && <OpenRequestForm ctx={d.ctx} request={r.id} label={r.label} />}
+                  </div>
+                ))}
                 <FinishForm ctx={d.ctx} execution={e.id} lines={linesOf(v, i.plan_item_id, e.material_request_id)} />
               </>
             )}

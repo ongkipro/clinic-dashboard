@@ -32,6 +32,45 @@ function StageKey() {
   return <input type="hidden" name="key" value={k} />;
 }
 
+// Batalkan Batch (HYG-AUDIT-22 P2): reverses an applied import and posts reversing journals, so the first press only
+// asks; the confirmed post carries a per-intent idempotency key (kept after an unknown outcome so a resend replays).
+function RollbackForm({ ctx, batchId, action, pending, n, keep }: {
+  ctx: RenderedContext; batchId: string; action: (f: FormData) => void; pending: boolean; n: number; keep?: boolean;
+}) {
+  const [confirm, setConfirm] = useState(false);
+  const [key, setKey] = useState(() => crypto.randomUUID());
+  const [seen, setSeen] = useState(n);
+  if (n !== seen) {
+    setSeen(n);
+    if (!keep) setKey(crypto.randomUUID());
+  }
+  return (
+    <form action={(f) => { setConfirm(false); action(f); }} className="flex flex-wrap items-center gap-2">
+      <ContextFields ctx={ctx} />
+      <input type="hidden" name="batch_id" value={batchId} />
+      <input type="hidden" name="key" value={key} />
+      <FormSelect name="rollback_reason" required defaultValue="cutover_correction" wrapperClassName="w-52">
+        {Object.entries(ROLLBACK_REASON_LABEL).map(([code, label]) => (
+          <option key={code} value={code}>
+            {label}
+          </option>
+        ))}
+      </FormSelect>
+      {confirm ? (
+        <>
+          <span className="text-sm">Batalkan batch ini dan terbitkan jurnal pembalik?</span>
+          <Button type="submit" variant="destructive" size="sm" disabled={pending}>Ya, Batalkan Batch</Button>
+          <Button type="button" variant="outline" size="sm" onClick={() => setConfirm(false)}>Tidak</Button>
+        </>
+      ) : (
+        <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => setConfirm(true)}>
+          Batalkan Batch
+        </Button>
+      )}
+    </form>
+  );
+}
+
 function formatRp(idrStr: string): string {
   try {
     const val = BigInt(idrStr);
@@ -282,25 +321,7 @@ export function ImportWorkspaceView({
                           </Button>
                         </form>
                       ) : b.state === "applied" ? (
-                        <form action={rbAction} className="flex flex-wrap items-center gap-2">
-                          <ContextFields ctx={ctx} />
-                          <input type="hidden" name="batch_id" value={b.batchId} />
-                          <FormSelect
-                            name="rollback_reason"
-                            required
-                            defaultValue="cutover_correction"
-                            wrapperClassName="w-52"
-                          >
-                            {Object.entries(ROLLBACK_REASON_LABEL).map(([code, label]) => (
-                              <option key={code} value={code}>
-                                {label}
-                              </option>
-                            ))}
-                          </FormSelect>
-                          <Button type="submit" variant="outline" size="sm" disabled={rbPending}>
-                            Batalkan Batch
-                          </Button>
-                        </form>
+                        <RollbackForm ctx={ctx} batchId={b.batchId} action={rbAction} pending={rbPending} n={rbState.n ?? 0} keep={rbState.keep} />
                       ) : (
                         <span className="text-muted-foreground">—</span>
                       )}

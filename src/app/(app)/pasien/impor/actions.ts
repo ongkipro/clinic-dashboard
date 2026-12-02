@@ -4,7 +4,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
-import { CommandError } from "../../../../lib/command";
+import { CommandError, runCommand } from "../../../../lib/command";
 import { EncryptionUnavailableError } from "../../../../lib/keys/runtime";
 import {
   applyApproved,
@@ -46,6 +46,7 @@ export type RollbackBatchState = {
   error?: string;
   ok?: string;
   n?: number;
+  keep?: boolean; // unknown outcome: the form keeps its idempotency key so a resend replays
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -268,16 +269,28 @@ export async function rollbackImportBatchAction(prev: RollbackBatchState, f: For
     return { error: "Pilih alasan pembatalan yang valid dan coba lagi.", n: (prev.n ?? 0) + 1 };
   }
 
+  // HYG-AUDIT-22 P2: a per-intent idempotency key, so a resend after an unknown outcome replays the rollback's answer.
+  const key = str(f, "key");
+  if (!UUID.test(key)) return { error: STALE_CONTEXT, n: (prev.n ?? 0) + 1 };
   try {
-    await withTenantContext(await appPool(), rc.active.context, (db) =>
-      rollbackImportBatch(db, batchId, reason as ImportRollbackReason),
+    const out = await withTenantContext(await appPool(), rc.active.context, (db) =>
+      runCommand(db, { command: "import_rollback", key, body: { batch_id: batchId, reason } }, async (c) => {
+        const r = await rollbackImportBatch(c, batchId, reason as ImportRollbackReason);
+        return { batchId: r.batchId, state: r.state, reversedFacts: r.reversedFacts };
+      }),
     );
+    if (!out.ok) throw out.error;
     revalidatePath("/pasien/impor");
     return { ok: "Batch impor dibatalkan secara append-only dan jurnal pembalik diterbitkan.", n: (prev.n ?? 0) + 1 };
   } catch (e) {
-    if (e instanceof CommandError) {
+    // Review F7: a database refusal arrives as a raw `ERR_*:` error (not a CommandError); it is a known answer, not an unknown outcome.
+    const refusal = e instanceof CommandError || /^ERR_[A-Z_]+:/.test((e as { message?: string })?.message ?? "");
+    if (e instanceof CommandError && e.code === "ERR_IDEMPOTENCY_CONFLICT") {
+      return { error: "Permintaan ini sudah dikirim dengan alasan lain. Muat ulang halaman untuk memeriksa status.", n: (prev.n ?? 0) + 1 };
+    }
+    if (refusal) {
       return { error: "Batch tidak dapat dibatalkan (periode terkunci, jurnal sudah diekspor, atau status berubah).", n: (prev.n ?? 0) + 1 };
     }
-    return { error: "Pembatalan belum pasti tersimpan. Muat ulang halaman untuk memeriksa status.", n: (prev.n ?? 0) + 1 };
+    return { error: "Pembatalan belum pasti tersimpan. Kirim ulang untuk memastikan, atau muat ulang halaman untuk memeriksa status.", n: (prev.n ?? 0) + 1, keep: true };
   }
 }

@@ -10,7 +10,7 @@ import { FormDatePicker } from "../../../../components/ui/form-date";
 import { FormInput } from "../../../../components/ui/form-input";
 
 // A plain checkbox list: the existing select primitives take one value, a promo takes several items and branches.
-function CheckList({ legend, hint, name, options }: { legend: string; hint: string; name: string; options: { id: string; label: string }[] }) {
+function CheckList({ legend, hint, name, options, checked = [] }: { legend: string; hint: string; name: string; options: { id: string; label: string }[]; checked?: string[] }) {
   return (
     <fieldset className="m-0 grid min-w-0 gap-1.5 border-0 p-0">
       <legend className="mb-0.5 text-sm font-medium">{legend}</legend>
@@ -18,13 +18,18 @@ function CheckList({ legend, hint, name, options }: { legend: string; hint: stri
       <div className="grid max-h-56 min-w-0 gap-0 overflow-y-auto rounded-lg border border-border bg-background px-3 py-1">
         {options.map((o) => (
           <label key={o.id} className="flex min-h-[var(--target)] min-w-0 items-center gap-2.5 text-sm">
-            <input type="checkbox" name={name} value={o.id} className="size-4 shrink-0 accent-[var(--tint)]" />
+            <input type="checkbox" name={name} value={o.id} defaultChecked={checked.includes(o.id)} className="size-4 shrink-0 accent-[var(--tint)]" />
             <span className="[overflow-wrap:anywhere]">{o.label}</span>
           </label>
         ))}
       </div>
     </fieldset>
   );
+}
+
+function Key() {
+  const [k] = useState(() => crypto.randomUUID());
+  return <input type="hidden" name="idempotencyKey" value={k} />;
 }
 
 export function CreatePromoForm({
@@ -36,36 +41,36 @@ export function CreatePromoForm({
   services: { id: string; name: string }[];
   branches: { id: string; name: string }[];
 }) {
-  // The idempotency key rotates after every answer (n), like the other keyed forms; a saved code also resets the form (saved).
-  const [state, action, pending] = useActionState<PromoActionState, FormData>(async (prev, f) => {
-    const r = await createPromoAction(prev, f);
-    return { ...r, n: (prev.n ?? 0) + 1, saved: (prev.saved ?? 0) + (r.ok ? 1 : 0) };
-  }, {});
-  const key = useId();
+  // The idempotency key is a per-mount UUID (Key), remounted when the answer moves n: every known answer moves it, an unknown
+  // outcome keeps it so the retry replays (HYG-AUDIT-22; useId gave the same key on every page load). A saved code resets the form.
+  const [state, action, pending] = useActionState<PromoActionState, FormData>(createPromoAction, {});
+  const id = useId();
+  // React resets the form after every answer; the fields come back from the answer's values (refusal or unknown outcome) — review L3.
+  const v = (k: string) => state.values?.[k]?.[0];
   // The value field follows the unit: switching unit clears it, so 10 % never silently becomes Rp10.
-  const [kind, setKind] = useState("percent");
+  const [kind, setKind] = useState(() => v("discountKind") ?? "percent");
   const [valueKey, setValueKey] = useState(0);
   return (
     <form key={state.saved ?? 0} action={action} className="grid w-full min-w-0 gap-4">
       <ContextFields ctx={ctx} />
-      <input type="hidden" name="idempotencyKey" value={`promo-create-${key}-${state.n ?? 0}`} />
+      <Key key={state.n ?? 0} />
 
       <div className="grid min-w-0 grid-cols-1 items-start gap-3 min-[700px]:grid-cols-2">
         <label className="grid min-w-0 content-start gap-1.5 text-sm">
           <span className="font-medium">Kode</span>
-          <FormInput name="code" lock="uppercaseCode" placeholder="Contoh: MEMBER10" required className="uppercase" />
+          <FormInput name="code" lock="uppercaseCode" defaultValue={v("code")} placeholder="Contoh: MEMBER10" required className="uppercase" />
         </label>
         <label className="grid min-w-0 content-start gap-1.5 text-sm">
           <span className="font-medium">Kuota</span>
-          <FormInput name="quota" lock="digits" defaultValue={50} placeholder="Contoh: 50" required />
+          <FormInput name="quota" lock="digits" defaultValue={v("quota") ?? 50} placeholder="Contoh: 50" required />
         </label>
       </div>
 
-      <CheckList legend="Layanan Berlaku" hint="Pilih satu atau lebih layanan." name="itemIds" options={services.map((s) => ({ id: s.id, label: s.name }))} />
+      <CheckList legend="Layanan Berlaku" hint="Pilih satu atau lebih layanan." name="itemIds" options={services.map((s) => ({ id: s.id, label: s.name }))} checked={state.values?.itemIds} />
 
       <div className="grid min-w-0 grid-cols-1 items-start gap-3 min-[700px]:grid-cols-2">
         <div className="grid min-w-0 content-start gap-1.5 text-sm">
-          <span id={`${key}-dk`} className="font-medium">Jenis Potongan</span>
+          <span id={`${id}-dk`} className="font-medium">Jenis Potongan</span>
           <FormSegmented
             name="discountKind"
             value={kind}
@@ -73,7 +78,7 @@ export function CreatePromoForm({
               setKind(v);
               setValueKey((n) => n + 1);
             }}
-            aria-labelledby={`${key}-dk`}
+            aria-labelledby={`${id}-dk`}
             options={[
               { value: "percent", label: "Persen (%)" },
               { value: "rupiah", label: "Rupiah (Rp)" },
@@ -87,6 +92,7 @@ export function CreatePromoForm({
             <FormInput
               key={valueKey}
               name="discountValue"
+              defaultValue={state.values?.discountKind?.[0] === kind ? v("discountValue") : undefined}
               lock={kind === "percent" ? "digits" : "rupiah"}
               maxLength={kind === "percent" ? 3 : 17}
               placeholder={kind === "percent" ? "Contoh: 10" : "Contoh: 50.000"}
@@ -100,19 +106,19 @@ export function CreatePromoForm({
       <div className="grid min-w-0 grid-cols-1 items-start gap-3 min-[700px]:grid-cols-2">
         <label className="grid min-w-0 content-start gap-1.5 text-sm">
           <span className="font-medium">Mulai</span>
-          <FormDatePicker name="validFrom" required />
+          <FormDatePicker name="validFrom" defaultValue={v("validFrom")} required />
         </label>
         <label className="grid min-w-0 content-start gap-1.5 text-sm">
           <span className="font-medium">Sampai</span>
-          <FormDatePicker name="validTo" required />
+          <FormDatePicker name="validTo" defaultValue={v("validTo")} required />
         </label>
       </div>
 
       <div className="grid min-w-0 grid-cols-1 items-start gap-3 min-[700px]:grid-cols-2">
-        <CheckList legend="Cabang Berlaku" hint="Kosongkan bila berlaku di semua cabang." name="branchIds" options={branches.map((b) => ({ id: b.id, label: b.name }))} />
+        <CheckList legend="Cabang Berlaku" hint="Kosongkan bila berlaku di semua cabang." name="branchIds" options={branches.map((b) => ({ id: b.id, label: b.name }))} checked={state.values?.branchIds} />
         <label className="grid min-w-0 content-start gap-1.5 text-sm">
           <span className="font-medium">Batas Pemakaian per Pasien</span>
-          <FormInput name="perPatientLimit" lock="digits" maxLength={4} placeholder="Contoh: 1" />
+          <FormInput name="perPatientLimit" lock="digits" maxLength={4} defaultValue={v("perPatientLimit")} placeholder="Contoh: 1" />
           <span className="text-xs text-muted-foreground">Kosongkan bila tanpa batas per pasien.</span>
         </label>
       </div>

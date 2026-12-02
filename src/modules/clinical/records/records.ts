@@ -89,37 +89,55 @@ export async function retentionUntil(db: pg.ClientBase, patientId: string): Prom
 }
 
 // ── Patient copy (PR-49) ─────────────────────────────────────────────────────────────────────────
+// PMK 24/2022 Pasal 26(6) minimum content (HYG-AUDIT-22 review F3): identity, examination results, diagnosis,
+// treatment/procedures performed and prescriptions, the plan, and the health worker's name and signature. The
+// signature is the attestation of the TOTP-signed record (Pasal 31 makes an electronic signature optional): signer,
+// role, verified SIP if stored, signed time, version and content hash. No image is drawn. Dates in the branch zone.
 type CopyData = {
-  request_id: string; requested_at: string; clinic: string;
+  request_id: string; requested_at: string; clinic: string; timezone: string | null;
   patient: { name: string; mrn: string; birth_date: string };
-  records: { checked_in_at: string; branch_name: string; author_name: string; signed_at: string; version: number; content: Omit<RecordContent, "marks" | "verifications"> }[];
+  records: {
+    checked_in_at: string; branch_name: string; timezone: string; author_name: string; signed_at: string; signed_as: string; signer_name: string;
+    signer_sip: string | null; version: number; version_at: string; version_hash: string; content: Omit<RecordContent, "marks" | "verifications">;
+    treatments: { name: string; outcome: string; finished_at: string; performer: string | null }[];
+    prescriptions: { name: string; quantity: string | number; signa: string; external_use: boolean }[];
+  }[];
 };
-const SECTIONS: ["subjective" | "objective" | "assessment" | "plan_note", string][] = [["subjective", "Subjektif"], ["objective", "Objektif"], ["assessment", "Asesmen"], ["plan_note", "Rencana"]];
+const SECTIONS: ["subjective" | "objective" | "assessment" | "plan_note", string][] = [["subjective", "Subjektif"], ["objective", "Hasil pemeriksaan (objektif)"], ["assessment", "Asesmen"], ["plan_note", "Rencana"]];
 const VITAL_LABEL: Record<string, string> = { td_sistolik: "TD sistolik", td_diastolik: "TD diastolik", nadi: "Nadi", suhu_c10: "Suhu (x10 C)", berat_kg: "Berat (kg)" };
-const day = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeZone: "Asia/Jakarta" }).format(new Date(iso));
+const OUTCOME: Record<string, string> = { completed: "selesai", medical_stop: "dihentikan atas pertimbangan medis", clinic_stop: "dihentikan oleh klinik", patient_stop: "dihentikan atas permintaan pasien" };
+const SIGNER_ROLE: Record<string, string> = { doctor: "Dokter" };
+const ZONE: Record<string, string> = { "Asia/Jakarta": "WIB", "Asia/Makassar": "WITA", "Asia/Jayapura": "WIT" };
+const zone = (tz: string | null | undefined) => tz || "Asia/Jakarta";
+const day = (iso: string, tz?: string | null) => new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeZone: zone(tz) }).format(new Date(iso));
+const at = (iso: string, tz?: string | null) =>
+  `${new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeStyle: "short", timeZone: zone(tz) }).format(new Date(iso))} ${ZONE[zone(tz)] ?? zone(tz)}`;
 
-function copyLines(d: CopyData): PdfLine[] {
+export function copyLines(d: CopyData): PdfLine[] {
   const lines: PdfLine[] = [
     { text: `Salinan Rekam Medis - ${d.clinic}`, bold: true },
     { text: `Pasien: ${d.patient.name} (${d.patient.mrn}), lahir ${d.patient.birth_date}` },
-    { text: `Dibuat ${day(d.requested_at)} - nomor permintaan ${d.request_id}` },
+    { text: `Dibuat ${day(d.requested_at, d.timezone)} - nomor permintaan ${d.request_id}` },
     { text: "" },
   ];
   if (d.records.length === 0) lines.push({ text: "Belum ada rekam medis yang ditandatangani." });
   for (const r of d.records) {
-    lines.push({ text: `Kunjungan ${day(r.checked_in_at)} - ${r.branch_name} - ${r.author_name}`, bold: true });
-    lines.push({ text: `Ditandatangani ${day(r.signed_at)}, versi ${r.version}` });
+    lines.push({ text: `Kunjungan ${day(r.checked_in_at, r.timezone)} - ${r.branch_name} - ${r.author_name}`, bold: true });
     for (const [k, label] of SECTIONS) if (r.content[k]) lines.push({ text: `${label}: ${r.content[k]}` });
     const tpl = Object.entries(r.content.template_values ?? {}).filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== "");
-    if (tpl.length) {
-      for (const [k, v] of tpl) {
-        const label = k.replace(/[_-]+/g, " ").replace(/^\w/, (c) => c.toUpperCase());
-        lines.push({ text: `${label}: ${v}` });
-      }
+    for (const [k, v] of tpl) {
+      const label = k.replace(/[_-]+/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+      lines.push({ text: `${label}: ${v}` });
     }
     const vit = Object.entries(r.content.vitals ?? {});
     if (vit.length) lines.push({ text: `Tanda vital: ${vit.map(([k, v]) => `${VITAL_LABEL[k] ?? k} ${v}`).join(", ")}` });
-    if (r.content.icd10_codes?.length) lines.push({ text: `Diagnosis (ICD-10): ${r.content.icd10_codes.join(", ")}` });
+    lines.push({ text: `Diagnosis (ICD-10): ${r.content.icd10_codes?.length ? r.content.icd10_codes.join(", ") : "-"}` });
+    lines.push({ text: `Tindakan: ${r.treatments.length ? r.treatments.map((t) => `${t.name} (${OUTCOME[t.outcome] ?? t.outcome}, ${day(t.finished_at, r.timezone)}${t.performer ? `, oleh ${t.performer}` : ""})`).join("; ") : "-"}` });
+    lines.push({ text: `Pengobatan (resep): ${r.prescriptions.length ? r.prescriptions.map((p) => `${p.name} ${p.quantity}, ${p.signa}${p.external_use ? " (obat luar)" : ""}`).join("; ") : "-"}` });
+    lines.push({
+      text: `Ditandatangani secara elektronik oleh ${r.signer_name}, ${SIGNER_ROLE[r.signed_as] ?? r.signed_as}${r.signer_sip ? `, SIP ${r.signer_sip}` : ""}, pada ${at(r.signed_at, r.timezone)}`
+        + ` - versi ${r.version}${r.version > 1 ? ` (koreksi ${at(r.version_at, r.timezone)})` : ""}, sidik isi ${r.version_hash.slice(0, 16)}`,
+    });
     lines.push({ text: "" });
   }
   return lines;

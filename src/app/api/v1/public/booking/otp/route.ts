@@ -19,6 +19,26 @@ const INTENT_COOKIE = "cd_pub_booking_intent";
 const MASK_COOKIE = "cd_pub_booking_mask";
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TOKEN_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
+const ISO_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+
+// HYG-AUDIT-22: a step 2/3 refusal returns to that step with the patient's choices (treatment, branch, doctor, date, slot, source)
+// so the page can render it again; only opaque slugs, the date and the slot time travel, never the name, phone, birth date or sex.
+// The page re-checks every value against the published catalog (prefill), so a forged value only falls back to an earlier step.
+function choicesOf(form: FormData): string {
+  const p = new URLSearchParams();
+  const val = (k: string) => String(form.get(k) ?? "").trim();
+  const put = (k: string, v: string, re: RegExp) => {
+    if (re.test(v)) p.set(k, v);
+  };
+  put("layanan", val("layanan").toLowerCase(), TOKEN_RE);
+  put("cabang", val("cabang").toLowerCase(), TOKEN_RE);
+  put("dokter", val("dokter").toLowerCase(), TOKEN_RE);
+  put("tanggal", val("tanggal"), DATE_RE);
+  put("mulai", val("mulai"), ISO_TS_RE);
+  p.set("sumber", normalizeSourceHint(val("sumber")));
+  return p.toString();
+}
 
 const SEC_HEADERS = {
   "cache-control": "private, no-store",
@@ -156,10 +176,12 @@ export async function POST(request: NextRequest) {
     return new NextResponse(null, { status: 400, headers: SEC_HEADERS });
   }
 
+  const choices = choicesOf(form);
+  const back = (step: 2 | 3, code: string) => redirectTo(`langkah=${step}&galat=${code}&${choices}`);
   const turnstileToken = String(form.get("cf-turnstile-response") ?? "").trim();
   if (!(await verifyTurnstile(turnstileToken, clientIp))) {
     // A missing, expired or failed token (including no JavaScript) returns to step 3 with the verification message.
-    return redirectTo("langkah=3&galat=verifikasi");
+    return back(3, "verifikasi");
   }
 
   const treatmentSlug = String(form.get("layanan") ?? "").trim().toLowerCase();
@@ -182,7 +204,7 @@ export async function POST(request: NextRequest) {
     !DATE_RE.test(birthDate) ||
     (sexRaw !== "female" && sexRaw !== "male")
   ) {
-    return redirectTo("langkah=3&galat=tidak_tersedia");
+    return back(3, !treatmentSlug || !branchSlug || !slotStartIso ? "tidak_tersedia" : "data_diri");
   }
 
   const intentToken = randomBytes(24).toString("base64url");
@@ -210,7 +232,7 @@ export async function POST(request: NextRequest) {
       return new NextResponse(null, { status: 404, headers: SEC_HEADERS });
     }
     if (res.state === "send_failed") {
-      return redirectTo("langkah=3&galat=kirim_gagal");
+      return back(3, "kirim_gagal");
     }
 
     const p = new URLSearchParams({
@@ -243,11 +265,11 @@ export async function POST(request: NextRequest) {
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";
     if (msg.includes("ERR_RATE_LIMITED")) {
-      return redirectTo("langkah=3&galat=batas_permintaan");
+      return back(3, "batas_permintaan");
     }
     if (msg.includes("ERR_VERSION_CONFLICT")) {
-      return redirectTo("langkah=2&galat=slot_penuh");
+      return back(2, "slot_penuh");
     }
-    return redirectTo("langkah=3&galat=tidak_tersedia");
+    return back(3, "tidak_tersedia");
   }
 }

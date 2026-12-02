@@ -209,7 +209,7 @@ export function DutyToggle({ staffId, duty, assigned, label, ctx }: { staffId: s
 // may (Admin Pusat's non-Level-3 asks wait for the Owner; an Owner grant of Owner waits for the person).
 export function AssignRoleSheet({ staffId, roles, held, branches, ctx }: {
   staffId: string;
-  roles: { value: string; label: string; branch: boolean }[];
+  roles: { value: string; label: string; branch: boolean; request?: boolean }[];
   held: { role: string; branchIds: string[] }[];
   branches: { id: string; name: string }[];
   ctx: RenderedContext;
@@ -218,6 +218,8 @@ export function AssignRoleSheet({ staffId, roles, held, branches, ctx }: {
   const [role, setRole] = useState("");
   const pick = roles.find((r) => r.value === role);
   const have = held.find((h) => h.role === role);
+  const asks = roles.some((r) => r.request);
+  const request = Boolean(pick?.request && !have);
   return (
     <Drawer>
       <DrawerTrigger asChild>
@@ -226,7 +228,11 @@ export function AssignRoleSheet({ staffId, roles, held, branches, ctx }: {
       <DrawerContent>
         <DrawerHeader>
           <DrawerTitle>Ubah Peran</DrawerTitle>
-          <DrawerDescription>Tambah peran atau cabang. Untuk mencabut, pakai Cabut di daftar peran.</DrawerDescription>
+          <DrawerDescription>
+            {asks
+              ? "Tambah peran atau cabang. Peran bertanda “Perlu persetujuan Owner” dikirim sebagai permintaan ke Owner. Untuk mencabut, pakai Cabut di daftar peran."
+              : "Tambah peran atau cabang. Untuk mencabut, pakai Cabut di daftar peran."}
+          </DrawerDescription>
         </DrawerHeader>
         <form action={action} className="grid max-h-[60vh] gap-4 overflow-y-auto px-4">
           <input type="hidden" name="staff" value={staffId} />
@@ -239,12 +245,22 @@ export function AssignRoleSheet({ staffId, roles, held, branches, ctx }: {
               onValueChange={setRole}
               required
               placeholder="Pilih peran"
-              options={roles.map((r) => ({ value: r.value, label: r.label, hint: held.some((h) => h.role === r.value) ? "Sudah dimiliki" : undefined }))}
+              options={roles.map((r) => ({
+                value: r.value,
+                label: r.label,
+                hint: held.some((h) => h.role === r.value) ? "Sudah dimiliki" : r.request ? "Perlu persetujuan Owner" : undefined,
+              }))}
             />
           </label>
+          {request && (
+            <p className="m-0 text-sm text-[var(--label-2)]">
+              Admin Pusat tidak menetapkan peran ini sendiri (IAM-11). Permintaan masuk ke Owner di Staf › Permintaan Peran; peran aktif setelah Owner menyetujui.
+            </p>
+          )}
           {pick?.branch && (
             <fieldset className="m-0 grid gap-1 border-0 p-0">
               <legend className="mb-1 font-semibold">Cabang</legend>
+              {request && <p className="m-0 text-sm text-[var(--label-2)]">Permintaan belum menyimpan cabang: setelah menyetujui, Owner yang menetapkan cabangnya lewat Ubah Peran.</p>}
               {branches.map((b) => {
                 const on = have?.branchIds.includes(b.id) ?? false;
                 return (
@@ -259,7 +275,7 @@ export function AssignRoleSheet({ staffId, roles, held, branches, ctx }: {
           <Message state={state} />
           <DrawerFooter className="px-0">
             <Button type="submit" size="lg" aria-disabled={pending}>
-              {pending ? "Menyimpan…" : have ? "Tambah Cabang" : "Tambah Peran"}
+              {pending ? "Menyimpan…" : have ? "Tambah Cabang" : request ? "Ajukan ke Owner" : "Tambah Peran"}
             </Button>
             <DrawerClose asChild>
               <Button variant="plain" type="button">Tutup</Button>
