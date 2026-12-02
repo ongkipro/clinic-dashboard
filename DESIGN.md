@@ -5,7 +5,7 @@ Picked-by: owner 2026-11-28 (Hybrid shadcn Admin: volum-default desktop precisio
 
 <!-- dotuiux format. Contract and rules: 10-DESIGN-SYSTEM-WHITELABEL.md (UI-*), design/admin-contract.json. Screens: 17-UX-FLOWS-SCREEN-CONTRACTS.md (UX-*).
 Direction decided 2026-11-02 (DECISION-REGISTER D-14/D-15 light only, D-16 tenant accent) and updated 2026-11-28 to Hybrid shadcn/ui Admin Dashboard (owner pick; recorded as DECISIONS.md DEC-136, which supersedes D-14 and D-18 for type scale and control sizes; "shadcn/ui × Apple System" in DEC-135 names the form-primitive layer of this same direction).
-Open (audit 2026-12-01 A-07, owner): touch tablets at 820 px are above the 768 px breakpoint and get 36 px controls, while the Picked-by line promises touch-friendly iPad targets; NFR-4 and UI-4 still say 44 px. -->
+Resolved (audit 2026-12-01 A-07; DEC-138 (9), HYG-AUDIT-16): touch tablets at 820 px get 44 px controls through `pointer: coarse` (see Spacing); a mouse keeps 36 px. -->
 
 <!-- Audit 2026-12-01: two contrast values stated in the table below differ from the computed ratio (`tests/ui/tokens.spec.ts` pins the computed values): label on grouped is 18.82, not 18.9; label-2 on tint-soft is 5.05 (as the tint-soft row says), not 5.18. -->
 
@@ -83,7 +83,7 @@ Cards and panels 10 px (`--radius-group`) · sheets 16 px top corners · buttons
 
 ### Spacing
 
-Base 4 px. Scale 4, 8, 12, 16, 20, 24, 32, 44. Desktop page padding 16 × 24 px; controls 36 px (`h-9`) form / 32 px (`h-8`) toolbar; sidebar expanded 256 px / collapsed icon rail 48 px; header 64 px; table header 40 px. Touch targets ≥ 44 × 44 px on mobile/touch (`< 768 px`); clinical-room cells 52 px.
+Base 4 px. Scale 4, 8, 12, 16, 20, 24, 32, 44. Desktop page padding 16 × 24 px; controls 36 px (`h-9`) form / 32 px (`h-8`) toolbar; sidebar expanded 256 px / collapsed icon rail 48 px; header 64 px; table header 40 px. Touch targets ≥ 44 × 44 px on compact (`< 768 px`) and on every coarse pointer (`@media (pointer: coarse)`, phones and touch tablets at any width; DEC-138 (9), HYG-AUDIT-16); a fine pointer (mouse) keeps the 36/32 px desktop precision; clinical-room cells 52 px. Hit-area rule: a control grows its own box to 44 px (`--target` turns 44 px, a base-layer `min-height`/`min-width` floor in `src/app/globals.css`, `pointer-coarse:` variants on primitives that set a smaller `min-h`, and any `max-md:min-h-[44px]` control also turns 44 px; the shell sidebar/header and popover rows are lifted in the same block), so the visible control and the hit area stay the same; only visually tiny controls (checkbox, switch) keep their glyph size and extend an absolutely positioned `after:` hit area to 44 px. Inline links in running text are exempt (WCAG 2.5.8). Larger sizes (clinical 52 px, primary buttons) are never reduced by the floor.
 
 ### Motion
 

@@ -4,6 +4,10 @@
 // Jual Cepat (paid, then listed for the pharmacist as "Penjualan langsung"); a second cashier requests a void with a
 // reason, the manager approves it in Persetujuan (requester ≠ approver); QRIS, link and Saldo are shown unavailable with
 // their reason; the owner reads a chosen branch; the auditor sees the tagihan masked. No console error.
+// HYG-AUDIT-17 (E1-17, at 390/1440): the cashier sells a package (a non-visit sale) with a closing BC, pays it, corrects the BC with a
+// reason, the manager approves the correction in Persetujuan, and the Atribusi BC card names the corrected BC; Paket & Saldo shows one
+// prominent button in every state reached (Jual Paket, Lanjut ke Pembayaran, and Jual Paket beside a package that can take Pesan Sesi).
+// The seed adds a second BC and the package (capture ui-seeds/kasir.seed.test.ts).
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/kasir.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -21,6 +25,8 @@ const { chromium } = await import(`${process.env.PLAYWRIGHT_CORE}/index.mjs`);
 const BASE = process.env.BASE_URL!;
 const OUT = process.argv[2];
 const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { password: string; people: Record<string, { email: string; staffId: string }>; branches: Record<string, string>; visit: string; dewi: string; ayu: string };
+// The paket-saldo states need the package and the second BC of the HYG-AUDIT-17 seed.
+if (!seed.people.bc2) throw new Error("seed has no second BC (bc2): run with the HYG-AUDIT-17 kasir seed");
 mkdirSync(OUT, { recursive: true });
 const report: Record<string, unknown> = { layout: {}, flow: [], console: [] };
 const flow = report.flow as [string, unknown][];
@@ -87,8 +93,8 @@ async function measure(page: Page, key: string, shot?: string) {
   });
   if (shot) await page.screenshot({ path: `${OUT}/${shot}.png`, fullPage: true });
 }
-async function layouts(page: Page, path: string, name: string, prep?: () => Promise<void>) {
-  for (const w of [390, 820, 1180, 1440]) {
+async function layouts(page: Page, path: string, name: string, prep?: () => Promise<void>, widths = [390, 820, 1180, 1440]) {
+  for (const w of widths) {
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto(`${BASE}${path}`);
@@ -103,6 +109,21 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}${path}`);
   await page.getByRole("heading", { level: 1 }).waitFor();
+}
+// DESIGN.md one prominent action per view: visible controls in main of the default Button variant (also while aria-disabled, when
+// its fill turns grey until the form is complete) or filled with the tint (a Link styled with it; a probe carries bg-primary).
+async function prominent(page: Page) {
+  return page.evaluate(() => {
+    const probe = document.createElement("span");
+    probe.className = "bg-primary";
+    document.body.append(probe);
+    const tint = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return [...document.querySelectorAll("main button, main a")].filter((e) => {
+      const r = e.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && (e.getAttribute("data-variant") === "default" || getComputedStyle(e).backgroundColor === tint);
+    }).map((e) => (e.textContent ?? "").trim());
+  });
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
@@ -188,6 +209,56 @@ try {
   flow.push(["the counter tagihan waits for the pharmacist", /Menunggu penyerahan apoteker/.test(await main(fo.p))]);
   await fo.p.getByRole("form", { name: "Terima pembayaran" }).getByRole("button", { name: "Terima Rp222.000" }).click();
   await ok(fo.p, /Pembayaran diterima/);
+
+  // E1-17 / HYG-AUDIT-17: Jual Paket for Dewi (no visit on the tagihan) with Maya BC as the closing BC, at 390 and 1440.
+  const paket = `/kasir/paket-saldo/${seed.dewi}`;
+  const one: [string, string[]][] = [];
+  await fo.p.goto(`${BASE}${paket}`);
+  await fo.p.getByRole("heading", { name: /^Dewi Lestari/, level: 1 }).waitFor();
+  one.push(["jual paket", await prominent(fo.p)]);
+  await layouts(fo.p, paket, "paket-saldo-jual", undefined, [390, 1440]);
+  const pf = fo.p.getByRole("form", { name: "Jual paket" });
+  await pickOption(pf.getByLabel("Paket"), { label: "Paket 3x Facial · Rp1.800.000" });
+  await pickOption(pf.getByLabel("BC penutup (opsional)"), { label: "Maya BC" });
+  await pf.getByRole("button", { name: "Terbitkan Tagihan Paket" }).click();
+  await ok(fo.p, /diterbitkan/);
+  one.push(["lanjut ke pembayaran", await prominent(fo.p)]);
+  await fo.p.getByRole("link", { name: "Lanjut ke Pembayaran" }).click();
+  await fo.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor();
+  const pinv = fo.p.url().replace(BASE, "");
+  const card = fo.p.getByRole("region", { name: "Atribusi BC" });
+  const closingBc = async () => (await card.innerText()).match(/BC penutup\s+(.+)/)?.[1]?.trim();
+  flow.push(["E1-17: the package tagihan (no visit) is attributed to the closing BC chosen at sale", await closingBc() === "Maya BC"]);
+  await fo.p.getByRole("form", { name: "Terima pembayaran" }).getByRole("button", { name: "Terima Rp1.800.000" }).click();
+  await ok(fo.p, /Pembayaran diterima/);
+  // Correct the closing BC: replacing a set BC asks for a reason and waits for approval.
+  const af = card.getByRole("form", { name: "Atribusi BC" });
+  await pickOption(af.getByLabel("BC penutup"), { label: "Nina BC" });
+  await af.getByLabel("Alasan koreksi").fill("Koreksi BC penutup paket");
+  await af.getByRole("button", { name: "Simpan Atribusi" }).click();
+  // revalidation replaces the form (and its status) with the pending badge: wait for the persisted view
+  await card.getByText("Menunggu persetujuan koreksi").waitFor();
+  await fo.p.goto(`${BASE}${pinv}`);
+  await card.getByText("Menunggu persetujuan koreksi").waitFor();
+  flow.push(["E1-17: the correction waits for approval; the card keeps Maya BC until then", await closingBc() === "Maya BC"]);
+  await layouts(fo.p, pinv, "atribusi-pending", undefined, [390, 1440]);
+  // The package is paid in full and Dewi is here today (open visit): Pesan Sesi shows beside Jual Paket, as a secondary button.
+  await fo.p.goto(`${BASE}${paket}`);
+  await fo.p.getByRole("heading", { name: /^Dewi Lestari/, level: 1 }).waitFor();
+  const pesan = fo.p.locator("article").filter({ hasText: "Paket 3x Facial" }).getByRole("button", { name: "Pesan Sesi" });
+  await pesan.waitFor();
+  one.push(["jual paket + pesan sesi", await prominent(fo.p)]);
+  flow.push(["Pesan Sesi beside Jual Paket is secondary", (await pesan.getAttribute("data-variant")) === "secondary"]);
+  await layouts(fo.p, paket, "paket-saldo-pesan", undefined, [390, 1440]);
+  for (const w of [390, 1440]) {
+    await fo.p.setViewportSize({ width: w, height: 900 });
+    await fo.p.goto(`${BASE}${paket}`);
+    await pesan.waitFor();
+    one.push([`jual paket + pesan sesi @${w}`, await prominent(fo.p)]);
+  }
+  report.prominent = one;
+  flow.push(["Paket & Saldo: exactly one prominent button in every state", one.every(([, b]) => b.length === 1)
+    && one[0][1][0] === "Terbitkan Tagihan Paket" && one[1][1][0] === "Lanjut ke Pembayaran" && one.slice(2).every(([, b]) => b[0] === "Terbitkan Tagihan Paket")]);
   await fo.c.close();
 
   const ph = await open("ph", "203.0.113.202");
@@ -237,7 +308,25 @@ try {
   await mgr.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor();
   const vt = await main(mgr.p);
   flow.push(["the manager approves on the issue day: the tagihan is Dibatalkan", /Dibatalkan/.test(vt) && /Tagihan dibatalkan/.test(vt)]);
+  // E1-17: the manager approves the attribution correction (requester fo ≠ approver).
+  await mgr.p.goto(`${BASE}/persetujuan`);
+  await mgr.p.getByRole("heading", { level: 1 }).waitFor();
+  await mgr.p.getByRole("list", { name: "Permintaan menunggu" }).locator("li").filter({ hasText: "Koreksi BC penutup paket" }).first().locator("a").click();
+  await mgr.p.getByRole("button", { name: "Setujui" }).first().waitFor();
+  await mgr.p.getByRole("button", { name: "Setujui" }).first().click();
+  await mgr.p.waitForTimeout(1500);
   await mgr.c.close();
+
+  // The cashier sees the corrected BC on the Atribusi BC card, at 390 and 1440.
+  const fo3 = await open("fo", "203.0.113.207");
+  await fo3.p.goto(`${BASE}${pinv}`);
+  await fo3.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor();
+  const card3 = fo3.p.getByRole("region", { name: "Atribusi BC" });
+  const t3 = await card3.innerText();
+  flow.push(["E1-17: after approval the Atribusi BC card names the corrected BC (Nina BC), nothing pending",
+    t3.match(/BC penutup\s+(.+)/)?.[1]?.trim() === "Nina BC" && !/Menunggu persetujuan koreksi/.test(t3)]);
+  await layouts(fo3.p, pinv, "atribusi", undefined, [390, 1440]);
+  await fo3.c.close();
 
   // Owner reads a chosen branch; the auditor sees the patient masked.
   const own = await open("own", "203.0.113.205", true);
@@ -251,6 +340,7 @@ try {
   const masked = await main(au.p);
   flow.push(["auditor: the patient masked, no tender sheet", !/Dewi Lestari/.test(masked) && /\*\*\*001/.test(masked) && (await au.p.getByRole("form", { name: "Terima pembayaran" }).count()) === 0]);
   await au.c.close();
+  flow.push(["no console error in any session", (report.console as string[]).length === 0]);
 } catch (e) {
   report.error = String(e).slice(0, 2500);
   if (current) await (current as Page).screenshot({ path: `${OUT}/failure.png`, fullPage: true }).catch(() => undefined);

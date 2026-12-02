@@ -139,9 +139,11 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
           </StatusBadge>
         ))}
         {/* An allergy recorded at an earlier visit and not reviewed in today's intake: the examining doctor verifies,
-            corrects or clears it here (intake_verify accepts the caution's fact, 0144). */}
+            corrects or clears it here (intake_verify accepts any shown caution fact, 0149). Several can show, so each
+            row names its allergy (visible and as the group name): a decision never lands on the wrong one. */}
         {ids && editable && cautions.filter((c) => !intake?.facts.some((f) => f.id === c.fact_id)).map((c) => (
-          <div key={`v${c.fact_id}`} className="basis-full">
+          <div key={`v${c.fact_id}`} role="group" aria-label={`Alergi kunjungan lalu: ${c.value}`} className="grid min-w-0 basis-full gap-1">
+            <p className="m-0 text-sm [overflow-wrap:anywhere]">{`Alergi kunjungan lalu: ${c.value}`}</p>
             <VerifyFact ids={ids} label="Alergi" fact={{ id: c.fact_id, kind: "allergy", value: c.value, provenance: c.provenance, prior: true, verification: null }} />
           </div>
         ))}

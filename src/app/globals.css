@@ -10,3 +10,45 @@
     accent-color: var(--tint);
   }
 }
+
+/* Coarse pointer (touch phones and tablets, HYG-AUDIT-16, DEC-138 (9), NFR-4): every control reaches 44 px whatever the
+   width; a mouse keeps the DEC-135 36 px desktop precision. Fields and pickers follow --target. The floor below sits in
+   the base layer, so a primitive's own larger size (clinical 52 px, button-primary) still wins and Tailwind
+   pointer-coarse: variants handle primitives that set a smaller min-height. Inline links in running text stay exempt
+   (min-height ignores inline boxes). Visually tiny controls (checkbox, switch) keep their size and grow an after: hit
+   area in their primitive instead. */
+@media (pointer: coarse) {
+  :root {
+    --target: 44px;
+  }
+  @layer base {
+    :is(a[href], button, summary, select, input, [role="button"], [role="tab"], [role="combobox"]):not(
+        [type="checkbox"], [type="radio"], [type="hidden"], [type="range"], [type="file"], [role="checkbox"], [role="radio"], [role="switch"]
+      ) {
+      min-height: 44px;
+      min-width: 44px;
+    }
+    /* A native checkbox or radio is hit through its <label> (block or flex labels; inline ones ignore min-height). */
+    label:has(> input:is([type="checkbox"], [type="radio"])) {
+      min-height: 44px;
+    }
+  }
+  /* A control that already asks for 44 px on compact (`max-md:min-h-[44px]` next to a 32 px desktop min-h utility,
+     in primitives and pages alike) gets it on every coarse pointer too; unlayered, so it outranks that utility. */
+  [class*="max-md:min-h-[44px]"] {
+    min-height: 44px;
+  }
+  /* The shell's CSS module is unlayered and sizes its desktop sidebar and header controls at 32-36 px (36 px in the
+     collapsed rail, by selectors up to four classes deep); none of them is meant to exceed 44 px, so the floor wins here. */
+  :is([data-slot="sidebar-container"], [data-slot="shell-header"]) :is(a[href], button) {
+    min-height: 44px !important;
+    min-width: 44px !important;
+  }
+  /* Popover, select and menu rows (calendar days, options, menu items) set 32-36 px min-heights as utilities; on touch
+     they grow to 44 px tall. lazy: width stays fluid (a 7-column calendar keeps its popover width); widen the popovers if
+     a touch audit flags day cells narrower than 44 px. */
+  :is([data-slot="popover-content"], [data-slot="select-content"], [data-slot="dropdown-menu-content"])
+    :is(a[href], button, [role="option"], [role^="menuitem"]) {
+    min-height: 44px;
+  }
+}

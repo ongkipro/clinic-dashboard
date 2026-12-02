@@ -38,8 +38,8 @@ function Key() {
 const time = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso));
 
 // Pesan Sesi: a visit of today at this branch (the newest by default) and, for a mixed package, the service.
-export function ReserveForm({ ctx, pkg, visits, services, blocked }: {
-  ctx: RenderedContext; pkg: string; visits: { id: string; checked_in_at: string }[]; services: { id: string; name: string }[]; blocked: string | null;
+export function ReserveForm({ ctx, pkg, visits, services, blocked, prominent }: {
+  ctx: RenderedContext; pkg: string; visits: { id: string; checked_in_at: string }[]; services: { id: string; name: string }[]; blocked: string | null; prominent: boolean;
 }) {
   const [s, act, pending] = useActionState<PaketState, FormData>(reserveAction, {});
   const id = useId();
@@ -59,7 +59,7 @@ export function ReserveForm({ ctx, pkg, visits, services, blocked }: {
         </label>
       )}
       <Notice s={s} />
-      <Button type="submit" aria-disabled={pending} className="justify-self-start">Pesan Sesi</Button>
+      <Button type="submit" variant={prominent ? "default" : "secondary"} aria-disabled={pending} className="justify-self-start">Pesan Sesi</Button>
     </form>
   );
 }
@@ -95,7 +95,7 @@ export function CancelForm({ ctx, pkg }: { ctx: RenderedContext; pkg: string }) 
 }
 
 // Isi Saldo: tunai (with change), EDC or transfer (SET-14); a KW receipt. A plain block under a separator (one card per section).
-export function TopUpForm({ ctx, patient, branch }: { ctx: RenderedContext; patient: string; branch: string | null }) {
+export function TopUpForm({ ctx, patient, branch, prominent }: { ctx: RenderedContext; patient: string; branch: string | null; prominent: boolean }) {
   const [s, act, pending] = useActionState<PaketState, FormData>(topUpAction, {});
   const [method, setMethod] = useState<"cash" | "edc" | "transfer">("cash");
   const id = useId();
@@ -115,7 +115,7 @@ export function TopUpForm({ ctx, patient, branch }: { ctx: RenderedContext; pati
       </div>
       <Notice s={s} />
       {s.receipt && <Link href={`/kasir/struk/${s.receipt}`} className="inline-flex min-h-[44px] items-center self-start font-semibold text-[var(--tint)]">Lihat Struk</Link>}
-      <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">Isi Saldo</Button>
+      <Button type="submit" variant={prominent ? "default" : "secondary"} aria-disabled={pending} className="justify-self-start">Isi Saldo</Button>
     </form>
   );
 }
@@ -191,7 +191,7 @@ export function AddBeneficiaryForm({ ctx, pkg }: { ctx: RenderedContext; pkg: st
           <p className={hint}>Penerima dapat memesan sesi paket ini di kunjungannya sendiri. Refund dan sisa nilai tetap milik pemilik paket.</p>
           <Notice s={s} />
           <div className="flex min-w-0 flex-wrap gap-2">
-            <Button type="submit" aria-disabled={pending}>Tambah Penerima</Button>
+            <Button type="submit" variant="secondary" aria-disabled={pending}>Tambah Penerima</Button>
             <Button type="button" variant="plain" onClick={() => { setOpen(false); setPicked(null); }}>Batal</Button>
           </div>
         </form>
@@ -222,7 +222,8 @@ export function RemoveBeneficiaryForm({ ctx, beneficiary, name }: { ctx: Rendere
 // ── Jadwal Pengingat (T-083, PR-96, BILL-9): the active schedule and a form to set (replace) it. Reminder only: never opens a
 // session, never creates a debt. Shared by Paket & Saldo (package) and Piutang (receivable).
 const SCHEDULE_CANCEL: Record<string, string> = { replaced: "diganti", target_closed: "target ditutup", paid: "sudah lunas", manual: "dibatalkan" };
-export function ScheduleBlock({ ctx, target, data }: { ctx: RenderedContext; target: { packageId: string } | { receivableId: string }; data: InstalmentSchedules }) {
+// prominent: Simpan Jadwal is the one prominent action on Piutang; on Paket & Saldo it sits beside another (secondary there).
+export function ScheduleBlock({ ctx, target, data, prominent = true }: { ctx: RenderedContext; target: { packageId: string } | { receivableId: string }; data: InstalmentSchedules; prominent?: boolean }) {
   const [s, act, pending] = useActionState<PaketState, FormData>(scheduleAction, {});
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState(() => [{ k: 0 }]);
@@ -268,7 +269,7 @@ export function ScheduleBlock({ ctx, target, data }: { ctx: RenderedContext; tar
           </div>
           <Notice s={s} />
           <div className="flex min-w-0 flex-wrap gap-2">
-            <Button type="submit" aria-disabled={pending}>Simpan Jadwal</Button>
+            <Button type="submit" variant={prominent ? "default" : "secondary"} aria-disabled={pending}>Simpan Jadwal</Button>
             <Button type="button" variant="plain" onClick={() => setOpen(false)}>Batal</Button>
           </div>
         </form>

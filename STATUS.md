@@ -28,8 +28,9 @@ kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). T
 
 1. Owner: instruct push and staging deploy of `audit-fixes` (staging needs `EXECUTOR_DATABASE_URL`, `IMPORT_HMAC_SECRET`, optional
    `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY`; see `deploy/staging/README.md`).
-2. Follow-ups `HYG-AUDIT-3` … `HYG-AUDIT-17` in `TASKS.md` (allergy aggregation, coarse-pointer 44 px, SET-35 idle cutoff,
-   lifecycle executor, stock-receipt GL posting, Resep, Foto, owner questions such as `DEC-140` SET-41).
+2. Follow-ups in `TASKS.md`: `HYG-AUDIT-15` (every allergy shows), `-16` (44 px on touch) and `-17` (kasir attribution spec, one
+   prominent button) are done on `audit-fixes`; open: `HYG-AUDIT-3` … `-14` (SET-35 idle cutoff, lifecycle executor, stock-receipt GL
+   posting, Resep, Foto, owner questions such as `DEC-140` SET-41).
 3. Production stays gated by `RELEASE.md`, `production-gate` and the server hardening checklist (TSK-083).
 
 ## Blockers (open before production; none is claimed passed)

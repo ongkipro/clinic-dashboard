@@ -59,6 +59,12 @@ async function Body({ params }: { params: Promise<{ patientId: string }> }) {
   const owner = p.patient?.id ?? patientId;
   const label = p.patient ? `${p.patient.name ?? "Pasien"} · ${p.patient.mrn}` : "Pasien";
   const sell = PAYERS.has(d.role) && p.patient && p.patient.id === patientId;
+  // DESIGN.md: one prominent button per view, chosen by the state's main intent. Jual Paket when it shows (its Terbitkan, then
+  // Lanjut ke Pembayaran); else the first package that can take Pesan Sesi now (patient here today, next session paid); else Isi Saldo.
+  // Every other action on the page is secondary.
+  const reservable = p.visits.length > 0 && [...(p.can_reserve ? active : []), ...p.shared_packages.filter((x) => x.can_reserve)]
+    .find((x) => x.next_need !== null && x.next_need <= 0);
+  const primary = sell && d.ctx.b && d.packages.length ? "sale" : reservable ? reservable.id : "topup";
   const packages = (
     <div className="grid min-w-0 gap-5">
       {sell && (d.ctx.b
@@ -106,7 +112,7 @@ async function Body({ params }: { params: Promise<{ patientId: string }> }) {
                 );
               })}
             </ol>
-            {p.can_reserve && <ReserveForm ctx={d.ctx} pkg={x.id} visits={p.visits} services={services} blocked={blocked} />}
+            {p.can_reserve && <ReserveForm ctx={d.ctx} pkg={x.id} visits={p.visits} services={services} blocked={blocked} prominent={primary === x.id} />}
             {x.sharing_allowed && (
               <section aria-label={`Penerima manfaat ${x.name}`} className="grid min-w-0 gap-2">
                 <h4 className="m-0 text-sm font-semibold">Penerima Manfaat</h4>
@@ -126,7 +132,7 @@ async function Body({ params }: { params: Promise<{ patientId: string }> }) {
             {schedule && (
               <section aria-label={`Jadwal cicilan ${x.name}`} className="grid min-w-0 gap-2">
                 <h4 className="m-0 text-sm font-semibold">Jadwal Cicilan</h4>
-                <ScheduleBlock ctx={d.ctx} target={{ packageId: x.id }} data={schedule} />
+                <ScheduleBlock ctx={d.ctx} target={{ packageId: x.id }} data={schedule} prominent={false} />
               </section>
             )}
             <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -151,7 +157,7 @@ async function Body({ params }: { params: Promise<{ patientId: string }> }) {
               </div>
               <p className={`${muted} tabular-nums`}>{`${x.sessions.filter((s) => s.state === "available").length} sesi tersisa · siap dipakai senilai ${rp(x.unlocked_value)}`}</p>
               {x.can_reserve && (
-                <ReserveForm ctx={d.ctx} pkg={x.id} visits={p.visits}
+                <ReserveForm ctx={d.ctx} pkg={x.id} visits={p.visits} prominent={primary === x.id}
                   services={[...new Map(x.sessions.filter((s) => s.state === "available").map((s) => [s.service_item_id, { id: s.service_item_id, name: s.service ?? "Layanan" }])).values()]}
                   blocked={x.next_need === null ? "Semua sesi sudah dipesan atau terpakai." : x.next_need > 0 ? `Perlu bayar ${rp(x.next_need)} lagi untuk sesi berikutnya (oleh pemilik paket).` : null} />
               )}
@@ -189,7 +195,7 @@ async function Body({ params }: { params: Promise<{ patientId: string }> }) {
           ))}
         </ul>
       )}
-      {p.can_top_up && <TopUpForm ctx={d.ctx} patient={patientId} branch={d.ctx.b || null} />}
+      {p.can_top_up && <TopUpForm ctx={d.ctx} patient={patientId} branch={d.ctx.b || null} prominent={primary === "topup"} />}
     </div>
   );
   const deposits = (

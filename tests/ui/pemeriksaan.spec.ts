@@ -4,7 +4,9 @@
 // fact confirmed and one corrected (CLIN-004); SOAP with a template saves; a face-map point placed by tap and
 // one by the keyboard form with a dose; a second plan with an item and live prices (CLIN-012); another doctor's
 // examination is read-only; Tanda Tangani with the TOTP step-up locks the sheet with version 1, the Koreksi form and
-// the Riwayat versi (D-01, D-03, HYG-AUDIT-2); the nurse has no sheet. No console error.
+// the Riwayat versi (D-01, D-03, HYG-AUDIT-2); a patient with three earlier allergies and today's "Tidak ada alergi"
+// shows all three cautions (count in the queue, wrap-safe badges and one Verifikasi Alergi row named by each allergy) at 390
+// and 1440 (HYG-AUDIT-15, 0149); the nurse has no sheet. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/pemeriksaan.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -263,6 +265,36 @@ try {
   const versions = await d.getByRole("region", { name: "Riwayat versi" }).innerText();
   flow.push(["D-03: version 2 with its reason; version 1 kept in Riwayat versi", /Versi 2 · koreksi[\s\S]*Versi 1 · asli/.test(versions)]);
   await layouts(d, `/pemeriksaan/${seed.visits.sari}`, "tertanda");
+
+  // HYG-AUDIT-15 (0149): three allergies from three earlier visits, today's intake says Tidak ada alergi.
+  const LIA = ["Penisilin dan turunan beta-laktam (ruam gatal seluruh tubuh)", "Lateks sarung tangan medis", "Asam salisilat konsentrasi tinggi pada peeling kimia"];
+  await d.goto(`${BASE}/pemeriksaan`);
+  await d.getByRole("link", { name: /Lia Banyak Alergi/ }).waitFor();
+  flow.push(["HYG-AUDIT-15 queue: three allergy notes although today's answer is Tidak ada alergi", /Lia Banyak Alergi[\s\S]*3 catatan alergi/.test(await main(d))]);
+  await d.goto(`${BASE}/pemeriksaan/${seed.visits.lia}`);
+  await d.getByRole("form", { name: "Mulai pemeriksaan Lia Banyak Alergi" }).getByRole("button", { name: "Mulai Pemeriksaan" }).click();
+  await d.getByRole("form", { name: "Pemeriksaan SOAP" }).waitFor();
+  for (const w of [390, 1440]) {
+    await d.setViewportSize({ width: w, height: 900 });
+    await d.goto(`${BASE}/pemeriksaan/${seed.visits.lia}`);
+    await d.getByRole("form", { name: "Pemeriksaan SOAP" }).waitFor();
+    const bar = d.locator("main:visible [aria-label='Peringatan dan rencana aktif']");
+    // Each allergy badge: its text, its box against the viewport, and whether its own text is clipped (scrollWidth).
+    type Badge = { text: string; left: number; right: number; clipped: boolean; vw: number };
+    const badges = (await bar.evaluate((el: Element) => [...el.querySelectorAll("*")]
+      .filter((e) => (e.textContent ?? "").startsWith("Alergi:") && ![...e.children].some((c) => c.textContent === e.textContent))
+      .map((e) => { const r = e.getBoundingClientRect(); return { text: e.textContent ?? "", left: r.left, right: r.right, clipped: e.scrollWidth > e.clientWidth + 1, vw: innerWidth }; }))) as Badge[];
+    // One verify row per allergy, named by it (so the doctor's decision lands on the allergy it says).
+    let verify = 0;
+    for (const a of LIA) verify += await bar.getByRole("group", { name: `Alergi kunjungan lalu: ${a}`, exact: true }).getByRole("form", { name: "Verifikasi Alergi" }).count();
+    const all3 = LIA.every((a) => badges.some((b: Badge) => b.text === `Alergi: ${a} (belum diverifikasi)`));
+    const inside = badges.every((b: Badge) => b.left >= 0 && b.right <= b.vw + 1 && !b.clipped);
+    const none = (await bar.innerText()).includes("Tidak ada alergi tercatat");
+    flow.push([`HYG-AUDIT-15 sheet ${w}: all three allergies shown, wrapped inside the viewport, one named Verifikasi Alergi each`,
+      all3 && badges.length === 3 && inside && verify === 3 && !none ? true : { badges, verify, none }]);
+    await measure(d, `alergi-${w}`, `alergi-${w}`);
+  }
+  await d.setViewportSize({ width: 1440, height: 900 });
   await dCtx.close();
 
   // Nurse: no sheet (clinical readers only); the plan projection is not a page here.
