@@ -28,6 +28,7 @@ const COPY: Record<string, string> = {
   already_closed: "Kunjungan ini sudah ditutup.",
   unbilled_addition: "Belum bisa ditutup: tindakan tambahan belum ditagih.",
   unpaid_bill: "Belum bisa ditutup: tagihan belum lunas.",
+  consultation_fee_due: "Belum bisa ditutup: biaya konsultasi belum ditagih di Kasir.",
   pending_dispensing: "Belum bisa ditutup: obat belum diserahkan.",
   pending_treatment: "Belum bisa ditutup: tindakan belum selesai.",
 };

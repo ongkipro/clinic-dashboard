@@ -82,7 +82,7 @@ export function SubmitBatchForm({ ctx, batch }: { ctx: RenderedContext; batch: s
   const [s, act, pending] = useActionState<KomisiState, FormData>(submitBatchAction, {});
   return (
     <form action={act} key={`s${s.n ?? 0}`} aria-label="Ajukan batch" className="grid min-w-0 gap-2">
-      <ContextFields ctx={ctx} /><input type="hidden" name="batch" value={batch} />
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="batch" value={batch} />
       <p className={hint}>Setelah diajukan, isi batch dikunci dan Owner menyetujuinya di Persetujuan. Penyesuaian yang datang kemudian masuk batch berikutnya.</p>
       <Notice s={s} />
       <Button type="submit" aria-disabled={pending} className="justify-self-start">Ajukan Persetujuan</Button>
@@ -94,7 +94,7 @@ export function MarkPaidForm({ ctx, batch, total }: { ctx: RenderedContext; batc
   const id = useId();
   return (
     <form action={act} key={`p${s.n ?? 0}`} aria-label="Tandai dibayar" className="grid min-w-0 gap-3">
-      <ContextFields ctx={ctx} /><input type="hidden" name="batch" value={batch} />
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="batch" value={batch} />
       <div className="grid min-w-0 max-w-xs content-start gap-1">
         <span id={`${id}-m`}>Cara bayar</span>
         <FormSegmented
@@ -117,7 +117,7 @@ export function ReceivableForm({ ctx, id: rid, staff, amount }: { ctx: RenderedC
   const id = useId();
   return (
     <form action={act} key={`r${s.n ?? 0}`} aria-label={`Putuskan piutang ${staff}`} className="grid min-w-0 gap-2">
-      <ContextFields ctx={ctx} /><input type="hidden" name="receivable" value={rid} />
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="receivable" value={rid} />
       <F id={`${id}-r`} label="Alasan"><textarea id={`${id}-r`} name="reason" rows={2} maxLength={500} defaultValue={s.values?.reason ?? ""} placeholder="Tulis alasan keputusan piutang" className={`${input} py-2`} /></F>
       <Notice s={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
@@ -221,7 +221,7 @@ export function DecideVersionForm({ ctx, version, label }: { ctx: RenderedContex
   const [s, act, pending] = useActionState<KomisiState, FormData>(decideVersionAction, {});
   return (
     <form action={act} key={`d${s.n ?? 0}`} aria-label={`Putuskan draf ${label}`} className="grid min-w-0 gap-2">
-      <ContextFields ctx={ctx} /><input type="hidden" name="version" value={version} />
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="version" value={version} />
       <Notice s={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" name="action" value="activate" aria-disabled={pending}>Berlakukan</Button>

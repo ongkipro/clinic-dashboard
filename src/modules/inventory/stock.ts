@@ -116,6 +116,16 @@ export async function cancelCount(db: pg.ClientBase, key: string, countId: strin
   return { replayed: out.replayed };
 }
 
+// Pemusnahan (E2-04, CD-21, SET-43): the pharmacist disposes of an unfit batch of the active branch with a witness. The database
+// sets the approval level; "posted" when no approval is needed, else "pending_approval" until the `disposal` decision posts it.
+export type DisposalLevel = "none" | "second" | "owner";
+export async function disposeBatch(db: pg.ClientBase, key: string, d: { batchId: string; quantity: Qty; witnessId: string; reason: string }) {
+  const body = { batch_id: d.batchId, quantity: qty(d.quantity), witness_id: d.witnessId, reason: d.reason };
+  const out = await command<{ id: string; state: "posted" | "pending_approval"; level: DisposalLevel }>(db, "stock_dispose", key, body,
+    `select stock_dispose($1, $2, $3::numeric, $4, $5) as r`, [key, d.batchId, d.quantity, d.witnessId, d.reason]);
+  return { ...out.result, replayed: out.replayed };
+}
+
 // ── Readers (jsonb: quantities arrive as numbers) ──────────────────────────────────────────────────────────────────────────────────────────
 export type StockContext = {
   role: string; active_branch_id: string | null; branches: { id: string; name: string }[]; can_edit_items: boolean; can_receive: boolean;
@@ -155,6 +165,12 @@ export type CountDetail = {
   lines: { id: string; item_id: string; name: string; unit: string; batch_id: string; batch_no: string; expiry: string; system_qty: number | null;
     counted_qty: number | null; difference: number | null }[];
 };
+export type DisposalView = {
+  disposals: { id: string; batch_id: string; batch_no: string; name: string; unit: string; quantity: number; value: number; cause: string; reason: string;
+    level: DisposalLevel; state: "posted" | "pending_approval" | "rejected" | "cancelled"; approval_id: string | null; requested_at: string;
+    requested_by_name: string | null; witness_name: string | null }[];
+  witnesses: { id: string; name: string }[];
+};
 export type ItemOption = { catalog_item_id: string; code: string; kind: "material" | "product"; name: string };
 
 const read = async <T>(db: pg.ClientBase, sql: string, args: unknown[]): Promise<T> => (await call(() => db.query(sql, args))).rows[0].r as T;
@@ -166,4 +182,5 @@ export const stockCard = (db: pg.ClientBase, itemId: string, branchId: string | 
 export const batchWatch = (db: pg.ClientBase, branchId: string | null) => read<Watch>(db, `select stock_batch_watch($1) as r`, [branchId]);
 export const listCounts = (db: pg.ClientBase, branchId: string | null) => read<CountRow[]>(db, `select stock_count_list($1) as r`, [branchId]);
 export const getCount = (db: pg.ClientBase, countId: string) => read<CountDetail>(db, `select stock_count_get($1) as r`, [countId]);
+export const disposalView = (db: pg.ClientBase, branchId: string | null) => read<DisposalView>(db, `select stock_disposal_view($1) as r`, [branchId]);
 export const itemOptions = (db: pg.ClientBase) => read<ItemOption[]>(db, `select stock_item_options() as r`, []);

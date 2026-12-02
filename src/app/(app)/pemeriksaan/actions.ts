@@ -1,15 +1,19 @@
 "use server";
 // Pemeriksaan actions (UX-8, PR-10, CLIN-004, CLIN-012; T-052): Mulai Pemeriksaan, Simpan (SOAP, template,
 // vitals, ICD-10), Benar / Koreksi of a BC fact, a face-map point and its removal, a plan, a plan item and its
-// removal, closing a plan. Each refuses a form rendered in another context first (HYG-009 B2-1), carries the
+// removal, closing a plan; Tanda Tangani with the TOTP step-up and Koreksi of a signed record (D-01, D-03). Each refuses a form rendered in another context first (HYG-009 B2-1), carries the
 // form's idempotency key (rotated after every answer: n), and lets the database decide authority and validity.
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { getAuth } from "../../../auth/instance";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import {
   addPlanItem, closePlan, createPlan, openExam, removeMark, removePlanItem, saveExam, setMark, verifyFact, type DoseUnit, type MapLayer, type MapTemplate,
 } from "../../../modules/clinical/exam/exam";
+import { NO_ALLERGY } from "../../../modules/clinical/intake/intake";
+import { correctRecord, signRecord, type StepUp } from "../../../modules/clinical/records/records";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
@@ -36,7 +40,7 @@ const message = (e: unknown) => {
 };
 
 type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
-async function inContext<T>(f: FormData, fn: (db: Db, key: string) => Promise<T>): Promise<{ value?: T; error?: string }> {
+async function inContext<T>(f: FormData, fn: (db: Db, key: string) => Promise<T>, fail = message): Promise<{ value?: T; error?: string }> {
   const key = str(f, "key");
   if (!UUID.test(key)) return { error: COPY.ERR_INVALID_INPUT };
   const rc = await requestContext();
@@ -46,7 +50,7 @@ async function inContext<T>(f: FormData, fn: (db: Db, key: string) => Promise<T>
   try {
     return { value: await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key)) };
   } catch (e) {
-    return { error: message(e) };
+    return { error: fail(e) };
   }
 }
 // Every sheet action names the visit (to revalidate) and the examination.
@@ -75,8 +79,8 @@ export async function openAction(p: ExamState, f: FormData): Promise<ExamState> 
 
 // The SOAP form: four sections, the template and its fields (`tv_<field>`), vitals (`vital_<key>`, whole
 // numbers; temperature typed in °C with one decimal and stored in tenths), ICD-10 codes (`icd`, repeated).
-// Empty values are left out; the database validates the rest (ranges included).
-export async function saveAction(p: ExamState, f: FormData): Promise<ExamState> {
+// Empty values are left out; the database validates the rest (ranges included). The same fields make a correction.
+function examPayload(f: FormData): { payload: Record<string, unknown> } | { error: string } {
   const payload: Record<string, unknown> = {};
   for (const k of Object.keys(SECTION_LABEL)) payload[k] = str(f, k) || null;
   const tpl = str(f, "template_key");
@@ -93,20 +97,90 @@ export async function saveAction(p: ExamState, f: FormData): Promise<ExamState> 
     if (!raw) continue;
     if (v.key === "suhu_c10") {
       const c10 = parseC10(raw);
-      if (c10 === null) return next(p, { error: "Suhu diisi dalam °C dengan satu desimal, mis. 36,5." });
+      if (c10 === null) return { error: "Suhu diisi dalam °C dengan satu desimal, mis. 36,5." };
       vitals[v.key] = c10;
       continue;
     }
-    if (!/^\d{1,4}$/.test(raw)) return next(p, { error: "Tanda vital diisi angka bulat." });
+    if (!/^\d{1,4}$/.test(raw)) return { error: "Tanda vital diisi angka bulat." };
     vitals[v.key] = Number(raw);
   }
   payload.vitals = vitals;
   payload.icd10_codes = f.getAll("icd").filter((c): c is string => typeof c === "string" && c !== "");
-  return run(p, f, "Pemeriksaan tersimpan.", (db, key, exam) => saveExam(db, key, exam, payload));
+  return { payload };
+}
+export async function saveAction(p: ExamState, f: FormData): Promise<ExamState> {
+  const x = examPayload(f);
+  if ("error" in x) return next(p, { error: x.error });
+  return run(p, f, "Pemeriksaan tersimpan.", (db, key, exam) => saveExam(db, key, exam, x.payload));
+}
+
+// ── Tanda Tangani (D-01, PR-13, DEC-138: TOTP step-up only) ──────────────────────────────────────────
+// The proof comes from the auth factory only: a current 6-digit code (`totp_code`), or none when this session passed
+// a TOTP step-up within the last 5 minutes. The database then requires the enrolled factor and the author acting as
+// Dokter. Signing marks the doctor step done, which the room's start gate (examination_unsigned) waits for.
+const SIGN_COPY: Record<string, string> = {
+  step_up_required: "Masukkan kode autentikator 6 digit yang masih berlaku.",
+  second_factor_required: "Aktifkan autentikasi dua faktor (2FA) di Keamanan Akun sebelum menandatangani.",
+  "only the doctor who examined signs": "Hanya dokter pemeriksa yang menandatangani pemeriksaan ini.",
+  "only the doctor who signed corrects": "Hanya dokter penanda tangan yang mengoreksi rekam medis ini.",
+  correction_pending: "Masih ada koreksi yang menunggu persetujuan.",
+  no_change: "Isi koreksi sama dengan versi sekarang.",
+  not_signed: "Pemeriksaan belum ditandatangani.",
+  reason: "Tulis alasan koreksi (3–500 huruf).",
+};
+const signMessage = (e: unknown) => (e instanceof CommandError ? SIGN_COPY[(e as { reason?: string }).reason ?? ""] : undefined) ?? message(e);
+async function stepUpProof(f: FormData): Promise<StepUp | null> {
+  const code = str(f, "totp_code");
+  if (code && !/^\d{6}$/.test(code)) return null;
+  const h = await headers();
+  const auth = await getAuth();
+  return code ? auth.stepUp(h, code) : auth.freshStepUp(h, 5 * 60_000); // signing narrows the window to 5 minutes (review F4)
+}
+export async function signAction(p: ExamState, f: FormData): Promise<ExamState> {
+  const x = ids(f);
+  const key = str(f, "key");
+  if (!x) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  const rc = await requestContext();
+  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
+  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  const proof = await stepUpProof(f);
+  if (!proof) return next(p, { error: SIGN_COPY.step_up_required });
+  try {
+    await withTenantContext(await appPool(), rc.active.context, (db) => signRecord(db, key, x.exam, proof));
+  } catch (e) {
+    return next(p, { error: signMessage(e) });
+  }
+  revalidatePath(`/pemeriksaan/${x.visit}`);
+  revalidatePath("/pemeriksaan");
+  revalidatePath(`/ruang/${x.visit}`);
+  return next(p, { ok: "Pemeriksaan ditandatangani dan terkunci." });
+}
+
+// ── Koreksi (D-03, PR-13, CLIN-023) ──────────────────────────────────────────────────────────────────
+// The author corrects a signed record with the sheet's fields and a reason: within 48 h of signing a new version at
+// once (the net delta), later a pending correction for the records officer or facility head (record_late_correction).
+// The prior versions stay readable (Riwayat versi).
+export async function correctAction(p: ExamState, f: FormData): Promise<ExamState> {
+  const reason = str(f, "reason");
+  if (reason.length < 3 || reason.length > 500) return next(p, { error: SIGN_COPY.reason });
+  const body = examPayload(f);
+  if ("error" in body) return next(p, { error: body.error });
+  const x = ids(f);
+  if (!x) return next(p, { error: COPY.ERR_NOT_FOUND });
+  const r = await inContext(f, (db, key) => correctRecord(db, key, x.exam, body.payload, reason), signMessage);
+  if (r.error) return next(p, { error: r.error });
+  revalidatePath(`/pemeriksaan/${x.visit}`);
+  return next(p, { ok: r.value?.kind === "pending"
+    ? "Koreksi dikirim untuk persetujuan petugas rekam medis atau penanggung jawab klinik. Versi sekarang tetap berlaku sampai disetujui."
+    : "Koreksi tersimpan sebagai versi baru; versi lama tetap dapat dibaca." });
 }
 
 export async function verifyAction(p: ExamState, f: FormData): Promise<ExamState> {
   const fact = str(f, "fact");
+  // "Tidak ada alergi" on an allergy fact: a correction to the structured no-allergy value (clears the caution).
+  if (str(f, "clear") === "1") return run(p, f, "Ditandai tidak ada alergi.", (db, key, exam) => verifyFact(db, key, exam, fact, "corrected", NO_ALLERGY));
   const decision = str(f, "decision");
   if (!UUID.test(fact) || (decision !== "confirmed" && decision !== "corrected")) return next(p, { error: COPY.ERR_INVALID_INPUT });
   const value = decision === "corrected" ? str(f, "value") : null;

@@ -2,10 +2,16 @@
 // (pendampingan_visit) and the actions (open, save, send). Each run seeds in B a fresh patient with an open
 // walk-in visit, then runs as a BC of the caller's own branch: B's branch queue is not found, B's visit page
 // is not found, opening, saving and sending on B's visit or intake are refused. As B's BC (positive control)
-// everything succeeds. Synthetic data on a local database (MIG-2).
+// everything succeeds. HYG-AUDIT-2 (C-01): each run also seeds a doctor's examination with a plan item (a stocked
+// product of B); the visit page reads the plan projection (plan_options) and the actions add Konfirmasi
+// (selection_confirm on B's plan item), refused as A. Synthetic data on a local database (MIG-2).
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
+import { publish } from "../../../src/modules/catalog/catalog";
+import { addPlanItem, createPlan, openExam, planOptions } from "../../../src/modules/clinical/exam/exam";
 import { openIntake, queue, saveIntake, sendIntake, visitIntake } from "../../../src/modules/clinical/intake/intake";
+import { saveItem } from "../../../src/modules/inventory/stock";
+import { confirmSelection } from "../../../src/modules/pharmacy/pharmacy";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { defineCases, type IsolationEnv } from "../case";
 
@@ -28,6 +34,40 @@ async function bcOf(env: IsolationEnv, tenantId: string, branchId: string): Prom
   bcs.set(tenantId, acc);
   return acc;
 }
+// Seeding staff of B (doctor, owner, pharmacist): one per tenant and role, never the surface under test.
+type SeedRole = "doctor" | "owner" | "pharmacist";
+const seeders = new Map<string, string>();
+async function seedAs<T>(env: IsolationEnv, role: SeedRole, fn: (db: never) => Promise<T>): Promise<T> {
+  const t = env.victim.tenantId;
+  const b = env.victim.branchId;
+  let acc = seeders.get(`${t}:${role}`);
+  if (!acc) {
+    acc = (await env.owner.query(`insert into auth_user (name, email) values ('Staf', $1) returning id`, [`${role}.pdm51.${t}@klinik-sintetis.test`])).rows[0].id as string;
+    const { staffId } = await createMembership(env.owner, { tenantId: t, accountId: acc, displayName: `Staf ${role}` });
+    const c = await env.owner.connect();
+    try {
+      const rid = await assignRole(c, { tenantId: t, staffId, role });
+      if (role !== "owner") await assignBranch(c, { tenantId: t, staffRoleId: rid, branchId: b });
+    } finally {
+      c.release();
+    }
+    seeders.set(`${t}:${role}`, acc);
+  }
+  const ctx = await resolveContext(env.app, acc, { tenantId: t, actingRole: role, activeBranchId: role === "owner" ? undefined : b });
+  return withTenantContext(env.app, ctx, (db) => fn(db as never));
+}
+// A stocked product version of B (published by its owner, linked to stock by its pharmacist), once per tenant.
+const products = new Map<string, string>();
+async function product(env: IsolationEnv): Promise<string> {
+  const t = env.victim.tenantId;
+  const known = products.get(t);
+  if (known) return known;
+  const p = await seedAs(env, "owner", (db) => publish(db, { kind: "product", code: `PDM-${t.slice(0, 6).toUpperCase()}` },
+    { name: "Produk Rahasia Pendampingan", tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 50_000 } as never, "Produk uji isolasi"));
+  await seedAs(env, "pharmacist", (db) => saveItem(db, crypto.randomUUID(), null, { catalogItemId: p.itemId, unit: "pcs", storage: "ruang", highValue: false, active: true }));
+  products.set(t, p.versionId);
+  return p.versionId;
+}
 async function asBc<T>(env: IsolationEnv, fn: (db: never) => Promise<T>): Promise<T> {
   const t = env.actor.tenantId;
   await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [t]);
@@ -37,8 +77,8 @@ async function asBc<T>(env: IsolationEnv, fn: (db: never) => Promise<T>): Promis
 }
 
 let runs = 0;
-const latest = new Map<string, { name: string; visit: string; intake: string }>();
-// A fresh secret patient in B with an open walk-in visit and a draft intake by B's BC.
+const latest = new Map<string, { name: string; visit: string; intake: string; item: string }>();
+// A fresh secret patient in B with an open walk-in visit, a draft intake by B's BC and a doctor's plan with one item.
 async function victim(env: IsolationEnv) {
   const t = env.victim.tenantId;
   const b = env.victim.branchId;
@@ -53,8 +93,12 @@ async function victim(env: IsolationEnv) {
   const visit = (await env.owner.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`, [t, b, patient, by])).rows[0].id as string;
   const ctx = await resolveContext(env.app, bAcc, { tenantId: t, actingRole: "bc", activeBranchId: b });
   const { intakeId: intake } = await withTenantContext(env.app, ctx, (db) => openIntake(db, crypto.randomUUID(), visit));
-  for (const s of [name, patient, visit, intake]) env.victimSecret(s);
-  const r = { name, visit, intake };
+  const version = await product(env);
+  const { examId } = await seedAs(env, "doctor", (db) => openExam(db, crypto.randomUUID(), visit));
+  const { planId } = await seedAs(env, "doctor", (db) => createPlan(db, crypto.randomUUID(), examId, "Program Rahasia Pendampingan", "Kondisi rahasia"));
+  const { itemId: item } = await seedAs(env, "doctor", (db) => addPlanItem(db, crypto.randomUUID(), examId, planId, { stage: 1, catalog_version_id: version, qty: 1 }));
+  for (const s of [name, patient, visit, intake, examId, planId, item]) env.victimSecret(s);
+  const r = { name, visit, intake, item };
   latest.set(t, r);
   return r;
 }
@@ -80,7 +124,12 @@ export default defineCases(
     marker,
     async run(env) {
       const v = await victim(env);
-      return asBc(env, (db) => visitIntake(db as never, v.visit).then((x) => ({ status: 200, body: JSON.parse(JSON.stringify(x)) }), notFound));
+      // The page also reads the plan projection (plan_options) for steps 3-4: both reads are refused as A, or the case fails.
+      const ok = (x: unknown) => ({ status: 200, body: JSON.parse(JSON.stringify(x)) });
+      const page = await asBc(env, (db) => visitIntake(db as never, v.visit).then(ok, notFound));
+      const plans = await asBc(env, (db) => planOptions(db as never, v.visit).then(ok, notFound));
+      if (page.status === 404 && plans.status === 404) return { status: 404, body: null };
+      return { status: 200, body: { page: page.body, plans: plans.body } };
     },
   },
   {
@@ -93,8 +142,9 @@ export default defineCases(
       const open = await outcome(asBc(env, (db) => openIntake(db as never, crypto.randomUUID(), v.visit)));
       const save = await outcome(asBc(env, (db) => saveIntake(db as never, crypto.randomUUID(), v.intake, { complaint: "Keluhan uji isolasi" })));
       const send = await outcome(asBc(env, (db) => sendIntake(db as never, crypto.randomUUID(), v.intake)));
+      const confirm = await outcome(asBc(env, (db) => confirmSelection(db as never, crypto.randomUUID(), v.visit, { items: [{ planItemId: v.item }] })));
       const read = await asBc(env, (db) => visitIntake(db as never, v.visit).then((x) => x.patient.name, () => null));
-      return { attempts: { open, save, send }, body: { open, save, send, read } };
+      return { attempts: { open, save, send, confirm }, body: { open, save, send, confirm, read } };
     },
   },
 );

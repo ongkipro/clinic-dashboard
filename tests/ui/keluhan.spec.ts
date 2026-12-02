@@ -6,7 +6,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/keluhan.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { pickOption } from "./_select";
+import { pickOption } from "./_select.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");

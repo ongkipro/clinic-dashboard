@@ -3,8 +3,9 @@
 // examination · plans), below that a "Riwayat" disclosure (the forms stay mounted). The examination: today's
 // intake with Benar / Koreksi per fact, SOAP with a template, vitals and ICD-10, the face & body map with a dose
 // per point; plans in parallel with live prices and their consent state. A signed examination (T-053) is
-// read-only with the locked badge. Later parts are shown with their state, not dead buttons: Foto & Bandingkan
-// (T-055), Tanda Tangani (D-01), Resep / Kirim ke Kasir.
+// read-only with the locked badge and its version; Tanda Tangani asks for the TOTP step-up (D-01, DEC-138); the author
+// corrects a signed record as a new version, and every version stays readable (D-03, PR-13). Later parts are shown
+// with their state, not dead buttons: Foto & Bandingkan (T-055), Resep / Kirim ke Kasir.
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -13,13 +14,13 @@ import { FocusMode } from "../../../../components/shell/shell";
 import { PageTitle } from "../../../../components/templates/templates";
 import { LoadingList, PermissionState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
-import { Button } from "../../../../components/ui/button";
-import type { Sheet } from "../../../../modules/clinical/exam/exam";
+import type { Mark, Sheet } from "../../../../modules/clinical/exam/exam";
+import type { RecordContent, SignedRecord } from "../../../../modules/clinical/records/records";
 import { CHIP_LABEL } from "../../pendampingan/labels";
 import { CONSENT_STATE } from "../../persetujuan-tindakan/labels";
 import { loadSheet } from "../data";
-import { FaceMap, NewPlan, OpenExam, PlanCard, SoapForm, VerifyFact } from "../forms";
-import { ageAt, examSignature, FACT_LABEL, formatDose, formatVital, ICD10, isNegated, SECTION_LABEL, TEMPLATE_FIELDS, TEMPLATE_LABEL, UNIT_LABEL, VITALS } from "../labels";
+import { FaceMap, NewPlan, OpenExam, PlanCard, SignExam, SoapForm, VerifyFact } from "../forms";
+import { ageAt, FACT_LABEL, formatDose, formatVital, ICD10, isNegated, SECTION_LABEL, TEMPLATE_FIELDS, TEMPLATE_LABEL, UNIT_LABEL, VITALS } from "../labels";
 
 export const metadata: Metadata = { title: "Lembar Pemeriksaan — Clinic Dashboard" };
 
@@ -48,7 +49,8 @@ function Timeline({ earlier }: { earlier: Sheet["earlier"] }) {
   );
 }
 
-function ReadOnlyExam({ exam }: { exam: NonNullable<Sheet["examination"]> }) {
+type Content = Pick<RecordContent, "subjective" | "objective" | "assessment" | "plan_note" | "template_key" | "template_values" | "vitals" | "icd10_codes">;
+function ReadOnlyExam({ exam }: { exam: Content & { marks?: Mark[] } }) {
   const tpl = exam.template_key;
   return (
     <div className="grid min-w-0 gap-2">
@@ -58,8 +60,39 @@ function ReadOnlyExam({ exam }: { exam: NonNullable<Sheet["examination"]> }) {
       ))}
       {Object.keys(exam.vitals).length > 0 && <p className="m-0 tabular-nums"><strong>Tanda vital:</strong> {VITALS.filter((v) => exam.vitals[v.key] != null).map((v) => `${v.label} ${formatVital(v.key, exam.vitals[v.key])} ${v.unit}`).join(" · ")}</p>}
       {exam.icd10_codes.length > 0 && <p className="m-0"><strong>ICD-10:</strong> {exam.icd10_codes.map((c) => `${c} ${ICD10.find((x) => x[0] === c)?.[1] ?? ""}`).join(", ")}</p>}
-      {exam.marks.length > 0 && <p className="m-0"><strong>Peta:</strong> {exam.marks.length} titik{exam.marks.some((m) => m.dose_micro != null) ? ` (${exam.marks.filter((m) => m.dose_micro != null).map((m) => `${formatDose(m.dose_micro!)} ${UNIT_LABEL[m.dose_unit!]}`).join(", ")})` : ""}</p>}
+      {exam.marks && exam.marks.length > 0 && <p className="m-0"><strong>Peta:</strong> {exam.marks.length} titik{exam.marks.some((m) => m.dose_micro != null) ? ` (${exam.marks.filter((m) => m.dose_micro != null).map((m) => `${formatDose(m.dose_micro!)} ${UNIT_LABEL[m.dose_unit!]}`).join(", ")})` : ""}</p>}
     </div>
+  );
+}
+
+// Riwayat versi (PR-13, 19:95): every version with its kind, date and reason, the content of each readable, and the
+// corrections waiting for or refused by the approver.
+const CORRECTION_STATE: Record<string, string> = { pending: "menunggu persetujuan", approved: "disetujui", rejected: "ditolak", cancelled: "dibatalkan" };
+function Versions({ record }: { record: SignedRecord }) {
+  const open = record.corrections.filter((c) => c.state !== "approved");
+  return (
+    <section aria-labelledby="versi-h" className={card}>
+      <h3 id="versi-h" className="m-0 text-base font-semibold text-foreground">Riwayat versi</h3>
+      <ol className="m-0 grid min-w-0 list-none gap-2 p-0">
+        {[...record.versions].reverse().map((v) => (
+          <li key={v.id} className="grid min-w-0 gap-1 border-t border-[var(--separator)] pt-2 first:border-t-0 first:pt-0">
+            <details className="min-w-0">
+              <summary className="flex min-h-[44px] cursor-pointer flex-wrap items-center gap-x-2 font-semibold">
+                {`Versi ${v.version} · ${v.kind === "original" ? "asli" : `koreksi${v.approval_id ? " (disetujui)" : ""}`}`}
+                <span className="text-sm font-normal text-muted-foreground">{dateTime(v.created_at)}</span>
+              </summary>
+              <div className="grid min-w-0 gap-2 pt-1">
+                {v.reason && <p className="m-0 [overflow-wrap:anywhere]"><strong>Alasan:</strong> {v.reason}</p>}
+                <ReadOnlyExam exam={v.content} />
+              </div>
+            </details>
+          </li>
+        ))}
+      </ol>
+      {open.map((c) => (
+        <p key={c.id} className="m-0 [overflow-wrap:anywhere]">{`Koreksi ${dateTime(c.requested_at)} · ${CORRECTION_STATE[c.state]} · Alasan: ${c.reason}`}</p>
+      ))}
+    </section>
   );
 }
 
@@ -70,9 +103,13 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   if (d.kind === "forbidden") return <PermissionState object="lembar pemeriksaan" />;
   if (d.kind === "not-found") notFound();
   const { visit, patient, cautions, intake, examination: exam, earlier, plans } = d.sheet;
-  const sig = examSignature(exam);
-  // Only the author's draft on an open visit is editable: a signed examination is locked for everyone (PR-13).
-  const editable = !!exam && d.isDoctor && exam.author_id === d.staffId && exam.state === "draft" && !visit.closed;
+  const own = !!exam && d.isDoctor && exam.author_id === d.staffId;
+  // Only the author's draft on an open visit is editable: a signed examination is locked for everyone (PR-13). The
+  // author signs a draft after the visit closed too (record_sign) and corrects a signed one (record_correct).
+  const editable = own && exam.state === "draft" && !visit.closed;
+  const signable = own && exam.state === "draft";
+  const pending = d.record?.corrections.find((c) => c.state === "pending");
+  const correctable = own && exam.state === "signed" && !!d.record && !pending;
   const ids = exam ? { ctx: d.ctx, visit: visit.id, exam: exam.id } : null;
   const timeline = <Timeline earlier={earlier} />;
   const age = ageAt(patient.birth_date, visit.checked_in_at);
@@ -85,7 +122,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   const pregnancy = stated("pregnancy");
   const conditions = stated("condition");
   const examBadge = !exam ? null
-    : sig.signed ? { tone: "locked" as const, label: `Ditandatangani · versi ${sig.version ?? 1}${sig.signedAt ? ` · ${dateTime(sig.signedAt)}` : ""}` }
+    : exam.state === "signed" ? { tone: "locked" as const, label: `Ditandatangani · versi ${exam.version} · ${dateTime(exam.signed_at)}` }
     : d.isDoctor && exam.author_id !== d.staffId ? { tone: "neutral" as const, label: `Diperiksa ${exam.author_name} · draf` }
     : { tone: "neutral" as const, label: "Draf pemeriksaan" };
   // The examining doctor writes the letter of this visit (19:92; the letter page refuses anyone else).
@@ -100,6 +137,13 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
           <StatusBadge key={c.fact_id} tone={isNegated(c.value) ? "neutral" : "danger"} className={alertBadge}>
             {`Alergi: ${c.value}${c.provenance === "clinician_verified" ? " (diverifikasi)" : " (belum diverifikasi)"}`}
           </StatusBadge>
+        ))}
+        {/* An allergy recorded at an earlier visit and not reviewed in today's intake: the examining doctor verifies,
+            corrects or clears it here (intake_verify accepts the caution's fact, 0144). */}
+        {ids && editable && cautions.filter((c) => !intake?.facts.some((f) => f.id === c.fact_id)).map((c) => (
+          <div key={`v${c.fact_id}`} className="basis-full">
+            <VerifyFact ids={ids} label="Alergi" fact={{ id: c.fact_id, kind: "allergy", value: c.value, provenance: c.provenance, prior: true, verification: null }} />
+          </div>
         ))}
         {pregnancy.map((f) => (
           <StatusBadge key={f.id} tone="danger" className={alertBadge}>{`Kehamilan / menyusui: ${f.value}${f.prior ? " (kunjungan lalu)" : ""}`}</StatusBadge>
@@ -158,8 +202,17 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
             {exam && ids && editable && <div className={card}><SoapForm ids={ids} exam={exam} /></div>}
             {exam && !editable && examBadge && <div className={card}>
               <StatusBadge tone={examBadge.tone} className={`${alertBadge} justify-self-start`}>{examBadge.label}</StatusBadge>
+              {pending && <StatusBadge tone="warning" className={`${alertBadge} justify-self-start`}>Koreksi menunggu persetujuan</StatusBadge>}
               <ReadOnlyExam exam={exam} />
             </div>}
+            {correctable && ids && (
+              <details className={card}>
+                <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold">Koreksi rekam medis</summary>
+                <p className={muted}>Dalam 48 jam sejak ditandatangani, koreksi langsung menjadi versi baru dengan alasannya; setelah itu koreksi menunggu persetujuan petugas rekam medis atau penanggung jawab klinik. Versi lama tetap dapat dibaca.</p>
+                <SoapForm ids={ids} exam={exam} correct />
+              </details>
+            )}
+            {d.record && <Versions record={d.record} />}
           </section>
           {exam && ids && (
             <section aria-labelledby="peta-h" className="grid min-w-0 gap-3">
@@ -174,15 +227,12 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
                 <Link href={`/templat/surat/baru?visit=${visit.id}`} className="inline-flex min-h-[var(--target)] items-center justify-self-start font-semibold text-[var(--tint)]">Buat Surat</Link>
               )}
               <p className={muted}>Resep dan Kirim ke Kasir belum tersedia di lembar ini.</p>
-              {sig.signed ? (
-                <p className={muted}>Pemeriksaan sudah ditandatangani dan terkunci; isinya tidak dapat diubah dari lembar ini.</p>
+              {exam.state === "signed" ? (
+                <p className={muted}>Pemeriksaan sudah ditandatangani dan terkunci; perubahan hanya lewat koreksi, dan tindakan di Ruang Tindakan dapat dimulai.</p>
+              ) : signable && ids ? (
+                <SignExam ids={ids} />
               ) : (
-                <>
-                  <Button type="button" size="lg" aria-disabled="true" aria-describedby="ttd-why">Tanda Tangani</Button>
-                  <p id="ttd-why" className={muted}>
-                    Penandatanganan rekam medis (PIN/OTP) belum aktif di layar ini. Selama belum ditandatangani, pemeriksaan tetap draf yang bisa diubah dokter pemeriksanya, dan tindakan di Ruang Tindakan belum dapat dimulai.
-                  </p>
-                </>
+                <p className={muted}>Menunggu tanda tangan dokter pemeriksa. Selama belum ditandatangani, tindakan di Ruang Tindakan belum dapat dimulai.</p>
               )}
             </section>
           )}

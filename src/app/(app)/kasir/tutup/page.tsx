@@ -1,4 +1,4 @@
-// Tutup Kasir (UX-15, 19 row, PR-19; T-085): the actor's current shift (open, waiting or in recount) with Buka Kasir when none, and the
+// Shift Kasir, formerly Tutup Kasir (UX-15, 19 row, PR-19; T-085): the actor's current shift (open, waiting or in recount) with Buka Kasir when none, and the
 // shifts the role reads — an FO/cashier its own, a manager its branch, owner/finance/auditor any branch — by state.
 import { cn } from "cn";
 import type { Metadata } from "next";
@@ -14,8 +14,8 @@ import { loadShifts } from "./data";
 import { OpenForm } from "./forms";
 import { rp, SEGMENTS, SHIFT_STATE, when } from "./labels";
 
-export const metadata: Metadata = { title: "Tutup Kasir — Clinic Dashboard" };
-const TITLE = "Tutup Kasir";
+export const metadata: Metadata = { title: "Shift Kasir — Clinic Dashboard" };
+const TITLE = "Shift Kasir"; // DEC-138 (8): the page is "Shift Kasir"; the closing button keeps "Tutup Kasir"
 const panel = "grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 const muted = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 

@@ -30,3 +30,9 @@ export type VisitAdditions = {
 };
 export const visitAdditions = (db: pg.ClientBase, visitId: string) =>
   call(async () => (await db.query(`select addition_visit_list($1) as r`, [visitId])).rows[0].r as VisitAdditions);
+
+// E1-05 (0148 kasir_addition_queue): open visits of a branch with an approved addition not yet on an issued tagihan (counts only).
+export type AdditionQueueRow = { visit_id: string; checked_in_at: string; patient: { id: string; name: string | null; mrn: string } | null; unbilled: number; unreleased: number;
+  counted: boolean };
+export const kasirAdditionQueue = (db: pg.ClientBase, branchId: string) =>
+  call(async () => (await db.query(`select kasir_addition_queue($1) as r`, [branchId])).rows[0].r as AdditionQueueRow[]);

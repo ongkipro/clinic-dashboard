@@ -36,9 +36,12 @@ export function endSession(db: pg.Pool, c: ConsoleCall, sessionId: string | null
 export type SessionRow = {
   id: string; tenant_id: string; operator: string; purpose: string; scope: string[];
   state: "pending_approval" | "active" | "expired" | "ended"; requested_at: string; ends_at: string | null; extended: boolean; end_reason: string | null;
+  mine: boolean; // the caller opened it (G-03: only the opener may extend or end it)
+  tenant_name: string | null; // the session banner (UI-17)
 };
+export type SupportKind = { table: string; class: "config" | "personal" | "clinical" | "money_total" };
 export function listSessions(db: pg.Pool, c: ConsoleCall, tenantId: string | null) {
-  return call<{ rows: SessionRow[] }>(db, `select vendor_console_support_list($1, $2, $3) as r`, [c.token, c.ip, tenantId], { tenant: tenantId });
+  return call<{ rows: SessionRow[]; kinds: SupportKind[] }>(db, `select vendor_console_support_list($1, $2, $3) as r`, [c.token, c.ip, tenantId], { tenant: tenantId });
 }
 
 export class SupportBindError extends Error {

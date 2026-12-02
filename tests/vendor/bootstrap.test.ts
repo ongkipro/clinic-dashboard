@@ -48,6 +48,8 @@ describe("vendor:bootstrap (DEC-036)", { timeout: 60_000 }, () => {
       [argv("rani@vendor-sintetis.test", "10.0.0.0/8"), `${PASSWORD}\n${PASSWORD}\n`, /CIDR/],
       [argv("bukan-email"), `${PASSWORD}\n${PASSWORD}\n`, /Email tidak valid/],
       [["--email", "rani@vendor-sintetis.test"], "", /Pakai:/],
+      // DEC-141: --cidr and --label are optional but go together.
+      [["--email", "rani@vendor-sintetis.test", "--nama", "Rani Pemilik Platform", "--cidr", "203.0.113.0/24"], "", /Pakai:/],
     ];
     for (const [args, stdin, msg] of cases) {
       const r = run(args, stdin);
@@ -97,6 +99,18 @@ describe("vendor:bootstrap (DEC-036)", { timeout: 60_000 }, () => {
     expect(again.out).toMatch(/Tim Vendor sudah ada/);
     expect(await count("auth_user where email = 'lain@vendor-sintetis.test'")).toBe(0);
     expect((await h.admin.query(`select reason_code from vendor_actions order by seq desc limit 1`)).rows[0].reason_code).toBe("already_bootstrapped");
+  });
+
+  it("without --cidr/--label (DEC-141: enforcement off by default) the owner is created with no allowlist entry", async () => {
+    const h2 = await createHarness();
+    try {
+      const r = run(["--email", "dewi@vendor-sintetis.test", "--nama", "Dewi Pemilik Platform"], `${PASSWORD}\n${PASSWORD}\n`, { DATABASE_URL: h2.ownerUrl() });
+      expect(r.code, r.out).toBe(0);
+      expect((await h2.admin.query(`select count(*)::int n from vendor_staff`)).rows[0].n).toBe(1);
+      expect((await h2.admin.query(`select count(*)::int n from vendor_ip_allowlist`)).rows[0].n).toBe(0);
+    } finally {
+      await h2.close();
+    }
   });
 
   it("without DATABASE_URL it refuses before touching anything", async () => {

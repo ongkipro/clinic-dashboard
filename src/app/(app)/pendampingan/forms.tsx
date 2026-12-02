@@ -7,9 +7,11 @@ import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import type { Fact } from "../../../modules/clinical/intake/intake";
 import type { RenderedContext } from "../../../modules/org/context/context";
-import { type IntakeState, openAction, saveAction } from "./actions";
+import type { Plan } from "../../../modules/clinical/exam/exam";
+import { confirmAction, type IntakeState, openAction, saveAction } from "./actions";
 import { CHIP_LABEL, CHIP_ORDER, FACT_LABEL, FACT_ORDER } from "./labels";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FormInput } from "../../../components/ui/form-input";
 
 const input = FIELD_INPUT;
 const hintCls = "m-0 text-xs text-muted-foreground";
@@ -40,11 +42,13 @@ export function OpenIntake({ ctx, visit, label }: { ctx: RenderedContext; visit:
 
 type Draft = { complaint: string | null; facts: Fact[]; reviewedPrior: string[]; chips: string[]; note: string | null };
 
-export function IntakeForm({ ctx, visit, intake, draft, history }: { ctx: RenderedContext; visit: string; intake: string; draft: Draft; history: Fact[] }) {
+// `noAllergy`: the structured allergy value of the "Tidak ada alergi" choice (NO_ALLERGY, passed by the page).
+export function IntakeForm({ ctx, visit, intake, draft, history, noAllergy }: { ctx: RenderedContext; visit: string; intake: string; draft: Draft; history: Fact[]; noAllergy: string }) {
   const [s, act, pending] = useActionState<IntakeState, FormData>(saveAction, {});
   const id = useId();
   const prior = new Map(history.map((h) => [h.kind, h]));
   const current = new Map(draft.facts.map((f) => [f.kind, f]));
+  const [none, setNone] = useState(current.get("allergy")?.value === noAllergy);
   // A history fact starts as "same" when it was reviewed so in the draft, else when nothing new was entered.
   const [same, setSame] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(FACT_ORDER.map((k) => [k, prior.has(k) && !current.has(k) && (draft.reviewedPrior.includes(prior.get(k)!.id) || draft.facts.length === 0)])));
@@ -77,9 +81,15 @@ export function IntakeForm({ ctx, visit, intake, draft, history }: { ctx: Render
                   {isSame && <input type="hidden" name={`same_${kind}`} value={h.id} />}
                 </div>
               )}
-              {!isSame && (
-                <input id={`${id}-${kind}`} name={`fact_${kind}`} maxLength={500} defaultValue={current.get(kind)?.value ?? ""} className={input}
-                  placeholder={h ? "Tulis yang berubah" : "Kosongkan bila tidak ada"} />
+              {!isSame && kind === "allergy" && (
+                <label className="flex min-h-[44px] items-center gap-2">
+                  <input type="checkbox" name="no_allergy" value="1" className="size-5" checked={none} onChange={(e) => setNone(e.target.checked)} />
+                  Tidak ada alergi (pasien menyatakan)
+                </label>
+              )}
+              {!isSame && !(kind === "allergy" && none) && (
+                <input id={`${id}-${kind}`} name={`fact_${kind}`} maxLength={500} defaultValue={current.get(kind)?.value === noAllergy ? "" : current.get(kind)?.value ?? ""} className={input}
+                  placeholder={h ? "Tulis yang berubah" : kind === "allergy" ? "Tulis alergi (obat, makanan, bahan) bila ada" : "Kosongkan bila tidak ada"} />
               )}
             </div>
           );
@@ -104,6 +114,44 @@ export function IntakeForm({ ctx, visit, intake, draft, history }: { ctx: Render
         <Button type="submit" name="intent" value="send" aria-disabled={pending}>{pending ? "Mengirim…" : "Kirim ke Dokter"}</Button>
         <Button type="submit" name="intent" value="save" variant="outline" aria-disabled={pending}>Simpan Draf</Button>
       </div>
+    </form>
+  );
+}
+
+// Diskusi Pilihan → Konfirmasi (C-01, 17:120–121): the plan items with live prices, chosen by toggle with a quantity;
+// "Konfirmasi & Kirim ke Kasir" records the selection once. Packages are bought at the Kasir (not selectable here).
+const rp = (n: number) => `Rp${new Intl.NumberFormat("id-ID").format(n)}`;
+export function SelectionForm({ ctx, visit, plans }: { ctx: RenderedContext; visit: string; plans: Plan[] }) {
+  const [s, act, pending] = useActionState<IntakeState, FormData>(confirmAction, {});
+  const id = useId();
+  const rows = plans.flatMap((p) => p.items.map((i) => ({ plan: p.title, ...i })));
+  return (
+    <form action={act} key={`c${s.n ?? 0}`} aria-label="Konfirmasi pilihan pasien" className="grid min-w-0 gap-3">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} />
+      <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
+        {rows.map((r) => {
+          const selectable = r.kind === "service" || r.kind === "product";
+          return (
+            <li key={r.id} className="grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--surface-2)] p-3 sm:grid-cols-[minmax(0,1fr)_8rem] sm:items-center">
+              <label className="flex min-h-[44px] min-w-0 items-center gap-2">
+                <input type="checkbox" name="item" value={r.id} defaultChecked={selectable} disabled={!selectable} className="size-5 shrink-0" />
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  <span className="font-semibold">{r.name}</span>
+                  <span className={`block ${hintCls}`}>{`${r.plan} · tahap ${r.stage}${r.unit_price != null ? ` · ${rp(r.unit_price)} / satuan` : ""}${selectable ? "" : " · paket dibeli di Kasir"}`}</span>
+                </span>
+              </label>
+              {selectable && (
+                <div className="grid min-w-0 content-start gap-1">
+                  <label htmlFor={`${id}-${r.id}`} className={hintCls}>Jumlah</label>
+                  <FormInput id={`${id}-${r.id}`} name={`qty_${r.id}`} lock="decimal" maxLength={9} defaultValue={String(r.qty)} className="tabular-nums" />
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <Notice s={s} />
+      <Button type="submit" aria-disabled={pending} className="justify-self-start max-md:w-full">{pending ? "Mengirim…" : "Konfirmasi & Kirim ke Kasir"}</Button>
     </form>
   );
 }

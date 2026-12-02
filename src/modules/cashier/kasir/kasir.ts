@@ -6,6 +6,7 @@
 import type pg from "pg";
 import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
 import type { TaxCategory } from "../../tax/policy";
+import { cancelCharge, pollCharge, type Settle } from "../../payments/payments";
 import { assertProductionGoLive, deployEnv } from "../../vendor/profile/profile";
 
 export class KasirError extends CommandError {
@@ -89,7 +90,35 @@ export async function requestVoid(db: pg.ClientBase, key: string, invoiceId: str
   return { approvalId: out.result, replayed: out.replayed };
 }
 
+// E1-07: Cek Status and Batalkan of a port charge with the form's key (runCommand: a replay returns the stored answer, as every other
+// money command). The port functions stay as they are (payments module); only the idempotency record is added here.
+export async function pollChargeOnce(db: pg.ClientBase, key: string, chargeId: string) {
+  const out = await call(() => runCommand<Json>(db, { command: "payment_charge_poll", key, body: { charge_id: chargeId } },
+    async (c) => (await pollCharge(c, chargeId)) as unknown as Json));
+  if (!out.ok) throw out.error;
+  return out.result as unknown as Settle;
+}
+export async function cancelChargeOnce(db: pg.ClientBase, key: string, chargeId: string) {
+  const out = await call(() => runCommand<null>(db, { command: "payment_charge_cancel", key, body: { charge_id: chargeId } },
+    async (c) => { await cancelCharge(c, chargeId); return null; }));
+  if (!out.ok) throw out.error;
+}
+
 // ── Readers ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+// The staff a Kasir form may name at a branch (0148 kasir_branch_staff): addition collectors (FO/cashier, manager) and BCs.
+export type BranchStaff = { collectors: { id: string; name: string }[]; bcs: { id: string; name: string }[] };
+export const kasirBranchStaff = (db: pg.ClientBase, branchId: string) =>
+  call(async () => (await db.query(`select kasir_branch_staff($1) as r`, [branchId])).rows[0].r as BranchStaff);
+// What the Kasir may sell or take for a patient at a branch (0148 kasir_patient_sale_options): package items with the branch price (E1-01)
+// and scheduled appointments owing a booking DP (E1-10).
+export type PatientSaleOptions = { packages: { item_id: string; name: string; price: number | null }[]; dp_due: { id: string; starts_at: string; name: string; amount: number }[] };
+export const kasirPatientSaleOptions = (db: pg.ClientBase, branchId: string, patientId: string) =>
+  call(async () => (await db.query(`select kasir_patient_sale_options($1, $2) as r`, [branchId, patientId])).rows[0].r as PatientSaleOptions);
+// The sale attribution of a tagihan (0148 kasir_sale_attribution): active closing/guiding BC and a pending correction.
+export type SaleAttribution = { invoice_id: string; branch_id: string; closing: { id: string; name: string } | null; guiding: { id: string; name: string } | null; pending: boolean };
+export const kasirSaleAttribution = (db: pg.ClientBase, invoiceId: string) =>
+  call(async () => (await db.query(`select kasir_sale_attribution($1) as r`, [invoiceId])).rows[0].r as SaleAttribution);
 
 export type PatientRef = { id: string; name: string | null; mrn: string } | null;
 export type InvoiceRow = {
@@ -99,6 +128,8 @@ export type InvoiceRow = {
 export type KasirQueue = {
   now: string; branch: { id: string; name: string }; role: string;
   ready: { visit_id: string; checked_in_at: string; patient: PatientRef; draft_id: string | null }[];
+  // T-079: consultation visits owing the SET-6 fee (only while SET-6 is set); E1-08 renders them.
+  consultation_due: { visit_id: string; checked_in_at: string; patient: PatientRef; amount: number }[];
   open: InvoiceRow[]; recent: InvoiceRow[];
 };
 export const kasirQueue = (db: pg.ClientBase, branchId: string | null = null) =>

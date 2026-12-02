@@ -6,7 +6,7 @@ import { CommandError } from "../../../../lib/command";
 import { listImportBatches, type BatchSummaryDto } from "../../../../modules/import";
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
-import { KIND_LABEL, OBLIGATION_LABEL, realPatientGateStatus, type Obligation, type StorageKind } from "../../../../modules/platform/residency";
+import { envOf, KIND_LABEL, OBLIGATION_LABEL, realPatientGateStatus, type Obligation, type StorageKind } from "../../../../modules/platform/residency";
 
 const BLOCKER_COPY: Record<string, string> = {
   residency_opinion_missing: "Opini hukum residensi data belum dicatat oleh pemilik platform.",
@@ -49,6 +49,7 @@ export type ImportWorkspaceData =
       ctx: RenderedContext;
       gateBlockers: { code: string; label: string }[];
       batches: BatchSummaryDto[];
+      syntheticOnly: boolean;
     };
 
 export async function loadImportWorkspace(): Promise<ImportWorkspaceData> {
@@ -69,6 +70,7 @@ export async function loadImportWorkspace(): Promise<ImportWorkspaceData> {
       ctx: renderedContext(c),
       gateBlockers: blockers.map((code) => ({ code, label: labelForGateBlocker(code) })),
       batches,
+      syntheticOnly: envOf(process.env.DEPLOY_ENV) !== "production",
     };
   } catch (e) {
     if (e instanceof CommandError && (e.code === "ERR_FORBIDDEN" || e.code === "ERR_TENANT_SUSPENDED")) {

@@ -9,6 +9,7 @@ import {
   signBookingCookiePayload,
   verifyPublicBookingOtpAndBook,
 } from "../../../../../../modules/public-site/booking/db";
+import { isSameBookingOrigin } from "../../../../../../lib/public-origin";
 
 const INTENT_COOKIE = "cd_pub_booking_intent";
 const MASK_COOKIE = "cd_pub_booking_mask";
@@ -22,17 +23,6 @@ const SEC_HEADERS = {
   "x-robots-tag": "noindex, nofollow",
   "x-content-type-options": "nosniff",
 } as const;
-
-function sameOrigin(req: NextRequest): boolean {
-  const host = req.headers.get("host")?.toLowerCase();
-  const origin = req.headers.get("origin");
-  if (!host || !origin) return false;
-  try {
-    return new URL(origin).host.toLowerCase() === host;
-  } catch {
-    return false;
-  }
-}
 
 function clearIntentCookies(resp: NextResponse): NextResponse {
   const opts = {
@@ -48,7 +38,7 @@ function clearIntentCookies(resp: NextResponse): NextResponse {
 }
 
 export async function POST(request: NextRequest) {
-  if (!sameOrigin(request)) {
+  if (!isSameBookingOrigin(request)) {
     return new NextResponse(null, { status: 403, headers: SEC_HEADERS });
   }
 
@@ -61,10 +51,12 @@ export async function POST(request: NextRequest) {
   const form = await request.formData().catch(() => null);
   const otpCode = String(form?.get("kode") ?? "").trim();
 
+  // Relative Location (RFC 9110 §10.2.2): the browser resolves it against the booking host it posted to. `request.url` on the
+  // standalone server is the app origin, which the booking CSP `form-action 'self'` blocks (HYG-AUDIT-2 browser evidence R-1).
   const redirectTo = (qs: string) =>
-    NextResponse.redirect(new URL(`/${encodeURIComponent(slug)}/booking?${qs}`, request.url), {
+    new NextResponse(null, {
       status: 303,
-      headers: SEC_HEADERS,
+      headers: { ...SEC_HEADERS, Location: `/${encodeURIComponent(slug)}/booking?${qs}` },
     });
 
   if (!intentToken || !OTP_RE.test(otpCode)) {

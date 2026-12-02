@@ -539,6 +539,8 @@ describe("roles, branches, tenants, PR-63, idempotency and the guards", () => {
     expect(await code(as(FOB2, (db) => chargeConsultationFee(db, key(), c.v)))).toBe("ERR_NOT_FOUND");
     expect(await code(as(BFO, (db) => chargeConsultationFee(db, key(), c.v)))).toBe("ERR_NOT_FOUND");
     expect(await code(as(BFO, (db) => getConsultationFee(db, c.v)))).toBe("ERR_NOT_FOUND");
+    // HYG-AUDIT-2 (Bebaskan at the Kasir): another tenant's FO cannot exempt this visit, whatever control id it names
+    expect(await code(as(BFO, (db) => exemptConsultationFee(db, key(), c.v, { waiver: "control", controlId: crypto.randomUUID() })))).toBe("ERR_NOT_FOUND");
     const k = key();
     const a1 = await as(FO, (db) => chargeConsultationFee(db, k, c.v));
     const a2 = await as(FO, (db) => chargeConsultationFee(db, k, c.v));

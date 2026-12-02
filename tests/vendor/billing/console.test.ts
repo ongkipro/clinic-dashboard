@@ -78,6 +78,8 @@ const logged = async (action: string, staffAcc: string) => (await h.admin.query(
 beforeAll(async () => {
   vi.stubGlobal("fetch", fetchSpy);
   h = await createHarness();
+  // DEC-042 (0146): enforcement is off by default; these cases exercise the allowlist, so switch it on.
+  await h.admin.query(`update vendor_console_settings set ip_enforced = true where id = 1`);
   const appLogin = h.urlAs(await h.createLoginRole("", [APP_GROUP_ROLE]));
   app = await openAppPool({ connectionString: appLogin, max: 4 });
   unbound = await openAppPool({ connectionString: appLogin, max: 2 });

@@ -373,6 +373,16 @@ export function publicBaseCsp(nonce: string): string {
   ].join("; ");
 }
 
+// G-07 (DEC-138 (5), SEC-12): the booking page alone admits Cloudflare Turnstile's loader and challenge frame, and only
+// when a site key is configured (Cloudflare's documented CSP: script-src + frame-src challenges.cloudflare.com).
+const TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
+const BOOKING_PAGE_RE = /^\/[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?\/booking\/?$/;
+export function bookingTurnstileCsp(nonce: string): string {
+  return publicBaseCsp(nonce)
+    .replace(`script-src 'self' 'nonce-${nonce}'`, `script-src 'self' 'nonce-${nonce}' ${TURNSTILE_ORIGIN}`)
+    .replace("default-src 'self'", `default-src 'self'; frame-src ${TURNSTILE_ORIGIN}`);
+}
+
 // Strict connect-only widening: script-src NEVER allows any third-party host (zero third-party JS execution,
 // zero Enhanced Measurement / click / scroll / SPA tracking, zero document.referrer read; T-127 r3 Finding #2).
 export function publicConsentedPixelCsp(
@@ -424,7 +434,8 @@ export function resolveBookingHostCsp(opts: {
   const env = opts.env ?? process.env;
   const slug = eligibleSlugFromPath(opts.pathname);
   if (!slug) {
-    return { csp: publicBaseCsp(opts.nonce), consentedProviders: null };
+    const turnstile = Boolean(env.TURNSTILE_SITE_KEY?.trim()) && BOOKING_PAGE_RE.test(opts.pathname);
+    return { csp: turnstile ? bookingTurnstileCsp(opts.nonce) : publicBaseCsp(opts.nonce), consentedProviders: null };
   }
   const secret = pixelConsentSecret(env);
   const providers = verifyPixelConsentCookieForProxy(secret, opts.cookieHeader, slug, opts.nowMs);

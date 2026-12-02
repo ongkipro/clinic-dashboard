@@ -7,12 +7,13 @@ import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import {
-  cancelCountAction, holdAction, levelAction, openVialAction, receiveAction, recordCountAction, saveItemAction, startCountAction, submitCountAction,
+  cancelCountAction, disposeAction, holdAction, levelAction, openVialAction, receiveAction, recordCountAction, saveItemAction, setClassAction, startCountAction, submitCountAction,
   type StockFormState,
 } from "./actions";
-import { STORAGE_LABEL } from "./labels";
+import { CLASS_LABEL, STORAGE_LABEL } from "./labels";
+import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
-import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormInput } from "../../../components/ui/form-input";
 
@@ -277,5 +278,63 @@ export function CancelCountForm({ ctx, count }: { ctx: RenderedContext; count: s
         <Button type="button" variant="secondary" onClick={() => setConfirm(true)} className="justify-self-start">Batalkan Hitungan</Button>
       )}
     </form>
+  );
+}
+
+// E2-08: Kelas Bahan, its own form and key (separate from Simpan Item).
+const CLASS_HINT: Record<string, string> = {
+  bulk: "Curah: dipakai dari stok ruang tanpa hitung per tindakan.",
+  standard: "Standar: dicatat per permintaan bahan.",
+  precise: "Presisi: dicatat per batch dan jumlah tepat.",
+};
+export function ClassForm({ ctx, item, value }: { ctx: RenderedContext; item: string; value: string }) {
+  const [s, act, pending] = useActionState<StockFormState, FormData>(setClassAction, {});
+  const [cls, setCls] = useState(value);
+  const id = useId();
+  return (
+    <form action={act} key={`k${s.n ?? 0}`} aria-label="Kelas bahan" className="grid min-w-0 gap-2">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="item" value={item} />
+      <span id={`${id}-l`} className="font-semibold">Kelas bahan</span>
+      <FormSegmented name="class" value={cls} onValueChange={(v) => v && setCls(v)} aria-labelledby={`${id}-l`} aria-describedby={`${id}-h`}
+        options={Object.entries(CLASS_LABEL).map(([v, l]) => ({ value: v, label: l }))} />
+      <p id={`${id}-h`} className={hint}>{`${CLASS_HINT[cls] ?? ""} Berlaku untuk permintaan bahan berikutnya.`}</p>
+      <Notice s={s} />
+      <Button type="submit" variant="outline" aria-disabled={pending || cls === value} disabled={cls === value} className="justify-self-start">Simpan Kelas</Button>
+    </form>
+  );
+}
+
+// E2-04: Catat Pemusnahan on one disposal candidate (CD-21: the pharmacist with a witness; the database sets the approval).
+export function DisposeForm({ ctx, batch, label, unit, max, witnesses }: {
+  ctx: RenderedContext; batch: string; label: string; unit: string; max: number; witnesses: { id: string; name: string }[];
+}) {
+  const [s, act, pending] = useActionState<StockFormState, FormData>(disposeAction, {});
+  const id = useId();
+  return (
+    <Sheet label="Catat Pemusnahan">
+      <form action={act} key={`d${s.n ?? 0}`} aria-label={`Catat pemusnahan batch ${label}`} className="grid min-w-0 gap-3">
+        <ContextFields ctx={ctx} /><Key /><input type="hidden" name="batch" value={batch} />
+        <div className="grid min-w-0 gap-3 min-[820px]:grid-cols-2 items-start">
+          <div className={field}>
+            <label htmlFor={`${id}-q`}>{`Jumlah (${unit})`}</label>
+            <FormInput id={`${id}-q`} lock="decimal" name="quantity" required defaultValue={String(max)} />
+            <p className={hint}>{`Paling banyak sisa batch: ${max} ${unit}.`}</p>
+          </div>
+          <div className={field}>
+            <label htmlFor={`${id}-w`}>Saksi</label>
+            <FormCombobox id={`${id}-w`} name="witness" required defaultValue="" searchPlaceholder="Cari staf…">
+              <option value="" disabled>Pilih staf yang menyaksikan</option>
+              {witnesses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </FormCombobox>
+          </div>
+        </div>
+        <div className={field}>
+          <label htmlFor={`${id}-r`}>Keterangan</label>
+          <textarea id={`${id}-r`} name="reason" required minLength={3} maxLength={500} rows={2} className={FIELD_TEXTAREA} placeholder="Contoh: kedaluwarsa, dimusnahkan dengan berita acara No. 12" />
+        </div>
+        <Notice s={s} />
+        <Button type="submit" aria-disabled={pending} className="justify-self-start">Catat Pemusnahan</Button>
+      </form>
+    </Sheet>
   );
 }

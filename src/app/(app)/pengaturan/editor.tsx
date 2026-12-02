@@ -7,7 +7,8 @@ import type { RenderedContext } from "../../../modules/org/context/context";
 import { useActionState, useId, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import type { Spec, Value } from "../../../modules/settings/spec";
-import { type SaveState, saveAction, withdrawAction } from "./actions";
+import { type SaveState, saveAction, taxProfileAction, withdrawAction } from "./actions";
+import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormDatePicker, FormTimePicker } from "../../../components/ui/form-date";
@@ -234,5 +235,70 @@ export function WithdrawDraft({ approvalId, group, ctx }: { approvalId: string; 
       <Button type="submit" variant="plain" disabled={pending}>Tarik Usulan</Button>
       <Message state={state} />
     </form>
+  );
+}
+
+// DEC-138 (3) / SET-39: the owner's Profil Pajak over setTaxProfile (status PKP, its start date, NPWP, reason). One
+// idempotency key per attempt; a new key after a successful save.
+export function TaxProfileForm({ isPkp, from, npwp, ctx }: { isPkp: boolean; from: string | null; npwp: string | null; ctx: RenderedContext }) {
+  const [state, action, pending] = useActionState<SaveState, FormData>(taxProfileAction, {});
+  const [open, setOpen] = useState(false);
+  const [k, setK] = useState(() => crypto.randomUUID());
+  const [seen, setSeen] = useState(state);
+  const prev = state.values;
+  const [pkp, setPkp] = useState(isPkp ? "1" : "0");
+  if (seen !== state) {
+    setSeen(state);
+    if (state.ok) {
+      setOpen(false);
+      setK(crypto.randomUUID());
+    }
+  }
+  const uid = useId();
+  return (
+    <div className="grid min-w-0 gap-3">
+      <Message state={state} />
+      {!open && (
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="secondary" onClick={() => setOpen(true)}>Ubah Profil Pajak</Button>
+        </div>
+      )}
+      {open && (
+        <form action={action} className="grid w-full max-w-2xl min-w-0 gap-4 rounded-lg border border-border bg-muted/40 p-4">
+          <input type="hidden" name="idem" value={k} />
+          <ContextFields ctx={ctx} />
+          <div className="grid min-w-0 content-start gap-1">
+            <span id={`${uid}-pkp`} className="font-semibold">Status</span>
+            <FormSegmented
+              name="pkp"
+              aria-labelledby={`${uid}-pkp`}
+              value={pkp}
+              onValueChange={(v) => v && setPkp(v)}
+              options={[{ value: "0", label: "Bukan PKP" }, { value: "1", label: "PKP" }]}
+            />
+          </div>
+          {pkp === "1" && (
+            <label className="grid min-w-0 content-start gap-1">
+              <span className="font-semibold">Berlaku sebagai PKP sejak</span>
+              <FormDatePicker name="from" required defaultValue={pick(prev, "from", from ?? "")} aria-describedby={`${uid}-from`} />
+              <span id={`${uid}-from`} className="text-sm text-muted-foreground">Setelah tagihan terakhir yang sudah terbit, paling lama setahun ke depan.</span>
+            </label>
+          )}
+          <label className="grid min-w-0 content-start gap-1">
+            <span className="font-semibold">NPWP</span>
+            <FormInput lock="digits" name="npwp" inputMode="numeric" maxLength={16} defaultValue={pick(prev, "npwp", npwp ?? "")} placeholder="15 atau 16 angka" aria-describedby={`${uid}-npwp`} />
+            <span id={`${uid}-npwp`} className="text-sm text-muted-foreground">{pkp === "1" ? "Wajib untuk PKP." : "Boleh dikosongkan."}</span>
+          </label>
+          <label className="grid min-w-0 content-start gap-1">
+            <span className="font-semibold">Alasan</span>
+            <input className={input} name="reason" required minLength={3} maxLength={500} defaultValue={pick(prev, "reason", "")} placeholder="Tulis alasan perubahan profil pajak" />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={pending}>{pending ? "Menyimpan…" : "Simpan"}</Button>
+            <Button type="button" variant="plain" onClick={() => setOpen(false)}>Batal</Button>
+          </div>
+        </form>
+      )}
+    </div>
   );
 }

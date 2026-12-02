@@ -2,12 +2,13 @@
 // 200 % text. The doctor's queue with states and a filter (filtered-empty with reset); the repeat patient's sheet
 // shows two earlier visits, the photos state and the active plan in one screen (PR-10); Mulai Pemeriksaan; a BC
 // fact confirmed and one corrected (CLIN-004); SOAP with a template saves; a face-map point placed by tap and
-// one by the keyboard form with a dose; a second plan with an item and live prices (CLIN-012); Tanda Tangani
-// disabled with its reason; another doctor's examination is read-only; the nurse has no sheet. No console error.
+// one by the keyboard form with a dose; a second plan with an item and live prices (CLIN-012); another doctor's
+// examination is read-only; Tanda Tangani with the TOTP step-up locks the sheet with version 1, the Koreksi form and
+// the Riwayat versi (D-01, D-03, HYG-AUDIT-2); the nurse has no sheet. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/pemeriksaan.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { pickOption } from "./_select";
+import { pickOption, selectedValue } from "./_select.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -48,6 +49,7 @@ type Page = {
   on(e: "console", f: (m: { type(): string; text(): string }) => void): void;
   keyboard: { press(k: string): Promise<void> };
 };
+let docSecret = ""; // the doctor's authenticator key, enrolled at sign-in (for the signing step-up)
 async function signIn(page: Page, email: string, totpRole = true) {
   await page.goto(`${BASE}/masuk`);
   await page.getByLabel("Email").fill(email);
@@ -60,6 +62,7 @@ async function signIn(page: Page, email: string, totpRole = true) {
   await page.getByLabel("Kata sandi").fill(seed.password);
   await page.getByRole("button", { name: "Lanjut" }).click();
   const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
+  docSecret = secret;
   await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
   await page.waitForURL(`${BASE}/`);
@@ -172,7 +175,7 @@ try {
   await d.goto(`${BASE}/pemeriksaan/${seed.visits.sari}`);
   await d.getByRole("form", { name: "Pemeriksaan SOAP" }).waitFor();
   const s2 = d.getByRole("form", { name: "Pemeriksaan SOAP" });
-  flow.push(["SOAP: template value, assessment, vital and code are kept", (await s2.getByLabel("Fitzpatrick").inputValue()) === "IV"
+  flow.push(["SOAP: template value, assessment, vital and code are kept", (await selectedValue(s2.getByLabel("Fitzpatrick"))) === "IV"
     && (await s2.getByLabel("Asesmen", { exact: true }).inputValue()) === "Akne vulgaris sedang, kambuh" && (await s2.getByLabel(/L70\.0/).isChecked())]);
 
   // Face map: a tap places a point; the keyboard form adds a tindakan point with a dose.
@@ -186,7 +189,7 @@ try {
   const mf2 = d.getByRole("form", { name: "Tambah titik" });
   await mf2.getByLabel("Posisi X").fill("500");
   await mf2.getByLabel("Posisi Y").fill("300");
-  await pickOption(mf2.getByRole("group", { name: "Lapisan" }), "tindakan");
+  await pickOption(mf2.getByRole("radiogroup", { name: "Lapisan" }), "tindakan");
   await mf2.getByLabel("Keterangan titik").fill("Dahi");
   await mf2.getByLabel("Dosis titik").fill("0,5");
   await pickOption(mf2.getByLabel("Satuan"), "ml");
@@ -218,8 +221,9 @@ try {
   const plans = await d.getByRole("complementary", { name: "Rencana Perawatan" }).innerText();
   flow.push(["CLIN-012: two plans side by side with their own items and live totals", plans.includes("Program Jerawat") && plans.includes("Program Flek")
     && /Toner Lembut × 3\s*Rp\s?300\.000/.test(plans) && /Rp\s?600\.000/.test(plans)]);
-  const sign = d.getByRole("button", { name: "Tanda Tangani" });
-  flow.push(["Tanda Tangani is disabled with the reason (signing in T-053)", (await sign.getAttribute("aria-disabled")) === "true" && (await main(d)).includes("Penandatanganan rekam medis (PIN/OTP) belum aktif")]);
+  const signForm = d.getByRole("form", { name: "Tanda tangani pemeriksaan" });
+  flow.push(["Tanda Tangani asks for the authenticator code (D-01)", (await signForm.getByLabel("Kode autentikator").count()) === 1
+    && (await signForm.getByRole("button", { name: "Tanda Tangani" }).count()) === 1]);
   await d.screenshot({ path: `${OUT}/rencana-1440.png`, fullPage: true });
   // Compact: the Riwayat disclosure keeps a typed SOAP edit.
   await d.setViewportSize({ width: 390, height: 900 });
@@ -234,6 +238,31 @@ try {
   await d.goto(`${BASE}/pemeriksaan/${seed.visits.dewi}`);
   await d.getByRole("heading", { name: "Dewi Diperiksa", level: 1 }).waitFor();
   flow.push(["another doctor's examination is read-only", (await main(d)).includes("Diperiksa dr. Bima") && (await d.getByRole("form", { name: "Pemeriksaan SOAP" }).count()) === 0]);
+  // D-01: the author signs with a current code; the sheet locks with version 1. D-03: Koreksi and Riwayat versi.
+  await d.goto(`${BASE}/pemeriksaan/${seed.visits.sari}`);
+  const sf = d.getByRole("form", { name: "Tanda tangani pemeriksaan" });
+  await sf.waitFor();
+  await d.waitForTimeout(31_000); // a new 30-second TOTP window (the enrolment code is not accepted twice)
+  await sf.getByLabel("Kode autentikator").fill(totp(docSecret));
+  await sf.getByRole("button", { name: "Tanda Tangani" }).click();
+  // The revalidated sheet unmounts the sign form (and its "ditandatangani dan terkunci" status): wait for the locked badge.
+  await d.getByText(/Ditandatangani · versi 1/).first().waitFor();
+  await d.goto(`${BASE}/pemeriksaan/${seed.visits.sari}`);
+  await d.getByText(/Ditandatangani · versi 1/).first().waitFor();
+  const locked = await main(d);
+  flow.push(["D-01: signed, locked with version 1; no SOAP form; the room may start", locked.includes("Ditandatangani · versi 1")
+    && (await d.getByRole("form", { name: "Pemeriksaan SOAP" }).count()) === 0 && locked.includes("tindakan di Ruang Tindakan dapat dimulai")]);
+  await d.getByText("Koreksi rekam medis").click();
+  const kf = d.getByRole("form", { name: "Koreksi rekam medis" });
+  await kf.getByLabel("Asesmen").fill("Akne vulgaris sedang");
+  await kf.getByLabel("Alasan koreksi").fill("Derajat akne salah tulis");
+  await kf.getByRole("button", { name: "Simpan Koreksi" }).click();
+  await d.getByText(/Ditandatangani · versi 2/).first().waitFor(); // the persisted state, not the transient status
+  await d.goto(`${BASE}/pemeriksaan/${seed.visits.sari}`);
+  await d.getByText(/Ditandatangani · versi 2/).first().waitFor();
+  const versions = await d.getByRole("region", { name: "Riwayat versi" }).innerText();
+  flow.push(["D-03: version 2 with its reason; version 1 kept in Riwayat versi", /Versi 2 · koreksi[\s\S]*Versi 1 · asli/.test(versions)]);
+  await layouts(d, `/pemeriksaan/${seed.visits.sari}`, "tertanda");
   await dCtx.close();
 
   // Nurse: no sheet (clinical readers only); the plan projection is not a page here.

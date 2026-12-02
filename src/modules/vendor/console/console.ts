@@ -19,6 +19,7 @@ export type IntegrationTenantRow = {
 export type VendorActionRow = {
   id: string;
   at: string;
+  actorName: string | null; // G-34: vendor staff display name (null on service rows)
   actorRole: string | null;
   action: string;
   tenantId: string | null;
@@ -45,7 +46,27 @@ export type VendorProfileView = {
   residencyOpinionOutcome: string | null;
   residencyOpinionDate: string | null;
   residencyOpinionRef: string | null;
+  residencyOpinionChecksum: string | null;
   updatedAt: string;
+};
+
+// PR-97 vendor-level evidence (A-19): one row per vendor obligation; `missing` when nothing was submitted.
+export type VendorEvidenceRow = {
+  obligation: string;
+  label: string;
+  state: "missing" | "submitted" | "approved" | "rejected" | "revoked";
+  validUntil: string | null;
+  sha256: string | null;
+  decidedBy: string | null;
+  updatedAt: string | null;
+  current: boolean;
+  mine: boolean;
+  gates: string[];
+};
+
+// ipEnforced / allowlistCount: the DEC-042 console IP switch (A-01) and how many ranges are listed.
+export type ProfileRead = {
+  profile: VendorProfileView; goLiveBlockers: string[]; evidence: VendorEvidenceRow[]; ipEnforced: boolean; allowlistCount: number;
 };
 
 export type LegalTemplateKind = "kebijakan-privasi" | "syarat-ketentuan" | "kebijakan-pembatalan";
@@ -102,9 +123,9 @@ export async function listVendorActions(
 export async function readVendorProfile(
   db: pg.Pool | pg.ClientBase,
   c: ConsoleCall,
-): Promise<ConsoleAnswer<{ profile: VendorProfileView; goLiveBlockers: string[] }>> {
+): Promise<ConsoleAnswer<ProfileRead>> {
   return withAuthorityRecheck(db, c, "vendor_console_profile", { tenant: null }, async () => {
-    const r = await db.query<{ r: RawResult<{ profile: VendorProfileView; goLiveBlockers: string[] }> }>(
+    const r = await db.query<{ r: RawResult<ProfileRead> }>(
       `select vendor_console_profile($1, $2) as r`,
       [c.token, c.ip],
     );
@@ -152,6 +173,75 @@ export async function saveLegalTemplate(
       input.body,
       Boolean(input.activate),
     ]);
+    return wrap(r.rows[0].r);
+  });
+}
+
+// G-28 Profil Vendor › Simpan Profil (UX-34, PR-55): the database validates every value, clears the saved fields' placeholder
+// marks and writes one vendor_profile_changes row per changed field. `storage` null keeps the storage locations.
+export type ProfileFields = Partial<Record<
+  "legal_name" | "nib" | "pse_number" | "npwp" | "meta_business_id" | "website" | "privacy_url" | "support_email" | "support_phone",
+  string
+>>;
+export type StorageRow = { kind: string; provider: string; region: string; country: string };
+export async function saveVendorProfile(
+  db: pg.Pool | pg.ClientBase,
+  c: ConsoleCall,
+  input: { fields: ProfileFields; storage: StorageRow[] | null; reason: string },
+): Promise<ConsoleAnswer<{ changed: number }>> {
+  return withAuthorityRecheck(db, c, "vendor_console_profile_save", { tenant: null }, async () => {
+    const r = await db.query<{ r: RawResult<{ changed: number }> }>(`select vendor_console_profile_save($1, $2, $3::jsonb, $4::jsonb, $5) as r`, [
+      c.token, c.ip, JSON.stringify(input.fields), input.storage === null ? null : JSON.stringify(input.storage), input.reason,
+    ]);
+    return wrap(r.rows[0].r);
+  });
+}
+
+// H-02d: the residency opinion (reference, date, outcome, SHA-256 of the opinion file), platform owner only.
+export async function setVendorResidencyOpinion(
+  db: pg.Pool | pg.ClientBase,
+  c: ConsoleCall,
+  o: { ref: string; date: string | null; outcome: string; sha256: string; reason: string },
+): Promise<ConsoleAnswer<object>> {
+  return withAuthorityRecheck(db, c, "vendor_console_residency_opinion_set", { tenant: null }, async () => {
+    const r = await db.query<{ r: RawResult<object> }>(`select vendor_console_residency_opinion_set($1, $2, $3, $4::date, $5, $6, $7) as r`, [
+      c.token, c.ip, o.ref, o.date, o.outcome, o.sha256, o.reason,
+    ]);
+    return wrap(r.rows[0].r);
+  });
+}
+
+// A-19 PR-97 vendor-level evidence: one platform owner submits the document checksum, another approves (PR-57).
+export async function submitVendorEvidence(
+  db: pg.Pool | pg.ClientBase,
+  c: ConsoleCall,
+  e: { obligation: string; sha256: string; validUntil: string | null },
+): Promise<ConsoleAnswer<{ state: string }>> {
+  return withAuthorityRecheck(db, c, "vendor_console_evidence_submit", { tenant: null }, async () => {
+    const r = await db.query<{ r: RawResult<{ state: string }> }>(`select vendor_console_evidence_submit($1, $2, $3, $4, $5::date) as r`, [
+      c.token, c.ip, e.obligation, e.sha256, e.validUntil,
+    ]);
+    return wrap(r.rows[0].r);
+  });
+}
+
+export async function decideVendorEvidence(
+  db: pg.Pool | pg.ClientBase,
+  c: ConsoleCall,
+  d: { obligation: string; sha256: string; decision: string; reason: string },
+): Promise<ConsoleAnswer<{ state: string }>> {
+  return withAuthorityRecheck(db, c, "vendor_console_evidence_decide", { tenant: null }, async () => {
+    const r = await db.query<{ r: RawResult<{ state: string }> }>(`select vendor_console_evidence_decide($1, $2, $3, $4, $5, $6) as r`, [
+      c.token, c.ip, d.obligation, d.sha256, d.decision, d.reason,
+    ]);
+    return wrap(r.rows[0].r);
+  });
+}
+
+// A-01 DEC-042: switch console IP allowlist enforcement on or off (platform owner, step-up, logged; on refuses a self-lockout).
+export async function setIpEnforcement(db: pg.Pool | pg.ClientBase, c: ConsoleCall, on: boolean, reason: string): Promise<ConsoleAnswer<{ ipEnforced: boolean }>> {
+  return withAuthorityRecheck(db, c, "vendor_console_ip_enforcement_set", { tenant: null }, async () => {
+    const r = await db.query<{ r: RawResult<{ ipEnforced: boolean }> }>(`select vendor_console_ip_enforcement_set($1, $2, $3, $4) as r`, [c.token, c.ip, on, reason]);
     return wrap(r.rows[0].r);
   });
 }

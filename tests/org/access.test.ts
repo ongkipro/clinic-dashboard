@@ -353,6 +353,27 @@ describe("Undangan (UX-3)", () => {
     expect(await code(acceptInvite(app, token, m.acc))).toBe("ERR_VERSION_CONFLICT");
   });
 
+  it("G-30 (HYG-AUDIT-2): a member of clinic A accepts clinic B's invitation for its own email; another account is refused; one membership per clinic", async () => {
+    const ownB = await person(B, ["owner"]);
+    const m = await person(A, ["bc"], A.b1);
+    const email = (await h.admin.query(`select email from auth_user where id = $1`, [m.acc])).rows[0].email as string;
+    const inv = await as(ownB, (db) => invite(db, { email, name: "Staf Dua Klinik", roles: ["fo_cashier"], branchIds: [B.b1] }));
+    // A different signed-in account (acceptSignedInAction passes the session's account only) is refused.
+    const other = await person(A, ["bc"], A.b1);
+    expect(await code(acceptInvite(app, inv.token, other.acc))).toBe("ERR_FORBIDDEN");
+    const r = await acceptInvite(app, inv.token, m.acc);
+    expect(r.tenantId).toBe(B.tenantId);
+    expect((await h.admin.query(`select count(*)::int n from memberships where account_id = $1`, [m.acc])).rows[0].n).toBe(2);
+    // The link works once; a second invitation of B for the same account (now a member) is a version conflict.
+    expect(await code(acceptInvite(app, inv.token, m.acc))).toBe("ERR_NOT_FOUND");
+    const token = "g30-second-membership-tok";
+    const { hashToken } = await import("../../src/modules/org/staff/staff");
+    await h.admin.query(`insert into staff_invitations (tenant_id, email, display_name, roles, branch_ids, token_hash, invited_by, expires_at)
+      values ($1, $2, 'Staf Dua Klinik', '{bc}', $3, $4, $5, now() + interval '1 day')`, [B.tenantId, email, [B.b1], hashToken(token), ownB.staffId]);
+    expect(await code(acceptInvite(app, token, m.acc))).toBe("ERR_VERSION_CONFLICT");
+    expect((await h.admin.query(`select count(*)::int n from memberships where account_id = $1`, [m.acc])).rows[0].n).toBe(2);
+  });
+
   it("a pending invitation dies with its inviter's authority (membership ended or Admin Pusat role removed)", async () => {
     const own = await person(A, ["owner"]);
     const ap = await person(A, ["admin_pusat", "manager"], A.b1);

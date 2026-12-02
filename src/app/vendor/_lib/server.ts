@@ -20,6 +20,7 @@ import { AUTH_GROUP_ROLE, VENDOR_GROUP_ROLE } from "../../../db/rls/context";
 import { openAppPool } from "../../../db/rls/pool";
 import { type Auth, createAuth } from "../../../auth/server";
 import { withAuthorityRecheck } from "../../../modules/vendor/authority";
+import { listSessions } from "../../../modules/vendor/support/support";
 
 let auth: Promise<Auth> | undefined;
 let pool: Promise<pg.Pool> | undefined;
@@ -77,7 +78,9 @@ export function vendorPool(): Promise<pg.Pool> {
 }
 
 export type VendorRole = "platform_owner" | "onboarding" | "support" | "vendor_finance" | "vendor_auditor";
-export type ConsoleUser = { staffId: string; name: string; roles: VendorRole[] };
+// `sessions`: the caller's own active support sessions, for the shell's --warning banner (UI-17, HYG-AUDIT-2 G-03).
+export type ActiveSession = { id: string; tenantId: string; tenantName: string | null; endsAt: string | null };
+export type ConsoleUser = { staffId: string; name: string; roles: VendorRole[]; sessions?: ActiveSession[] };
 export type Caller = { token: string; ip: string };
 
 export type ConsoleGate =
@@ -97,7 +100,24 @@ export async function consoleGate(): Promise<ConsoleGate> {
   const caller: Caller = { token: s.token, ip: h.get(ipHeader()) ?? "" };
   const r = await call<{ staff_id: string; name: string; roles: VendorRole[] }>("vendor_console_me", caller);
   if (!r.ok) return r.reason === "no_session" ? { kind: "signed-out" } : { kind: "refused", reason: r.reason ?? "forbidden" };
-  return { kind: "ok", caller, user: { staffId: r.data.staff_id, name: r.data.name, roles: r.data.roles } };
+  const roles = r.data.roles;
+  return { kind: "ok", caller, user: { staffId: r.data.staff_id, name: r.data.name, roles, sessions: await ownSessions(caller, roles) } };
+}
+
+// Only roles that can open a session (support_caller: support, onboarding, platform owner) can have one. A failed read shows no
+// banner; the page itself still loads. lazy: reads the whole session list per page; a caller-filtered reader if it grows.
+async function ownSessions(caller: Caller, roles: VendorRole[]): Promise<ActiveSession[]> {
+  if (!roles.some((x) => x === "support" || x === "onboarding" || x === "platform_owner")) return [];
+  try {
+    const r = await listSessions(await vendorPool(), caller, null);
+    if (!r.ok) return [];
+    return r.data.rows
+      .filter((x) => x.mine && x.state === "active")
+      .map((x) => ({ id: x.id, tenantId: x.tenant_id, tenantName: x.tenant_name, endsAt: x.ends_at }));
+  } catch (e) {
+    console.error("vendor: session banner read failed", (e as { code?: string }).code ?? "unknown");
+    return [];
+  }
 }
 
 type Result<T> = { ok: true; data: T } | { ok: false; code: string; reason?: string };

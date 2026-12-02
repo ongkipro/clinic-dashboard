@@ -43,6 +43,9 @@ const h = vi.hoisted(() => ({
       updatedAt: "2026-11-25T02:00:00Z",
     },
     goLiveBlockers: [] as string[],
+    evidence: [] as unknown[],
+    ipEnforced: false,
+    allowlistCount: 0,
   } as unknown,
   flags: { ok: true, writesOpen: false, catalogue: [] as unknown[], assignments: [] as unknown[] } as unknown,
   templates: { ok: true, rows: [] as unknown[] } as unknown,
@@ -312,7 +315,8 @@ describe("the six read-only pages: allowed roles, tenant parameter, server-only 
   for (const p of PAGES) {
 
     it(`${p.href}: each allowed role opens it; no inline style or form action (read-only pages have no form controls)`, async () => {
-      const wiredActions = p.href === "/vendor/audit" || p.href === "/vendor/templat";
+      // HYG-AUDIT-2: Sesi Dukungan (G-03 Ajukan / Perpanjang / Akhiri) and Profil Vendor (G-28 / A-19 forms) carry controls now.
+      const wiredActions = ["/vendor/audit", "/vendor/templat", "/vendor/sesi", "/vendor/profil"].includes(p.href);
       for (const role of p.roles) {
         h.gate = signedIn(role);
         const html = await open(p.page);
@@ -402,6 +406,46 @@ describe("Sesi Dukungan (existing reader, safe fields only)", () => {
       expect(html, JSON.stringify(bad).slice(0, 40)).toContain("Daftar sesi dukungan belum dapat dimuat.");
       expect(html).toContain("Coba Lagi");
       expect(html).not.toContain("SENTINEL");
+    }
+  });
+});
+
+describe("HYG-AUDIT-2 console write actions (G-28, A-19, G-03, G-04): same Origin, JSON only, shape refused before the database", () => {
+  const ACTIONS = ["profile-save", "residency-opinion-set", "evidence-submit", "evidence-decide", "support-open", "support-extend", "support-end",
+    "lifecycle-request", "lifecycle-decide", "lifecycle-cancel", "ip-enforcement-set"];
+  const req = (action: string, body: unknown, origin = "https://vendor.test.local", ct = "application/json") =>
+    consolePost(new Request(`https://vendor.test.local/vendor/api/console/${action}`, {
+      method: "POST", headers: { origin, "content-type": ct, "x-forwarded-for": "203.0.113.7" }, body: JSON.stringify(body),
+    }), { params: Promise.resolve({ action }) });
+
+  it("another Origin is 403 and a non-JSON body 415, before any database call", async () => {
+    for (const a of ACTIONS) {
+      expect((await req(a, {}, "https://evil.test")).status, a).toBe(403);
+      expect((await req(a, {}, "https://vendor.test.local", "text/plain")).status, a).toBe(415);
+    }
+    expect(h.queries).toEqual([]);
+  });
+
+  it("malformed shapes are 400 without a database call; well-formed calls reach the session-token entry point", async () => {
+    for (const [a, body] of [
+      ["profile-save", { fields: "x" }], ["profile-save", { fields: { tax_evidence_ref: "x" } }], ["profile-save", { fields: {}, storage: "x" }],
+      ["evidence-submit", { obligation: "vendor_pse", sha256: "abc" }], ["evidence-submit", { obligation: "vendor_pse", sha256: "a".repeat(64), validUntil: "31-12-2099" }],
+      ["lifecycle-decide", { requestId: T1, approve: "ya" }], ["ip-enforcement-set", { on: "ya", reason: "Kantor memakai alamat tetap" }],
+    ] as [string, unknown][]) {
+      expect((await req(a, body)).status, `${a} ${JSON.stringify(body)}`).toBe(400);
+    }
+    expect(h.queries).toEqual([]);
+    h.sessions = { ok: true };
+    for (const [a, fn] of [
+      ["profile-save", "vendor_console_profile_save("], ["residency-opinion-set", "vendor_console_residency_opinion_set("],
+      ["evidence-decide", "vendor_console_evidence_decide("], ["support-open", "vendor_console_support_open("], ["support-end", "vendor_console_support_end("],
+      ["lifecycle-request", "vendor_console_lifecycle_request("], ["lifecycle-cancel", "vendor_console_lifecycle_cancel("],
+    ] as [string, string][]) {
+      h.queries.length = 0;
+      await req(a, { fields: {}, sessionId: T1, requestId: T1, tenantId: T1 });
+      expect(h.queries[0]?.sql, a).toContain(fn);
+      // The caller is named by its session token only; the body never names an actor.
+      expect(h.queries[0]?.args.slice(0, 2), a).toEqual(["tok-route-test", "203.0.113.7"]);
     }
   });
 });

@@ -8,7 +8,8 @@
 
 export type PublishedBookingCatalog = {
   treatments: { slug: string; name: string; durationMin: number | null; dpRequired: boolean; dpAmount: number | null; branchSlugs: string[] }[];
-  branches: { slug: string; name: string; timezone: string; whatsapp: string | null }[];
+  // dpBooking / dpCutoffHours: the branch's SET-10 rule (DP booking on/off, change cutoff), G-33.
+  branches: { slug: string; name: string; timezone: string; whatsapp: string | null; dpBooking: boolean; dpCutoffHours: number }[];
   doctors: { slug: string; name: string; branchSlugs: string[] }[];
 };
 
@@ -114,7 +115,13 @@ export function otpSender(brand: string, tenantWhatsapp: string | null): string 
 }
 
 const idr = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
-export function dpNote(dp: number | null | undefined): string | null {
-  if (!dp || !Number.isSafeInteger(dp) || dp <= 0) return null;
-  return `Uang muka (DP) ${idr.format(dp).replace(/\s/g, "")} untuk janji ini. Dipakai saat Anda datang; berpindah ke saldo bila jadwal diubah paling lambat 24 jam sebelumnya.`;
+// G-33 / PR-22: the DP sentence follows the branch's SET-10 rule (shown only when DP booking is on there; the cutoff is
+// the clinic's own window, default 24 jam) and states the forfeiture rule.
+export function dpNote(
+  dp: number | null | undefined,
+  rule: { dpBooking: boolean; dpCutoffHours: number } | null | undefined,
+): string | null {
+  if (!dp || !Number.isSafeInteger(dp) || dp <= 0 || !rule?.dpBooking) return null;
+  const h = Number.isSafeInteger(rule.dpCutoffHours) && rule.dpCutoffHours >= 0 ? rule.dpCutoffHours : 24;
+  return `Uang muka (DP) ${idr.format(dp).replace(/\s/g, "")} untuk janji ini. Dipakai saat Anda datang; berpindah ke saldo bila jadwal diubah paling lambat ${h} jam sebelumnya. Perubahan kurang dari ${h} jam sebelumnya atau tidak datang membuat DP hangus.`;
 }

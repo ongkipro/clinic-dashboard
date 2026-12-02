@@ -67,6 +67,28 @@ export default defineCases({
       throw new Error(`Victim positive control failed: status=${vPost.status} set-cookie=${victimSetCookie}`);
     }
 
+    // 1b. HYG-AUDIT-2 (DEC-138 (5)): a cross-site POST with an opaque Origin naming B's slug with B's valid banner token is
+    //     refused (403, no cookie, no redirect), and so is a production deployment without BOOKING_HOST. The Fetch Metadata
+    //     rule is tenant-blind, so it is asserted in both runs; pixel consent writes no database row, so the cookie is the write.
+    const refusedPost = async (headers: Record<string, string>, env_: Record<string, string>, url = "http://booking.test.local/api/v1/public/pixel-consent") => {
+      const fd = new FormData();
+      fd.set("slug", v.slug);
+      fd.set("pilihan", "terima");
+      fd.set("kembali", `/${v.slug}`);
+      fd.set("t", signBannerPresentationToken(SECRET, { slug: v.slug, config: vCfg }));
+      const r = await handlePixelConsentPost(new NextRequest(url, { method: "POST", headers, body: fd }), { db: env.app, env: env_ });
+      return r.status === 403 && !r.headers.get("set-cookie") && !r.headers.get("location");
+    };
+    const crossSiteRefused = await refusedPost({ host: "booking.test.local", origin: "null", "sec-fetch-site": "cross-site" }, TEST_ENV);
+    const noHostRefused = await refusedPost(
+      { host: "booking.klinik.example", origin: "https://booking.klinik.example", "sec-fetch-site": "same-origin" },
+      { DEPLOY_ENV: "production", PIXEL_CONSENT_SECRET: SECRET },
+      "https://booking.klinik.example/api/v1/public/pixel-consent",
+    );
+    if (!crossSiteRefused || !noHostRefused) {
+      throw new Error(`pixel consent: cross-site refused=${crossSiteRefused}, production without BOOKING_HOST refused=${noHostRefused}`);
+    }
+
     // 2. Actor sends real withdrawal POST naming actor.slug while carrying victim's cookie and targeting victim's path:
     //    Set-Cookie MUST be scoped strictly to Path=/{actor.slug} and redirect MUST stay within /{actor.slug}.
     const wFd = new FormData();

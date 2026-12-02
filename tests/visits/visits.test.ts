@@ -300,3 +300,28 @@ describe("guard, grants and tenancy", () => {
   });
 });
 
+
+describe("HYG-AUDIT-2 (0144): visit_close stores the untouched steps as not_needed", () => {
+  it("a step still not started closes as not_needed; done and not_needed stay; the board draws them as tidak perlu", async () => {
+    const a = await appt(A, slotNow());
+    const { visitId } = await as(FO, (db) => checkIn(db, key(), a.id));
+    await setStep(visitId, "intake", "done");
+    await setStep(visitId, "doctor", "done");
+    await setStep(visitId, "dispensing", "not_needed");
+    await as(FO, (db) => closeVisit(db, key(), visitId));
+    const row = (await h.admin.query(`select intake, doctor, selection, consent, payment, preparation, treatment, dispensing from visits where id = $1`, [visitId])).rows[0];
+    expect(row).toEqual({ intake: "done", doctor: "done", selection: "not_needed", consent: "not_needed", payment: "not_needed",
+      preparation: "not_needed", treatment: "not_needed", dispensing: "not_needed" });
+    const v = (await as(FO, (db) => today(db, A.b1))).visits.find((x) => x.id === visitId)!;
+    expect(trackStates(v).states).toMatchObject({ Dokter: "selesai", Bayar: "tidak_perlu", Tindakan: "tidak_perlu", Selesai: "selesai" });
+    expect(unpaid(v)).toBe(false);
+    // A refused close changes nothing (the steps stay as they were).
+    const b = await appt(A, slotNow());
+    const { visitId: held } = await as(FO, (db) => checkIn(db, key(), b.id));
+    await setStep(held, "payment", "in_progress");
+    expect(await reason(as(FO, (db) => closeVisit(db, key(), held)))).toBe("ERR_VERSION_CONFLICT:unpaid_bill");
+    expect((await h.admin.query(`select selection, closed_at from visits where id = $1`, [held])).rows[0]).toEqual({ selection: "not_started", closed_at: null });
+    // Cross-tenant: another tenant's front office cannot close the visit (not found), and nothing changes.
+    expect(await code(as(BFO, (db) => closeVisit(db, key(), held)))).toBe("ERR_NOT_FOUND");
+  });
+});

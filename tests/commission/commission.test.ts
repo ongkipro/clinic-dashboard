@@ -144,7 +144,7 @@ async function rule(type: "closing_bc" | "guiding_bc" | "new_patient" | "perform
   const r = await as(by, (db) => createRule(db, key(), v.fixedAmount !== undefined
     ? { contributionType: type, name: `Aturan ${type}`, kind: "fixed", fixedAmount: v.fixedAmount }
     : { contributionType: type, name: `Aturan ${type}`, kind: "percent", basisPoints: v.basisPoints! }));
-  await as(OWN, (db) => decideRuleVersion(db, r.versionId, "activate"));
+  await as(OWN, (db) => decideRuleVersion(db, key(), r.versionId, "activate"));
   return r;
 }
 
@@ -449,7 +449,7 @@ describe("review r1: consultation, batch rejection, attribution after a move, de
     expect(await earned(c1.invoiceId)).toEqual({});
     expect(await performerOf(c1.examId)).toBe(0);
     const r = await as(FIN, (db) => createRule(db, key(), { contributionType: "performer", name: "Konsultasi dokter", kind: "fixed", fixedAmount: 25_000, category: "consultation" }));
-    await as(OWN, (db) => decideRuleVersion(db, r.versionId, "activate"));
+    await as(OWN, (db) => decideRuleVersion(db, key(), r.versionId, "activate"));
     // pay then sign
     const c2 = await consultation("Pasien Konsul Dua");
     await as(FO, (db) => receivePayment(db, key(), c2.invoiceId, [{ method: "cash", amount: 150_000, cashTendered: 150_000 }]));
@@ -473,7 +473,7 @@ describe("review r1: consultation, batch rejection, attribution after a move, de
     await backdate("commission_entitlements", "accrued_at", ofLine, [s.line], 6);
     const period = await periodKey(6);
     const { batchId } = await as(FIN, (db) => openBatch(db, key(), period));
-    const ap1 = await as(FIN, (db) => submitBatch(db, batchId));
+    const ap1 = await as(FIN, (db) => submitBatch(db, key(), batchId));
     expect((await lines(batchId)).C).toEqual([100_000, 0, 0, 100_000, 0]);
     // items and lines never change while sealed
     expect(await h.admin.query(`delete from payout_batch_lines where batch_id = $1`, [batchId]).then(() => "ok", (e) => e.message as string)).toMatch(/insert-only/);
@@ -484,11 +484,11 @@ describe("review r1: consultation, batch rejection, attribution after a move, de
     // a refund now (after the period's end, before payout) reduces the unpaid entitlement in this batch
     await as(FO, (db) => requestRefund(db, key(), s.line, { amount: 1_000_000, reason: "Sebagian dikembalikan" }));
     expect((await h.admin.query(`select bool_and(not after_payout) b from commission_adjustments where ${adjOfLine}`, [s.line])).rows[0].b).toBe(true);
-    const ap2 = await as(FIN, (db) => submitBatch(db, batchId));
+    const ap2 = await as(FIN, (db) => submitBatch(db, key(), batchId));
     expect((await lines(batchId)).C).toEqual([100_000, -50_000, 0, 50_000, 0]);
     // settle it so later tests' earlier months are not blocked (earlier_batch_open)
     await as(OWN, (db) => decideApproval(db, ap2, true));
-    await as(FIN, (db) => markBatchPaid(db, batchId, "transfer"));
+    await as(FIN, (db) => markBatchPaid(db, key(), batchId, "transfer"));
   });
 
   it("P2-1 an attribution set after a partial refund earns only on what stayed; a cheaper substitution adjusts a guiding BC with no closing BC", async () => {
@@ -597,12 +597,12 @@ describe("BILL-29: simulated money never accrues commission", () => {
 describe("rules", () => {
   it("a new version applies to sales issued after it; earlier sales keep the old version; the owner activates, finance prepares", async () => {
     const r = await as(FIN, (db) => createRule(db, key(), { contributionType: "closing_bc", name: "Closing khusus", kind: "percent", basisPoints: 700, staffId: BC1.staffId }));
-    expect(await code(as(FIN, (db) => decideRuleVersion(db, r.versionId, "activate")))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(FIN, (db) => decideRuleVersion(db, key(), r.versionId, "activate")))).toBe("ERR_FORBIDDEN");
     expect(await code(as(MGR, (db) => createRule(db, key(), { contributionType: "closing_bc", name: "Manajer", kind: "percent", basisPoints: 1 })))).toBe("ERR_FORBIDDEN");
-    await as(OWN, (db) => decideRuleVersion(db, r.versionId, "activate"));
+    await as(OWN, (db) => decideRuleVersion(db, key(), r.versionId, "activate"));
     const s1 = await visitReady({ closing: BC1, guiding: null, name: "Pasien Versi 1" });
     const v2 = await as(FIN, (db) => newRuleVersion(db, key(), r.ruleId, { kind: "percent", basisPoints: 1_000 }));
-    await as(OWN, (db) => decideRuleVersion(db, v2.versionId, "activate"));
+    await as(OWN, (db) => decideRuleVersion(db, key(), v2.versionId, "activate"));
     const s2 = await visitReady({ closing: BC1, guiding: null, name: "Pasien Versi 2" });
     await pay(s1);
     await pay(s2);
@@ -622,16 +622,16 @@ describe("rules", () => {
     expect(new Date(v1.ended_at).getTime()).toBe(new Date(v2row.effective_from).getTime());
     expect(await h.admin.query(`delete from commission_rule_versions where id = $1`, [v2.versionId]).then(() => "ok", (e) => e.message as string)).toMatch(/never deleted/);
     expect(await h.admin.query(`delete from commission_rules where id = $1`, [r.ruleId]).then(() => "ok", (e) => e.message as string)).toMatch(/insert-only/);
-    expect(await why(as(OWN, (db) => decideRuleVersion(db, v2.versionId, "activate")))).toBe("ERR_VERSION_CONFLICT:not_draft");
-    expect(await code(as(BOWN, (db) => decideRuleVersion(db, v2.versionId, "cancel")))).toBe("ERR_NOT_FOUND");
+    expect(await why(as(OWN, (db) => decideRuleVersion(db, key(), v2.versionId, "activate")))).toBe("ERR_VERSION_CONFLICT:not_draft");
+    expect(await code(as(BOWN, (db) => decideRuleVersion(db, key(), v2.versionId, "cancel")))).toBe("ERR_NOT_FOUND");
   });
 
   it("a version from a future date: sales before it keep the old value; a staff member with no rule and the owner earn nothing; scope excludes", async () => {
     const r = await as(FIN, (db) => createRule(db, key(), { contributionType: "guiding_bc", name: "Pendamping khusus", kind: "percent", basisPoints: 300, staffId: BC1.staffId }));
-    await as(OWN, (db) => decideRuleVersion(db, r.versionId, "activate"));
+    await as(OWN, (db) => decideRuleVersion(db, key(), r.versionId, "activate"));
     const future = new Date(Date.now() + 30 * 86_400_000).toISOString();
     const v2 = await as(FIN, (db) => newRuleVersion(db, key(), r.ruleId, { kind: "percent", basisPoints: 900, effectiveFrom: future }));
-    await as(OWN, (db) => decideRuleVersion(db, v2.versionId, "activate"));
+    await as(OWN, (db) => decideRuleVersion(db, key(), v2.versionId, "activate"));
     const s = await visitReady({ closing: null, guiding: BC1, name: "Pasien Versi Depan" });
     await pay(s);
     // issued today: version 1 (3 %) still applies until the future start (mutation supersede-now would end it now → the role default 2 %)
@@ -760,10 +760,10 @@ async function lines(batchId: string) {
 async function runBatch(monthsAgo: number, pay = true) {
   const period = await periodKey(monthsAgo);
   const { batchId } = await as(FIN, (db) => openBatch(db, key(), period));
-  const approval = await as(FIN, (db) => submitBatch(db, batchId));
+  const approval = await as(FIN, (db) => submitBatch(db, key(), batchId));
   expect(await code(as(FIN, (db) => decideApproval(db, approval, true)))).not.toBe("ok"); // only the owner approves
   await as(OWN, (db) => decideApproval(db, approval, true));
-  if (pay) await as(FIN, (db) => markBatchPaid(db, batchId, "transfer"));
+  if (pay) await as(FIN, (db) => markBatchPaid(db, key(), batchId, "transfer"));
   return batchId;
 }
 
@@ -792,11 +792,11 @@ describe("money scenario 10 over three months: payout, deduction after payout, c
     await backdate("commission_entitlements", "accrued_at", ofLine, [s3.line], 1);
     const b3 = await runBatch(1, false);
     // only finance marks a batch paid (mutation owner-pays)
-    expect(await code(as(OWN, (db) => markBatchPaid(db, b3, "cash")))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(OWN, (db) => markBatchPaid(db, key(), b3, "cash")))).toBe("ERR_FORBIDDEN");
     expect(await lines(b3)).toEqual({ C: [50_000, 0, 100_000, 0, 50_000], R: [10_000, 0, 20_000, 0, 10_000], G: [0, 0, 40_000, 0, 40_000], P: [0, 0, 50_000, 0, 50_000] });
     await h.admin.query(`update memberships set effective_to = now() where id = (select membership_id from staff where id = $1)`, [REG.staffId]);
     expect((await h.admin.query(`select count(*)::int n from staff_commission_receivables where staff_id = $1`, [REG.staffId])).rows[0].n).toBe(0); // b3 not paid yet
-    await as(FIN, (db) => markBatchPaid(db, b3, "cash"));
+    await as(FIN, (db) => markBatchPaid(db, key(), b3, "cash"));
     expect((await h.admin.query(`select amount::int a from staff_commission_receivables where staff_id = $1`, [REG.staffId])).rows.map((r) => r.a)).toEqual([10_000]);
     // G leaves: the remainder becomes an open staff receivable for the owner (B-21), and stops carrying
     await h.admin.query(`update memberships set effective_to = now() where id = (select membership_id from staff where id = $1)`, [G.staffId]);
@@ -805,9 +805,9 @@ describe("money scenario 10 over three months: payout, deduction after payout, c
     // the remainder left the batch flow: G no longer carries into a later batch (mutation receivable-keeps-carrying)
     expect(Number((await h.admin.query(`select commission_carry_in($1, $2, now() + interval '1 year') c`, [A.tenantId, G.staffId])).rows[0].c)).toBe(0);
     expect(Number((await h.admin.query(`select commission_carry_in($1, $2, now() + interval '1 year') c`, [A.tenantId, DOC.staffId])).rows[0].c)).toBe(50_000);
-    expect(await code(as(FIN, (db) => decideStaffReceivable(db, rec[0].id, "waived", "Dihapuskan")))).toBe("ERR_FORBIDDEN");
-    await as(OWN, (db) => decideStaffReceivable(db, rec[0].id, "waived", "Kebijakan pemilik"));
-    expect(await why(as(OWN, (db) => decideStaffReceivable(db, rec[0].id, "settled", "Lagi")))).toBe("ERR_VERSION_CONFLICT:decided");
+    expect(await code(as(FIN, (db) => decideStaffReceivable(db, key(), rec[0].id, "waived", "Dihapuskan")))).toBe("ERR_FORBIDDEN");
+    await as(OWN, (db) => decideStaffReceivable(db, key(), rec[0].id, "waived", "Kebijakan pemilik"));
+    expect(await why(as(OWN, (db) => decideStaffReceivable(db, key(), rec[0].id, "settled", "Lagi")))).toBe("ERR_VERSION_CONFLICT:decided");
     // Rekap: the owner reads the decision reason; the auditor reads it masked (r1 P2-3)
     const reasonOf = async (p: P) => (await as(p, (db) => listBatches(db))).receivables.find((r) => r.id === rec[0].id)?.decision_reason;
     expect([await reasonOf(OWN), await reasonOf(AU)]).toEqual(["Kebijakan pemilik", null]);
@@ -819,7 +819,7 @@ describe("money scenario 10 over three months: payout, deduction after payout, c
     expect(await why(as(FIN, (db) => openBatch(db, key(), "2026-13")))).toBe("ERR_INVALID_INPUT:period");
     const p0 = await periodKey(0); // the Asia/Jakarta month (HYG-018), not the UTC one
     const now = (await as(FIN, (db) => openBatch(db, key(), p0))).batchId;
-    expect(await why(as(FIN, (db) => submitBatch(db, now)))).toBe("ERR_VERSION_CONFLICT:period_open");
+    expect(await why(as(FIN, (db) => submitBatch(db, key(), now)))).toBe("ERR_VERSION_CONFLICT:period_open");
     const p1 = await periodKey(1);
     expect((await as(MGR, (db) => openBatch(db, key(), p1))).batchId).toBe(b3);
   });
@@ -865,5 +865,57 @@ describe("readers (r1 P2-3): own rows only, the batch roles, Admin Pusat none, t
     // export: a submitted batch only; CSV escapes a formula-leading name
     expect(exportCsv([{ staff_id: "x", staff_name: "=SUM(A1)", gross: 1, adjustments: 0, carry_forward_in: 0, net_payable: 1, carry_forward_out: 0 }]))
       .toBe("Penerima,Kotor,Penyesuaian,Bawaan Masuk,Dibayar,Bawaan Keluar\r\n'=SUM(A1),1,0,0,1,0\r\n");
+  });
+});
+
+// HYG-AUDIT-2 E1-07: the rule decision, batch submit/mark-paid and the staff receivable decision take the form's key (runCommand).
+describe("HYG-AUDIT-2 E1-07: keyed commission commands replay their stored answer", () => {
+  it("decideRuleVersion with a key: the same key replays without running again; one idempotency record; another body conflicts", async () => {
+    const r = await as(FIN, (db) => createRule(db, key(), { contributionType: "closing_bc", name: "Aturan Kunci", kind: "percent", basisPoints: 100, staffId: BC1.staffId }));
+    const k = key();
+    await as(OWN, (db) => decideRuleVersion(db, k, r.versionId, "cancel"));
+    // the same key again: no not_draft refusal (the stored answer is returned)
+    expect(await code(as(OWN, (db) => decideRuleVersion(db, k, r.versionId, "cancel")))).toBe("ok");
+    expect((await h.admin.query(`select count(*)::int n from idempotency_records where command = 'commission_rule_decide' and key = $1`, [k])).rows[0].n).toBe(1);
+    // the same key with another body is a conflict; a new key meets the state guard
+    expect(await code(as(OWN, (db) => decideRuleVersion(db, k, r.versionId, "activate")))).toBe("ERR_IDEMPOTENCY_CONFLICT");
+    const k2 = key();
+    expect(await why(as(OWN, (db) => decideRuleVersion(db, k2, r.versionId, "activate")))).toBe("ERR_VERSION_CONFLICT:not_draft");
+    // a version conflict is retryable (never stored): the key stays free and the guard answers again
+    expect((await h.admin.query(`select count(*)::int n from idempotency_records where key = $1`, [k2])).rows[0].n).toBe(0);
+    // another tenant's owner with a key: not found, never the tenant's record
+    expect(await code(as(BOWN, (db) => decideRuleVersion(db, key(), r.versionId, "cancel")))).toBe("ERR_NOT_FOUND");
+  });
+
+  it("submitBatch, markBatchPaid and decideStaffReceivable with a key: the same key replays the stored answer, one record each, another body conflicts", async () => {
+    const records = async (k: string) => Number((await h.admin.query(`select count(*)::int n from idempotency_records where key = $1`, [k])).rows[0].n);
+    const period = await periodKey(8);
+    const { batchId } = await as(FIN, (db) => openBatch(db, key(), period));
+    const ks = key();
+    const approval = await as(FIN, (db) => submitBatch(db, ks, batchId));
+    // without the key this would meet not_draft; with it the stored approval id comes back
+    expect(await as(FIN, (db) => submitBatch(db, ks, batchId))).toBe(approval);
+    expect(await records(ks)).toBe(1);
+    expect(await why(as(FIN, (db) => submitBatch(db, key(), batchId)))).toBe("ERR_VERSION_CONFLICT:not_draft");
+    await as(OWN, (db) => decideApproval(db, approval, true));
+    const kp = key();
+    await as(FIN, (db) => markBatchPaid(db, kp, batchId, "transfer"));
+    expect(await code(as(FIN, (db) => markBatchPaid(db, kp, batchId, "transfer")))).toBe("ok");
+    expect(await code(as(FIN, (db) => markBatchPaid(db, kp, batchId, "cash")))).toBe("ERR_IDEMPOTENCY_CONFLICT");
+    expect(await records(kp)).toBe(1);
+    expect((await h.admin.query(`select state, paid_method from payout_batches where id = $1`, [batchId])).rows[0]).toEqual({ state: "paid", paid_method: "transfer" });
+    // another tenant's finance with a key: not found, no record
+    const kb = key();
+    expect(await code(as(BOWN, (db) => submitBatch(db, kb, batchId)))).not.toBe("ok");
+    expect(await records(kb)).toBe(0);
+    // the open staff receivable left by money scenario 10 (REG's exit)
+    const rec = (await h.admin.query(`select id from staff_commission_receivables where staff_id = $1 and state = 'open'`, [REG.staffId])).rows[0]?.id as string;
+    expect(rec).toBeTruthy();
+    const kr = key();
+    await as(OWN, (db) => decideStaffReceivable(db, kr, rec, "settled", "Dibayar staf"));
+    expect(await code(as(OWN, (db) => decideStaffReceivable(db, kr, rec, "settled", "Dibayar staf")))).toBe("ok"); // not "decided"
+    expect(await code(as(OWN, (db) => decideStaffReceivable(db, kr, rec, "waived", "Dibayar staf")))).toBe("ERR_IDEMPOTENCY_CONFLICT");
+    expect(await records(kr)).toBe(1);
+    expect(await why(as(OWN, (db) => decideStaffReceivable(db, key(), rec, "settled", "Lagi")))).toBe("ERR_VERSION_CONFLICT:decided");
   });
 });

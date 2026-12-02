@@ -1,6 +1,8 @@
 // Konsol Vendor › Profil Vendor (UX-34, 19 §3; T-129 + HYG-024). Platform owner only; reads canonical vendor_profile + T-120 vendor_go_live_blockers().
 // One label/value row per field (the flowing list put each value beside the next field's label at 390 px and 200 % text), Indonesian
 // labels for the stored codes, Indonesian dates.
+// HYG-AUDIT-2: G-28 Ubah Profil and the residency opinion (UX-34, PR-55, H-02d) and A-19 Kepatuhan Vendor (PR-97 vendor-level
+// evidence: submit, approve by another platform owner, revoke) through the console's JSON routes (profile-forms.tsx).
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -9,6 +11,7 @@ import { blockerLabel } from "../../../modules/vendor/checklist/labels";
 import { readVendorProfile } from "../../../modules/vendor/console/console";
 import { consoleGate, vendorPool } from "../_lib/server";
 import { ConsoleShell, mayOpen, PermissionState, RefusedScreen, tenantParam } from "../_lib/shell";
+import { EvidenceRow, IpEnforcementForm, ProfileForm, ResidencyForm } from "./profile-forms";
 import s from "../_lib/console.module.css";
 
 export const metadata: Metadata = { title: "Profil Vendor" };
@@ -70,7 +73,7 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
     );
   }
 
-  const { profile, goLiveBlockers } = res.data;
+  const { profile, goLiveBlockers, evidence, ipEnforced, allowlistCount } = res.data;
   const placeholders = new Set(profile.placeholderFields);
   const mark = (field: string, value: string) => (placeholders.has(field) ? `${value} (contoh, belum diisi)` : value);
   // vendor_go_live_blockers(): the residency opinion is needed only when a storage location is outside Indonesia.
@@ -146,6 +149,34 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
             Buka Onboarding
           </Link>
         </div>
+      </section>
+      <section className={s.section} aria-labelledby="kepatuhan">
+        <h2 id="kepatuhan" className={s.sectionTitle}>Kepatuhan Vendor</h2>
+        <p className={s.help}>
+          Bukti tingkat vendor (PSE, pendapat hukum lokasi data, registrasi SATUSEHAT, Meta, templat perjanjian pengolahan data). Bukti yang diajukan
+          berlaku setelah disetujui Pemilik Platform lain. Data pasien nyata baru bisa dibuka setelah templat perjanjian pengolahan data disetujui.
+        </p>
+        <ul className={s.cardsAlways} aria-label="Bukti kepatuhan vendor">
+          {evidence.map((e) => (
+            <EvidenceRow key={e.obligation} e={e} />
+          ))}
+        </ul>
+      </section>
+      <section className={s.section}>
+        <ProfileForm
+          values={{
+            legal_name: profile.legalName, nib: profile.nib, pse_number: profile.pseNumber, npwp: profile.npwp, meta_business_id: profile.metaBusinessId,
+            website: profile.website, privacy_url: profile.privacyUrl, support_email: profile.supportEmail, support_phone: profile.supportPhone,
+          }}
+          placeholders={profile.placeholderFields}
+          storage={profile.storageLocations}
+        />
+      </section>
+      <section className={s.section}>
+        <ResidencyForm />
+      </section>
+      <section className={s.section}>
+        <IpEnforcementForm on={ipEnforced} count={allowlistCount} />
       </section>
     </div>,
   );

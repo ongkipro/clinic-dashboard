@@ -101,7 +101,7 @@ export async function closePlan(db: pg.ClientBase, key: string, examId: string, 
 export type QueueVisit = {
   id: string; kind: string; checked_in_at: string; patient_id: string; patient_name: string; patient_mrn: string;
   intake: string; doctor: string; closed: boolean; intake_state: "draft" | "sent" | null;
-  exam_id: string | null; exam_state: "draft" | null; author_id: string | null; author_name: string | null; cautions: number;
+  exam_id: string | null; exam_state: "draft" | "signed" | null; author_id: string | null; author_name: string | null; cautions: number;
 };
 export type Queue = { today: string; branch_name: string; visits: QueueVisit[] };
 export const examQueue = (db: pg.ClientBase, branchId: string) => read<Queue>(db, `select pemeriksaan_visits($1) as r`, [branchId]);
@@ -126,10 +126,14 @@ export type Sheet = {
     observation: { chips: string[]; note: string | null } | null; facts: SheetFact[];
   };
   examination: null | {
-    id: string; state: "draft"; author_id: string; author_name: string; subjective: string | null; objective: string | null; assessment: string | null;
+    id: string; author_id: string; author_name: string; subjective: string | null; objective: string | null; assessment: string | null;
     plan_note: string | null; template_key: string | null; template_values: Record<string, string>; vitals: Record<string, number>; icd10_codes: string[];
     updated_at: string; marks: Mark[];
-  };
+  } & (
+    // A signed examination (T-053) shows its latest version's content with the signature and version (exam_sheet, 0071).
+    | { state: "draft"; signed_at: null; signed_as: null; version: null; content_hash: null }
+    | { state: "signed"; signed_at: string; signed_as: "doctor"; version: number; content_hash: string }
+  );
   earlier: { visit_id: string; checked_in_at: string; branch_name: string; complaint: string | null; assessment: string | null; icd10_codes: string[] | null; author_name: string | null }[];
   plans: Plan[];
 };

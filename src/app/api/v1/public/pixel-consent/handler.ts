@@ -6,6 +6,7 @@
 // explicit withdrawal ("cabut") without ever mutating another tenant's consent cookie.
 import type { Pool, PoolClient } from "pg";
 import { NextResponse, type NextRequest } from "next/server";
+import { isSameBookingOrigin } from "../../../../../lib/public-origin";
 import { envOf } from "../../../../../modules/platform/residency";
 import { resolvePublicSiteBySlug } from "../../../../../modules/public-site";
 import {
@@ -38,36 +39,12 @@ function requestProtocol(req: NextRequest, env: Partial<Record<string, string>>)
   return req.nextUrl.protocol === "https:" ? "https:" : "http:";
 }
 
-export function isSamePixelOrigin(
-  req: NextRequest,
-  env: Partial<Record<string, string>> = process.env,
-): boolean {
-  const host = req.headers.get("host")?.trim().toLowerCase();
-  if (!host) return false;
-  const fetchSite = req.headers.get("sec-fetch-site")?.trim().toLowerCase();
-  if (fetchSite && fetchSite !== "same-origin") return false;
-
-  const expectedProto = requestProtocol(req, env);
-  const expectedOrigin = `${expectedProto}//${host}`;
-  const origin = req.headers.get("origin");
-  if (origin && origin !== "null") {
-    try {
-      return new URL(origin).origin.toLowerCase() === expectedOrigin;
-    } catch {
-      return false;
-    }
-  }
-  // Under Referrer-Policy: no-referrer, browsers send `Origin: null` on same-origin HTML form POSTs
-  // while stamping browser-controlled `Sec-Fetch-Site: same-origin`.
-  return fetchSite === "same-origin";
-}
-
 export async function handlePixelConsentPost(
   request: NextRequest,
   deps?: { db?: Db; env?: Partial<Record<string, string>> },
 ) {
   const env = deps?.env ?? process.env;
-  if (!isSamePixelOrigin(request, env)) {
+  if (!isSameBookingOrigin(request, env)) {
     return new NextResponse(null, { status: 403, headers: SEC_HEADERS });
   }
 

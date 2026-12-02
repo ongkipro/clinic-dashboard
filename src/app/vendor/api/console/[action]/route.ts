@@ -9,7 +9,11 @@ import { acceptMemberWithNewAccount, cancelMemberInvite, inviteMember, setMember
 import { setChecklistItem } from "../../../../../modules/vendor/checklist/checklist";
 import { cancelBilling, decideBilling, issueBilling, noteAttempt, requestBilling } from "../../../../../modules/vendor/billing/console";
 import { exportVendorActionsCsv } from "../../../../../modules/vendor/console/audit.export";
-import { saveLegalTemplate } from "../../../../../modules/vendor/console/console";
+import {
+  decideVendorEvidence, saveLegalTemplate, setIpEnforcement, saveVendorProfile, setVendorResidencyOpinion, submitVendorEvidence,
+} from "../../../../../modules/vendor/console/console";
+import { cancelLifecycle, decideLifecycle, requestLifecycle } from "../../../../../modules/vendor/lifecycle/lifecycle";
+import { endSession as endSupportSession, extendSession, openSession } from "../../../../../modules/vendor/support/support";
 import {
   advanceTenant, approveOwnerInvite, cancelOwnerInvite, type ConsoleCall, createTenant, requestOwnerInvite,
 } from "../../../../../modules/vendor/tenants/tenants";
@@ -48,6 +52,10 @@ const uuid = (v: unknown) => (typeof v === "string" && UUID.test(v) ? v : null);
 // HTTP OWS (RFC 9110): space (0x20) and horizontal tab (0x09) only; rejects NBSP, newlines, empty or duplicate params.
 const EXACT_JSON_CT = /^[ \t]*application\/json(?:[ \t]*;[ \t]*charset=utf-8)?[ \t]*$/i;
 const isExactJsonContentType = (ct: string | null) => ct !== null && EXACT_JSON_CT.test(ct);
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const SHA256 = /^[0-9a-f]{64}$/;
+const int = (v: unknown) => (typeof v === "number" && Number.isSafeInteger(v) ? v : -1);
+const PROFILE_FIELDS = ["legal_name", "nib", "pse_number", "npwp", "meta_business_id", "website", "privacy_url", "support_email", "support_phone"] as const;
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "cache-control": "no-store" } });
 
 export async function POST(request: Request, { params }: { params: Promise<{ action: string }> }) {
@@ -177,6 +185,69 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
       });
       break;
     }
+    // G-28 Profil Vendor (UX-34, PR-55). Shape only; the database validates each value and writes vendor_profile_changes.
+    case "profile-save": {
+      const raw = body.fields && typeof body.fields === "object" && !Array.isArray(body.fields) ? (body.fields as Record<string, unknown>) : null;
+      if (!raw || Object.keys(raw).some((k) => !(PROFILE_FIELDS as readonly string[]).includes(k) || typeof raw[k] !== "string")) {
+        return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
+      }
+      const fields = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, str(v, 200)]));
+      let storage: { kind: string; provider: string; region: string; country: string }[] | null = null;
+      if (body.storage !== undefined && body.storage !== null) {
+        if (!Array.isArray(body.storage) || body.storage.length > 10) return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
+        storage = body.storage.map((l: unknown) => {
+          const o = l && typeof l === "object" ? (l as Record<string, unknown>) : {};
+          return { kind: str(o.kind, 32), provider: str(o.provider, 60), region: str(o.region, 60), country: str(o.country, 2) };
+        });
+      }
+      r = await saveVendorProfile(db, c, { fields, storage, reason: str(body.reason, 500) });
+      break;
+    }
+    case "residency-opinion-set": {
+      const date = str(body.date, 10);
+      r = await setVendorResidencyOpinion(db, c, {
+        ref: str(body.ref, 80), date: DATE.test(date) ? date : null, outcome: str(body.outcome, 16), sha256: str(body.sha256, 64), reason: str(body.reason, 500),
+      });
+      break;
+    }
+    // A-19 PR-97 vendor-level evidence: submit (platform owner), then approve / reject by another platform owner, or revoke.
+    case "evidence-submit": {
+      const until = body.validUntil === undefined || body.validUntil === null || body.validUntil === "" ? null : str(body.validUntil, 10);
+      if ((until !== null && !DATE.test(until)) || !SHA256.test(str(body.sha256, 64))) return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
+      r = await submitVendorEvidence(db, c, { obligation: str(body.obligation, 64), sha256: str(body.sha256, 64), validUntil: until });
+      break;
+    }
+    // A-01 DEC-042: the console IP allowlist enforcement switch (platform owner; on refuses a self-lockout).
+    case "ip-enforcement-set":
+      if (typeof body.on !== "boolean") return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
+      r = await setIpEnforcement(db, c, body.on, str(body.reason, 500));
+      break;
+    case "evidence-decide":
+      r = await decideVendorEvidence(db, c, { obligation: str(body.obligation, 64), sha256: str(body.sha256, 64), decision: str(body.decision, 16), reason: str(body.reason, 500) });
+      break;
+    // G-03 Sesi Dukungan (PR-53, UX-44): the three existing support-session entry points (opener-only extend and end).
+    case "support-open": {
+      const scope = Array.isArray(body.scope) ? body.scope.filter((x): x is string => typeof x === "string" && x.length <= 64).slice(0, 40) : [];
+      r = await openSession(db, c, { tenantId: uuid(body.tenantId), purpose: str(body.purpose, 500), scope, minutes: int(body.minutes) });
+      break;
+    }
+    case "support-extend":
+      r = await extendSession(db, c, uuid(body.sessionId), str(body.reason, 500), int(body.minutes));
+      break;
+    case "support-end":
+      r = await endSupportSession(db, c, uuid(body.sessionId));
+      break;
+    // G-04 Siklus Hidup (PR-56/57): request → another platform owner decides; a worker on clinic_executor applies it.
+    case "lifecycle-request":
+      r = await requestLifecycle(db, c, uuid(body.tenantId), str(body.kind, 16), str(body.reason, 500));
+      break;
+    case "lifecycle-decide":
+      if (typeof body.approve !== "boolean") return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
+      r = await decideLifecycle(db, c, uuid(body.requestId), body.approve, str(body.reason, 500));
+      break;
+    case "lifecycle-cancel":
+      r = await cancelLifecycle(db, c, uuid(body.requestId));
+      break;
     case "audit-export": {
       const absent = (v: unknown) => v === undefined || v === null || v === "";
       const tenant = absent(body.tenantId) ? null : uuid(body.tenantId);

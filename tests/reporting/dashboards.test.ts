@@ -892,7 +892,7 @@ describe("T-107 slice 5: persisted equality K5–K8, K11, K13, K16, K18 (real wr
   it("K7 Kontribusi: a counted treatment 500,000 − material cost (moving average) − performer commission 50,000; the bulk-estimated line flags estimasi; a non-bulk visit does not", async () => {
     const w = await world("K7-SVC");
     const r0 = await as(w.own, (db) => createRule(db, key(), { contributionType: "performer", name: "Pelaksana", kind: "fixed", fixedAmount: 50_000 }));
-    await as(w.own, (db) => decideRuleVersion(db, r0.versionId, "activate"));
+    await as(w.own, (db) => decideRuleVersion(db, key(), r0.versionId, "activate"));
     const mat = async (code: string, name: string) => {
       const cat = (await as(w.own, (db) => publish(db, { kind: "material", code }, { name, tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Bahan"))).itemId;
       return (await as(w.ph, (db) => saveItem(db, key(), null, { catalogItemId: cat, unit: "pcs", storage: "ruang", highValue: false, active: true }))).itemId as string;

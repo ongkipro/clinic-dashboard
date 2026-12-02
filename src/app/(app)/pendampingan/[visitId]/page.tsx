@@ -1,6 +1,6 @@
 // Pendampingan flow (UX-7, 17:115, PR-9, CLIN-001; T-051): one visit. Step header Intake & Foto → Dokter →
-// Diskusi Pilihan → Konfirmasi from the visit's own step columns (steps 2–4 show their state; they are built by
-// later tasks). Step 1: the intake form (draft, BC Pembimbing only) or the locked view once sent; the Foto
+// Diskusi Pilihan → Konfirmasi from the visit's own step columns. Once the doctor is done, steps 3–4: the plan items
+// with live prices, chosen by toggle, confirmed once and sent to Kasir ▸ Siap ditagih (C-01). Step 1: the intake form (draft, BC Pembimbing only) or the locked view once sent; the Foto
 // panel is blocked until private clinical media (T-055). History: a column at ≥ 1180 px, "Riwayat Singkat"
 // disclosure below that (the form stays mounted, so edits are kept).
 import type { Metadata } from "next";
@@ -12,9 +12,9 @@ import { FocusMode } from "../../../../components/shell/shell";
 import { PageTitle } from "../../../../components/templates/templates";
 import { BlockedState, LoadingList, PermissionState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
-import type { Fact } from "../../../../modules/clinical/intake/intake";
+import { type Fact, NO_ALLERGY } from "../../../../modules/clinical/intake/intake";
 import { loadVisit } from "../data";
-import { IntakeForm, OpenIntake } from "../forms";
+import { IntakeForm, OpenIntake, SelectionForm } from "../forms";
 import { CHIP_LABEL, FACT_LABEL, FACT_ORDER, STEP_STATE } from "../labels";
 
 export const metadata: Metadata = { title: "Pendampingan — Clinic Dashboard" };
@@ -117,7 +117,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
             {visit.closed && !intake && <p className={muted}>Kunjungan sudah selesai.</p>}
             {!visit.closed && !intake && <OpenIntake ctx={d.ctx} visit={visit.id} label={patient.name} />}
             {intake && intake.state === "draft" && mine && !visit.closed && (
-              <IntakeForm ctx={d.ctx} visit={visit.id} intake={intake.id} history={history}
+              <IntakeForm ctx={d.ctx} visit={visit.id} intake={intake.id} history={history} noAllergy={NO_ALLERGY}
                 draft={{ complaint: intake.complaint, facts: intake.facts, reviewedPrior: intake.reviewedPrior, chips: intake.observation?.chips ?? [], note: intake.observation?.note ?? null }} />
             )}
             {intake && intake.state === "draft" && !mine && <p className={muted}>Intake ini sedang diisi {intake.authorName}. Hanya BC pembimbingnya yang mengubah.</p>}
@@ -135,6 +135,16 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
               </div>
             )}
           </section>
+          {d.plans === null ? (
+            <p className={muted}>Rencana perawatan belum dapat ditampilkan. Muat ulang halaman.</p>
+          ) : d.plans.length > 0 || (!visit.closed && visit.doctor === "done" && visit.selection !== "done" && visit.selection !== "not_needed") ? (
+            <section aria-labelledby="pilihan-h" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+              <h2 id="pilihan-h" className="m-0 text-base font-semibold text-foreground">Diskusi Pilihan</h2>
+              {d.plans.some((p) => p.items.length > 0)
+                ? <><p className={muted}>Centang yang dibeli pasien dan sesuaikan jumlahnya, lalu kirim ke Kasir.</p><SelectionForm ctx={d.ctx} visit={visit.id} plans={d.plans} /></>
+                : <p className={muted}>Dokter belum menambahkan item ke rencana perawatan pasien ini.</p>}
+            </section>
+          ) : null}
           <section aria-labelledby="foto-h" className="grid min-w-0 gap-2">
             <h2 id="foto-h" className="m-0 text-base font-semibold text-foreground">Foto</h2>
             <BlockedState reason="Foto klinis belum tersedia" unblock="Pengambilan dan perbandingan foto aktif bersama penyimpanan foto klinis yang aman" />

@@ -167,6 +167,32 @@ export default defineCases(
       });
       const badOriginRes = await handleAftercarePost(badOriginReq, env.app, { env: prodEnv });
       if (badOriginRes.status !== 403) throw new Error(`aftercare route allowed insecure origin in production: ${badOriginRes.status}`);
+      // HYG-AUDIT-2 (DEC-138 (5)): a cross-site request with an opaque Origin aimed at B's link is refused before any lookup and
+      // sends nothing (both runs: the Fetch Metadata rule is tenant-blind); a production deployment without BOOKING_HOST fails closed.
+      let crossSiteSends = 0;
+      const spyPort = mockInboxPort();
+      const crossSiteRes = await handleAftercarePost(
+        new NextRequest("http://booking.localhost:3000/api/v1/public/aftercare", {
+          method: "POST",
+          headers: { host: "booking.localhost:3000", origin: "null", "sec-fetch-site": "cross-site", "content-type": "application/json" },
+          body: JSON.stringify({ action: "send", token: b.token }),
+        }),
+        env.app,
+        { env: localEnv, port: { ...spyPort, sendMessage: async (i) => { crossSiteSends++; return spyPort.sendMessage(i); } } },
+      );
+      if (crossSiteRes.status !== 403 || crossSiteSends !== 0) {
+        throw new Error(`aftercare route accepted origin null + cross-site: ${crossSiteRes.status}, sends=${crossSiteSends}`);
+      }
+      const noHostRes = await handleAftercarePost(
+        new NextRequest("https://booking.klinik.example/api/v1/public/aftercare", {
+          method: "POST",
+          headers: { host: "booking.klinik.example", origin: "https://booking.klinik.example", "sec-fetch-site": "same-origin", "content-type": "application/json" },
+          body: JSON.stringify({ action: "send", token: b.token }),
+        }),
+        env.app,
+        { env: { DEPLOY_ENV: "production" } },
+      );
+      if (noHostRes.status !== 403) throw new Error(`aftercare route without BOOKING_HOST in production answered ${noHostRes.status}`);
 
       const postJson = async (payload: Record<string, unknown>, port?: ReturnType<typeof mockInboxPort>) => {
         const req = new NextRequest("http://booking.localhost:3000/api/v1/public/aftercare", {

@@ -1,5 +1,4 @@
-// One letter (19:92, PR-74; T-058). Draft: the author edits it; "Tanda Tangani" waits for the second-factor
-// step-up (the producer arrives with the clinical signing UI, T-053) and shows the blocked state. Signed: locked,
+// One letter (19:92, PR-74; T-058). Draft: the author edits it and signs it with the TOTP step-up (D-04, DEC-138). Signed: locked,
 // the current version, the version history and reasons, the correction form for the author (a new version within
 // 48 h, later through the record-correction approval), and the PDF.
 import type { Metadata } from "next";
@@ -7,10 +6,10 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PageTitle } from "../../../../../components/templates/templates";
-import { BlockedState, LoadingList, PermissionState } from "../../../../../components/ui/states";
+import { LoadingList, PermissionState } from "../../../../../components/ui/states";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
 import { loadLetter } from "../../data";
-import { LetterBodyForm } from "../../forms";
+import { LetterBodyForm, SignLetter } from "../../forms";
 import { LETTER_TYPE_LABEL } from "../../labels";
 
 export const metadata: Metadata = { title: "Surat — Clinic Dashboard" };
@@ -46,7 +45,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       {!signed && l.own && (
         <section aria-label="Draf surat" className={card}>
           <LetterBodyForm ctx={d.ctx} letter={l.id} body={l.body} mode="draft" />
-          <BlockedState reason="Tanda tangan surat memerlukan verifikasi kode autentikator" unblock="Tanda Tangani tersedia bersama penandatanganan rekam medis" />
+          <SignLetter ctx={d.ctx} letter={l.id} />
         </section>
       )}
       {signed && l.own && !l.pending_correction && (

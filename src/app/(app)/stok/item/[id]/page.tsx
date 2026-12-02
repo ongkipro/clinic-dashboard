@@ -9,7 +9,7 @@ import { LoadingList } from "../../../../../components/ui/states";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
 import { loadItem } from "../../data";
 import { NotOkState, RecallRecipients } from "../../frame";
-import { BatchActions, ItemForm, LevelForm, ReceiveForm } from "../../forms";
+import { BatchActions, ClassForm, ItemForm, LevelForm, ReceiveForm } from "../../forms";
 import { BATCH_STATE, CLASS_LABEL, date, KIND_LABEL, MOVE_LABEL, qty, STORAGE_LABEL, UNFIT_LABEL, when } from "../../labels";
 
 export const metadata: Metadata = { title: "Item — Stok — Clinic Dashboard" };
@@ -71,8 +71,11 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
           </div>
         ) },
         { id: "data", label: "Data Item", content: d.stock.can_edit_items ? (
-          <ItemForm ctx={d.ctx} value={{ id: i.id, unit: i.unit, vial_size: i.vial_size, opened_use_hours: i.opened_use_hours, storage: i.storage, registration_no: i.registration_no, high_value: i.high_value, active: i.active, material_class: d.cls }}
-            unitLocked={i.batches.length > 0 || i.level !== null} />
+          <div className="grid min-w-0 gap-6">
+            <ItemForm ctx={d.ctx} value={{ id: i.id, unit: i.unit, vial_size: i.vial_size, opened_use_hours: i.opened_use_hours, storage: i.storage, registration_no: i.registration_no, high_value: i.high_value, active: i.active, material_class: d.cls }}
+              unitLocked={i.batches.length > 0 || i.level !== null} />
+            <ClassForm ctx={d.ctx} item={i.id} value={d.cls} />
+          </div>
         ) : (
           <dl className="m-0 grid min-w-0 gap-1">
             <dt className="text-[var(--label-2)]">Satuan</dt><dd className="m-0">{i.unit}</dd>

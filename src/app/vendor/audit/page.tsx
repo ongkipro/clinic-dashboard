@@ -29,6 +29,8 @@ const READER_MAX = 200; // vendor_console_actions_list clamps p_limit to 1–200
 // Audit rows show seconds: several actions in one minute keep their order readable.
 const fmtAt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "medium", timeZone: "Asia/Jakarta" });
 const fmtDay = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" });
+// G-34 (PR-57): the person who acted; a service row names no person, an unknown or non-staff account shows a dash.
+const actorOf = (r: VendorActionRow) => r.actorName ?? (r.actorRole?.startsWith("service:") ? "Sistem" : "—");
 const when = (iso: string) => {
   const ts = Date.parse(iso);
   return Number.isFinite(ts) ? `${fmtAt.format(new Date(ts))} WIB` : iso;
@@ -190,6 +192,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                 <tr>
                   <th scope="col">Waktu</th>
                   <th scope="col">Aksi</th>
+                  <th scope="col">Pelaku</th>
                   <th scope="col">Peran</th>
                   <th scope="col">Klinik</th>
                   <th scope="col">Hasil</th>
@@ -204,6 +207,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                       {actionLabel(r.action)}
                       {reasonLabel(r.reasonCode) ? <p className={s.help} title={r.reasonCode ?? undefined}>{reasonLabel(r.reasonCode)}</p> : null}
                     </th>
+                    <td>{actorOf(r)}</td>
                     <td>{roleLabel(r.actorRole)}</td>
                     <td>
                       {r.tenantId ? (
@@ -237,6 +241,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                 {reasonLabel(r.reasonCode) && <p className={s.help}>{reasonLabel(r.reasonCode)}</p>}
                 <dl className={s.pairs}>
                   <div><dt>Waktu</dt><dd>{when(r.at)}</dd></div>
+                  <div><dt>Pelaku</dt><dd>{actorOf(r)}</dd></div>
                   <div><dt>Peran</dt><dd>{roleLabel(r.actorRole)}</dd></div>
                   <div>
                     <dt>Klinik</dt>

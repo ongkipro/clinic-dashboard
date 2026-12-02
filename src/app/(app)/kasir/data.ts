@@ -3,8 +3,11 @@
 import "server-only";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { kasirAdditionQueue, visitAdditions, type AdditionQueueRow, type VisitAdditions } from "../../../modules/cashier/additions/additions";
+import { listControls, type Control } from "../../../modules/cashier/consultation/consultation";
 import {
-  getReceipt, kasirCounterItems, kasirInvoice, kasirQueue, kasirVisitLines, type CounterItem, type KasirInvoice, type KasirQueue, type Receipt, type VisitLines,
+  getReceipt, kasirBranchStaff, kasirCounterItems, kasirInvoice, kasirQueue, kasirSaleAttribution, kasirVisitLines, type BranchStaff, type CounterItem, type KasirInvoice,
+  type KasirQueue, type Receipt, type SaleAttribution, type VisitLines,
 } from "../../../modules/cashier/kasir/kasir";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
@@ -33,14 +36,29 @@ async function frame<T>(fn: (db: Db, role: string) => Promise<T>): Promise<NotOk
   }
 }
 const pick = (cabang: string | undefined) => (cabang && UUID.test(cabang) ? cabang : null);
-export const loadQueue = (cabang?: string) => frame(async (db) => ({ q: (await kasirQueue(db, pick(cabang))) as KasirQueue }));
+// E1-08: a consultation row owing the fee may be exempted by a free control of the patient still valid (control_list, Kasir readers).
+export type FreeControl = Pick<Control, "id" | "item" | "control_date" | "valid_until">;
+export const loadQueue = (cabang?: string) => frame(async (db) => {
+  const q = (await kasirQueue(db, pick(cabang))) as KasirQueue;
+  const controls: Record<string, FreeControl[]> = {};
+  for (const r of (q.consultation_due ?? []).slice(0, 20)) {
+    if (!r.patient) continue;
+    const list = (await listControls(db, r.patient.id)).controls;
+    controls[r.visit_id] = list.filter((c) => c.state === "scheduled").map(({ id, item, control_date, valid_until }) => ({ id, item, control_date, valid_until }));
+  }
+  const additions = (await kasirAdditionQueue(db, q.branch.id)) as AdditionQueueRow[];
+  return { q, controls, additions };
+});
 export async function loadInvoice(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
   return frame(async (db) => {
     const inv = (await kasirInvoice(db, id)) as KasirInvoice;
     // Who decides a void here (SET-43 "void"): a manager on the issue day then the owner, or always the owner (kasir_manager_may_void).
     const v = (await db.query(`select setting_value_at('SET-43', null, clock_timestamp()) ->> 'void' as s`)).rows[0];
-    return { inv, voidOwnerOnly: v?.s === "owner" };
+    // E1-17: the sale attribution and the BCs of the tagihan's branch (a non-counter, issued tagihan only).
+    const attribution = inv.state === "issued" && !inv.counter ? ((await kasirSaleAttribution(db, inv.id)) as SaleAttribution) : null;
+    const staff = attribution ? ((await kasirBranchStaff(db, inv.branch.id)) as BranchStaff) : null;
+    return { inv, voidOwnerOnly: v?.s === "owner", attribution, bcs: staff?.bcs ?? [] };
   });
 }
 export async function loadVisit(id: string) {
@@ -54,7 +72,10 @@ export async function loadVisit(id: string) {
     const q = (await kasirQueue(db, v.branch_id)) as KasirQueue;
     const issued = [...q.open, ...q.recent].find((x) => x.visit_id === v.visit_id && x.state === "issued") ?? null;
     const arrived = q.ready.find((x) => x.visit_id === v.visit_id)?.checked_in_at ?? null;
-    return { v, issued, arrived };
+    // E1-05: the visit's approved Tindakan Tambahan (addition_visit_list) and the collectors a release may name.
+    const additions = (await visitAdditions(db, v.visit_id)) as VisitAdditions;
+    const staff = additions.additions.some((x) => !x.release && !x.invoice_line_id) ? ((await kasirBranchStaff(db, v.branch_id)) as BranchStaff) : null;
+    return { v, issued, arrived, additions: additions.additions, collectors: staff?.collectors ?? [] };
   });
 }
 export const loadCounter = (cabang: string | undefined, query: string | undefined) => frame(async (db) => {

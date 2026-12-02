@@ -11,7 +11,7 @@ import { CONSENT_PURPOSES, currentText } from "../../../modules/patients/consent
 import { getSiteAdminView } from "../../../modules/public-site";
 import { GROUPS, type GroupSlug, groupOf, SETTINGS } from "../../../modules/settings/registry";
 import { accessFor, groupRows, type Row } from "../../../modules/settings/settings";
-import { getTaxProfile } from "../../../modules/tax/tax";
+import { getTaxProfile, type TaxProfile } from "../../../modules/tax/tax";
 
 // The groups the acting role has at least one row in (a group page without rows is absent).
 export function groupsFor(role: Role) {
@@ -50,12 +50,13 @@ export type GroupPage =
       ctx: RenderedContext;
       live: Record<string, string>; // ref rows: the state on the owning page, when its reader admits this role
       clinic: string; // the PT name (SET-1's display-name fallback)
+      tax: TaxProfile | null; // SET-39 for the owner (the only role tax_profile_set admits): the Profil Pajak form
     };
 
 // R4 pattern: a ref row showed only its static default ("Belum ada sampai owner mengisi") as if it were the state.
 // Where the owning module has a reader this role may call, show the live state instead; each read runs under a
 // savepoint so a refusal (the reader's own role gate) only drops that line.
-async function part(db: pg.ClientBase, fn: () => Promise<string | null>): Promise<string | null> {
+async function part<T = string>(db: pg.ClientBase, fn: () => Promise<T | null>): Promise<T | null> {
   await db.query("savepoint pengaturan_live");
   try {
     const r = await fn();
@@ -129,9 +130,12 @@ export async function loadGroup(slug: string, cabang: string | undefined): Promi
   const branch = rc.active.tenantWide
     ? (branches.find((b) => b.id === cabang) ?? null)
     : (branches.find((b) => b.id === activeBranchId) ?? null);
-  const { rows, live } = await withTenantContext(await appPool(), rc.active.context, async (db) => {
+  const { rows, live, tax } = await withTenantContext(await appPool(), rc.active.context, async (db) => {
     const rows = await groupRows(db, role, g.slug, branch?.id ?? null);
-    return { rows, live: await liveState(db, new Set(rows.filter((r) => r.def.kind === "ref").map((r) => r.def.key))) };
+    const live = await liveState(db, new Set(rows.filter((r) => r.def.kind === "ref").map((r) => r.def.key)));
+    // DEC-138 (3): the owner edits SET-39 here over setTaxProfile (tax_profile_set admits only the owner).
+    const tax = role === "owner" && rows.some((r) => r.def.key === "SET-39") ? await part<TaxProfile>(db, () => getTaxProfile(db)) : null;
+    return { rows, live, tax };
   });
-  return { kind: "ok", group: g, role, rows, branch, tenantWide: rc.active.tenantWide, branches, ctx: renderedContext(rc.active.context), live, clinic: rc.active.clinic.name };
+  return { kind: "ok", group: g, role, rows, branch, tenantWide: rc.active.tenantWide, branches, ctx: renderedContext(rc.active.context), live, clinic: rc.active.clinic.name, tax };
 }

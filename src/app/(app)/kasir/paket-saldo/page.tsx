@@ -26,7 +26,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   return (
     <ListPage as="section" title="Paket & Saldo" search={{ name: "cari", label: "Cari pasien (nama atau No. RM)", value: cari, action: "/kasir/paket-saldo" }}
       primaryAction={EDITORS.has(d.role) ? { label: "Isi Paket", href: "/kasir/paket-saldo/isi-paket" } : undefined}
-      state={q.length < 2 ? { kind: "empty", message: "Cari pasien dengan nama atau No. RM (minimal 2 huruf) untuk melihat paket dan saldonya." }
+      state={q.length < 2 ? { kind: "empty", message: "Cari pasien dengan nama atau No. RM (minimal 2 huruf) untuk melihat paket dan saldonya, menjual paket, atau menerima DP booking." }
         : d.hits.length === 0 ? { kind: "filtered-empty", message: "Tidak ada pasien yang cocok.", clearHref: "/kasir/paket-saldo" } : { kind: "rows" }}>
       <RowList label="Pasien">
         {d.hits.map((x) => (

@@ -49,9 +49,10 @@ const page = ([id, label, href, roles, match]: Row): NavPage => ({
 });
 const group = (id: string, label: string, rows: Row[]): NavGroup => ({ id, label, pages: rows.map(page) });
 
-// 19 §2.1–§2.15 and §2.17, in menu order. Role lists follow each row's Roles column.
+// 19 §2.1–§2.15 and §2.17, in menu order. Role lists follow each row's Roles column. Group and page names follow 19, which
+// carries the DEC-138 (8) glossary ("Ringkasan", "Resepsionis", "Shift Kasir").
 export const NAV: readonly NavGroup[] = [
-  group("dashboard", "Dashboard", [
+  group("dashboard", "Ringkasan", [
     ["ringkasan-owner", "Ringkasan Owner", "/ringkasan/owner", "O"],
     ["ringkasan-ap", "Ringkasan Admin Pusat", "/ringkasan/admin-pusat", "AP"],
     ["ringkasan-cabang", "Ringkasan Cabang", "/ringkasan/cabang", "M O AP"],
@@ -65,7 +66,7 @@ export const NAV: readonly NavGroup[] = [
     ["ringkasan-audit", "Ringkasan Audit", "/ringkasan/peran", "AU"],
     ["ruang-saya", "Ruang Saya", "/ringkasan/peran", "N T"],
   ]),
-  group("front-office", "Front Office", [
+  group("front-office", "Resepsionis", [
     ["hari-ini", "Hari Ini", "/hari-ini", "FO M"],
     ["pendaftaran", "Pendaftaran Pasien", "/pasien/baru", "FO CS"],
     ["antrean", "Antrean", "/antrean", "O AP M FO"],
@@ -106,10 +107,12 @@ export const NAV: readonly NavGroup[] = [
     ["tagihan-terbuka", "Tagihan Terbuka", "/kasir/terbuka", "FO M O F AU"],
     ["paket-saldo", "Paket & Saldo", "/kasir/paket-saldo", "FO M O"],
     ["piutang", "Piutang & Refund", "/piutang", "FO O F M AU"],
-    ["tutup-kasir", "Tutup Kasir", "/kasir/tutup", "FO M O F AU"],
+    ["tutup-kasir", "Shift Kasir", "/kasir/tutup", "FO M O F AU"],
   ]),
   group("paket", "Paket & Promo", [
     ["master-layanan", "Master Layanan", "/layanan", "AP O M FH PH"],
+    // DEC-138 (6) / B-06: the catalogue and branch prices (UX-25); every member reads it, Owner/Admin Pusat/Manager publish.
+    ["katalog", "Katalog & Harga", "/katalog", "O AP M FH PH"],
     ["templat-paket", "Templat Paket", "/layanan/paket", "AP O"],
     ["kode-promo", "Kode Promo & Voucher", "/situs/promo", "MK AP"],
   ]),

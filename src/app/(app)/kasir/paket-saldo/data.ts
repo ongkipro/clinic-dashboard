@@ -4,6 +4,7 @@ import "server-only";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
 import { patientBalance, type PatientBalance } from "../../../../modules/balance/balance";
+import { kasirBranchStaff, kasirPatientSaleOptions, type BranchStaff, type PatientSaleOptions } from "../../../../modules/cashier/kasir/kasir";
 import { packageContents, patientPackages, searchPatients, type PackageContents, type PatientHit, type PatientPackages } from "../../../../modules/packages/packages";
 import { instalmentSchedules, type InstalmentSchedules } from "../../../../modules/packages/schedules/schedules";
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
@@ -16,14 +17,14 @@ type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "no-branch" } | { kind: "not-found" };
 const missing = (e: unknown) => e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN");
 
-async function frame<T>(allowed: Set<string>, fn: (db: Db, role: string) => Promise<T>): Promise<NotOk | ({ kind: "ok"; ctx: RenderedContext; role: string } & T)> {
+async function frame<T>(allowed: Set<string>, fn: (db: Db, role: string, branch: string | null) => Promise<T>): Promise<NotOk | ({ kind: "ok"; ctx: RenderedContext; role: string } & T)> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
   const c = rc.kind === "ok" ? rc.active.context : null;
   if (!c || !allowed.has(c.actingRole)) return { kind: "forbidden" };
   if ((c.actingRole === "manager" || c.actingRole === "fo_cashier") && !c.activeBranchId) return { kind: "no-branch" };
   try {
-    return await withTenantContext(await appPool(), c, async (db) => ({ kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, ...(await fn(db, c.actingRole)) }));
+    return await withTenantContext(await appPool(), c, async (db) => ({ kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, ...(await fn(db, c.actingRole, c.activeBranchId ?? null)) }));
   } catch (e) {
     if (missing(e)) return { kind: "not-found" };
     throw e;
@@ -35,7 +36,7 @@ export const loadSearch = (q: string | undefined) =>
 export type DepositRow = { id: string; amount: number; state: "held" | "applied" | "moved_to_balance" | "forfeited" | "refunded"; received_at: string };
 export async function loadPatient(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
-  return frame(READERS, async (db) => {
+  return frame(READERS, async (db, _role, activeBranch) => {
     const p = (await patientPackages(db, id)) as PatientPackages;
     const b = (await patientBalance(db, id)) as PatientBalance;
     // The reminder schedule of each active package that can take one (T-083; a package paid in full at sale takes none).
@@ -47,7 +48,14 @@ export async function loadPatient(id: string) {
       `select d.id, d.amount::bigint as amount, d.state, d.received_at from booking_deposits d
         where d.patient_id = $1 order by d.received_at desc limit 20`, [p.patient.id])).rows.map((r) => ({ id: r.id as string, amount: Number(r.amount),
         state: r.state as DepositRow["state"], received_at: new Date(r.received_at).toISOString() }))) : [];
-    return { p, b, schedules, deposits };
+    // HYG-AUDIT-2 R3 (E1-01, E1-10, E1-17), at the active branch only (a sale and a DP are taken at a branch): the package items with the
+    // branch price and the appointments owing a booking DP (0148 kasir_patient_sale_options), and the branch BCs (kasir_branch_staff).
+    const branch = activeBranch;
+    const opts = branch && p.patient ? ((await kasirPatientSaleOptions(db, branch, p.patient.id)) as PatientSaleOptions) : null;
+    const packages = (opts?.packages ?? []).map((x) => ({ ...x, price: x.price == null ? null : Number(x.price) }));
+    const dpDue = (opts?.dp_due ?? []).map((x) => ({ ...x, amount: Number(x.amount) }));
+    const bcs = branch ? ((await kasirBranchStaff(db, branch)) as BranchStaff).bcs : [];
+    return { p, b, schedules, deposits, packages, bcs, dpDue };
   });
 }
 // The package items of the tenant with their active version (Isi Paket picks one) and the services to put in.

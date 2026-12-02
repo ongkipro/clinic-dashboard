@@ -6,10 +6,11 @@ import { redirect } from "next/navigation";
 import { ROLES, type Role } from "../../../auth/policy";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
-import { endMembership, removeRole, revokeSession, setDuty } from "../access/access";
+import { endMembership, removeRole, revokeSession, setBranch, setDuty } from "../access/access";
 import { STALE_CONTEXT, staleContext } from "../context/context";
 import { appPool, requestContext } from "../context/store";
-import { cancelInvite, invite } from "./staff";
+import { assignRole, decideRoleRequest } from "../roles/roles";
+import { cancelInvite, invite, listStaff } from "./staff";
 
 export type ActionState = { error?: string; ok?: string; link?: string };
 
@@ -99,4 +100,82 @@ export async function dutyAction(_p: ActionState, f: FormData): Promise<ActionSt
   if (r && typeof r === "object" && "error" in r) return r;
   revalidatePath("/pengguna-akses");
   return { ok: assign ? "Tugas diberikan." : "Tugas diakhiri." };
+}
+
+// The roles a branch is assigned to (staff_branch_set accepts only these).
+const BRANCH_ROLES: readonly string[] = ["manager", "facility_head", "records_officer", "fo_cashier", "bc", "doctor", "nurse", "therapist", "pharmacist"];
+// role_assign / role_request_decide raise plain SQLSTATEs (not ERR_ codes); their copy.
+const ROLE_SQLSTATE: Record<string, string> = {
+  "42501": MESSAGES.ERR_FORBIDDEN,
+  P0002: "Staf atau permintaan tidak ditemukan, atau keanggotaannya sudah berakhir.",
+  "23505": "Peran ini sudah dimiliki atau sudah menunggu persetujuan.",
+  "55000": "Permintaan ini sudah diputuskan atau keanggotaan staf sudah berakhir.",
+};
+async function roleCall<T>(fn: () => Promise<T>): Promise<T | ActionState> {
+  try {
+    return await fn();
+  } catch (e) {
+    const msg = ROLE_SQLSTATE[(e as { code?: string }).code ?? ""];
+    if (msg) return { error: msg };
+    throw e;
+  }
+}
+
+// Ubah Peran on /staf/[id] (audit E2-02, IAM-11, SET-34): add a role, or add branches to a branch role already held.
+// role_assign decides who may (Owner any role; Admin Pusat Level 3 directly, any other role as a request to the Owner)
+// and refuses the actor's own role set; the action refuses it first too. A new branch role needs at least one branch,
+// assigned in the same transaction (DEC-024: branch roles act only at assigned branches).
+export async function assignRoleAction(_p: ActionState, f: FormData): Promise<ActionState> {
+  const staffId = str(f, "staff");
+  const role = str(f, "role");
+  const branchIds = [...new Set(f.getAll("branches").filter((b): b is string => typeof b === "string" && UUID.test(b)))];
+  if (!UUID.test(staffId) || !(ROLES as readonly string[]).includes(role)) return { error: "Pilih peran." };
+  const branchRole = BRANCH_ROLES.includes(role);
+  if (branchRole && branchIds.length === 0) return { error: "Pilih minimal satu cabang untuk peran ini." };
+  const rc = await requestContext();
+  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "blocked") return { error: MESSAGES.ERR_FORBIDDEN };
+  if (rc.active.context.staffId === staffId) return { error: "Anda tidak dapat mengubah peran Anda sendiri." };
+  // roleCall outside inContext: a raw refusal aborts and rolls back the transaction before its copy is chosen.
+  const r = await roleCall(() =>
+    inContext(f, async (db) => {
+      const held = (await listStaff(db)).find((s) => s.staffId === staffId)?.roles.find((x) => x.role === role);
+      if (held) {
+        // Already held: only the missing branches are added (a Level 2 role has none to add).
+        const add = branchRole ? branchIds.filter((b) => !held.branchIds.includes(b)) : [];
+        if (add.length === 0) return { error: ROLE_SQLSTATE["23505"] } as ActionState;
+        for (const b of add) await setBranch(db, staffId, role as Role, b, true);
+        return { ok: "Cabang ditambahkan." } as ActionState;
+      }
+      const a = await assignRole(db, staffId, role as Role);
+      if (a.state === "pending") return { ok: "Menunggu persetujuan Owner. Cabang dipilih setelah disetujui." } as ActionState;
+      if (a.state === "awaiting_confirmation") return { ok: "Menunggu konfirmasi staf." } as ActionState;
+      if (branchRole) for (const b of branchIds) await setBranch(db, staffId, role as Role, b, true);
+      return { ok: "Peran ditambahkan." } as ActionState;
+    }),
+  );
+  if ("error" in r && r.error) return r;
+  revalidatePath(`/staf/${staffId}`);
+  revalidatePath("/staf");
+  return r as ActionState;
+}
+
+// Permintaan Peran on /staf (owner): approve or reject an Admin Pusat request. role_request_decide refuses a
+// non-owner, the requester and the subject.
+export async function decideRoleRequestAction(_p: ActionState, f: FormData): Promise<ActionState> {
+  const id = str(f, "id");
+  const answer = str(f, "answer");
+  if (!UUID.test(id) || (answer !== "setujui" && answer !== "tolak")) return { error: MESSAGES.ERR_NOT_FOUND };
+  const r = await roleCall(() =>
+    inContext(f, async (db) => {
+      // Review m9: an approved branch role holds no branch yet; say where to add one.
+      const role = (await db.query<{ role: string }>(`select role from role_requests where id = $1`, [id])).rows[0]?.role ?? "";
+      return { state: await decideRoleRequest(db, id, answer === "setujui"), branchRole: BRANCH_ROLES.includes(role) };
+    }),
+  );
+  if ("error" in r) return r as ActionState;
+  const { state, branchRole } = r as { state: string; branchRole: boolean };
+  revalidatePath("/staf");
+  const tail = branchRole ? " Tambahkan cabangnya lewat Ubah Peran di halaman staf." : "";
+  return { ok: state === "rejected" ? "Permintaan ditolak." : state === "awaiting_confirmation" ? `Disetujui; menunggu konfirmasi staf.${tail}` : `Peran disetujui dan aktif.${tail}` };
 }

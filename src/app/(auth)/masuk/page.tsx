@@ -16,6 +16,14 @@ async function Accepted({ searchParams }: { searchParams: Promise<Record<string,
   ) : null;
 }
 
+// G-30: /masuk?undangan=<token> (from an invitation for an existing account) returns to that invitation after sign-in,
+// through /verifikasi when a second factor is due. Only a well-formed token is honoured, so the target is always local.
+async function Form({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const t = (await searchParams).undangan;
+  if (typeof t !== "string" || !/^[A-Za-z0-9_-]{20,64}$/.test(t)) return <SignInForm />;
+  return <SignInForm home={`/undangan/${t}`} verify={`/verifikasi?undangan=${t}`} />;
+}
+
 export default function MasukPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
     <main className={s.screen}>
@@ -24,7 +32,9 @@ export default function MasukPage({ searchParams }: { searchParams: Promise<Reco
         <Suspense>
           <Accepted searchParams={searchParams} />
         </Suspense>
-        <SignInForm />
+        <Suspense fallback={<SignInForm />}>
+          <Form searchParams={searchParams} />
+        </Suspense>
         {/* IAM-15: no self-service recovery; the clinic's Owner approves an account recovery. */}
         <p className={s.hint}>Lupa kata sandi atau kehilangan aplikasi autentikator? Hubungi Owner klinik Anda.</p>
       </div>

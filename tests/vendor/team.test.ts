@@ -53,6 +53,8 @@ let op: pg.Pool;
 
 beforeAll(async () => {
   h = await createHarness();
+  // DEC-042 (0146): enforcement is off by default; these cases exercise the allowlist, so switch it on.
+  await h.admin.query(`update vendor_console_settings set ip_enforced = true where id = 1`);
   consoleDb = await openAppPool({ connectionString: h.urlAs(await h.createLoginRole("", [VENDOR_GROUP_ROLE])), max: 3 }, VENDOR_GROUP_ROLE);
   authPool = await openAppPool({ connectionString: h.urlAs(await h.createLoginRole("", [AUTH_GROUP_ROLE])), max: 3 }, AUTH_GROUP_ROLE);
   appPoolRole = await openAppPool({ connectionString: h.urlAs(await h.createLoginRole("", [APP_GROUP_ROLE])), max: 1 });
@@ -317,11 +319,21 @@ describe("history and privileges", () => {
       "vendor_console_billing_request(text, text, uuid, text, jsonb, text)",
       "vendor_console_checklist(text, text, uuid)",
       "vendor_console_checklist_set(text, text, uuid, uuid, text, text, text, uuid)",
+      // HYG-AUDIT-2 (0146): vendor-level evidence (A-19).
+      "vendor_console_evidence_decide(text, text, text, text, text, text)",
+      "vendor_console_evidence_submit(text, text, text, text, date)",
       "vendor_console_flags(text, text)",
       // T-118 (Panel 2 pre-approved): the Kesehatan Platform reader (platform_owner, support; read-only).
       "vendor_console_health(text, text)",
       "vendor_console_integrations(text, text, uuid)",
       "vendor_console_ip_allowed(text)",
+      // HYG-AUDIT-2 (0146): DEC-042 console IP enforcement switch (A-01).
+      "vendor_console_ip_enforcement_set(text, text, boolean, text)",
+      // HYG-AUDIT-2 (0146): tenant lifecycle maker-checker (G-04).
+      "vendor_console_lifecycle_cancel(text, text, uuid)",
+      "vendor_console_lifecycle_decide(text, text, uuid, boolean, text)",
+      "vendor_console_lifecycle_list(text, text, uuid)",
+      "vendor_console_lifecycle_request(text, text, uuid, text, text)",
       "vendor_console_me(text, text)",
       "vendor_console_onboarding_access(text, text, uuid, text)",
       "vendor_console_onboarding_invite(text, text, uuid, text, text, text[], uuid[])",
@@ -329,6 +341,9 @@ describe("history and privileges", () => {
       "vendor_console_owner_invite_approve(text, text, uuid, text)",
       "vendor_console_owner_invite_cancel(text, text, uuid)",
       "vendor_console_profile(text, text)",
+      // HYG-AUDIT-2 (0146): Profil Vendor writers (G-28).
+      "vendor_console_profile_save(text, text, jsonb, jsonb, text)",
+      "vendor_console_residency_opinion_set(text, text, text, date, text, text, text)",
       "vendor_console_staff_invite(text, text, text, text, text[], text)",
       "vendor_console_staff_invite_cancel(text, text, uuid)",
       "vendor_console_staff_list(text, text)",

@@ -296,7 +296,7 @@ describe("targets: periods, supersede, replay, roles, tenants", () => {
   it("the scorecard: completed services, commission and rostered minutes; another tenant sees nothing", async () => {
     // a rule makes commission appear in the scorecard (the target itself never needs one)
     const r = await as(FIN, (db) => createRule(db, key(), { contributionType: "closing_bc", name: "Closing", kind: "percent", basisPoints: 500 }));
-    await as(OWN, (db) => decideRuleVersion(db, r.versionId, "activate"));
+    await as(OWN, (db) => decideRuleVersion(db, key(), r.versionId, "activate"));
     const done0 = (await as(MGR, (db) => listTargets(db, { period: month(0) }))).rows.find((x) => x.staff_id === DOC.staffId)!.scorecard.completed_services;
     // an uncounted finish (a clinic stop) is not a completed service
     const stop = await sale({ name: "Pasien Berhenti Klinik" });

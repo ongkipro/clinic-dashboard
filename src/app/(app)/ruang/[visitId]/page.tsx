@@ -29,6 +29,7 @@ const birth = (iso: string | null) => (iso ? new Intl.DateTimeFormat("id-ID", { 
 const alertBadge = "max-w-full items-start whitespace-normal text-left [overflow-wrap:anywhere]";
 
 // The materials of an item for the finish sheet: per request line still open on the item (T-062 ledger).
+// D-23: treatment_get (0144) names each open vial's item, unit and batch; the module type does not list them yet.
 function linesOf(view: TreatmentView, planItem: string, linked: string | null) {
   return view.material_requests
     .filter((r) => r.state === "issued" && (r.id === linked || r.plan_item_id === planItem))
@@ -70,8 +71,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
             : d.cautions.length === 0 ? <StatusBadge tone="neutral">Tidak ada alergi tercatat</StatusBadge>
             : d.cautions.map((c) => (
               <StatusBadge key={c.factId} tone={isNegated(c.value) ? "neutral" : "danger"} className={alertBadge}>
-                {/* exam_cautions returns "clinician_verified" once the doctor verified it; the module type omits it. */}
-                {`Alergi: ${c.value}${(c.provenance as string) === "clinician_verified" ? " (diverifikasi)" : " (belum diverifikasi)"}`}
+                {`Alergi: ${c.value}${c.provenance === "clinician_verified" ? " (diverifikasi)" : " (belum diverifikasi)"}`}
               </StatusBadge>
             ))}
         </div>
@@ -135,7 +135,11 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
         <section aria-label="Vial terbuka di ruang" className={card}>
           <h2 className="m-0 text-base font-semibold text-foreground">Sisa vial di ruang</h2>
           <ul className="m-0 grid gap-1 pl-5">
-            {v.open_vials.map((o) => <li key={`${o.batch_id}:${o.depot_id}`}>{`${o.remaining} tersisa · pakai sebelum ${when(o.use_by)}${o.lapsed ? " · lewat batas pakai" : ""}`}</li>)}
+            {v.open_vials.map((o) => (
+              <li key={`${o.batch_id}:${o.depot_id}`} className="[overflow-wrap:anywhere]">
+                {`${o.item_name ?? "Vial"}${o.batch_no ? ` · batch ${o.batch_no}` : ""} · ${o.remaining}${o.unit ? ` ${o.unit}` : ""} tersisa · pakai sebelum ${when(o.use_by)}${o.lapsed ? " · lewat batas pakai" : ""}`}
+              </li>
+            ))}
           </ul>
         </section>
       )}

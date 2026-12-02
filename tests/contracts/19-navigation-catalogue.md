@@ -4,7 +4,7 @@
 
 Legend: **Page** = route-level screen; ▸ = tab or segment inside a page. "UX" = owning screen contract in 17. Release: R1 = Release 1 (all rows, P-24); Phase 4 items are listed only in §4.
 
-### 2.1 Dashboard
+### 2.1 Ringkasan
 
 | Page | Content (sections, top → bottom) | Roles | UX | Release |
 |---|---|---|---|---|
@@ -24,7 +24,7 @@ Legend: **Page** = route-level screen; ▸ = tab or segment inside a page. "UX" 
 
 Alerts and primary actions per home (research §6): **Owner** — alerts: refund/void besar, selisih kas, stok habis item teratas, STR/SIP habis, skor survei rendah; actions: Setujui, Ekspor, Kirim Ringkasan. Average ticket, % tidak datang dan pasien baru vs kembali shown with K1. **Manager** — alerts: slot berlebih, dokter terlambat, alat jatuh tempo kalibrasi, pasien menunggu > SET-38 menit; actions: Pindahkan, Setujui, Kirim Pesan ke Staf. **Doctor (Antrean)** — rekam belum ditandatangani, kontrol jatuh tempo, kontraindikasi, persetujuan belum ditandatangani. **Finance** — settlement gateway tertunda, item belum rekonsiliasi, ringkasan pajak; actions: Rekonsiliasi, Kunci Periode, Ekspor. **Cashier** — tagihan terbuka, link bayar tertunda, tambahan belum dibayar, pembayaran gateway gagal.
 
-### 2.2 Front Office
+### 2.2 Resepsionis
 
 | Page | Content | Roles | UX | Release |
 |---|---|---|---|---|
@@ -94,7 +94,7 @@ Alerts and primary actions per home (research §6): **Owner** — alerts: refund
 | Paket & Saldo | Paket dimiliki (dibeli/terpakai/sisa per layanan, kedaluwarsa), cicilan & jadwal kesepakatan (PR-96), sesi siap pakai/terkunci, penerima manfaat keluarga (bila templat mengizinkan, PR-93), tukar tindakan (persetujuan dokter), ajukan refund; saldo dan riwayat | FO/cashier | UX-13 | R1 |
 | Piutang & Refund | Piutang (aging per SET-41), jadwal cicilan, tagih via WA, refund ke saldo/tunai (persetujuan), write-off | FO/cashier, owner, finance | UX-14 | R1 |
 | Void & Koreksi | Permintaan void invoice dengan alasan → Persetujuan | FO/cashier | UX-12 action | R1 |
-| Tutup Kasir | Ekspektasi per tender vs hitung, selisih + alasan, tagihan terbuka, penjualan per shift, cetak ringkasan | FO/cashier, manager | UX-15 | R1 |
+| Shift Kasir | Ekspektasi per tender vs hitung, selisih + alasan, tagihan terbuka, penjualan per shift, cetak ringkasan | FO/cashier, manager | UX-15 | R1 |
 | Simulasi Pembayaran | Hanya tenant demo (SIMULASI) | FO/cashier in demo tenants | UX-56 | R1 |
 
 ### 2.8 Paket & Promo
@@ -105,6 +105,7 @@ Alerts and primary actions per home (research §6): **Owner** — alerts: refund
 | Templat Paket | Nama, masa berlaku (hari), harga, baris tindakan × qty × nilai, min DP, cicilan, berbagi keluarga (on/off), aturan tukar | Admin Pusat, owner | UX-25 ▸ Paket | R1 |
 | Simulasi Paket (BC) | Pilih item dari rencana dokter, lihat harga, DP, sesi siap pakai; kirim penawaran ke kasir | BC | UX-7 ▸ Diskusi Pilihan | R1 |
 | Kode Promo & Voucher | Kode, kuota, periode, item & cabang, pemakaian per pasien, statistik; hanya untuk kasir dan pesan langsung yang disetujui (tanpa iklan diskon di situs) | Marketing, Admin Pusat | UX-50 ▸ Promo | R1 |
+| Katalog & Harga | Katalog item, versi, harga cabang | Owner, Admin Pusat, manager, facility head, pharmacist | UX-25 | R1 |
 
 ### 2.9 Apotek & Inventaris
 
@@ -295,21 +296,21 @@ Every row is a **setting**: researched default, type and bounds, scope, who may 
 | SET-25 | Komisi | Metrik target BC, periode target | Nilai closing/bulan + rencana terpilih penuh (CD-25); bulanan | Enumerated metrics; bulanan/triwulan | Tenant | Owner |
 | SET-26 | Stok | Stok minimum/target per item per cabang | Kosong sampai diisi | ≥ 0 | Branch | Pharmacist, purchasing |
 | SET-27 | Stok | Jadwal hitung stok; peringatan hampir kedaluwarsa | Harian vial terbuka/toksin, mingguan nilai tinggi, bulanan lainnya (CD-22); 30 hari (K18) | Harian–bulanan per class (no less frequent than CD-22 minimum for open vials/toxins); 7–180 hari | Branch | Manager, pharmacist |
-| SET-28 | Klinis | Templat catatan per perawatan | Research §5.2 templates; reviewed by facility head | Versioned; cannot remove legally required RME fields | Tenant | Facility head |
+| SET-28 | Klinis | Templat catatan per perawatan | Research §5.2 templates; reviewed by facility head | Versioned; cannot remove legally required RME fields | Tenant | Facility head (read-only in Release 1: platform-managed templates, DEC-138 (2)) |
 | SET-29 | Klinis | Protokol foto (sudut) | Depan, 45°, samping (CD-18) | 1–6 angles from an enumerated list | Tenant | Facility head |
 | SET-30 | Klinis | Matriks delegasi | Kliniknuma RG-16 default (CD-16) | **Only narrower than the fixed legal table** (class F floor by profession); never below credential/competence checks | Tenant | Facility head + owner (two different people); edited in Master Layanan › Staf & Delegasi, not a Pengaturan value (DEC-031 D2) |
 | SET-31 | Klinis | Target respons keluhan klinis (triase merah/kuning/hijau) | Merah 15 menit, kuning 2 jam, hijau 8 jam kerja (= 1 hari kerja, Numa brief keputusan.md A3) | Merah 5–60 min; kuning 30 min–4 jam; hijau 4–24 jam kerja | Tenant | Facility head |
 | SET-31.layanan | Klinis | Target respons keluhan layanan | 8 jam kerja (CD-40) | 1–24 jam kerja | Tenant | Owner (split of SET-31, DEC-031 D11) |
 | SET-32 | Dokumen | Templat struk, persetujuan, surat, halaman legal; ukuran kertas struk per cabang | Vendor templates (UX-54); 80 mm | Versioned; required legal and clinical fields cannot be removed; 58/80 mm/A4 | Tenant / branch | Admin Pusat, facility head (clinical) |
-| SET-33 | Dokumen | Format nomor RM, invoice, PO | Prefix cabang + tahun + urut (accepted P-25) | Prefix and separator only; sequence gap-free and never reused (fixed); change effective only before the first document or at period start; past numbers immutable | Tenant | Admin Pusat |
+| SET-33 | Dokumen | Format nomor RM, invoice, PO | Prefix cabang + tahun + urut (accepted P-25) | Prefix and separator only; sequence gap-free and never reused (fixed); change effective only before the first document or at period start; past numbers immutable | Tenant | Admin Pusat (read-only in Release 1: formats fixed per module, DEC-138 (2)) |
 | SET-34 | Pengguna & Akses | Peran per staf, cabang | Invitation | 07 matrix; Level 2 roles need owner approval; nobody changes own roles | Tenant | Owner; Admin Pusat (Level 3 roles) |
-| SET-35 | Pengguna & Akses | Batas waktu sesi perangkat non-FO (tablet ruang, desktop kantor); metode tanda tangan klinis | 15 menit; PIN (accepted P-25) | 5–60 menit; PIN/OTP | Tenant | Owner |
+| SET-35 | Pengguna & Akses | Batas waktu sesi perangkat non-FO (tablet ruang, desktop kantor) | 15 menit (accepted P-25) | 5–60 menit | Tenant | Owner (clinical signing is TOTP step-up only in Release 1, DEC-138 (1); the idle cutoff is not enforced yet, HYG-AUDIT-2 follow-up) |
 | SET-36 | Situs Klinik | Bagian situs aktif, harga tampil per perawatan | Semua bagian R1 aktif; harga tidak tampil | On/off | Tenant | Admin Pusat, marketing |
 | SET-37 | Laporan | Ringkasan harian ke owner, penerima laporan terjadwal | Off; owner | On/off, 17:00–23:00 | Tenant | Owner |
 | SET-38 | Jadwal & Booking | Peringatan pasien menunggu | 20 menit (accepted P-25) | 5–120 menit | Branch | Manager |
 | SET-39 | Pajak | Status PKP dan tanggal efektif (fact entered by owner); kategori pajak per item (in Master Layanan); aturan pembulatan | Non-PKP until evidence; pembulatan ke rupiah | PKP needs tax-advice record (PR-24); PPN rate fixed | Tenant | Owner |
 | SET-40 | Antrean | Prefiks nomor per loket/ruang, panggilan suara, orientasi TV | A-, B-; suara off; landscape | Prefix 1–3 letters | Branch | Manager |
-| SET-41 | Uang & Kasir | Kelompok umur piutang, cicilan maks, tanggal mundur diizinkan | 0–30/31–60/61–90/>90 (K4); cicilan tanpa batas jumlah (B-03; optional per-template maximum 2–24); tanggal mundur maks 1 hari dengan persetujuan (accepted P-25) | Aging buckets fixed set; backdate 0–3 hari | Tenant | Owner |
+| SET-41 | Uang & Kasir | Kelompok umur piutang, cicilan maks, tanggal mundur diizinkan | 0–30/31–60/61–90/>90 (K4); cicilan tanpa batas jumlah (B-03; optional per-template maximum 2–24); tanggal mundur maks 1 hari dengan persetujuan (accepted P-25) | Aging buckets fixed set; backdate 0–3 hari | Tenant | Owner (hidden until back-dated invoices exist, DEC-138 (2); the cicilan maks cap is live, DEC-140) |
 | SET-42 | Komunikasi & Otomasi | Penugasan percakapan baru | Manual (accepted P-25) | Manual / bergilir per cabang | Tenant | Admin Pusat |
 | SET-43 | Uang & Kasir | Matriks persetujuan: penyetuju void dan jendela waktunya, ambang selisih opname, ambang PO, persetujuan retur | Void: manager dalam hari yang sama, setelahnya owner; selisih opname > 2% (§4 PRD); PO > Rp10.000.000 owner; pemusnahan: persetujuan kedua mulai Rp1 juta/kejadian atau Rp5 juta/bulan, owner mulai Rp10 juta (Numa brief keputusan.md A4) | Requester ≠ approver always (fixed) | Tenant | Owner |
 | SET-44 | Komisi | Hari tutup batch komisi bulanan (basis, accrual and the monthly cycle are fixed by BILL-15 and shown read-only) | `month_end` (Akhir bulan) | `month_end` atau `day(1..28)`; siklus tetap bulanan | Tenant | Owner |
@@ -317,7 +318,7 @@ Every row is a **setting**: researched default, type and bounds, scope, who may 
 | SET-46 | Klinik & Cabang | Data izin klinik per cabang: nomor izin, NIB, Penanggung Jawab, ID organisasi SATUSEHAT | Onboarding input | Required before clinical go-live | Branch | Owner, Admin Pusat |
 | SET-47 | Klinis | Masa berlaku persetujuan tindakan | 90 hari; di luar batas tindakan/area/jumlah wajib persetujuan ulang (Numa brief keputusan.md A3) | 30–365 hari | Tenant | Facility head |
 | SET-48 | Klinis | Masa berlaku resep; jeda isi ulang; penyerahan sebagian | 30 hari (akut 7 hari); jeda 75% perkiraan hari pakai; sebagian maks 4 kali (Numa brief keputusan.md A4) | 3–90 hari; 50–95%; 1–4 kali | Tenant | Pharmacist proposes, facility head approves (both required before the version takes effect) |
-| SET-49 | Uang & Kasir | Perpanjangan paket oleh manajer | Satu kali maks 90 hari (Numa brief keputusan.md A1) | 0–90 hari, max 1 | Tenant | Owner |
+| SET-49 | Uang & Kasir | Perpanjangan paket oleh manajer | Satu kali maks 90 hari (Numa brief keputusan.md A1) | 0–90 hari, max 1 | Tenant | Owner (hidden until the feature exists, DEC-138 (2)) |
 
 **Fixed rules (class F), not settings:** front-desk idle lock 120 s (IAM-7, CD-10); queue TV never shows patient names; gap-free document sequences; legal floor of the delegation table; branch price and consultation fee > 0; PPN rate; RME and financial retention periods; patient balance never expires (B-04); requester ≠ approver, except the whitelisted owner-initiated write-off (BILL-23, PR-37) with mandatory reason and audit.
 

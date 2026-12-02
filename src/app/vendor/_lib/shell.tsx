@@ -8,6 +8,7 @@ import Link from "next/link";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import type { ConsoleUser, VendorRole } from "./server";
 import { VendorSignOut } from "./sign-out";
+import { BannerEnd } from "../sesi/session-actions";
 import s from "./console.module.css";
 
 // House date-time format of the console: "1 Des 2026, 01.40 WIB" (vendor staff read WIB).
@@ -182,6 +183,15 @@ export function ConsoleShell({ user, current, leaf, children }: { user: ConsoleU
           <span className={s.topRole}>{roleSummary}</span>
         </header>
         <main id="isi" tabIndex={-1} className={s.content}>
+          {(user.sessions ?? []).map((x) => (
+            // UI-17 / 17 :270: "Sesi dukungan — <tenant> — berakhir 14:30" with Akhiri, in --warning (warnNotice).
+            <div key={x.id} className={s.warnNotice} role="status" data-support-session={x.id}>
+              <p className={s.boxText}>
+                Sesi dukungan — {x.tenantName ?? "Belum ada nama badan usaha"} — berakhir {x.endsAt ? whenWib(x.endsAt) : "—"}
+              </p>
+              <BannerEnd sessionId={x.id} />
+            </div>
+          ))}
           {children}
         </main>
       </div>

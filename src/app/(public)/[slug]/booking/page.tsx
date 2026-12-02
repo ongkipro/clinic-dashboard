@@ -161,6 +161,7 @@ async function BookingContent({
       kirim_gagal: "Kode OTP belum dapat dikirim. Silakan coba lagi beberapa saat.",
       slot_penuh: "Waktu yang dipilih sudah terisi. Silakan pilih waktu lain.",
       tidak_tersedia: "Janji online sedang tidak dapat dibuat untuk pilihan ini. Coba lagi beberapa saat lagi.",
+      verifikasi: "Verifikasi keamanan belum berhasil. Muat ulang halaman lalu coba lagi, atau buat janji lewat WhatsApp klinik.",
     };
     state = {
       kind: "error",
@@ -179,6 +180,8 @@ async function BookingContent({
   });
 
   const basePath = `/${encodeURIComponent(catalogRes.slug)}/booking`;
+  // G-07: the widget renders only when a site key is configured; the proxy widens this page's CSP to match.
+  const turnstileSiteKey = step === 3 ? process.env.TURNSTILE_SITE_KEY?.trim() || null : null;
   return (
     <PublicShell site={site.dto} active="booking" cta={null}>
       <BookingView
@@ -202,6 +205,8 @@ async function BookingContent({
           resend: `/api/v1/public/booking/otp?slug=${encodeURIComponent(catalogRes.slug)}&ulang=1`,
         }}
         state={state}
+        privacyHref={`/${encodeURIComponent(catalogRes.slug)}/kebijakan-privasi`}
+        turnstileSiteKey={turnstileSiteKey}
       />
     </PublicShell>
   );

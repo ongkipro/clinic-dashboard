@@ -11,6 +11,7 @@ import {
   type WaLink,
   zoneLabel,
 } from "./model";
+import { TurnstileWidget } from "./turnstile";
 
 // DESIGN.md tokens only (tenant accent through --tint, set by PublicShell) and rem type, so a larger user font scales the
 // page; inputs take --control-text from the base layer (16 px compact: no iOS zoom).
@@ -66,7 +67,23 @@ export type BookingViewProps = {
   wa: WaLink;
   actions: { step1: string; step2: string; step3: string; step4: string; resend: string };
   state: BookingViewState;
+  privacyHref: string; // the clinic's own privacy page (G-33)
+  turnstileSiteKey?: string | null; // G-07: set only when TURNSTILE_SITE_KEY is configured
 };
+
+// G-07 (DEC-138 (5), SEC-12): the client widget renders Turnstile explicitly after hydration (turnstile.tsx). Without
+// JavaScript there is no token and the OTP route answers with the step 3 verification message, so the notice
+// points to WhatsApp.
+function TurnstileField({ siteKey }: { siteKey: string }) {
+  return (
+    <div className="grid min-w-0 gap-2">
+      <TurnstileWidget siteKey={siteKey} />
+      <noscript>
+        <p className={muted}>Aktifkan JavaScript untuk verifikasi keamanan, atau buat janji lewat WhatsApp klinik.</p>
+      </noscript>
+    </div>
+  );
+}
 
 function Steps({ step }: { step: Step }) {
   return (
@@ -244,9 +261,9 @@ function StepBody({ p }: { p: BookingViewProps }) {
                 ))}
               </fieldset>
             )}
-            {chosenTreatment?.dpRequired && dpNote(chosenTreatment.dpAmount) && (
+            {chosenTreatment?.dpRequired && dpNote(chosenTreatment.dpAmount, chosenBranch) && (
               <p className={muted} data-dp="">
-                {dpNote(chosenTreatment.dpAmount)}
+                {dpNote(chosenTreatment.dpAmount, chosenBranch)}
               </p>
             )}
             <input type="hidden" name="langkah" value="3" />
@@ -288,6 +305,14 @@ function StepBody({ p }: { p: BookingViewProps }) {
             </label>
           </div>
           <p className={muted}>{otpSender(p.brand, p.whatsapp)}</p>
+          <p className={muted} data-privacy-notice="">
+            Data Anda dipakai {p.brand} untuk mengatur janji dan mengirim pengingat.{" "}
+            <a href={p.privacyHref} className="font-semibold text-[var(--tint)] underline underline-offset-2">
+              Baca Kebijakan Privasi
+            </a>
+            .
+          </p>
+          {p.turnstileSiteKey && <TurnstileField siteKey={p.turnstileSiteKey} />}
           <HiddenContext prefill={p.prefill} chosenSlot={p.chosenSlot} />
           <PrimaryAction label="Kirim Kode" />
         </form>

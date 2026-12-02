@@ -1,13 +1,13 @@
 // T-058 browser evidence (Templat Dokumen UX-54, Surat 19:92, PR-74) at 390/820/1180/1440 and 200 % text. The admin
 // pusat's template list by kind, a template page with preview, placeholder list and history; Simpan Versi on a used
 // version publishes a new one; a template that names patient data is refused; the facility head sees the clinical
-// kinds only; the doctor creates a letter from today's visit, edits the draft, sees "Tanda Tangani" blocked (step-up
-// producer pending), opens a signed letter (locked, versions), corrects it as a new version and downloads the PDF;
+// kinds only; the doctor creates a letter from today's visit, edits the draft, signs with the TOTP step-up form
+// (HYG-AUDIT-2), opens a signed letter (locked, versions), corrects it as a new version and downloads the PDF;
 // the FO gets the permission state. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/templat.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { pickOption } from "./_select";
+import { pickOption } from "./_select.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -163,7 +163,7 @@ try {
     (await fh.p.getByRole("group", { name: "Tampilan tersimpan" }).getByRole("link").allInnerTexts()).join("|") === "Persetujuan Tindakan|Surat"]);
   await fh.c.close();
 
-  // Doctor: Buat Surat from today's visit; draft; signing blocked; a signed letter; correction; PDF.
+  // Doctor: Buat Surat from today's visit; draft; signing through the step-up form; a signed letter; correction; PDF.
   const doc = await open("doc", true, "203.0.113.223");
   await doc.p.goto(`${BASE}/templat/surat/baru?visit=${seed.visits.sari}`);
   await doc.p.getByRole("heading", { name: "Buat Surat", level: 1 }).waitFor();
@@ -173,9 +173,8 @@ try {
   await doc.p.getByText("Draf surat dibuat.").waitFor();
   await doc.p.getByRole("link", { name: "Buka draf surat" }).click();
   await doc.p.getByRole("heading", { name: "Sari Surat", level: 1 }).waitFor();
-  const draft = await main(doc.p);
-  flow.push(["draft: filled from the patient and the doctor's SIP; signing blocked", (await doc.p.getByLabel("Isi surat", { exact: true }).inputValue()).includes("SIP SIP-AYU-2026")
-    && draft.includes("Tanda tangan surat memerlukan verifikasi kode autentikator")]);
+  flow.push(["draft: filled from the patient and the doctor's SIP; signing uses the TOTP step-up form", (await doc.p.getByLabel("Isi surat", { exact: true }).inputValue()).includes("SIP SIP-AYU-2026")
+    && (await doc.p.getByRole("form", { name: "Tanda tangani surat" }).getByLabel("Kode autentikator").count()) === 1]);
   const lb = doc.p.getByLabel("Isi surat", { exact: true });
   await lb.fill(`${await lb.inputValue()}\nIstirahat dua hari.`);
   await doc.p.getByRole("button", { name: "Simpan Draf" }).click();

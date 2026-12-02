@@ -31,6 +31,7 @@ async function Body() {
         ctx={loaded.ctx}
         gateBlockers={loaded.gateBlockers}
         batches={loaded.batches}
+        syntheticOnly={loaded.syntheticOnly}
       />
     </Shell>
   );

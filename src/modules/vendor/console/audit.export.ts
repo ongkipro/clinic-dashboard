@@ -19,11 +19,12 @@ export function csvCell(raw: string | null | undefined): string {
 }
 
 export function formatVendorActionsCsv(rows: readonly VendorActionRow[]): string {
-  const header = "id,at,actor_role,action,tenant_id,tenant_name,outcome,reason_code,client_ip";
+  const header = "id,at,actor_name,actor_role,action,tenant_id,tenant_name,outcome,reason_code,client_ip";
   const lines = rows.map((r) =>
     [
       csvCell(r.id),
       csvCell(r.at),
+      csvCell(r.actorName),
       csvCell(r.actorRole),
       csvCell(r.action),
       csvCell(r.tenantId),

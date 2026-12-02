@@ -134,3 +134,18 @@ describe("host resolver", () => {
     expect(() => hostConfigFromEnv({ APP_HOST: "A.test", BOOKING_HOST: "b.test", VENDOR_HOST: "c.test" })).toThrow("lower-case");
   });
 });
+
+describe("proxy: the bare root per host (G-23, HYG-AUDIT-2)", () => {
+  it("vendor host / redirects 308 to /vendor; booking host / stays a refused 404", async () => {
+    Object.assign(process.env, { APP_HOST: "app.test", BOOKING_HOST: "booking.test", VENDOR_HOST: "vendor.test" });
+    const { proxy } = await import("../../src/proxy");
+    const { NextRequest } = await import("next/server");
+    const req = (host: string) => new NextRequest(new URL(`http://${host}/`), { headers: { host } });
+    const vendor = await proxy(req("vendor.test"));
+    expect(vendor.status).toBe(308);
+    expect(new URL(vendor.headers.get("location") ?? "").pathname).toBe("/vendor");
+    const booking = await proxy(req("booking.test"));
+    expect(booking.status).toBe(404);
+    expect(booking.headers.get("location")).toBeNull();
+  });
+});

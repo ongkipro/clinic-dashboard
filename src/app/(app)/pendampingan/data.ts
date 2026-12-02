@@ -2,6 +2,7 @@
 // page. The BC role only (07:44, nav "BC"); the database decides (pendampingan_visits / pendampingan_visit).
 import "server-only";
 import { withTenantContext } from "../../../db/rls/context";
+import { planOptions, type Plan } from "../../../modules/clinical/exam/exam";
 import { type Queue, queue, type VisitIntake, visitIntake } from "../../../modules/clinical/intake/intake";
 import { getBranch } from "../../../modules/org/branches/branches";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
@@ -31,7 +32,25 @@ export type VisitData =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden" }
   | { kind: "not-found" }
-  | { kind: "ok"; ctx: RenderedContext; page: VisitIntake; staffId: string; isBc: boolean; tz: string };
+  | { kind: "ok"; ctx: RenderedContext; page: VisitIntake; staffId: string; isBc: boolean; tz: string; plans: Plan[] | null };
+
+type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
+// Diskusi Pilihan (C-01): the patient's active plans with live prices, once the doctor is done and nothing is chosen
+// yet on an open visit (plan_options, the BC projection: titles, items, prices; no clinical content). Under a
+// savepoint, as other optional page reads: a refusal leaves the page readable and the panel says so (null).
+async function choosable(db: Db, v: VisitIntake["visit"]): Promise<Plan[] | null> {
+  if (v.closed || v.doctor !== "done" || v.selection === "done" || v.selection === "not_needed") return [];
+  await db.query("savepoint bc_plans");
+  try {
+    const r = await planOptions(db, v.id);
+    await db.query("release savepoint bc_plans");
+    return r.plans;
+  } catch (e) {
+    await db.query("rollback to savepoint bc_plans");
+    if (e instanceof CommandError) return null;
+    throw e;
+  }
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function loadVisit(visitId: string): Promise<VisitData> {
@@ -43,7 +62,8 @@ export async function loadVisit(visitId: string): Promise<VisitData> {
   try {
     return await withTenantContext(await appPool(), c, async (db) => {
       const page = await visitIntake(db, visitId);
-      return { kind: "ok" as const, ctx: renderedContext(c), page, staffId: c.staffId, isBc: true, tz: (await getBranch(db, page.visit.branchId))?.timezone ?? "Asia/Jakarta" };
+      return { kind: "ok" as const, ctx: renderedContext(c), page, staffId: c.staffId, isBc: true, tz: (await getBranch(db, page.visit.branchId))?.timezone ?? "Asia/Jakarta",
+        plans: await choosable(db, page.visit) };
     });
   } catch (e) {
     if (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN")) return { kind: "not-found" };

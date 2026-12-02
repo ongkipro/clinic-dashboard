@@ -8,7 +8,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... PHASE=A|B node tests/ui/tagihan-server.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { pickOption } from "./_select";
+import { pickOption } from "./_select.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");

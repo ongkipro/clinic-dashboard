@@ -2,7 +2,8 @@
 // Pesan Sesi ("Perlu bayar RpX lagi" when the paid value does not cover the next session), Penerima Manfaat when the package
 // may be shared, the reminder schedule, Bayar Cicilan (the package tagihan) and Batalkan Paket (owner/manager); packages shared
 // with this patient; the balance with its entries and Isi Saldo; the patient's booking deposits. Closed packages below. No clinical
-// content.
+// content. HYG-AUDIT-2 R3: Jual Paket (E1-01, with the closing BC, E1-17), Terima DP for a scheduled booking and Refund DP (klinik) for
+// a held one (E1-10).
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -10,8 +11,9 @@ import { DetailPage } from "../../../../../components/templates/templates";
 import { LoadingList } from "../../../../../components/ui/states";
 import { StatusBadge, type StatusTone } from "../../../../../components/ui/status-badge";
 import type { PackageRow } from "../../../../../modules/packages/packages";
+import { DepositReceiveForm, DepositRefundForm, PackageSaleForm } from "../../forms";
 import { Main, muted, NotOkState } from "../../frame";
-import { day, rp, when } from "../../labels";
+import { day, DP_REFUNDERS, PAYERS, rp, when } from "../../labels";
 import { loadPatient } from "../data";
 import { AddBeneficiaryForm, CancelForm, ReleaseForm, RemoveBeneficiaryForm, ReserveForm, ScheduleBlock, TopUpForm } from "../forms";
 
@@ -56,8 +58,13 @@ async function Body({ params }: { params: Promise<{ patientId: string }> }) {
   const closed = p.packages.filter((x) => x.state !== "active");
   const owner = p.patient?.id ?? patientId;
   const label = p.patient ? `${p.patient.name ?? "Pasien"} · ${p.patient.mrn}` : "Pasien";
+  const sell = PAYERS.has(d.role) && p.patient && p.patient.id === patientId;
   const packages = (
     <div className="grid min-w-0 gap-5">
+      {sell && (d.ctx.b
+        ? (d.packages.length ? <PackageSaleForm ctx={d.ctx} patient={patientId} branch={d.ctx.b} packages={d.packages} bcs={d.bcs} />
+          : <p className={muted}>Belum ada paket aktif di katalog.</p>)
+        : <p className={muted}>Jual Paket: pilih cabang aktif di Saya › Ganti Cabang.</p>)}
       {active.length === 0 && <p className={muted}>Belum ada paket aktif.</p>}
       {active.map((x, n) => {
         const available = x.sessions.filter((s) => s.state === "available");
@@ -185,18 +192,39 @@ async function Body({ params }: { params: Promise<{ patientId: string }> }) {
       {p.can_top_up && <TopUpForm ctx={d.ctx} patient={patientId} branch={d.ctx.b || null} />}
     </div>
   );
-  const deposits = d.deposits.length === 0 ? <p className={muted}>Belum ada DP booking untuk pasien ini.</p> : (
-    <ul aria-label="DP booking" className="m-0 grid min-w-0 list-none gap-1 p-0">
-      {d.deposits.map((x) => (
-        <li key={x.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--separator)] py-1.5">
-          <span className="grid min-w-0 gap-0.5">
-            <span className="font-semibold tabular-nums">{rp(x.amount)}</span>
-            <span className={muted}>{`Diterima ${when(x.received_at)}`}</span>
-          </span>
-          <StatusBadge tone={DEPOSIT[x.state]?.tone ?? "neutral"}>{DEPOSIT[x.state]?.label ?? x.state}</StatusBadge>
-        </li>
-      ))}
-    </ul>
+  const deposits = (
+    <div className="grid min-w-0 gap-4">
+      {d.dpDue.length > 0 && PAYERS.has(d.role) && (
+        <section aria-label="Janji menunggu DP" className="grid min-w-0 gap-2">
+          <h3 className="m-0 text-base font-semibold">Janji menunggu DP</h3>
+          <ul className="m-0 grid min-w-0 list-none gap-3 p-0">
+            {d.dpDue.map((a) => (
+              <li key={a.id} className="grid min-w-0 gap-2 border-b border-[var(--separator)] pb-3">
+                <span className="grid min-w-0 gap-0.5">
+                  <span className="font-semibold [overflow-wrap:anywhere]">{a.name}</span>
+                  <span className={`${muted} tabular-nums`}>{`Jadwal ${when(a.starts_at)} · DP ${rp(a.amount)}`}</span>
+                </span>
+                <DepositReceiveForm ctx={d.ctx} appointment={a.id} amount={a.amount} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {d.deposits.length === 0 ? <p className={muted}>Belum ada DP booking untuk pasien ini.</p> : (
+        <ul aria-label="DP booking" className="m-0 grid min-w-0 list-none gap-1 p-0">
+          {d.deposits.map((x) => (
+            <li key={x.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--separator)] py-1.5">
+              <span className="grid min-w-0 gap-0.5">
+                <span className="font-semibold tabular-nums">{rp(x.amount)}</span>
+                <span className={muted}>{`Diterima ${when(x.received_at)}${x.state === "applied" ? " · dipakai otomatis di tagihan kunjungan" : ""}`}</span>
+              </span>
+              <StatusBadge tone={DEPOSIT[x.state]?.tone ?? "neutral"}>{DEPOSIT[x.state]?.label ?? x.state}</StatusBadge>
+              {x.state === "held" && DP_REFUNDERS.has(d.role) && <DepositRefundForm ctx={d.ctx} deposit={x.id} amount={x.amount} />}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
   return (
     <DetailPage as="section" title={label} subtitle="Paket & Saldo"

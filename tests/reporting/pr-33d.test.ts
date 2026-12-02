@@ -598,7 +598,7 @@ describe("T-112 Pasienku on the real readers (PostgreSQL)", () => {
     } as never, "Layanan baru"));
     if (svc.approvalId) await w.as(fh, (db) => db.query(`select approval_decide($1, true, null)`, [svc.approvalId]));
     const rule = await w.as(fin, (db) => createRule(db, key(), { contributionType: "closing_bc", name: "Closing", kind: "percent", basisPoints: 500 }));
-    await w.as(own, (db) => decideRuleVersion(db, rule.versionId, "activate"));
+    await w.as(own, (db) => decideRuleVersion(db, key(), rule.versionId, "activate"));
     await w.as(own, (db) => setStaffTarget(db, key(), bc1.staffId, month(), { closingValueTarget: 40_000_000 }));
     const before = await load(w, bc1);
     expect(before.d.commission.amount).toEqual(v0(0)); // a real Rp0: no commission yet

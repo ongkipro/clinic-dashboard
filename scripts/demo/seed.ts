@@ -1442,7 +1442,7 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
         basisPoints: 500,
       }),
     );
-    await as(OWN, (db) => decideRuleVersion(db, ruleClosing.versionId, "activate"));
+    await as(OWN, (db) => decideRuleVersion(db, randomUUID(), ruleClosing.versionId, "activate"));
 
     const rulePerformer = await as(FIN, (db) =>
       createRule(db, key(), {
@@ -1452,7 +1452,7 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
         fixedAmount: 75_000,
       }),
     );
-    await as(OWN, (db) => decideRuleVersion(db, rulePerformer.versionId, "activate"));
+    await as(OWN, (db) => decideRuleVersion(db, randomUUID(), rulePerformer.versionId, "activate"));
 
     const currentMonth = dbToday.slice(0, 7);
     await as(OWN, (db) => setStaffTarget(db, key(), BC.staffId, currentMonth, { closingValueTarget: 25_000_000, plansTarget: 15 }));

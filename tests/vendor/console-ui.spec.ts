@@ -103,7 +103,7 @@ describe("T-129 + HYG-024 real Chromium DOM & form submission evidence", () => {
           const dlPath = await download.path();
           expect(dlPath).toBeTruthy();
           const csvText = readFileSync(dlPath!, "utf8");
-          expect(csvText.startsWith("id,at,actor_role,action,tenant_id,tenant_name,outcome,reason_code,client_ip\r\n")).toBe(true);
+          expect(csvText.startsWith("id,at,actor_name,actor_role,action,tenant_id,tenant_name,outcome,reason_code,client_ip\r\n")).toBe(true);
           await po.page.locator('main form [role="status"]').waitFor();
           expect(await po.page.locator('main form [role="status"]').innerText()).toBe("File audit-vendor.csv berhasil diunduh.");
           expect(exportPosts).toBe(1);

@@ -11,7 +11,7 @@
 // (T-011 adds the Playwright runner; this script needs only playwright-core.)
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { pickOption } from "./_select";
+import { pickOption } from "./_select.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");

@@ -3,7 +3,9 @@
 // close). Each run seeds in B a fresh patient with a visit, a sent intake, an examination and a plan by B's
 // staff, then runs as a doctor of the caller's own branch: B's branch queue, B's sheet and B's plan
 // projection are not found; every write on B's visit, examination or plan is refused. As B's doctor (positive
-// control) everything succeeds. Synthetic data on a local database (MIG-2).
+// control) everything succeeds. HYG-AUDIT-2 (D-01/D-03): each run also seeds a second visit whose examination B's
+// doctor signed (TOTP step-up seam); the sheet route reads its signed record (record_get), and the actions add
+// correcting that signed record and signing B's draft. Synthetic data on a local database (MIG-2).
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import {
@@ -11,8 +13,10 @@ import {
 } from "../../../src/modules/clinical/exam/exam";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { openIntake, saveIntake, sendIntake } from "../../../src/modules/clinical/intake/intake";
+import { correctRecord, getRecord, signRecord } from "../../../src/modules/clinical/records/records";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { defineCases, type IsolationEnv } from "../case";
+import { stepUpForTests } from "../../support/step-up";
 
 process.env.DEPLOY_ENV = "local";
 
@@ -23,7 +27,7 @@ async function member(env: IsolationEnv, tenantId: string, branchId: string, rol
   const k = `${tenantId}:${role}`;
   const known = staffOf.get(k);
   if (known) return known;
-  const acc = (await env.owner.query(`insert into auth_user (name, email) values ('Staf', $1) returning id`, [`${role}.pmr52.${tenantId}@klinik-sintetis.test`])).rows[0].id as string;
+  const acc = (await env.owner.query(`insert into auth_user (name, email, two_factor_enabled) values ('Staf', $1, $2) returning id`, [`${role}.pmr52.${tenantId}@klinik-sintetis.test`, role === "doctor"])).rows[0].id as string;
   const { staffId } = await createMembership(env.owner, { tenantId, accountId: acc, displayName: role === "doctor" ? "Dokter Pemeriksa" : role === "bc" ? "BC Pemeriksaan" : "Pemilik Klinik" });
   const c = await env.owner.connect();
   try {
@@ -44,7 +48,7 @@ async function as<T>(env: IsolationEnv, tenantId: string, branchId: string, role
 const asDoctor = <T>(env: IsolationEnv, fn: (db: never) => Promise<T>) => as(env, env.actor.tenantId, env.actor.branchId, "doctor", fn);
 
 let runs = 0;
-const latest = new Map<string, { name: string; visit: string; exam: string; plan: string; fact: string; version: string; mark: string; item: string }>();
+const latest = new Map<string, { name: string; visit: string; exam: string; plan: string; fact: string; version: string; mark: string; item: string; signed: string; assessment: string }>();
 const versions = new Map<string, string>();
 // A fresh secret patient in B: a visit, a sent intake with one fact, an examination with a mark, and a plan with
 // an item by B's staff (a product version published once per tenant by its owner).
@@ -75,8 +79,22 @@ async function victim(env: IsolationEnv) {
   }
   const { markId: mark } = await doc((db) => setMark(db, crypto.randomUUID(), exam, { template: "body", layer: "keluhan", x: 5, y: 5, label: "Titik rahasia" }));
   const { itemId: item } = await doc((db) => addPlanItem(db, crypto.randomUUID(), exam, plan, { stage: 1, catalog_version_id: version!, qty: 1 }));
-  for (const s of [name, patient, visit, intakeId, exam, plan, mark, item]) env.victimSecret(s);
-  const r = { name, visit, exam, plan, fact, version, mark, item };
+  // A second patient (one open visit per patient) whose examination B's doctor signed: the record the correction targets.
+  const patient2 = (await env.owner.query(
+    `insert into patients (tenant_id, mrn, full_name, birth_date, sex, identity_type, no_identity_reason, religion, occupation, education, marital_status, registered_branch_id, created_by, created_as)
+     values ($1, 'RM-' || (1000000000000 + floor(random() * 8999999999999))::bigint::text, $2, '1990-01-01', 'female', 'newborn_via_guardian', 'Fixture', 'islam', 'Karyawan', 's1', 'kawin', $3, $4, 'fo_cashier') returning id`,
+    [t, `${name} Rekam`, b, by],
+  )).rows[0].id as string;
+  const visit2 = (await env.owner.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`, [t, b, patient2, by])).rows[0].id as string;
+  const { intakeId: intake2 } = (await bc((db) => openIntake(db, crypto.randomUUID(), visit2))) as { intakeId: string };
+  await bc((db) => saveIntake(db, crypto.randomUUID(), intake2, { complaint: "Keluhan rahasia kedua" }));
+  await bc((db) => sendIntake(db, crypto.randomUUID(), intake2));
+  const { examId: signed } = await doc((db) => openExam(db, crypto.randomUUID(), visit2));
+  const assessment = `Asesmen rahasia ${t.slice(0, 8)} ${runs}`;
+  await doc((db) => saveExam(db, crypto.randomUUID(), signed, { assessment }));
+  await doc((db) => signRecord(db, crypto.randomUUID(), signed, stepUpForTests()));
+  for (const s of [name, patient, visit, intakeId, exam, plan, mark, item, patient2, visit2, intake2, signed, assessment]) env.victimSecret(s);
+  const r = { name, visit, exam, plan, fact, version, mark, item, signed, assessment };
   latest.set(t, r);
   return r;
 }
@@ -103,7 +121,11 @@ export default defineCases(
     marker,
     async run(env) {
       const v = await victim(env);
-      return asDoctor(env, (db) => examSheet(db as never, v.visit).then(ok, notFound));
+      // The page also reads a signed examination's record (record_get): both reads are refused as A, or the case fails.
+      const sheet = await asDoctor(env, (db) => examSheet(db as never, v.visit).then(ok, notFound));
+      const record = await asDoctor(env, (db) => getRecord(db as never, v.signed).then(ok, notFound));
+      if (sheet.status === 404 && record.status === 404) return { status: 404, body: null };
+      return { status: 200, body: { sheet: sheet.body, record: record.body } };
     },
   },
   {
@@ -124,10 +146,14 @@ export default defineCases(
         item: await outcome(asDoctor(env, (db) => addPlanItem(db as never, k(), v.exam, v.plan, { stage: 2, catalog_version_id: v.version, qty: 1 }))),
         unitem: await outcome(asDoctor(env, (db) => removePlanItem(db as never, k(), v.exam, v.item))),
         close: await outcome(asDoctor(env, (db) => closePlan(db as never, k(), v.exam, v.plan, "stopped"))),
+        correct: await outcome(asDoctor(env, (db) => correctRecord(db as never, k(), v.signed, { assessment: "Koreksi uji isolasi" }, "Uji isolasi"))),
+        // Last: signing locks the draft the attempts above write to.
+        sign: await outcome(asDoctor(env, (db) => signRecord(db as never, k(), v.exam, stepUpForTests()))),
       };
       const read = await asDoctor(env, (db) => examSheet(db as never, v.visit).then((x) => x.patient.name, () => null));
       const options = await asDoctor(env, (db) => planOptions(db as never, v.visit).then((x) => x.plans.map((p) => p.title), () => null));
-      return { attempts, body: { ...attempts, read, options } };
+      const record = await asDoctor(env, (db) => getRecord(db as never, v.signed).then((x) => x.current.assessment, () => null));
+      return { attempts, body: { ...attempts, read, options, record } };
     },
   },
 );

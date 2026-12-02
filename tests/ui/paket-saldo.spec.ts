@@ -175,7 +175,7 @@ try {
   // The Isi Saldo receipt opens (no tagihan link: a top-up has none).
   await fo.p.getByRole("link", { name: "Lihat Struk" }).click();
   await fo.p.getByRole("heading", { name: /^Struk KW-KMG-/, level: 1 }).waitFor();
-  flow.push(["the Isi Saldo struk names the top-up and has no Lihat Tagihan link", /Isi Saldo pasien RM-0000000076001/.test(await main(fo.p))
+  flow.push(["the Isi Saldo struk names the top-up and has no Lihat Tagihan link", /Pasien Dewi Lestari · RM-0000000076001/.test(await main(fo.p)) && /Isi Saldo\s+Rp100\.000/.test(await main(fo.p))
     && (await fo.p.getByRole("link", { name: "Lihat Tagihan" }).count()) === 0]);
   await fo.p.goto(`${BASE}${page}`);
   await fo.p.getByText("Rp350.000", { exact: true }).first().waitFor();
@@ -213,8 +213,8 @@ try {
   await ok(ap.p, "Isi paket disimpan.");
   await layouts(ap.p, `/kasir/paket-saldo/isi-paket?versi=${seed.draft}`, "isi-paket");
   await ap.p.goto(`${BASE}/kasir/paket-saldo/isi-paket?versi=${seed.p5}`);
-  await ap.p.getByText(/sudah terjual/).waitFor();
-  flow.push(["a sold package's contents are read only", /sudah terjual/.test(await main(ap.p)) && (await ap.p.getByRole("form", { name: "Isi paket" }).count()) === 0]);
+  await ap.p.getByText("Paket ini sudah terjual: isinya tidak dapat diubah.").waitFor();
+  flow.push(["a sold package's contents are read only", /Paket ini sudah terjual: isinya tidak dapat diubah/.test(await main(ap.p)) && (await ap.p.getByRole("form", { name: "Isi paket" }).count()) === 0]);
   await ap.p.goto(`${BASE}/kasir/paket-saldo/${seed.dewi}`);
   await ap.p.getByText("Anda tidak memiliki akses ke kasir.").waitFor(); // the permission state has no title (NAV-1)
   flow.push(["admin pusat cannot open a patient's packages", !/Dewi Lestari/.test(await main(ap.p))]);

@@ -7,7 +7,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/kasir.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { pickOption } from "./_select";
+import { pickOption } from "./_select.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -132,14 +132,21 @@ try {
   await fo.p.getByRole("heading", { name: "Buat Tagihan", level: 1 }).waitFor();
   flow.push(["Buat Tagihan prefills the selection at the branch price", /Serum Vitamin C[\s\S]*Rp333\.000 × 1/.test(await main(fo.p))]);
   await layouts(fo.p, `/kasir/kunjungan/${seed.visit}`, "buat-tagihan");
+  // E1-02 (HYG-AUDIT-2 R3): each row offers a manual discount and a promo code; the "not available" copy is gone.
+  flow.push(["Buat Tagihan offers Diskon and Kode promo per row", (await fo.p.getByLabel("Diskon Serum Vitamin C").count()) === 1
+    && (await fo.p.getByLabel("Kode promo Serum Vitamin C").count()) === 1 && !/belum bisa diisi/.test(await main(fo.p))]);
   await fo.p.getByRole("button", { name: "Terbitkan Tagihan" }).click();
-  await ok(fo.p, /Tagihan INV-KMG-\d{6}-0001 diterbitkan/);
-  await fo.p.getByRole("link", { name: "Lanjut ke Pembayaran" }).click();
+  // The revalidated visit replaces the form with the "sudah ditagih" panel (HYG-AUDIT-1): it names the issued tagihan.
+  const billed = fo.p.getByRole("region", { name: "Tagihan kunjungan" });
+  await billed.getByText("Kunjungan ini sudah ditagih.").waitFor();
+  const invLink = billed.getByRole("link", { name: /^INV-KMG-\d{6}-0001 ›$/ });
+  flow.push(["the visit shows Kunjungan ini sudah ditagih with the invoice number", (await invLink.count()) === 1]);
+  await invLink.click();
   await fo.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor();
   const inv = fo.p.url().replace(BASE, "");
   const t0 = await main(fo.p);
   flow.push(["the tagihan: frozen price, tax badge, remaining amount, unavailable tenders named",
-    /Serum Vitamin C[\s\S]*Rp333\.000/.test(t0) && /PPN/.test(t0) && /Sisa Rp333\.000/.test(t0) && /QRIS: Belum tersedia — menunggu pembayaran online diaktifkan/.test(t0) && /Saldo: Saldo pasien belum aktif/.test(t0)]);
+    /Serum Vitamin C[\s\S]*Rp333\.000/.test(t0) && /PPN/.test(t0) && /Sisa Rp333\.000/.test(t0) && /QRIS: Belum tersedia — menunggu pembayaran online diaktifkan/.test(t0) && /Saldo: Pasien ini belum punya saldo/.test(t0)]);
   flow.push(["QRIS, Link and Saldo chips are disabled",
     (await fo.p.getByRole("button", { name: "QRIS" }).getAttribute("disabled")) !== null && (await fo.p.getByRole("button", { name: "Saldo" }).getAttribute("disabled")) !== null]);
   await layouts(fo.p, inv, "tagihan");
@@ -158,6 +165,9 @@ try {
   await fo.p.getByRole("heading", { name: /^Struk KW-KMG-/, level: 1 }).waitFor();
   const struk = await main(fo.p);
   flow.push(["the struk: commercial facts only (items, total, methods)", /Serum Vitamin C × 1/.test(struk) && /Total dibayar Rp333\.000/.test(struk) && /Tunai Rp200\.000. EDC Rp133\.000/.test(struk)]);
+  // DEC-138 (10), HYG-AUDIT-2 R3: patient and RM, the cashier, the subtotal and a PPN line.
+  flow.push(["the struk names patient + RM, cashier, subtotal and PPN", /Pasien Dewi Lestari · RM-0000000072001/.test(struk) && /Kasir \S/.test(struk)
+    && /Subtotal\s*Rp333\.000/.test(struk) && /(Termasuk PPN\s*Rp[\d.]+|Tanpa PPN)/.test(struk)]);
   await layouts(fo.p, fo.p.url().replace(BASE, ""), "struk");
   await fo.p.goto(`${BASE}${inv}`);
   await fo.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor();

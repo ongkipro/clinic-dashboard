@@ -9,6 +9,7 @@ import { CommandError } from "../../../src/lib/command";
 import { assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { cancelDraft, changeSetting, groupRows } from "../../../src/modules/settings/settings";
 import { setKekRingForTests } from "../../../src/lib/keys/runtime";
+import { setTaxProfile } from "../../../src/modules/tax/tax";
 import { mockWabaGraphPort } from "../../../src/modules/messaging/waba/mock";
 import { addWaNumber, completeWabaSignup, migrateWabaToCloudApi, revokeWaba, startWabaSignup, syncWabaStatus, wabaStatus } from "../../../src/modules/messaging/waba/waba";
 import { defineCases, expectLive, type IsolationEnv } from "../case";
@@ -154,6 +155,15 @@ export default defineCases(
         change: await refused(as(env, env.actor.tenantId, "owner", (db) => changeSetting(db, { key: "SET-13", branchId: env.victim.branchId, value: 1_000, reason: "Ubah cabang lain" }))),
         // B's own admin withdrawing its draft is the positive control (names the approval).
         withdraw: await refused(as(env, env.actor.tenantId, "admin_pusat", (db) => cancelDraft(db, fresh.approvalId!))),
+        // HYG-AUDIT-2 / DEC-138 (3) Profil Pajak (taxProfileAction): the tenant is server-resolved, so the caller's owner can
+        // only ever change its own profile. "done" only if B's NPWP took the caller's value; as A, B's NPWP is unchanged.
+        taxProfile: await (async () => {
+          const npwp = String(Date.now()).slice(-8) + String(Math.floor(Math.random() * 1e8)).padStart(8, "0");
+          const own = await refused(as(env, env.actor.tenantId, "owner", (db) => setTaxProfile(db, crypto.randomUUID(), { isPkp: false, npwp, reason: "Uji isolasi" })));
+          if (own !== "done") return own;
+          const b = (await env.owner.query(`select npwp from tenants where id = $1`, [env.victim.tenantId])).rows[0]?.npwp;
+          return b === npwp ? "done" : "refused";
+        })(),
       };
       return { attempts, body: attempts.withdraw === "done" ? { withdrew: fresh.approvalId! } : attempts };
     },

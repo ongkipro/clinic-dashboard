@@ -1,14 +1,16 @@
 "use server";
 // Templat Dokumen and Surat actions (UX-54, PR-74; T-058): Simpan Versi, Pensiunkan, Buat Surat, Simpan Draf and
 // Koreksi. Each refuses a form rendered in another context first (HYG-009 B2-1), carries the form's idempotency key
-// (rotated after every answer: n), and lets the database decide authority and validity. Signing is not here: it
-// needs the second-factor step-up whose producer arrives with the clinical signing UI (T-053).
+// (rotated after every answer: n), and lets the database decide authority and validity. Tanda Tangani (D-04) carries
+// the TOTP step-up proof from the auth factory (DEC-138), as the examination does.
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { getAuth } from "../../../auth/instance";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import {
-  correctLetter, createLetter, type LetterType, type Paper, retireTemplate, saveLetter, saveTemplate, type TemplateKind,
+  correctLetter, createLetter, type LetterType, type Paper, retireTemplate, saveLetter, saveTemplate, signLetter, type TemplateKind,
 } from "../../../modules/documents/documents";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
@@ -39,6 +41,8 @@ const REASON: Record<string, string> = {
   correction_pending: "Masih ada koreksi yang menunggu persetujuan.",
   signed: "Surat sudah ditandatangani; ubah dengan koreksi.",
   not_signed: "Surat belum ditandatangani.",
+  step_up_required: "Masukkan kode autentikator 6 digit yang masih berlaku.",
+  second_factor_required: "Aktifkan autentikasi dua faktor (2FA) di Keamanan Akun sebelum menandatangani.",
   "only the examining doctor writes a letter for this visit": "Surat untuk kunjungan ini dibuat oleh dokter yang memeriksa.",
   "only the doctor who wrote the letter changes it": "Hanya dokter penulis yang dapat mengubah surat ini.",
 };
@@ -120,4 +124,25 @@ export async function correctLetterAction(p: DocFormState, f: FormData): Promise
   const s = await run(p, f, "Koreksi tersimpan sebagai versi baru.", (db, key) => correctLetter(db, key, letter, body, reason), (r) => r.kind);
   // After 48 hours the correction waits for the record-correction approval (records officer or facility head).
   return s.id === "pending" ? { ...s, ok: "Koreksi dikirim untuk persetujuan petugas rekam medis atau penanggung jawab klinik." } : s;
+}
+
+// Tanda Tangani (D-04, PR-74): the author signs the draft with a current 6-digit code, or none within 5 minutes of
+// this session's last TOTP step-up. The signed letter is locked; its PDF and the correction form open on the page.
+export async function signLetterAction(p: DocFormState, f: FormData): Promise<DocFormState> {
+  const letter = str(f, "letter");
+  const code = str(f, "totp_code");
+  if (!UUID.test(letter)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(str(f, "key"))) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (code && !/^\d{6}$/.test(code)) return next(p, { error: REASON.step_up_required });
+  // The proof is minted before the tenant transaction (the factory uses its own connection); run() checks the key and
+  // the rendered context before anything is written.
+  const rc = await requestContext();
+  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
+  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  const h = await headers();
+  const auth = await getAuth();
+  const proof = code ? await auth.stepUp(h, code) : await auth.freshStepUp(h, 5 * 60_000); // signing: 5-minute window, as the examination
+  if (!proof) return next(p, { error: REASON.step_up_required });
+  return run(p, f, "Surat ditandatangani dan terkunci.", (db, key) => signLetter(db, key, letter, proof));
 }

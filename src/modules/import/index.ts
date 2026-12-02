@@ -5,3 +5,4 @@ export * from "./residency-gate";
 export * from "./schema";
 export * from "./db";
 export * from "./dry-run.export";
+export * from "./executor";

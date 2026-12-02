@@ -8,10 +8,12 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { LinkTabs } from "../../../../components/ui/link-tabs";
 import { StatusBadge } from "../../../../components/ui/status-badge";
+import { listLifecycle } from "../../../../modules/vendor/lifecycle/lifecycle";
 import { tenantDetail } from "../../../../modules/vendor/tenants/tenants";
 import { consoleGate, vendorPool } from "../../_lib/server";
 import { ConsoleShell, RefusedScreen, tenantViews, whenWib, ZONE_LABEL } from "../../_lib/shell";
 import { STATE, type State } from "../tenant-list";
+import { LifecycleSection } from "./lifecycle-actions";
 import { TenantActions } from "./tenant-actions";
 import s from "../../_lib/console.module.css";
 
@@ -30,6 +32,14 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
   if (!r.ok && r.code === "ERR_NOT_FOUND") notFound();
   if (!r.ok) throw new Error("vendor_console_tenant_detail refused");
   const t = r.data;
+  // G-04: the tenant's lifecycle requests (maker-checker, PR-56/57). A failed read hides the section; the database still decides.
+  const lc = await listLifecycle(await vendorPool(), gate.caller, t.id);
+  const lifecycle = lc.ok
+    ? lc.data.rows.map((x) => ({
+        id: x.id, kind: x.kind, reason: x.reason, state: x.state, requestedBy: x.requested_by, requestedAt: x.requested_at, at: whenWib(x.requested_at),
+        decidedBy: x.decided_by, decisionReason: x.decision_reason, consumed: x.consumed, mine: x.mine,
+      }))
+    : [];
   const state = STATE[t.state as State];
   const open = t.invitations.find((i) => i.state === "pending" || i.state === "issued");
   const name = t.name ?? "Belum ada nama badan usaha";
@@ -50,6 +60,7 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
           roles={t.my_roles}
           invitation={open ? { id: open.id, name: open.name, email: open.email, state: open.state, requestedById: open.requested_by_id, requestedBy: open.requested_by, expires: open.expires_at ? whenWib(open.expires_at) : null } : null}
         />
+        {lc.ok && <LifecycleSection tenantId={t.id} state={t.state} roles={t.my_roles} rows={lifecycle} />}
         <section className={s.section} aria-labelledby="ringkasan">
           <h2 id="ringkasan" className={s.sectionTitle}>
             Ringkasan

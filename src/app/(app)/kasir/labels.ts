@@ -7,6 +7,11 @@ import type { TaxCategory } from "../../../modules/tax/policy";
 export const READERS = new Set(["owner", "manager", "fo_cashier", "finance", "auditor"]);
 export const PAYERS = new Set(["owner", "manager", "fo_cashier", "finance"]);
 export const VOIDERS = new Set(["fo_cashier", "manager", "finance"]);
+// E1-05: who may release an addition before payment (addition_release); E1-10: who refunds a DP for a clinic cause (deposit_refund_clinic);
+// E1-04: who sends the WhatsApp bill (outbound_bill).
+export const RELEASERS = new Set(["fo_cashier", "manager"]);
+export const DP_REFUNDERS = new Set(["owner", "manager", "fo_cashier"]);
+export const BILL_SENDERS = new Set(["owner", "manager", "fo_cashier"]);
 // Jual Cepat is the front office's (19:112); owner, finance and manager reach it by the Kasir segments. The guard is wider than
 // the menu: the EXTRA_ROLES entry in tests/ui/nav-sweep.spec.ts is pending (HYG-AUDIT-1 E1-06).
 export const COUNTER = new Set(["owner", "manager", "fo_cashier", "finance"]);

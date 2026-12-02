@@ -38,6 +38,11 @@ export type Provenance = (typeof FACT_PROVENANCE)[number];
 export type SkinChip = (typeof SKIN_CHIPS)[number];
 export type IntakeState = (typeof INTAKE_STATES)[number];
 export type SaveRefusal = "score_field" | "diagnosis_forbidden" | "sign_forbidden";
+// The structured "no known allergy" answer: the intake's Tidak ada alergi choice writes exactly this allergy value, and
+// the caution readers (exam_cautions, pemeriksaan_visits; 0144) never report it as an allergy, nor let it hide an
+// allergy recorded before (the latest allergy fact that is not this value stays the caution). The doctor still
+// verifies it like any other fact; a corrected value that names an allergy is a caution again.
+export const NO_ALLERGY = "Tidak ada alergi";
 
 // The draft of the visit (opens it on first use; visits.intake → in_progress).
 export async function openIntake(db: pg.ClientBase, key: string, visitId: string): Promise<{ intakeId: string; replayed: boolean }> {
@@ -120,9 +125,10 @@ export async function visitIntake(db: pg.ClientBase, visitId: string): Promise<V
   };
 }
 
-// CLIN-002: the patient's unverified allergy cautions (kind, short value, provenance), for the clinical roles.
-export type Caution = { factId: string; kind: "allergy"; value: string; provenance: Provenance; sentAt: Date };
+// CLIN-002: the patient's allergy cautions (kind, short value, provenance), for the clinical roles. A fact the doctor
+// verified reports "clinician_verified" (exam_cautions, 0070); a stated "no allergy" (NO_ALLERGY) is not a caution (0144).
+export type Caution = { factId: string; kind: "allergy"; value: string; provenance: Provenance | "clinician_verified"; sentAt: Date };
 export async function patientCautions(db: pg.ClientBase, patientId: string): Promise<Caution[]> {
   const r = (await call(() => db.query(`select patient_cautions($1) as r`, [patientId]))).rows[0].r as Record<string, unknown>[];
-  return r.map((c) => ({ factId: c.fact_id as string, kind: "allergy", value: c.value as string, provenance: c.provenance as Provenance, sentAt: new Date(c.sent_at as string) }));
+  return r.map((c) => ({ factId: c.fact_id as string, kind: "allergy", value: c.value as string, provenance: c.provenance as Caution["provenance"], sentAt: new Date(c.sent_at as string) }));
 }

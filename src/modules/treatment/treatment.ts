@@ -99,7 +99,7 @@ export type TreatmentView = {
   material_requests: MaterialRequest[];
   room_depots: { id: string; name: string; room_id: string | null }[];
   stock_items: { id: string; code: string; name: string; unit: string; class: "bulk" | "standard" | "precise" }[];
-  open_vials: { batch_id: string; depot_id: string; remaining: number; use_by: string; lapsed: boolean }[];
+  open_vials: { batch_id: string; depot_id: string; remaining: number; use_by: string; lapsed: boolean; item_name: string | null; unit: string; batch_no: string }[];
 };
 const read = async <T>(db: pg.ClientBase, sql: string, args: unknown[]): Promise<T> => (await call(() => db.query(sql, args))).rows[0].r as T;
 export const roomList = (db: pg.ClientBase) => read<RoomList>(db, `select treatment_room_list() as r`, []);

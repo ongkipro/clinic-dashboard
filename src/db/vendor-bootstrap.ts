@@ -2,7 +2,10 @@
 // Run in the server terminal with DATABASE_URL set to the migration (owner) role:
 //
 //   pnpm vendor:bootstrap --email nama@vendor.id --nama "Nama Lengkap" \
-//     --cidr 203.0.113.0/24 --label "Kantor vendor"
+//     [--cidr 203.0.113.0/24 --label "Kantor vendor"]
+//
+// The console IP allowlist is an explicit switch, off by default (DEC-042, DEC-141, 0146): --cidr/--label are optional and
+// go together; without them no first allowlist entry is made. Add entries before a platform owner turns enforcement on.
 //
 // The password is typed twice at a hidden prompt (or piped as two lines when stdin is not
 // a terminal); it is never an argument or environment variable, so it never reaches shell
@@ -23,7 +26,7 @@ import { resolveDatabaseUrl } from "./migrate.ts";
 
 export class BootstrapError extends Error {}
 
-export type BootstrapInput = { email: string; name: string; cidr: string; label: string; password: string; confirm: string };
+export type BootstrapInput = { email: string; name: string; cidr: string | null; label: string | null; password: string; confirm: string };
 
 export async function bootstrapFirstPlatformOwner(databaseUrl: string, input: BootstrapInput): Promise<{ staffId: string }> {
   const email = input.email.trim().toLowerCase();
@@ -120,14 +123,14 @@ if (import.meta.main) {
     options: { email: { type: "string" }, nama: { type: "string" }, cidr: { type: "string" }, label: { type: "string" } },
     strict: true,
   });
-  if (!values.email || !values.nama || !values.cidr || !values.label) {
-    console.error('Pakai: pnpm vendor:bootstrap --email <email> --nama "<nama>" --cidr <ip/cidr> --label "<label>"');
+  if (!values.email || !values.nama || !values.cidr !== !values.label) {
+    console.error('Pakai: pnpm vendor:bootstrap --email <email> --nama "<nama>" [--cidr <ip/cidr> --label "<label>"] (--cidr dan --label berpasangan)');
     process.exit(2);
   }
   try {
     const [password, confirm] = await readPasswords();
     await bootstrapFirstPlatformOwner(resolveDatabaseUrl(process.env), {
-      email: values.email, name: values.nama, cidr: values.cidr, label: values.label, password, confirm,
+      email: values.email, name: values.nama, cidr: values.cidr ?? null, label: values.label ?? null, password, confirm,
     });
     console.log("Pemilik Platform pertama dibuat. Masuk di /vendor/masuk dan pasang aplikasi autentikator.");
   } catch (e) {

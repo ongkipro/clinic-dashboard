@@ -142,6 +142,21 @@ async function ensureBookableSeed(env: IsolationEnv, tenantId: string, branchId:
   return { ...site, slotDate, slots: slots.slots };
 }
 
+// G-33: a branch-scoped SET-10 on tenant B (48 jam change cutoff, DP booking off so the booking cases below are unaffected).
+const VICTIM_DP_CUTOFF = 48;
+const dpSeeded = new Set<string>();
+async function ensureVictimDpRule(env: IsolationEnv): Promise<void> {
+  if (dpSeeded.has(env.victim.tenantId)) return;
+  dpSeeded.add(env.victim.tenantId);
+  await env.owner.query(
+    `insert into setting_versions (tenant_id, branch_id, key, value, effective_from, state, changed_by, changed_as, changed_name, reason)
+     select $1, $2, 'SET-10', jsonb_build_object('dp_booking', false, 'batas_ubah', $3::int), clock_timestamp() - interval '1 minute', 'active',
+            r.staff_id, 'owner', 'Pemilik', 'Uji isolasi G-33'
+       from staff_roles r where r.tenant_id = $1 and r.role = 'owner' limit 1`,
+    [env.victim.tenantId, env.victim.branchId, VICTIM_DP_CUTOFF],
+  );
+}
+
 export default defineCases(
   {
     kind: "route",
@@ -152,7 +167,30 @@ export default defineCases(
       const v = await ensurePublishedSiteSeed(env, env.victim.tenantId, env.victim.branchId);
       const a = await ensurePublishedSiteSeed(env, env.actor.tenantId, env.actor.branchId);
       env.victimSecret(v.brandMarker);
+      await ensureVictimDpRule(env);
       const res = await getPublicBookingCatalog(env.app, a.slug);
+      // HYG-AUDIT-2 G-33: each branch carries its own tenant's SET-10. B's branch-scoped 48 jam rule is answered on B's slug
+      // only; A's slug answers A's branches with the default (24 jam).
+      if (res.state === "open") {
+        const own = env.actor.tenantId === env.victim.tenantId;
+        const cutoffs = res.branches.map((b) => (b as { dpCutoffHours?: number }).dpCutoffHours);
+        if (own ? !cutoffs.includes(VICTIM_DP_CUTOFF) : cutoffs.includes(VICTIM_DP_CUTOFF)) {
+          throw new Error(`G-33: dpCutoffHours ${JSON.stringify(cutoffs)} on ${own ? "B's own" : "A's"} slug`);
+        }
+      }
+      // The catalog reader runs unbound only: from a tenant-bound session (the caller's own tenant) it is refused.
+      const ownerStaff = (
+        await env.owner.query<{ staff_id: string }>(`select staff_id from staff_roles where tenant_id = $1 and role = 'owner' limit 1`, [env.actor.tenantId])
+      ).rows[0].staff_id;
+      const bound = await withTenantContext(
+        env.app,
+        { tenantId: env.actor.tenantId, staffId: ownerStaff, roles: ["owner"], allowedBranchIds: "*" },
+        (db) => getPublicBookingCatalog(db, v.slug),
+      ).then(
+        () => "done",
+        (e: unknown) => (String(e instanceof Error ? e.message : e).includes("ERR_FORBIDDEN") ? "ERR_FORBIDDEN" : Promise.reject(e)),
+      );
+      if (bound !== "ERR_FORBIDDEN") throw new Error("public_booking_catalog must refuse a tenant-bound caller");
       return { status: res.state === "open" ? 200 : 404, body: asJson(res) };
     },
   },

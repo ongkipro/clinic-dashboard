@@ -5,7 +5,7 @@
 // role (filtered-empty for therapists); the Owner switches branch; the FO has no access. No console error.
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { pickOption } from "./_select";
+import { pickOption } from "./_select.ts";
 
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/jadwal-staf.spec.ts out-dir
 

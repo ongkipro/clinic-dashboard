@@ -40,19 +40,6 @@ export const QUEUE_STATE: Record<string, { tone: "neutral" | "warning" | "succes
   draft: { tone: "neutral", label: "Sedang diperiksa" },
   signed: { tone: "locked", label: "Ditandatangani" },
 };
-// The examination's state as the readers return it. The module types still say `state: "draft"` and omit the
-// signature fields (`exam_sheet` returns `state`, `signed_at`, `version` since 0071; `pemeriksaan_visits` returns
-// `exam_state`), so the pages read them through this guard instead of trusting the narrow type.
-export type ExamSignature = { signed: boolean; signedAt: string | null; version: number | null };
-export function examSignature(exam: object | null | undefined): ExamSignature {
-  const e = (exam ?? {}) as { state?: unknown; signed_at?: unknown; version?: unknown };
-  const signed = e.state === "signed";
-  return {
-    signed,
-    signedAt: signed && typeof e.signed_at === "string" ? e.signed_at : null,
-    version: signed && typeof e.version === "number" ? e.version : null,
-  };
-}
 // An intake answer that only says "no" (the BC form is free text, so "Tidak ada riwayat alergi obat" or "Tidak
 // hamil" arrive as allergy / pregnancy facts). Display only: such a fact is not shown as a danger alert. Only a
 // whole-value negation counts; a value that names anything else ("tidak ada, kecuali lateks", "tidak tahu",

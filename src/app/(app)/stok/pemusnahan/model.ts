@@ -1,5 +1,5 @@
 // Pemusnahan, pure (HYG-NAV-2): which watched batches are disposal candidates and who must approve a disposal of a given value under
-// SET-43 (CD-21). The writer is not built yet; the approver rule is shown so the desk knows what the recording step will require.
+// SET-43 (CD-21). The database decides the level when a disposal is recorded (stock_dispose, 0147); the rule is shown so the desk knows it.
 import type { Watch } from "../../../../modules/inventory/stock";
 
 type WatchBatch = Watch["batches"][number];
@@ -22,3 +22,9 @@ export const APPROVAL_LABEL: Record<Approval, string> = {
   owner: "Owner",
 };
 export const daysLabel = (b: WatchBatch) => (b.days_left < 0 ? `lewat ${-b.days_left} hari` : b.days_left === 0 ? "hari ini" : `${b.days_left} hari lagi`);
+export const DISPOSAL_STATE: Record<string, { label: string; tone: "success" | "warning" | "danger" | "neutral" }> = {
+  posted: { label: "Dimusnahkan", tone: "success" },
+  pending_approval: { label: "Menunggu persetujuan", tone: "warning" },
+  rejected: { label: "Ditolak", tone: "danger" },
+  cancelled: { label: "Dibatalkan", tone: "neutral" },
+};

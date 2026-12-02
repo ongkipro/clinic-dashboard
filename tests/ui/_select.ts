@@ -59,3 +59,10 @@ export async function pickOption(locator: unknown, target: PickTarget): Promise<
   }
   await page.locator('[role="option"]').nth(target.index).click();
 }
+
+// Reads the submitted value of a NativeSelect, FormSelect or FormCombobox (the hidden input next to the trigger).
+export async function selectedValue(locator: unknown): Promise<string> {
+  return (locator as PwLocator).evaluate((el: Element) => el.tagName === "SELECT"
+    ? (el as HTMLSelectElement).value
+    : (el.closest("[data-slot='form-select-wrapper']")?.querySelector<HTMLInputElement>("input[type=hidden]")?.value ?? ""));
+}

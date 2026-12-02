@@ -10,7 +10,8 @@ import { LoadingList, PermissionState } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { credentialStatus, statusBadge, type CredentialStatus } from "../../../modules/org/licences/licences";
 import { loadStaffPage } from "../../../modules/org/staff/page-data";
-import { CancelInvite, InviteSheet } from "./forms";
+import { CancelInvite, DecideRoleRequest, InviteSheet } from "./forms";
+import { roleChoices } from "./roles";
 
 export const metadata: Metadata = { title: "Staf — Clinic Dashboard" };
 
@@ -19,8 +20,6 @@ const SEGMENTS = [
   { key: "undangan", label: "Undangan" },
   { key: "kredensial", label: "Kredensial" },
 ] as const;
-const ADMIN_PUSAT_ROLES = ["manager", "fo_cashier", "bc", "doctor", "nurse", "therapist", "pharmacist"];
-const BRANCH_ROLES = new Set(["manager", "facility_head", "records_officer", "fo_cashier", "bc", "doctor", "nurse", "therapist", "pharmacist"]);
 // Kredensial status filter (T-050, P3-1) and its badge (UI-3: tone + symbol + word).
 const STATUS_FILTERS = [
   { key: "semua", label: "Semua" },
@@ -49,9 +48,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     href: `/staf?segmen=${s.key}`,
     active: s.key === seg,
   }));
-  const inviteRoles = Object.entries(ROLE_LABEL)
-    .filter(([r]) => page.isOwner || ADMIN_PUSAT_ROLES.includes(r))
-    .map(([value, label]) => ({ value, label, branch: BRANCH_ROLES.has(value) }));
+  const inviteRoles = roleChoices(page.isOwner);
 
   if (seg === "undangan" && page.canManage) {
     return (
@@ -145,6 +142,23 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         <div className="flex flex-wrap gap-2">
           <InviteSheet roles={inviteRoles} branches={page.branches} ctx={page.ctx} />
         </div>
+      )}
+      {/* E2-02: Admin Pusat role requests wait here for the Owner (role_request_decide). */}
+      {page.roleRequests.length > 0 && (
+        <section aria-labelledby="permintaan-peran" className="grid min-w-0 gap-2">
+          <h2 id="permintaan-peran" className="m-0 text-base font-semibold">Permintaan Peran ({page.roleRequests.length})</h2>
+          <RowList label="Permintaan peran">
+            {page.roleRequests.map((q) => (
+              <li key={q.id} className="grid min-w-0 gap-2 border-b border-[var(--separator)] px-4 py-3 last:border-b-0 [border-bottom-width:0.5px]">
+                <span className="[overflow-wrap:anywhere]">
+                  <span className="font-semibold">{q.staffName}</span> · {ROLE_LABEL[q.role] ?? q.role}
+                </span>
+                <span className="text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]">Diajukan {q.requestedByName} · {fmt.format(q.at)}</span>
+                <DecideRoleRequest id={q.id} ctx={page.ctx} />
+              </li>
+            ))}
+          </RowList>
+        </section>
       )}
       <RowList label="Daftar staf">
         {staff.map((s) => (

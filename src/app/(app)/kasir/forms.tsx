@@ -9,7 +9,10 @@ import { ContextFields } from "../../../components/context-fields";
 import { Button, buttonVariants } from "../../../components/ui/button";
 import type { CounterItem, TenderMethod, TenderOption } from "../../../modules/cashier/kasir/kasir";
 import type { RenderedContext } from "../../../modules/org/context/context";
-import { cancelChargeAction, chargeAction, findPatientAction, type FindState, issueAction, type KasirFormState, pollAction, receiveAction, voidAction } from "./actions";
+import {
+  attributeAction, billAction, cancelChargeAction, chargeAction, chargeConsultationAction, exemptConsultationAction, findPatientAction, type FindState, issueAction,
+  type KasirFormState, pollAction, receiveAction, receiveDepositAction, refundDepositAction, releaseAdditionAction, voidAction,
+} from "./actions";
 import { rp, thousands, TENDER, TENDER_BLOCKED, when } from "./labels";
 import { FormCombobox } from "../../../components/ui/form-select";
 import { FormSegmented } from "../../../components/ui/form-segmented";
@@ -80,7 +83,8 @@ function CounterPatient({ ctx, picked, onPick }: { ctx: RenderedContext; picked:
 }
 
 // ── Buat Tagihan / Jual Cepat: lines (item, quantity), removable; issue in one step ──────────────────────────────
-type LineOpt = { item_id: string; name: string; price: number | null; selection_item_id?: string | null };
+// plan_item_id: an approved addition (E1-05), billed at its approved quantity on its own tagihan.
+type LineOpt = { item_id: string; name: string; price: number | null; selection_item_id?: string | null; plan_item_id?: string | null };
 export function IssueForm({ ctx, branch, visit, patient, initial, options, label }: {
   ctx: RenderedContext; branch: string | null; visit?: string; patient?: string | null; initial: (LineOpt & { quantity: number })[]; options?: CounterItem[]; label: string;
 }) {
@@ -115,6 +119,7 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
             <li key={r.k} className="flex min-w-0 flex-wrap items-end gap-2 border-b border-[var(--separator)] pb-2">
               <input type="hidden" name={`item:${i}`} value={r.item_id} />
               {r.selection_item_id && r.quantity === r.sq && <input type="hidden" name={`sel:${i}`} value={r.selection_item_id} />}
+              {r.plan_item_id && <input type="hidden" name={`plan:${i}`} value={r.plan_item_id} />}
               {/* wraps the quantity below the name when the name needs the width (390 px, 200 % text) */}
               <div className="grid min-w-[min(100%,14rem)] flex-1 gap-1">
                 <span className="font-semibold [overflow-wrap:anywhere]">{r.name}</span>
@@ -124,11 +129,22 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
                 {/* A visible label; the accessible name "Jumlah <item>" contains it (WCAG 2.5.3). */}
                 <label className={field}>
                   <span className="text-xs text-muted-foreground" aria-hidden="true">Jumlah</span>
-                  <FormInput name={`qty:${i}`} lock="digits" aria-label={`Jumlah ${r.name}`} value={r.quantity} placeholder="1"
+                  <FormInput name={`qty:${i}`} lock="digits" aria-label={`Jumlah ${r.name}`} value={r.quantity} placeholder="1" readOnly={!!r.plan_item_id}
                     onChange={(e) => setRows((x) => x.map((y) => (y.k === r.k ? { ...y, quantity: Math.max(1, Math.min(99999, digits(e.target.value) || 1)) } : y)))}
                     className="w-[5.5rem] text-right tabular-nums" />
                 </label>
                 <Button type="button" variant="destructive" aria-label={`Hapus ${r.name}`} onClick={() => setRows((x) => x.filter((y) => y.k !== r.k))}>Hapus</Button>
+              </div>
+              {/* E1-02: a manual discount (SET-12 limit of the role; over it waits in Persetujuan) or a promo code — one of the two per row. */}
+              <div className="flex w-full min-w-0 flex-wrap items-end gap-2">
+                <label className={field}>
+                  <span className="text-xs text-muted-foreground" aria-hidden="true">Diskon (Rp)</span>
+                  <FormInput name={`disc:${i}`} lock="rupiah" aria-label={`Diskon ${r.name}`} placeholder="0" className="w-[9rem] text-right tabular-nums" />
+                </label>
+                <label className={field}>
+                  <span className="text-xs text-muted-foreground" aria-hidden="true">Kode promo</span>
+                  <FormInput name={`promo:${i}`} lock="uppercaseCode" maxLength={32} aria-label={`Kode promo ${r.name}`} placeholder="Contoh: MEMBER10" className="w-[10rem]" />
+                </label>
               </div>
             </li>
           ))}
@@ -154,8 +170,7 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
         </div>
       )}
       <p className={`m-0 text-base font-semibold tabular-nums ${rows.length === 0 ? "text-muted-foreground" : ""}`}>{`Total ${rp(total)}`}</p>
-      {/* Manual discount and promo code have a reviewed backend (T-080, T-081) but no cashier input yet (wave 2, E1-02). */}
-      <p className={hint}>Harga dikunci saat tagihan diterbitkan. Diskon dan kode promo belum bisa diisi di kasir.</p>
+      <p className={hint}>Harga dikunci saat tagihan diterbitkan. Isi diskon atau kode promo per baris, tidak keduanya. Diskon di atas batas peran Anda menunggu persetujuan dan baris itu belum bisa dibayar.</p>
       <Notice s={s} />
       <Button type="submit" aria-disabled={pending || rows.length === 0} className="w-full min-[700px]:w-auto min-[700px]:justify-self-start">Terbitkan Tagihan</Button>
     </form>
@@ -360,3 +375,241 @@ export function PortPanel({ ctx, invoice, outstanding, channels, pending, simula
   );
 }
 
+
+// ── HYG-AUDIT-2 R3 cashier ─────────────────────────────────────────────────────────────────────────────────────────
+
+// E1-05 Izinkan Mulai Sebelum Bayar: the staff accountable for collecting (FO/cashier or manager of the branch).
+export function ReleaseAdditionForm({ ctx, plan, name, collectors }: { ctx: RenderedContext; plan: string; name: string; collectors: { id: string; name: string }[] }) {
+  const [s, act, pending] = useActionState<KasirFormState, FormData>(releaseAdditionAction, {});
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  if (s.ok) return <Notice s={s} />;
+  if (!open) return <Button type="button" variant="secondary" className="justify-self-start" onClick={() => setOpen(true)}>Izinkan Mulai Sebelum Bayar</Button>;
+  return (
+    <form action={act} key={`a${s.n ?? 0}`} aria-label={`Izinkan mulai ${name}`} className="grid min-w-0 gap-2">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="plan" value={plan} />
+      <label htmlFor={`${id}-c`} className={field}>
+        <span>Penanggung jawab penagihan</span>
+        <FormCombobox id={`${id}-c`} name="collector" searchPlaceholder="Cari staf…" aria-describedby={`${id}-h`}>
+          <option value="">Pilih FO/kasir atau manajer…</option>
+          {collectors.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </FormCombobox>
+      </label>
+      <p id={`${id}-h`} className={hint}>Tindakan boleh dimulai sebelum dibayar. Staf ini bertanggung jawab menagihnya; izin dicatat atas nama Anda.</p>
+      <Notice s={s} />
+      <div className="flex min-w-0 flex-wrap gap-2">
+        <Button type="submit" aria-disabled={pending || collectors.length === 0}>Izinkan Mulai</Button>
+        <Button type="button" variant="outline" onClick={() => setOpen(false)}>Batal</Button>
+      </div>
+    </form>
+  );
+}
+
+// E1-08 Biaya Konsultasi: Tagih Konsultasi (then the ordinary Terima on the returned tagihan) or Bebaskan with a valid free control.
+export function ConsultationForms({ ctx, visit, controls }: { ctx: RenderedContext; visit: string; controls: { id: string; item: string; control_date: string }[] }) {
+  const [s, act, pending] = useActionState<KasirFormState, FormData>(chargeConsultationAction, {});
+  const [es, eact, epending] = useActionState<KasirFormState, FormData>(exemptConsultationAction, {});
+  const id = useId();
+  if (s.id) {
+    return (
+      <div className="grid min-w-0 gap-2">
+        <Notice s={s} />
+        <Link href={`/kasir/${s.id}`} className={`${buttonVariants({ variant: "default" })} justify-self-start no-underline`}>Lanjut ke Pembayaran</Link>
+      </div>
+    );
+  }
+  if (es.ok) return <Notice s={es} />;
+  return (
+    <div className="grid min-w-0 gap-2">
+      <div className="flex min-w-0 flex-wrap items-end gap-2">
+        <form action={act} key={`q${s.n ?? 0}`} aria-label="Tagih biaya konsultasi">
+          <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} />
+          <Button type="submit" aria-disabled={pending}>Tagih Konsultasi</Button>
+        </form>
+        {controls.length > 0 && (
+          <form action={eact} key={`e${es.n ?? 0}`} aria-label="Bebaskan biaya konsultasi" className="flex min-w-0 flex-wrap items-end gap-2">
+            <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} /><input type="hidden" name="waiver" value="control" />
+            <label htmlFor={`${id}-k`} className={field}>
+              <span className="text-xs text-muted-foreground">Kontrol gratis</span>
+              <FormCombobox id={`${id}-k`} name="ref" searchPlaceholder="Cari kontrol…">
+                {controls.map((c) => <option key={c.id} value={c.id}>{`${c.item} · ${c.control_date}`}</option>)}
+              </FormCombobox>
+            </label>
+            <Button type="submit" variant="outline" aria-disabled={epending}>Bebaskan</Button>
+          </form>
+        )}
+      </div>
+      {controls.length === 0 && <p className={hint}>Tidak ada kontrol gratis yang berlaku untuk pasien ini.</p>}
+      <Notice s={s} /><Notice s={es} />
+    </div>
+  );
+}
+
+// E1-10 Terima DP: the service's DP amount (fixed by the catalogue), Tunai/EDC/Transfer; a KW receipt.
+export function DepositReceiveForm({ ctx, appointment, amount }: { ctx: RenderedContext; appointment: string; amount: number }) {
+  const [s, act, pending] = useActionState<KasirFormState, FormData>(receiveDepositAction, {});
+  const [method, setMethod] = useState<"cash" | "edc" | "transfer">("cash");
+  const id = useId();
+  if (s.receipt) {
+    return (
+      <div className="grid min-w-0 gap-2">
+        <Notice s={s} />
+        <Link href={`/kasir/struk/${s.receipt}`} className="inline-flex min-h-[var(--target)] items-center justify-self-start font-semibold text-[var(--tint)]">Lihat Struk</Link>
+      </div>
+    );
+  }
+  return (
+    <form action={act} key={`d${s.n ?? 0}`} aria-label="Terima DP booking" className="grid min-w-0 gap-2">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="appointment" value={appointment} /><input type="hidden" name="amount" value={amount} />
+      <div className="grid min-w-0 max-w-sm gap-1">
+        <span id={`${id}-m`}>Metode</span>
+        <FormSegmented name="method" value={method} onValueChange={(v) => setMethod(v as "cash" | "edc" | "transfer")} aria-labelledby={`${id}-m`}
+          options={[{ value: "cash", label: "Tunai" }, { value: "edc", label: "EDC" }, { value: "transfer", label: "Transfer" }]} />
+      </div>
+      {method === "cash" && (
+        <label htmlFor={`${id}-t`} className={`${field} max-w-xs`}><span>Uang diterima</span>
+          <FormInput id={`${id}-t`} lock="rupiah" name="tendered" placeholder={thousands(amount)} className="tabular-nums" />
+        </label>
+      )}
+      {method !== "cash" && (
+        <div className={grid2}>
+          <label className={field}><span>Bank</span><FormInput lock="letters" name="bank" placeholder="Contoh: BCA" /></label>
+          <label className={field}><span>Referensi</span><FormInput name="reference" maxLength={60} placeholder="Nomor referensi atau trace" /></label>
+        </div>
+      )}
+      <Notice s={s} />
+      <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">{`Terima DP ${rp(amount)}`}</Button>
+    </form>
+  );
+}
+
+// E1-10 Refund DP (klinik): a clinic cause; cancels the appointment when it is still scheduled.
+export function DepositRefundForm({ ctx, deposit, amount }: { ctx: RenderedContext; deposit: string; amount: number }) {
+  const [s, act, pending] = useActionState<KasirFormState, FormData>(refundDepositAction, {});
+  const [open, setOpen] = useState(false);
+  const [method, setMethod] = useState<"cash" | "edc" | "transfer">("cash");
+  const id = useId();
+  if (s.ok) return <Notice s={s} />;
+  if (!open) return <Button type="button" variant="plain" className="justify-self-start" onClick={() => setOpen(true)}>Refund DP (klinik)</Button>;
+  return (
+    <form action={act} key={`r${s.n ?? 0}`} aria-label="Refund DP karena klinik" className="grid w-full min-w-0 gap-2 border-t border-[var(--separator)] pt-2">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="deposit" value={deposit} />
+      <p className={hint}>{`${rp(amount)} dikembalikan karena sebab dari klinik. Janji yang masih terjadwal ikut dibatalkan.`}</p>
+      <div className="grid min-w-0 max-w-sm gap-1">
+        <span id={`${id}-m`}>Metode refund</span>
+        <FormSegmented name="method" value={method} onValueChange={(v) => setMethod(v as "cash" | "edc" | "transfer")} aria-labelledby={`${id}-m`}
+          options={[{ value: "cash", label: "Tunai" }, { value: "edc", label: "EDC" }, { value: "transfer", label: "Transfer" }]} />
+      </div>
+      {method !== "cash" && (
+        <div className={grid2}>
+          <label className={field}><span>Bank</span><FormInput lock="letters" name="bank" placeholder="Contoh: BCA" /></label>
+          <label className={field}><span>Referensi</span><FormInput name="reference" maxLength={60} placeholder="Nomor referensi" /></label>
+        </div>
+      )}
+      <label htmlFor={`${id}-r`} className={field}><span>Alasan</span>
+        <textarea id={`${id}-r`} name="reason" rows={2} minLength={3} maxLength={500} required placeholder="Contoh: dokter berhalangan" className={`${input} py-2`} />
+      </label>
+      <Notice s={s} />
+      <div className="flex min-w-0 flex-wrap gap-2">
+        <Button type="submit" variant="destructive" aria-disabled={pending}>Refund DP</Button>
+        <Button type="button" variant="outline" onClick={() => setOpen(false)}>Batal</Button>
+      </div>
+    </form>
+  );
+}
+
+// E1-17 Atribusi BC: closing/guiding BC of the branch; replacing a set BC asks for a reason and waits in Persetujuan.
+export function AttributionForm({ ctx, invoice, bcs, closing, guiding }: {
+  ctx: RenderedContext; invoice: string; bcs: { id: string; name: string }[]; closing: string | null; guiding: string | null;
+}) {
+  const [s, act, pending] = useActionState<KasirFormState, FormData>(attributeAction, {});
+  const [c, setC] = useState(closing ?? "");
+  const [g, setG] = useState(guiding ?? "");
+  const id = useId();
+  const replacing = (!!closing && c !== "" && c !== closing) || (!!guiding && g !== "" && g !== guiding);
+  return (
+    <form action={act} key={`b${s.n ?? 0}`} aria-label="Atribusi BC" className="grid min-w-0 gap-2">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="invoice" value={invoice} />
+      <div className={grid2}>
+        <label htmlFor={`${id}-c`} className={field}><span>BC penutup</span>
+          <FormCombobox id={`${id}-c`} name="closing_bc" value={c} onChange={(e) => setC(e.target.value)} searchPlaceholder="Cari BC…">
+            <option value="">Tidak diubah</option>
+            {bcs.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </FormCombobox>
+        </label>
+        <label htmlFor={`${id}-g`} className={field}><span>BC pendamping</span>
+          <FormCombobox id={`${id}-g`} name="guiding_bc" value={g} onChange={(e) => setG(e.target.value)} searchPlaceholder="Cari BC…">
+            <option value="">Tidak diubah</option>
+            {bcs.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </FormCombobox>
+        </label>
+      </div>
+      {replacing && (
+        <label htmlFor={`${id}-r`} className={field}><span>Alasan koreksi</span>
+          <textarea id={`${id}-r`} name="reason" rows={2} minLength={3} maxLength={500} required placeholder="Tulis alasan mengganti BC" className={`${input} py-2`} />
+          <span className={hint}>Mengganti BC yang sudah tercatat menunggu persetujuan di Persetujuan.</span>
+        </label>
+      )}
+      <Notice s={s} />
+      <Button type="submit" variant="secondary" aria-disabled={pending || bcs.length === 0} className="justify-self-start">Simpan Atribusi</Button>
+    </form>
+  );
+}
+
+// E1-04 Kirim Tagihan WhatsApp: queues the visit's unpaid bill (no treatment names; consent applied at dispatch).
+export function BillForm({ ctx, visit }: { ctx: RenderedContext; visit: string }) {
+  const [s, act, pending] = useActionState<KasirFormState, FormData>(billAction, {});
+  return (
+    <form action={act} key={`w${s.n ?? 0}`} aria-label="Kirim tagihan WhatsApp" className="grid min-w-0 gap-2">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} />
+      <Button type="submit" variant="outline" aria-disabled={pending} className="justify-self-start">Kirim Tagihan WhatsApp</Button>
+      <Notice s={s} />
+    </form>
+  );
+}
+
+// E1-01 Jual Paket: one package (quantity 1) for the patient, no visit; optional closing BC at sale (E1-17). Then Terima the DP.
+export function PackageSaleForm({ ctx, patient, branch, packages, bcs }: {
+  ctx: RenderedContext; patient: string; branch: string | null; packages: { item_id: string; name: string; price: number | null }[];
+  bcs: { id: string; name: string }[];
+}) {
+  const [s, act, pending] = useActionState<KasirFormState, FormData>(issueAction, {});
+  const [pick, setPick] = useState("");
+  const id = useId();
+  const chosen = packages.find((x) => x.item_id === pick);
+  if (s.id) {
+    return (
+      <div className="grid min-w-0 gap-2">
+        <Notice s={s} />
+        <Link href={`/kasir/${s.id}`} className={`${buttonVariants({ variant: "default" })} justify-self-start no-underline`}>Lanjut ke Pembayaran</Link>
+      </div>
+    );
+  }
+  return (
+    <form action={act} key={`p${s.n ?? 0}`} aria-label="Jual paket" className="grid min-w-0 gap-3 border-t border-[var(--separator)] pt-3">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="sale" value="package" /><input type="hidden" name="patient" value={patient} />
+      {branch && <input type="hidden" name="branch" value={branch} />}
+      {pick && <><input type="hidden" name="item:0" value={pick} /><input type="hidden" name="qty:0" value="1" /></>}
+      <h3 className="m-0 text-base font-semibold">Jual Paket</h3>
+      <div className={grid2}>
+        <label htmlFor={`${id}-p`} className={field}><span>Paket</span>
+          <FormCombobox id={`${id}-p`} value={pick} onChange={(e) => setPick(e.target.value)} searchPlaceholder="Cari paket…">
+            <option value="">Pilih paket…</option>
+            {packages.map((x) => <option key={x.item_id} value={x.item_id} disabled={x.price == null}>{`${x.name} · ${x.price == null ? "harga belum ada" : rp(x.price)}`}</option>)}
+          </FormCombobox>
+        </label>
+        <label htmlFor={`${id}-b`} className={field}><span>BC penutup (opsional)</span>
+          <FormCombobox id={`${id}-b`} name="closing_bc" searchPlaceholder="Cari BC…">
+            <option value="">Belum ditentukan</option>
+            {bcs.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </FormCombobox>
+        </label>
+      </div>
+      {chosen?.price != null && (
+        <p className={`${hint} tabular-nums`}>{`Harga ${rp(chosen.price)}. Bayar penuh atau minimal DP paket di halaman pembayaran; sesi terbuka sesuai nilai yang dibayar.`}</p>
+      )}
+      <Notice s={s} />
+      <Button type="submit" aria-disabled={pending || !pick} className="justify-self-start">Terbitkan Tagihan Paket</Button>
+    </form>
+  );
+}

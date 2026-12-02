@@ -67,9 +67,9 @@ export async function newRuleVersion(db: pg.ClientBase, key: string, ruleId: str
   return { versionId: out.result, replayed: out.replayed };
 }
 // The owner activates (superseding the rule's active version) or cancels a draft.
-export async function decideRuleVersion(db: pg.ClientBase, versionId: string, action: "activate" | "cancel") {
-  await assertProductionGoLive(db);
-  await call(() => db.query(`select commission_rule_decide($1, $2)`, [versionId, action]));
+// E1-07: the decision runs through runCommand, so a replay with the same key returns the stored answer.
+export async function decideRuleVersion(db: pg.ClientBase, key: string, versionId: string, action: "activate" | "cancel") {
+  await command(db, "commission_rule_decide", key, { version_id: versionId, action }, `select commission_rule_decide($1, $2) as r`, [versionId, action]);
 }
 
 // Set the closing/guiding BC of a sale; replacing a set BC opens an attribution_correction approval.
@@ -95,17 +95,15 @@ export async function openBatch(db: pg.ClientBase, key: string, period: string) 
   const out = await command<string>(db, "commission_batch_open", key, { period }, `select commission_batch_open($1, $2) as r`, [key, period]);
   return { batchId: out.result, replayed: out.replayed };
 }
-export async function submitBatch(db: pg.ClientBase, batchId: string) {
-  await assertProductionGoLive(db);
-  return call(async () => (await db.query(`select commission_batch_submit($1) as r`, [batchId])).rows[0].r as string);
+// E1-07: submit, mark paid and the staff receivable decision take the form's key (runCommand: a replay returns the stored answer).
+export async function submitBatch(db: pg.ClientBase, key: string, batchId: string) {
+  return (await command<string>(db, "commission_batch_submit", key, { batch_id: batchId }, `select commission_batch_submit($1) as r`, [batchId])).result;
 }
-export async function markBatchPaid(db: pg.ClientBase, batchId: string, method: "cash" | "transfer") {
-  await assertProductionGoLive(db);
-  await call(() => db.query(`select commission_batch_mark_paid($1, $2)`, [batchId, method]));
+export async function markBatchPaid(db: pg.ClientBase, key: string, batchId: string, method: "cash" | "transfer") {
+  await command(db, "commission_batch_mark_paid", key, { batch_id: batchId, method }, `select commission_batch_mark_paid($1, $2) as r`, [batchId, method]);
 }
-export async function decideStaffReceivable(db: pg.ClientBase, id: string, state: "settled" | "waived", reason: string) {
-  await assertProductionGoLive(db);
-  await call(() => db.query(`select staff_commission_receivable_decide($1, $2, $3)`, [id, state, reason]));
+export async function decideStaffReceivable(db: pg.ClientBase, key: string, id: string, state: "settled" | "waived", reason: string) {
+  await command(db, "staff_commission_receivable_decide", key, { receivable_id: id, state, reason }, `select staff_commission_receivable_decide($1, $2, $3) as r`, [id, state, reason]);
 }
 
 // ── readers (UX-16): the database decides who reads; no patient data in any of them ──

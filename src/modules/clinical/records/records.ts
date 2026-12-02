@@ -7,6 +7,7 @@ import type pg from "pg";
 import { type StepUp, verifyStepUp } from "../../../auth/server";
 import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
+import type { Mark } from "../exam/exam";
 import type { CORRECTION_STATES, RECORD_VERSION_KINDS } from "../schema";
 import { renderPdf, type PdfLine } from "./pdf";
 
@@ -63,7 +64,7 @@ export async function correctRecord(db: pg.ClientBase, key: string, examId: stri
 // ── Readers ──────────────────────────────────────────────────────────────────────────────────────
 export type RecordContent = {
   subjective: string | null; objective: string | null; assessment: string | null; plan_note: string | null; template_key: string | null;
-  template_values: Record<string, string>; vitals: Record<string, number>; icd10_codes: string[]; marks: unknown[]; verifications: unknown[];
+  template_values: Record<string, string>; vitals: Record<string, number>; icd10_codes: string[]; marks: Mark[]; verifications: unknown[];
 };
 export type RecordVersion = {
   id: string; version: number; kind: (typeof RECORD_VERSION_KINDS)[number]; content: RecordContent; content_hash: string; delta?: Partial<RecordContent>;

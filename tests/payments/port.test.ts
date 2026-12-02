@@ -18,6 +18,7 @@ import { assignBranch, assignRole, createMembership, resolveContext } from "../.
 import { decideEvidence, uploadEvidence } from "../../src/modules/compliance/compliance";
 import { setTaxProfile } from "../../src/modules/tax/tax";
 import { mockSecret, sign, SIGNATURE_HEADER } from "../../src/modules/payments/mock";
+import { POST as postMockWebhook } from "../../src/app/api/v1/webhooks/payment/mock/route";
 import {
   cancelCharge, createCharge, enableMockPort, PortError, pollCharge, receiveMockWebhook, refundCharge, simulate, simulasiList, type SignedWebhook,
 } from "../../src/modules/payments/payments";
@@ -394,6 +395,23 @@ describe("TD-43 contract suite (the mock adapter)", () => {
     const unknown = JSON.stringify({ ...w, order_ref: `ZZZZZZZZ-${"0".repeat(32)}`, event_id: `${w.event_id}u` });
     const before = (await h.admin.query(`select count(*)::int c from vendor_actions where action = 'payment_webhook_drop'`)).rows[0].c;
     expect(await receiveMockWebhook(worker, unknown, sign(bSecret, unknown), "local")).toEqual({ status: 200, outcome: "dropped_unknown_route" });
+    expect((await h.admin.query(`select count(*)::int c from vendor_actions where action = 'payment_webhook_drop'`)).rows[0].c).toBe(before + 1);
+    // G-31: in production the mock answers 404 before any database work, so no vendor audit row is appended.
+    const prodUnknown = JSON.stringify({ ...w, order_ref: `ZZZZZZZZ-${"0".repeat(32)}`, event_id: `${w.event_id}p` });
+    expect(await receiveMockWebhook(worker, prodUnknown, sign(bSecret, prodUnknown), "production")).toEqual({ status: 404, outcome: "port_unusable" });
+    expect((await h.admin.query(`select count(*)::int c from vendor_actions where action = 'payment_webhook_drop'`)).rows[0].c).toBe(before + 1);
+    const prevDeploy = process.env.DEPLOY_ENV;
+    process.env.DEPLOY_ENV = "production";
+    try {
+      const res = await postMockWebhook(new Request("http://booking.test.local/api/v1/webhooks/payment/mock", {
+        method: "POST", headers: { [SIGNATURE_HEADER]: sign(bSecret, prodUnknown) }, body: prodUnknown,
+      }));
+      expect(res.status).toBe(404);
+      expect(await res.text()).toBe("");
+    } finally {
+      if (prevDeploy === undefined) delete process.env.DEPLOY_ENV;
+      else process.env.DEPLOY_ENV = prevDeploy;
+    }
     expect((await h.admin.query(`select count(*)::int c from vendor_actions where action = 'payment_webhook_drop'`)).rows[0].c).toBe(before + 1);
   });
 

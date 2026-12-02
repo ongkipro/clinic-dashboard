@@ -518,7 +518,7 @@ describe("T-105 posting rules — remaining fixture scenarios and the purchasing
 
   it("scenario 10: commission accrued (S10-J3), paid by transfer (S10-J4), adjusted after payout (S10-J6 staff receivable)", async () => {
     const r = await as(FIN, (db) => createRule(db, key(), { contributionType: "performer", name: "Performer tetap", kind: "fixed", fixedAmount: 50_000 }));
-    await as(OWN, (db) => decideRuleVersion(db, r.versionId, "activate"));
+    await as(OWN, (db) => decideRuleVersion(db, key(), r.versionId, "activate"));
     const pid = await patient(A, A.b1, "Pasien Skenario 10");
     const { v, items } = await visitWith(A, pid, A.b1, [facialV], DOC, FO);
     await as(BC, (db) => confirmSelection(db, key(), v, { items: [{ planItemId: items[0] }] }));
@@ -535,9 +535,9 @@ describe("T-105 posting rules — remaining fixture scenarios and the purchasing
     await h.admin.query(`alter table commission_entitlements enable always trigger commission_entitlements_insert_only`);
     const period = (await h.admin.query(`select to_char(date_trunc('month', now() at time zone 'Asia/Jakarta') - interval '1 month', 'YYYY-MM') k`)).rows[0].k;
     const { batchId } = await as(FIN, (db) => openBatch(db, key(), period));
-    const ap = await as(FIN, (db) => submitBatch(db, batchId));
+    const ap = await as(FIN, (db) => submitBatch(db, key(), batchId));
     await as(OWN, (db) => decideApproval(db, ap, true));
-    await as(FIN, (db) => markBatchPaid(db, batchId, "transfer"));
+    await as(FIN, (db) => markBatchPaid(db, key(), batchId, "transfer"));
     await drain();
     expect(await journal(`commission_accrued:${ent.id}`)).toEqual(sorted([["commission_expense", 50_000, 0], ["commission_payable", 0, 50_000]]));
     const net = Number((await h.admin.query(`select coalesce(sum(net_payable), 0) n from payout_batch_lines where batch_id = $1`, [batchId])).rows[0].n);

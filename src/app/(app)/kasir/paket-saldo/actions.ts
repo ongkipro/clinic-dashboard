@@ -56,6 +56,7 @@ const REASON: Record<string, string> = {
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const money = (s: string) => s.replace(/[.\s]/g, "").replace(/^Rp/i, "");
 const next = (p: PaketState, s: PaketState): PaketState => ({ ...s, n: (p.n ?? 0) + 1 });
+const known = (e: unknown) => e instanceof GoLiveBlockedError || e instanceof CommandError;
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) {
@@ -79,6 +80,8 @@ async function run<R>(p: PaketState, f: FormData, fn: (db: Db, key: string) => P
   try {
     r = await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
   } catch (e) {
+    // Unknown outcome: keep n (and so the form's key) so a retry replays (HYG-AUDIT-2 review MINOR-4).
+    if (!known(e)) return { ...p, error: message(e), ok: undefined, n: p.n ?? 0 };
     return next(p, { error: message(e) });
   }
   revalidatePath("/kasir", "layout");

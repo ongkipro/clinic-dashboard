@@ -660,4 +660,72 @@ describe("T-123 public site generator PostgreSQL & proxy integration (PR-64, PR-
       expect(liveB.dto.treatments[0]?.caption).toBe(driftedCaption);
     }
   });
+
+  it("G-32 legal tokens come from real tenant/vendor data or are visibly marked; F2-16 absent fields keep stored values", async () => {
+    const C = await setupTenant("Gamma");
+    // An older branch that is NOT published must not supply the clinic contact (first *published* branch only).
+    await h.admin.query(
+      `insert into branches (tenant_id, code, name, timezone, address, whatsapp_number, created_at)
+       values ($1, 'lama', 'Cabang Lama', 'Asia/Jakarta', 'Jl. Tidak Tayang 1', '+6289999999999', clock_timestamp() - interval '30 days')`,
+      [C.tenantId],
+    );
+    await asOwner(C, (db) =>
+      saveSiteSettings(db, { slug: "klinik-gamma", brandName: "Klinik Gamma", showTreatments: true, showBranches: true }),
+    );
+    const facts = await asOwner(C, async (db) =>
+      (await db.query<{ f: { templateVars: Record<string, string> } }>(`select public.site_publish_facts() as f`)).rows[0].f,
+    );
+    const vars = facts.templateVars;
+    expect(JSON.stringify(vars)).not.toMatch(/klinik\.local|Platform Clinic Dashboard/);
+    expect(vars["klinik.email"]).toBe("Email klinik (belum diisi)");
+    const vendor = (await h.admin.query<{ v: { legal_name: string; placeholders: string[] } }>(`select public.vendor_identity() as v`)).rows[0].v;
+    expect(vars["vendor.nama"]).toBe(
+      vendor.legal_name + (vendor.placeholders.includes("legal_name") ? " (contoh, belum diisi)" : ""),
+    );
+    expect(vars["klinik.alamat"]).not.toBe("Jl. Tidak Tayang 1");
+    expect(vars["klinik.kontak"]).not.toBe("+6289999999999");
+    const firstPublished = (
+      await h.admin.query<{ address: string }>(
+        `select address from branches where tenant_id = $1 and publish_from is not null order by created_at, id limit 1`,
+        [C.tenantId],
+      )
+    ).rows[0].address;
+    expect(vars["klinik.alamat"]).toBe(firstPublished);
+
+    // No published branch at all -> marked placeholders, never a plausible fake.
+    await h.admin.query(`update branches set publish_from = null where tenant_id = $1`, [C.tenantId]);
+    const bare = await asOwner(C, async (db) =>
+      (await db.query<{ f: { templateVars: Record<string, string> } }>(`select public.site_publish_facts() as f`)).rows[0].f.templateVars,
+    );
+    expect(bare["klinik.alamat"]).toBe("Alamat klinik (belum diisi)");
+    expect(bare["klinik.kontak"]).toBe("Kontak klinik (belum diisi)");
+    await h.admin.query(`update branches set publish_from = clock_timestamp() - interval '1 day' where tenant_id = $1 and code <> 'lama'`, [C.tenantId]);
+
+    // F2-16: a save that does not send hero photo / interval / alt / caption keeps the stored values.
+    const hero = `/media/public/klinik-gamma/${"a".repeat(64)}.jpg`;
+    await asMarketing(C, (db) =>
+      savePublicWebField(db, {
+        itemId: C.serviceItemId, publicSlug: "facial-gamma", published: true, publishPrice: false,
+        purpose: "Pembersihan pori untuk perawatan rutin.", performedBy: "Terapis terlatih", downtime: "Tidak ada",
+        sessions: 2, intervalDays: 14, heroAlt: "Ruang tindakan", caption: "Sesuai protokol klinik.",
+      }),
+    );
+    await h.admin.query(`update public_web_fields set hero_photo = $2 where tenant_id = $1`, [C.tenantId, hero]);
+    await h.admin.query(`update public_sites set hero_photo = $2 where tenant_id = $1`, [C.tenantId, hero]);
+    await asMarketing(C, (db) =>
+      savePublicWebField(db, {
+        itemId: C.serviceItemId, publicSlug: "facial-gamma", published: true, publishPrice: false,
+        purpose: "Pembersihan pori untuk perawatan rutin.", performedBy: "Terapis terlatih", downtime: null, sessions: 3,
+      }),
+    );
+    await asOwner(C, (db) =>
+      saveSiteSettings(db, { slug: "klinik-gamma", brandName: "Klinik Gamma Baru", showTreatments: true, showBranches: true }),
+    );
+    const wf = (
+      await h.admin.query(`select interval_days, hero_photo, hero_alt, caption, sessions, downtime from public_web_fields where tenant_id = $1`, [C.tenantId])
+    ).rows[0];
+    expect(wf).toEqual({ interval_days: 14, hero_photo: hero, hero_alt: "Ruang tindakan", caption: "Sesuai protokol klinik.", sessions: 3, downtime: null });
+    const site = (await h.admin.query(`select hero_photo, brand_name from public_sites where tenant_id = $1`, [C.tenantId])).rows[0];
+    expect(site).toEqual({ hero_photo: hero, brand_name: "Klinik Gamma Baru" });
+  });
 });

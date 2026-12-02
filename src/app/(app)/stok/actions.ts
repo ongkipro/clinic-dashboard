@@ -8,10 +8,11 @@ import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import {
-  cancelCount, holdBatch, openVial, receiveStock, recordCount, saveItem, setLevel, startCount, submitCount, type BatchState, type ReceiveReason,
+  cancelCount, disposeBatch, holdBatch, openVial, receiveStock, recordCount, saveItem, setLevel, startCount, submitCount, type BatchState, type ReceiveReason,
   type Storage,
 } from "../../../modules/inventory/stock";
 import { startDepotCount } from "../../../modules/inventory/depots/depots";
+import { type MaterialClass, setItemClass } from "../../../modules/inventory/materials/materials";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
@@ -46,6 +47,12 @@ const REASON: Record<string, string> = {
   "stock moved since the count started": "Stok bergerak sejak hitungan dimulai. Batalkan dan mulai hitungan baru.",
   "the catalog item already has a stock item": "Item katalog ini sudah ada di Master Item.",
   "the item is inactive": "Item ini nonaktif.",
+  "the batch is fit": "Batch ini masih layak pakai; pemusnahan hanya untuk batch kedaluwarsa, ditarik, dikarantina, atau suhu menyimpang.",
+  "more than the batch holds": "Jumlah melebihi sisa batch.",
+  "the batch no longer holds the quantity": "Sisa batch sudah berubah. Muat ulang halaman.",
+  "a disposal of this batch is waiting for approval": "Pemusnahan batch ini masih menunggu persetujuan.",
+  "the witness is the requester": "Saksi harus staf lain, bukan Anda sendiri.",
+  "witness not found": "Saksi tidak ditemukan atau tidak aktif di cabang ini.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const dec = (s: string) => s.replace(",", ".");
@@ -173,4 +180,29 @@ export async function cancelCountAction(p: StockFormState, f: FormData): Promise
   const count = str(f, "count");
   if (!UUID.test(count)) return next(p, { error: COPY.ERR_NOT_FOUND });
   return run(p, f, "Hitungan dibatalkan.", (db, key) => cancelCount(db, key, count));
+}
+
+// E2-08: the material class is its own command with its own key (never shared with Simpan Item); the database gates
+// the role (pharmacist, purchasing, Admin Pusat) and audits the change.
+export async function setClassAction(p: StockFormState, f: FormData): Promise<StockFormState> {
+  const item = str(f, "item");
+  const cls = str(f, "class") as MaterialClass;
+  if (!UUID.test(item)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (!["bulk", "standard", "precise"].includes(cls)) return next(p, { error: "Pilih kelas bahan." });
+  return run(p, f, "Kelas bahan disimpan; berlaku untuk permintaan bahan berikutnya.", (db, key) => setItemClass(db, key, item, cls));
+}
+
+// E2-04 (CD-21, SET-43): Catat Pemusnahan on a disposal candidate; the database checks the batch, the witness and the approval level.
+export async function disposeAction(p: StockFormState, f: FormData): Promise<StockFormState> {
+  const batch = str(f, "batch");
+  const witness = str(f, "witness");
+  const quantity = dec(str(f, "quantity"));
+  const reason = str(f, "reason");
+  if (!UUID.test(batch)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (!QTY.test(quantity) || Number(quantity) <= 0) return next(p, { error: "Jumlah harus lebih dari 0." });
+  if (!UUID.test(witness)) return next(p, { error: "Pilih saksi." });
+  if (reason.length < 3 || reason.length > 500) return next(p, { error: "Tulis keterangan pemusnahan (3–500 huruf)." });
+  return run(p, f, "", (db, key) => disposeBatch(db, key, { batchId: batch, quantity, witnessId: witness, reason }), (r) => ({
+    ok: r.state === "posted" ? "Pemusnahan dicatat; stok batch dikurangi." : r.level === "owner" ? "Menunggu persetujuan Owner di Persetujuan." : "Menunggu persetujuan kedua di Persetujuan.",
+  }));
 }

@@ -182,7 +182,7 @@ describe("T-129 + HYG-024 (0140): Audit list, masked IP, RATE-5 parallel export 
     expect(csvCell("  +cmd")).toBe("'  +cmd");
     expect(csvCell("\t-2")).toBe("'\t-2");
     expect(csvCell("\r@foo")).toBe(`"'\r@foo"`);
-    expect(formatVendorActionsCsv([])).toBe("id,at,actor_role,action,tenant_id,tenant_name,outcome,reason_code,client_ip\r\n");
+    expect(formatVendorActionsCsv([])).toBe("id,at,actor_name,actor_role,action,tenant_id,tenant_name,outcome,reason_code,client_ip\r\n");
 
     // Reversed date range rejected at SQL boundary
     expect(

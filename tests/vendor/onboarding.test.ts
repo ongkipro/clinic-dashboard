@@ -89,6 +89,8 @@ let poTok: string; let onbTok: string; let finTok: string;
 
 beforeAll(async () => {
   h = await createHarness();
+  // DEC-042 (0146): enforcement is off by default; these cases exercise the allowlist, so switch it on.
+  await h.admin.query(`update vendor_console_settings set ip_enforced = true where id = 1`);
   app = await openAppPool({ connectionString: h.urlAs(await h.createLoginRole("", [APP_GROUP_ROLE])), max: 4 });
   owner = testPool({ connectionString: h.ownerUrl(), max: 2 });
   consoleDb = await openAppPool({ connectionString: h.urlAs(await h.createLoginRole("", [VENDOR_GROUP_ROLE])), max: 3 }, VENDOR_GROUP_ROLE);

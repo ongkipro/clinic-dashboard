@@ -193,7 +193,7 @@ describe("registry (19 §5)", () => {
       ["SET-29", ["depan", "serong_45", "samping"], "1–6 nilai, masing-masing Depan / Serong 45° / Samping / Atas / Bawah (dagu) / Close-up area"],
       ["SET-31", { merah: 15, kuning: 120, hijau: 8 }, "Merah: 5–60 menit; Kuning: 30–240 menit; Hijau: 4–24 jam kerja"],
       ["SET-31.layanan", 8, "1–24 jam kerja"],
-      ["SET-35", { batas_sesi: 15, tanda_tangan: "pin" }, "Batas waktu sesi: 5–60 menit; Tanda tangan klinis: PIN / OTP"],
+      ["SET-35", { batas_sesi: 15 }, "Batas waktu sesi: 5–60 menit"],
       ["SET-38", 20, "5–120 menit"],
       ["SET-44", { k: "month_end" }, "Akhir bulan atau Tanggal (1–28)"],
       ["SET-47", 90, "30–365 hari"],
@@ -232,7 +232,7 @@ describe("registry (19 §5)", () => {
       const p = people.get(r)!;
       for (const g of GROUPS) {
         const shown = (await as(p, (db) => groupRows(db, r, g.slug, TENANT_WIDE.includes(r) ? null : A.b1))).map((x) => x.def.key).sort();
-        const expected = SETTINGS.filter((x) => x.group === g.slug && (x.changers.includes(r) || x.drafts.some((d) => d.by === r))).map((x) => x.key).sort();
+        const expected = SETTINGS.filter((x) => x.group === g.slug && !x.hidden && (x.changers.includes(r) || x.drafts.some((d) => d.by === r))).map((x) => x.key).sort();
         expect(shown, `${r} ${g.slug}`).toEqual(expected);
       }
       // One tenant row and one branch row per role outside its rights are refused by the database.
@@ -373,6 +373,39 @@ describe("registry (19 §5)", () => {
     // Spec-level check: SET-44 has no cadence choice (the monthly cycle is BILL-15, fixed).
     const def = SETTING_BY_KEY.get("SET-44")!;
     expect(def.kind === "value" && JSON.stringify(def.spec)).not.toMatch(/minggu|weekly|triwulan|quarter/);
+  });
+});
+
+describe("DEC-138 (2) and (1): rows hidden until their feature exists; read-only rows; SET-35 without a signing method", () => {
+  it("SET-41 and SET-49 are absent from Pengaturan for every role; the value rows stay seeded and readable", async () => {
+    expect(SETTINGS.filter((x) => x.hidden).map((x) => x.key).sort()).toEqual(["SET-41", "SET-49"]);
+    const own = await person(A, ["owner"]);
+    const uang = (await as(own, (db) => groupRows(db, "owner", "uang", null))).map((r) => r.def.key);
+    expect(uang).not.toContain("SET-41");
+    expect(uang).not.toContain("SET-49");
+    expect(uang).toContain("SET-43");
+    // Still in setting_defs (no history is dropped) and read with its default.
+    expect(await as(own, (db) => settingValue(db, "SET-49"))).toBe(90);
+  });
+
+  it("SET-28 and SET-33 are ref rows with no page that changes them", () => {
+    for (const k of ["SET-28", "SET-33"]) {
+      const d = SETTING_BY_KEY.get(k)!;
+      expect(d.kind, k).toBe("ref");
+      expect(d.kind === "ref" && d.href, k).toBeFalsy();
+    }
+  });
+
+  it("SET-35 holds only the session limit: the signing method is gone in the registry and the database", async () => {
+    const d = SETTING_BY_KEY.get("SET-35")!;
+    expect(d.kind === "value" && d.default).toEqual({ batas_sesi: 15 });
+    expect(JSON.stringify(d)).not.toContain("tanda_tangan");
+    // Tenant B: a later test pins tenant A's SET-35 version history.
+    const own = await person(B, ["owner"]);
+    expect(await code(set(own, "SET-35", { batas_sesi: 20, tanda_tangan: "otp" }))).toMatch(/^bounds:/);
+    expect(await code(as(own, (db) => db.query(`select setting_set('SET-35', null, '{"batas_sesi":20,"tanda_tangan":"otp"}'::jsonb, null, 'uji', false)`)))).toBe("raw:P0422");
+    expect(await code(set(own, "SET-35", { batas_sesi: 20 }))).toBe("ok");
+    expect(await as(own, (db) => settingValue(db, "SET-35"))).toEqual({ batas_sesi: 20 });
   });
 });
 
@@ -579,9 +612,9 @@ describe("who changes what (07, 19 §5 'Changed by')", () => {
   it("a change or restore now supersedes a value scheduled later (the latest decision wins)", async () => {
     const own = await person(A, ["owner"]);
     const later = new Date(Date.now() + 5 * 86400_000);
-    await as(own, (db) => changeSetting(db, { key: "SET-35", branchId: null, value: { batas_sesi: 30, tanda_tangan: "otp" }, effectiveFrom: later, reason: "Mulai bulan depan" }));
+    await as(own, (db) => changeSetting(db, { key: "SET-35", branchId: null, value: { batas_sesi: 30 }, effectiveFrom: later, reason: "Mulai bulan depan" }));
     await as(own, (db) => changeSetting(db, { key: "SET-35", branchId: null, restore: true, reason: "Batal, kembali default" }));
-    expect(await as(own, (db) => settingValue(db, "SET-35", null, new Date(later.getTime() + 1000)))).toEqual({ batas_sesi: 15, tanda_tangan: "pin" });
+    expect(await as(own, (db) => settingValue(db, "SET-35", null, new Date(later.getTime() + 1000)))).toEqual({ batas_sesi: 15 });
     const states = (await h.admin.query(`select state from setting_versions where tenant_id = $1 and key = 'SET-35' order by created_at`, [A.tenantId])).rows.map((r) => r.state);
     expect(states).toEqual(["superseded", "active"]);
   });

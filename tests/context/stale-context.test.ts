@@ -10,6 +10,7 @@ import type { ActingContext } from "../../src/modules/org/identity";
 
 const io = vi.hoisted(() => ({ current: null as unknown, poolCalls: 0 }));
 
+vi.mock("server-only", () => ({})); // the signing actions (HYG-AUDIT-2 clinical) import src/auth/instance
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); } }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ set: () => {}, get: () => undefined }), headers: async () => new Headers() }));
@@ -180,6 +181,13 @@ const ACTIONS: [string, (f: FormData) => Promise<{ error?: string }>, () => Reco
   ["kasir chargeAction", (f) => kasir.chargeAction({}, f), () => ({ key: U(306), invoice: U(304), channel: "qris" })],
   ["kasir pollAction", (f) => kasir.pollAction({}, f), () => ({ key: U(307), charge: U(308) })],
   ["kasir cancelChargeAction", (f) => kasir.cancelChargeAction({}, f), () => ({ key: U(309), charge: U(308) })],
+  ["kasir releaseAdditionAction", (f) => kasir.releaseAdditionAction({}, f), () => ({ key: U(910), plan: U(911), collector: U(912) })],
+  ["kasir chargeConsultationAction", (f) => kasir.chargeConsultationAction({}, f), () => ({ key: U(913), visit: U(914) })],
+  ["kasir exemptConsultationAction", (f) => kasir.exemptConsultationAction({}, f), () => ({ key: U(915), visit: U(914), waiver: "control", ref: U(916) })],
+  ["kasir receiveDepositAction", (f) => kasir.receiveDepositAction({}, f), () => ({ key: U(917), appointment: U(918), method: "cash", amount: "1000", tendered: "1000" })],
+  ["kasir refundDepositAction", (f) => kasir.refundDepositAction({}, f), () => ({ key: U(919), deposit: U(920), method: "cash", reason: "Uji konteks" })],
+  ["kasir attributeAction", (f) => kasir.attributeAction({}, f), () => ({ key: U(921), invoice: U(304), closing_bc: U(922) })],
+  ["kasir billAction", (f) => kasir.billAction({}, f), () => ({ key: U(923), visit: U(914) })],
   ["paket reserveAction", (f) => paket.reserveAction({}, f), () => ({ key: U(310), package: U(311), visit: U(312) })],
   ["paket releaseAction", (f) => paket.releaseAction({}, f), () => ({ key: U(313), session: U(314) })],
   ["paket cancelAction", (f) => paket.cancelAction({}, f), () => ({ key: U(315), package: U(311), reason: "Pindah kota" })],
@@ -197,12 +205,12 @@ const ACTIONS: [string, (f: FormData) => Promise<{ error?: string }>, () => Reco
   ["tutup openAction", (f) => tutup.openAction({}, f), () => ({ key: U(336), branch: BRANCH_1, opening_float: "200000" })],
   ["tutup countAction", (f) => tutup.countAction({}, f), () => ({ key: U(337), shift: U(338), counted_cash: "150000", reason: "Uji konteks" })],
   ["komisi openBatchAction", (f) => komisi.openBatchAction({}, f), () => ({ key: U(339), period: "2026-01" })],
-  ["komisi submitBatchAction", (f) => komisi.submitBatchAction({}, f), () => ({ batch: U(340) })],
-  ["komisi markPaidAction", (f) => komisi.markPaidAction({}, f), () => ({ batch: U(340), method: "transfer" })],
-  ["komisi decideReceivableAction", (f) => komisi.decideReceivableAction({}, f), () => ({ receivable: U(341), state: "waived", reason: "Uji konteks" })],
+  ["komisi submitBatchAction", (f) => komisi.submitBatchAction({}, f), () => ({ key: U(901), batch: U(340) })],
+  ["komisi markPaidAction", (f) => komisi.markPaidAction({}, f), () => ({ key: U(902), batch: U(340), method: "transfer" })],
+  ["komisi decideReceivableAction", (f) => komisi.decideReceivableAction({}, f), () => ({ key: U(903), receivable: U(341), state: "waived", reason: "Uji konteks" })],
   ["komisi createRuleAction", (f) => komisi.createRuleAction({}, f), () => ({ key: U(342), contribution_type: "closing_bc", name: "Aturan Uji", kind: "percent", percent: "5" })],
   ["komisi newVersionAction", (f) => komisi.newVersionAction({}, f), () => ({ key: U(343), rule: U(344), kind: "percent", percent: "6" })],
-  ["komisi decideVersionAction", (f) => komisi.decideVersionAction({}, f), () => ({ version: U(345), action: "activate" })],
+  ["komisi decideVersionAction", (f) => komisi.decideVersionAction({}, f), () => ({ key: U(904), version: U(345), action: "activate" })],
   ["komisi simulateAction", (f) => komisi.simulateAction({}, f), () => ({ item: U(346), price: "1000000" })],
   ["pesan replyAction", (f) => pesan.replyAction({}, f), () => ({ key: U(347), conversation: U(348), body: "Halo" })],
   ["pesan templateSendAction", (f) => pesan.templateSendAction({}, f), () => ({ key: U(349), conversation: U(348), template: U(350) })],

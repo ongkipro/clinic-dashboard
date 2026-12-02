@@ -6,6 +6,7 @@ import { type AccessChange, accessLog, type Duty, duties, type StaffSession } fr
 import { type RenderedContext, renderedContext } from "../context/context";
 import { appPool, requestContext } from "../context/store";
 import { type Credential, type Decidable, decidable, listCredentials } from "../licences/licences";
+import { type PendingRoleRequest, pendingRoleRequests } from "../roles/roles";
 import { type InvitationRow, listInvitations, listStaff, manageableSessions, type StaffRow } from "./staff";
 
 // T-050 (plan r1 P2-1): clinical roles, and the staff a branch-scoped viewer (manager, facility head) may
@@ -16,6 +17,12 @@ const BRANCH_VIEWERS: readonly Role[] = ["manager", "facility_head"];
 // clinical branches, so a non-clinical role elsewhere must not bring the person into view).
 const inScope = (s: StaffRow, role: Role, branches: readonly string[]) =>
   !BRANCH_VIEWERS.includes(role) || s.roles.some((r) => CLINICAL_ROLES.includes(r.role) && r.branchIds.some((b) => branches.includes(b)));
+// E2-05 (19 §2.10 "manager (view own branch)", 17 UX-3): a branch-scoped viewer sees a staff member only when one
+// of their roles is assigned to one of the viewer's branches (any role, not only clinical ones). Level 2 roles hold
+// no branch and stay out of a branch viewer's list. Owner and Admin Pusat see everyone.
+// lazy: filtered in the loader; the staff_read RLS policy still lets a manager read every row (tighten in SQL later).
+export const visibleTo = (s: StaffRow, role: Role, branches: readonly string[]) =>
+  !BRANCH_VIEWERS.includes(role) || s.roles.some((r) => r.branchIds.some((b) => branches.includes(b)));
 // The branch-local date for status badges (YYYY-MM-DD) in the active branch's zone (else the first branch's).
 async function localToday(db: Parameters<typeof listStaff>[0], branchId: string | undefined): Promise<string> {
   const { rows } = await db.query<{ d: string }>(
@@ -34,6 +41,7 @@ export type StaffPage =
       canManage: boolean; // owner, Admin Pusat
       isOwner: boolean;
       staff: StaffRow[];
+      roleRequests: PendingRoleRequest[]; // owner only: Admin Pusat requests waiting for a decision (E2-02)
       invitations: InvitationRow[];
       credentials: Credential[]; // T-050: what the viewer may read (RLS)
       clinical: StaffRow[]; // active clinical staff the viewer may see (Kredensial segment)
@@ -52,8 +60,8 @@ export async function loadStaffPage(): Promise<StaffPage> {
   if (!STAFF_READERS.includes(role)) return { kind: "forbidden" };
   const canManage = role === "owner" || role === "admin_pusat";
   return withTenantContext(await appPool(), rc.active.context, async (db) => {
-    const staff = await listStaff(db);
     const branchIds = rc.active.branches.map((b) => b.id);
+    const staff = (await listStaff(db)).filter((s) => visibleTo(s, role, branchIds));
     const clinical = staff.filter((s) => s.active && s.roles.some((r) => CLINICAL_ROLES.includes(r.role)) && inScope(s, role, branchIds));
     return {
       kind: "ok" as const,
@@ -61,6 +69,7 @@ export async function loadStaffPage(): Promise<StaffPage> {
       canManage,
       isOwner: role === "owner",
       staff,
+      roleRequests: role === "owner" ? await pendingRoleRequests(db) : [],
       clinical,
       credentials: clinical.length ? await listCredentials(db, clinical.map((c) => c.staffId)) : [],
       invitations: canManage ? await listInvitations(db) : [],
@@ -76,7 +85,7 @@ export type StaffDetail =
   | { kind: "forbidden" }
   | { kind: "not-found" }
   | {
-      kind: "ok"; canManage: boolean; canAudit: boolean; self: boolean; staff: StaffRow; sessions: StaffSession[]; branches: { id: string; name: string }[]; ctx: RenderedContext;
+      kind: "ok"; canManage: boolean; canAudit: boolean; self: boolean; isOwner: boolean; staff: StaffRow; sessions: StaffSession[]; branches: { id: string; name: string }[]; ctx: RenderedContext;
       // T-050: the holder's credentials the viewer may read; who may record or decide; the viewer's id.
       clinical: boolean; credentials: Credential[]; canRecord: boolean; canEnd: boolean; decidable: Record<string, Decidable>; today: string;
       clinicalBranchIds: string[]; // where the staff member holds a clinical role (a permit's branch choices)
@@ -93,6 +102,8 @@ export async function loadStaffDetail(staffId: string): Promise<StaffDetail> {
   return withTenantContext(await appPool(), rc.active.context, async (db) => {
     const staff = (await listStaff(db)).find((s) => s.staffId === staffId);
     if (!staff) return { kind: "not-found" as const };
+    // E2-05: a member outside the branch viewer's branches is refused like a page they may not open.
+    if (!visibleTo(staff, role, rc.active.branches.map((b) => b.id))) return { kind: "forbidden" as const };
     const clinical = staff.roles.some((r) => CLINICAL_ROLES.includes(r.role)) && inScope(staff, role, rc.active.branches.map((b) => b.id));
     // HYG-009 N1: Admin Pusat may not manage privileged members; the database decides.
     const sessions = admin ? await manageableSessions(db, staffId) : null;
@@ -100,6 +111,7 @@ export async function loadStaffDetail(staffId: string): Promise<StaffDetail> {
       kind: "ok" as const,
       canManage: sessions !== null,
       canAudit: admin,
+      isOwner: role === "owner",
       self: staffId === rc.active.context.staffId,
       staff,
       sessions: sessions ?? [],

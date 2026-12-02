@@ -50,3 +50,18 @@ export async function myOwnerGrants(db: pg.ClientBase): Promise<{ requestId: str
   const { rows } = await db.query<{ request_id: string; granted_by: string; granted_at: Date }>(`select * from role_owner_grants_mine()`);
   return rows.map((r) => ({ requestId: r.request_id, grantedBy: r.granted_by, at: r.granted_at }));
 }
+
+// Owner's Permintaan Peran on /staf (audit E2-02): Admin Pusat requests waiting for an Owner decision, oldest first.
+// RLS on role_requests scopes the read to the bound tenant; role_request_decide decides (owner only, not requester/subject).
+export type PendingRoleRequest = { id: string; staffId: string; staffName: string; role: Role; requestedBy: string; requestedByName: string; at: Date };
+export async function pendingRoleRequests(db: pg.ClientBase): Promise<PendingRoleRequest[]> {
+  const { rows } = await db.query(
+    `select r.id, r.staff_id, s.display_name, r.role, r.requested_by, q.display_name as requested_by_name, r.created_at
+       from role_requests r
+       join staff s on s.tenant_id = r.tenant_id and s.id = r.staff_id
+       join staff q on q.tenant_id = r.tenant_id and q.id = r.requested_by
+      where r.state = 'pending' and r.change = 'grant'
+      order by r.created_at, r.id`,
+  );
+  return rows.map((r) => ({ id: r.id, staffId: r.staff_id, staffName: r.display_name, role: r.role, requestedBy: r.requested_by, requestedByName: r.requested_by_name, at: r.created_at }));
+}

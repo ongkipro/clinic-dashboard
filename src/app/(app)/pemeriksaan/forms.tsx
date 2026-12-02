@@ -9,7 +9,8 @@ import { Button } from "../../../components/ui/button";
 import type { Mark, Plan, SheetFact } from "../../../modules/clinical/exam/exam";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import {
-  closePlanAction, type ExamState, itemAction, markAction, openAction, planAction, removeItemAction, removeMarkAction, saveAction, verifyAction,
+  closePlanAction, correctAction, type ExamState, itemAction, markAction, openAction, planAction, removeItemAction, removeMarkAction, saveAction, signAction,
+  verifyAction,
 } from "./actions";
 import type { CatalogOption } from "./data";
 import {
@@ -64,6 +65,7 @@ export function VerifyFact({ ids, fact, label }: { ids: Ids; fact: SheetFact; la
         <div className="flex min-w-0 flex-wrap gap-2">
           <Button type="submit" name="decision" value="confirmed" variant="secondary" aria-disabled={pending}>Benar</Button>
           <Button type="button" variant="plain" onClick={() => setFixing(true)}>Koreksi</Button>
+          {fact.kind === "allergy" && <Button type="submit" name="clear" value="1" variant="plain" aria-disabled={pending}>Tidak ada alergi</Button>}
         </div>
       ) : (
         <div className="grid min-w-0 gap-2">
@@ -83,12 +85,13 @@ export function VerifyFact({ ids, fact, label }: { ids: Ids; fact: SheetFact; la
 // ── SOAP with a template picker, vitals and ICD-10 ────────────────────────────────────────────────
 type Exam = { subjective: string | null; objective: string | null; assessment: string | null; plan_note: string | null; template_key: string | null;
   template_values: Record<string, string>; vitals: Record<string, number>; icd10_codes: string[] };
-export function SoapForm({ ids, exam }: { ids: Ids; exam: Exam }) {
-  const [s, act, pending] = useActionState<ExamState, FormData>(saveAction, {});
+// `correct`: the same fields over the signed record's current version, with a reason (D-03, PR-13).
+export function SoapForm({ ids, exam, correct = false }: { ids: Ids; exam: Exam; correct?: boolean }) {
+  const [s, act, pending] = useActionState<ExamState, FormData>(correct ? correctAction : saveAction, {});
   const [tpl, setTpl] = useState(exam.template_key ?? "");
   const id = useId();
   return (
-    <form action={act} aria-label="Pemeriksaan SOAP" className="grid min-w-0 gap-4">
+    <form action={act} aria-label={correct ? "Koreksi rekam medis" : "Pemeriksaan SOAP"} className="grid min-w-0 gap-4">
       <Hidden {...ids} /><Key key={`k${s.n ?? 0}`} />
       <div className="grid min-w-0 content-start gap-1.5">
         <label htmlFor={`${id}-t`} className="font-semibold">Templat pemeriksaan</label>
@@ -145,9 +148,45 @@ export function SoapForm({ ids, exam }: { ids: Ids; exam: Exam }) {
           ))}
         </div>
       </fieldset>
+      {correct && (
+        <div className="grid min-w-0 content-start gap-1.5">
+          <label htmlFor={`${id}-reason`} className="font-semibold">Alasan koreksi</label>
+          <textarea id={`${id}-reason`} name="reason" rows={2} required minLength={3} maxLength={500} placeholder="Tulis alasan koreksi" className={`${input} py-3`} />
+        </div>
+      )}
       <Notice s={s} />
-      <Button type="submit" aria-disabled={pending} className="justify-self-start">{pending ? "Menyimpan…" : "Simpan Pemeriksaan"}</Button>
+      <Button type="submit" aria-disabled={pending} className="justify-self-start">{pending ? "Menyimpan…" : correct ? "Simpan Koreksi" : "Simpan Pemeriksaan"}</Button>
     </form>
+  );
+}
+
+// ── Tanda Tangani with the TOTP step-up (D-01, D-04; DEC-138) ────────────────────────────────────────
+// One prominent action. The 6-digit code may stay empty when this session passed the step-up in the last 5 minutes;
+// the server asks for it otherwise. Shared by the examination and the letter (their own action and hidden fields).
+type SignState = { error?: string; ok?: string; n?: number };
+export function StepUpSign({ action, label, hint, children }: {
+  action: (p: SignState, f: FormData) => Promise<SignState>; label: string; hint: string; children: React.ReactNode;
+}) {
+  const [s, act, pending] = useActionState<SignState, FormData>(action, {});
+  const id = useId();
+  return (
+    <form action={act} key={`t${s.n ?? 0}`} aria-label={label} className="grid min-w-0 gap-2">
+      {children}<Key />
+      <label htmlFor={`${id}-otp`} className="font-semibold">Kode autentikator</label>
+      <FormInput id={`${id}-otp`} name="totp_code" lock="digits" maxLength={6} pattern="[0-9]{6}" autoComplete="one-time-code"
+        placeholder="6 digit" aria-describedby={`${id}-h`} className="max-w-[12rem] tabular-nums tracking-[0.2em]" />
+      <p id={`${id}-h`} className={hintCls}>{hint}</p>
+      <Notice s={s} />
+      <Button type="submit" size="lg" aria-disabled={pending} className="justify-self-start max-md:w-full">{pending ? "Menandatangani…" : "Tanda Tangani"}</Button>
+    </form>
+  );
+}
+export function SignExam({ ids }: { ids: Ids }) {
+  return (
+    <StepUpSign action={signAction} label="Tanda tangani pemeriksaan"
+      hint="Dari aplikasi autentikator di ponsel Anda; boleh kosong bila Anda memverifikasi dalam 5 menit terakhir. Setelah ditandatangani, pemeriksaan terkunci dan perubahan hanya lewat koreksi.">
+      <Hidden {...ids} />
+    </StepUpSign>
   );
 }
 

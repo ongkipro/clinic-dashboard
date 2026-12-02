@@ -49,6 +49,7 @@ const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k
 const money = (s: string) => Number(s.replace(/[.\s]/g, "").replace(/^Rp/i, ""));
 const next = (p: KomisiState, s: KomisiState): KomisiState => ({ ...s, n: (p.n ?? 0) + 1 });
 const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$") && k !== "key")) as Record<string, string>;
+const known = (e: unknown) => e instanceof GoLiveBlockedError || e instanceof CommandError;
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) {
@@ -70,6 +71,8 @@ async function run<R>(p: KomisiState, f: FormData, fn: (db: Db, key: string) => 
   try {
     r = await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
   } catch (e) {
+    // Unknown outcome: keep n (and so the form's key) so a retry replays (HYG-AUDIT-2 review MINOR-4).
+    if (!known(e)) return { ...p, error: message(e), ok: undefined, values: keep(f), n: p.n ?? 0 };
     return next(p, { error: message(e), values: keep(f) });
   }
   revalidatePath("/komisi", "layout");
@@ -87,14 +90,14 @@ export async function openBatchAction(p: KomisiState, f: FormData): Promise<Komi
 export async function submitBatchAction(p: KomisiState, f: FormData): Promise<KomisiState> {
   const batch = str(f, "batch");
   if (!UUID.test(batch)) return next(p, { error: COPY.ERR_INVALID_INPUT });
-  return run(p, f, (db) => submitBatch(db, batch), () => ({ go: `/komisi/batch/${batch}?diajukan=1` }), false);
+  return run(p, f, (db, key) => submitBatch(db, key, batch), () => ({ go: `/komisi/batch/${batch}?diajukan=1` }));
 }
 export async function markPaidAction(p: KomisiState, f: FormData): Promise<KomisiState> {
   const batch = str(f, "batch");
   const method = str(f, "method");
   if (!UUID.test(batch)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   if (method !== "cash" && method !== "transfer") return next(p, { error: "Pilih cara bayar." });
-  return run(p, f, (db) => markBatchPaid(db, batch, method), () => ({ go: `/komisi/batch/${batch}?dibayar=1` }), false);
+  return run(p, f, (db, key) => markBatchPaid(db, key, batch, method), () => ({ go: `/komisi/batch/${batch}?dibayar=1` }));
 }
 export async function decideReceivableAction(p: KomisiState, f: FormData): Promise<KomisiState> {
   const id = str(f, "receivable");
@@ -102,7 +105,7 @@ export async function decideReceivableAction(p: KomisiState, f: FormData): Promi
   const reason = str(f, "reason");
   if (!UUID.test(id) || (state !== "settled" && state !== "waived")) return next(p, { error: COPY.ERR_INVALID_INPUT });
   if (reason.length < 3 || reason.length > 500) return next(p, { error: REASON.decision, values: keep(f) });
-  return run(p, f, (db) => decideStaffReceivable(db, id, state, reason), () => ({ go: `/komisi?piutang=${state === "settled" ? "lunas" : "dihapuskan"}` }), false);
+  return run(p, f, (db, key) => decideStaffReceivable(db, key, id, state, reason), () => ({ go: `/komisi?piutang=${state === "settled" ? "lunas" : "dihapuskan"}` }));
 }
 
 // ── Aturan Komisi ──
@@ -158,7 +161,7 @@ export async function decideVersionAction(p: KomisiState, f: FormData): Promise<
   const action = str(f, "action");
   if (!UUID.test(version) || (action !== "activate" && action !== "cancel")) return next(p, { error: COPY.ERR_INVALID_INPUT });
   // the decided draft leaves the page (its form unmounts), so the answer is shown by the page itself
-  return run(p, f, (db) => decideRuleVersion(db, version, action), () => ({ go: `/komisi/aturan?${action === "activate" ? "diberlakukan" : "dibatalkan"}=1` }), false);
+  return run(p, f, (db, key) => decideRuleVersion(db, key, version, action), () => ({ go: `/komisi/aturan?${action === "activate" ? "diberlakukan" : "dibatalkan"}=1` }));
 }
 export async function simulateAction(p: KomisiState, f: FormData): Promise<KomisiState> {
   const item = str(f, "item");

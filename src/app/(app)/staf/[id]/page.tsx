@@ -9,7 +9,8 @@ import { BlockedState, LoadingList, PermissionState } from "../../../../componen
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { type Credential, completeSet, credentialStatus, statusBadge } from "../../../../modules/org/licences/licences";
 import { loadStaffDetail } from "../../../../modules/org/staff/page-data";
-import { EndMembership, RemoveRole, RevokeSession } from "../forms";
+import { AssignRoleSheet, EndMembership, RemoveRole, RevokeSession } from "../forms";
+import { roleChoices } from "../roles";
 import { DecideCredential, EndCredential, RecordCredentialSheet } from "../kredensial-forms";
 import { DECIDE_BLOCKED, KIND_LABEL, PROFESSION_LABEL } from "../kredensial-labels";
 
@@ -117,18 +118,24 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
           id: "peran",
           label: "Peran & Cabang",
           content: (
-            <ul className="m-0 grid list-none gap-3 p-0">
-              {d.staff.roles.map((r) => (
-                <li key={r.role} className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                  <span className="[overflow-wrap:anywhere]">
-                    <span className="font-semibold">{ROLE_LABEL[r.role]}</span>
-                    {r.branchIds.length > 0 && <span className="text-[var(--label-2)]"> · {r.branchIds.map((b) => branchName.get(b) ?? "cabang lain").join(", ")}</span>}
-                  </span>
-                  {manage && d.staff.active && <RemoveRole staffId={d.staff.staffId} role={r.role} label={ROLE_LABEL[r.role]} ctx={d.ctx} />}
-                </li>
-              ))}
-              {d.staff.roles.length === 0 && <li className="text-[var(--label-2)]">Tanpa peran.</li>}
-            </ul>
+            <div className="grid gap-4">
+              <ul className="m-0 grid list-none gap-3 p-0">
+                {d.staff.roles.map((r) => (
+                  <li key={r.role} className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                    <span className="[overflow-wrap:anywhere]">
+                      <span className="font-semibold">{ROLE_LABEL[r.role]}</span>
+                      {r.branchIds.length > 0 && <span className="text-[var(--label-2)]"> · {r.branchIds.map((b) => branchName.get(b) ?? "cabang lain").join(", ")}</span>}
+                    </span>
+                    {manage && d.staff.active && <RemoveRole staffId={d.staff.staffId} role={r.role} label={ROLE_LABEL[r.role]} ctx={d.ctx} />}
+                  </li>
+                ))}
+                {d.staff.roles.length === 0 && <li className="text-[var(--label-2)]">Tanpa peran.</li>}
+              </ul>
+              {/* E2-02: staff admins only, never on their own record (SET-34: nobody changes their own role). */}
+              {manage && d.staff.active && (
+                <AssignRoleSheet staffId={d.staff.staffId} roles={roleChoices(d.isOwner)} held={d.staff.roles} branches={d.branches} ctx={d.ctx} />
+              )}
+            </div>
           ),
         },
         ...kredensial,

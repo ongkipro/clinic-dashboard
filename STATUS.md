@@ -15,18 +15,22 @@ kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). T
   `BUILD-LOG.md`); whether `0f4192f9` and `11c7a4df` are deployed is not recorded. Demo data: `HYG-DEMO-1`
   (`scripts/demo/`, `pnpm demo:reset` / `pnpm demo:seed` from `HYG-AUDIT-1`); no seed run against staging is recorded.
 - Production: nothing deployed; no real patient data. `RELEASE.md` `Status: DRAFT`, `Release-ID: UNSET`.
-- Done, uncommitted (worktree `audit-fixes`, base `11c7a4df`): `HYG-AUDIT-1` fix wave of the 2026-12-01 system audit (972 findings,
-  evidence outside the repository). Ledger `RUN-20261201T053825Z-af61b7e2` PASS: nine lanes integrated; executed typecheck, lint,
-  `docs:check`, nav sweep, build and full `pnpm test` (PostgreSQL) PASS on the final tree; browser re-capture of every page as
-  every role at 390/820/1180/1440 and 200 % text (2,745 renders: 0 page errors, 0 CSP, 0 dead links); independent review APPROVE.
-  Not on `main`: commit, push and deploy wait for the owner.
+- Branch `audit-fixes` (local, not pushed): `HYG-AUDIT-1` (`cafc2a62`, R1 fix wave) and `HYG-AUDIT-2` (R3 wave, owner
+  decisions `DEC-138`): clinical signing with TOTP step-up, versioned correction, letter signing, structured no-allergy (`DEC-139`);
+  cashier money wiring (additions, package sale, discount/promo, booking DP, consultation fee, BC attribution, receipts); public booking
+  origin, Turnstile, legal facts, mock webhook; vendor console writers and IP enforcement switch (`DEC-141`); settings registry,
+  SET-47 consent validity, PKP form, import apply, roles, stock disposal with GL posting. Migrations `0144`–`0148`. Five lanes, each
+  independently reviewed, plus a final whole-wave review; executed typecheck, lint, `docs:check`, nav sweep, build and full `pnpm test`
+  PASS; browser specs (public booking with and without Turnstile, kasir, paket-saldo, pemeriksaan, pendampingan, templat) PASS; full
+  re-capture without new errors.
 
 ## Next
 
-1. Owner: review `HYG-AUDIT-1` and instruct commit / push / staging deploy (nothing is committed).
-2. Then the R3 wave `HYG-AUDIT-2` (money, clinical signing, consent, tenancy, vendor console writers, public booking origin),
-   one reviewed slice at a time with an independent R3 review.
-3. Owner decisions from the audit (26 items, collected outside the repository): no item is decided by an agent.
+1. Owner: instruct push and staging deploy of `audit-fixes` (staging needs `EXECUTOR_DATABASE_URL`, `IMPORT_HMAC_SECRET`, optional
+   `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY`; see `deploy/staging/README.md`).
+2. Follow-ups `HYG-AUDIT-3` … `HYG-AUDIT-17` in `TASKS.md` (allergy aggregation, coarse-pointer 44 px, SET-35 idle cutoff,
+   lifecycle executor, stock-receipt GL posting, Resep, Foto, owner questions such as `DEC-140` SET-41).
+3. Production stays gated by `RELEASE.md`, `production-gate` and the server hardening checklist (TSK-083).
 
 ## Blockers (open before production; none is claimed passed)
 

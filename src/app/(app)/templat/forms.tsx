@@ -7,7 +7,8 @@ import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
-import { correctLetterAction, createLetterAction, type DocFormState, retireTemplateAction, saveLetterAction, saveTemplateAction } from "./actions";
+import { StepUpSign } from "../pemeriksaan/forms";
+import { correctLetterAction, createLetterAction, type DocFormState, retireTemplateAction, saveLetterAction, saveTemplateAction, signLetterAction } from "./actions";
 import { KIND_LABEL, LETTER_TYPE_LABEL, PAPER_LABEL, PLACEHOLDER_HINT } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
@@ -169,5 +170,15 @@ export function LetterBodyForm({ ctx, letter, body, mode }: { ctx: RenderedConte
       <Notice s={s} />
       <Button type="submit" variant={mode === "draft" ? "secondary" : "default"} aria-disabled={pending}>{pending ? "Menyimpan…" : mode === "draft" ? "Simpan Draf" : "Simpan Koreksi"}</Button>
     </form>
+  );
+}
+
+// Tanda Tangani of a draft letter (D-04): the shared step-up form; the draft's saved body is what is signed.
+export function SignLetter({ ctx, letter }: { ctx: RenderedContext; letter: string }) {
+  return (
+    <StepUpSign action={signLetterAction} label="Tanda tangani surat"
+      hint="Simpan draf dulu: yang ditandatangani adalah isi yang tersimpan. Kode dari aplikasi autentikator; boleh kosong bila Anda memverifikasi dalam 5 menit terakhir.">
+      <ContextFields ctx={ctx} /><input type="hidden" name="letter" value={letter} />
+    </StepUpSign>
   );
 }

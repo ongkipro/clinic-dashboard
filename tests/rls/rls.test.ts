@@ -505,6 +505,8 @@ describe("functions (TEN-16)", () => {
     "material_return_propose(text,uuid,jsonb)",
     "material_return_decide(uuid,text,uuid)",
     "material_waste(text,uuid,jsonb)",
+    "stock_dispose(text,uuid,numeric,uuid,text)", // HYG-AUDIT-2 R3 settings (0147): Pemusnahan Stok request
+    "stock_disposal_view(uuid)", // HYG-AUDIT-2 R3 settings (0147): Pemusnahan Stok list
     "material_request_get(uuid)",
     "material_requests_for_visit(uuid)",
     "material_issue_queue()",
@@ -1018,6 +1020,10 @@ describe("functions (TEN-16)", () => {
     "vendor_go_live_allowed()",
     "vendor_identity()",
     "real_patient_gate_status()", // T-120 (PR-36, ARCH-10): Owner / Admin Pusat Kepatuhan status reader
+    "kasir_branch_staff(uuid)", // HYG-AUDIT-2 R3 cashier (0148): Kasir collector/BC pickers
+    "kasir_sale_attribution(uuid)", // HYG-AUDIT-2 R3 cashier (0148): Atribusi BC card
+    "kasir_addition_queue(uuid)", // HYG-AUDIT-2 R3 cashier (0148): Tindakan tambahan list
+    "kasir_patient_sale_options(uuid,uuid)", // HYG-AUDIT-2 R3 cashier (0148): Jual Paket / Terima DP
   ];
 
   it("the app executes no SECURITY DEFINER function outside the allow-list", async () => {

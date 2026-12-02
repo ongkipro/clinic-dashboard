@@ -14,7 +14,8 @@ import { CommandError } from "../../src/lib/command";
 import { setKekRingForTests } from "../../src/lib/keys/runtime";
 import { decideApproval } from "../../src/modules/approvals/approvals";
 import { patientBalance } from "../../src/modules/balance/balance";
-import { issueKasirInvoice, kasirQueue, openKasirInvoice, receivePayment, requestVoid } from "../../src/modules/cashier/kasir/kasir";
+import { attributeSale } from "../../src/modules/commission/commission";
+import { issueKasirInvoice, kasirPatientSaleOptions, kasirQueue, openKasirInvoice, receivePayment, requestVoid } from "../../src/modules/cashier/kasir/kasir";
 import { publish } from "../../src/modules/catalog/catalog";
 import { decideEvidence, uploadEvidence } from "../../src/modules/compliance/compliance";
 import { captureConsent, consentText } from "../../src/modules/clinical/consent/consent";
@@ -477,6 +478,10 @@ describe("money scenario 13 and the top-up (balance funds a package)", () => {
     const pid = await patient(A, A.b1, "Pasien Isi Saldo");
     const t = await as(FO, (db) => topUpBalance(db, key(), pid, null, { method: "cash", amount: 1_000_000, cashTendered: 1_000_000 }));
     expect(t.number).toMatch(/^KW-/);
+    // DEC-138 (10), HYG-AUDIT-2: the KW receipt names patient + RM and the cashier, with the subtotal and a PPN line (a prepayment: none)
+    const body = (await h.admin.query(`select body from receipts where id = $1`, [t.receipt_id])).rows[0].body as string;
+    expect(body).toMatch(/Pasien Pasien Isi Saldo · RM-\d+\nKasir \S/);
+    expect(body).toMatch(/Isi Saldo {2}Rp1\.000\.000\n\nSubtotal Rp1\.000\.000\nTanpa PPN\n\nTotal dibayar Rp1\.000\.000/);
     expect(await balance(pid)).toBe(1_000_000);
     const pay0 = (await h.admin.query(`select invoice_id, method, patient_id from payments where receipt_id = $1`, [t.receipt_id])).rows[0];
     expect(pay0).toEqual({ invoice_id: null, method: "cash", patient_id: pid });
@@ -646,5 +651,52 @@ describe("closing, voiding, merging, reading", () => {
     expect([await sees(FO), await sees(FOB2), await sees(OWN), await sees(AU), await sees(DOC), await sees(BFO)]).toEqual([1, 1, 1, 1, 0, 0]);
     expect(await code(as(FO, (db) => db.query(`select close_reason from packages limit 1`)))).toBe("raw:42501");
     expect(await code(as(FO, (db) => db.query(`select package_open(null::invoices, null, null, now())`)))).toBe("raw:42501");
+  });
+});
+
+// HYG-AUDIT-2 E1-01 (0148 kasir_patient_sale_options): Jual Paket lists the active package items with the branch price for the Kasir
+// (FO/cashier cannot read catalog_versions); the listed item sells on a patient tagihan with no visit, quantity 1.
+describe("HYG-AUDIT-2 E1-01: package items for Jual Paket", () => {
+  it("FO reads the package items with the branch price; sells one; another tenant's FO reads none of them", async () => {
+    const { item } = await packageItem("JP1", 1_500_000, [{ serviceItemId: facial, count: 3 }]);
+    const pid = await patient(A, A.b1, "Pasien Jual Paket");
+    const opts = await as(FO, (db) => kasirPatientSaleOptions(db, A.b1, pid));
+    expect(opts.packages.find((x) => x.item_id === item)).toMatchObject({ name: "Paket JP1" });
+    expect(Number(opts.packages.find((x) => x.item_id === item)!.price)).toBe(1_500_000);
+    expect(opts.packages.every((x) => x.item_id !== facial)).toBe(true); // packages only
+    const { pkg } = await sell(FO, pid, item, 1_500_000);
+    expect((await pkgRow(pkg)).state).toBe("active");
+    expect(await code(as(BFO, (db) => kasirPatientSaleOptions(db, A.b1, pid)))).toBe("ERR_FORBIDDEN");
+    const bpid = await patient(B, B.b1, "Pasien B");
+    expect((await as(BFO, (db) => kasirPatientSaleOptions(db, B.b1, bpid))).packages.some((x) => x.item_id === item)).toBe(false);
+  });
+
+  it("Jual Paket with a closing BC is one transaction: a refused attribution leaves no tagihan, package, attribution, payment or key; a BC attributes at sale", async () => {
+    const { item } = await packageItem("JP2", 900_000, [{ serviceItemId: facial, count: 2 }]);
+    const pid = await patient(A, A.b1, "Pasien Jual Gagal");
+    // the issueAction sequence (open, issue, attribute with keys derived from the form key) inside one tenant transaction
+    const sale = (k: string, closing: string) => as(FO, async (db) => {
+      const { invoiceId } = await openKasirInvoice(db, k, { patientId: pid });
+      const r = await issueKasirInvoice(db, `${k}:i`, invoiceId, [{ itemId: item, quantity: 1 }]);
+      await attributeSale(db, `${k}:a`, r.invoice_id, { closingBcId: closing });
+      return r.invoice_id;
+    });
+    const k = key();
+    expect(await why(sale(k, FO.staffId))).toBe("ERR_INVALID_INPUT:not_a_bc"); // an FO is not a BC
+    const count = async (sql: string) => Number((await h.admin.query(sql, [pid])).rows[0].n);
+    expect(await count(`select count(*)::int n from invoices where patient_id = $1`)).toBe(0);
+    expect(await count(`select count(*)::int n from packages where patient_id = $1`)).toBe(0);
+    expect(await count(`select count(*)::int n from payments where patient_id = $1`)).toBe(0);
+    expect(await count(`select count(*)::int n from commission_sale_attributions a join invoices i on i.id = a.invoice_id where i.patient_id = $1`)).toBe(0);
+    expect(Number((await h.admin.query(`select count(*)::int n from idempotency_records where key like $1`, [`${k}%`])).rows[0].n)).toBe(0);
+    // the same form key then succeeds with a BC: one tagihan, one package, the closing BC set by command
+    const inv = await sale(k, BC.staffId);
+    expect(await count(`select count(*)::int n from invoices where patient_id = $1 and state = 'issued'`)).toBe(1);
+    expect(await count(`select count(*)::int n from packages where patient_id = $1`)).toBe(1);
+    expect((await h.admin.query(`select closing_bc_staff_id, source from commission_sale_attributions where invoice_id = $1 and state = 'active'`, [inv])).rows)
+      .toEqual([{ closing_bc_staff_id: BC.staffId, source: "command" }]);
+    // a replay of the whole sale with the same key returns the same tagihan, nothing posted twice
+    expect(await sale(k, BC.staffId)).toBe(inv);
+    expect(await count(`select count(*)::int n from invoices where patient_id = $1`)).toBe(1);
   });
 });

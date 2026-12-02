@@ -32,9 +32,11 @@ export class SettingBoundsError extends Error {
   }
 }
 
-// What a role may do with a row: change it, draft it for someone, or nothing (hidden).
+// What a role may do with a row in Pengaturan: change it, draft it for someone, or nothing (hidden). A row the
+// registry hides until its feature exists (DEC-138) is nothing for every role.
 export type Access = { mode: "change" } | { mode: "draft"; approver: "owner" | "facility_head" } | null;
 export function accessFor(def: SettingDef, role: Role): Access {
+  if (def.hidden) return null;
   if (def.changers.includes(role)) return { mode: "change" };
   const d = def.drafts.find((x) => x.by === role);
   return d ? { mode: "draft", approver: d.approver } : null;

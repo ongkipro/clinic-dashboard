@@ -12,7 +12,7 @@ import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { decideApproval } from "../../src/modules/approvals/approvals";
-import { getReceipt, issueKasirInvoice, openKasirInvoice, receivePayment, requestVoid } from "../../src/modules/cashier/kasir/kasir";
+import { getReceipt, issueKasirInvoice, kasirPatientSaleOptions, openKasirInvoice, receivePayment, requestVoid } from "../../src/modules/cashier/kasir/kasir";
 import { applyDeposit, cancelAppointmentByClinic, receiveDeposit, refundDepositForClinic } from "../../src/modules/cashier/deposits/deposits";
 import { publish } from "../../src/modules/catalog/catalog";
 import { decideEvidence, uploadEvidence } from "../../src/modules/compliance/compliance";
@@ -182,7 +182,12 @@ describe("Terima DP", () => {
     // The struk reads DP booking and the patient's MRN; the auditor gets it masked.
     const rc = await as(FO, (db) => getReceipt(db, r.receipt_id));
     expect(rc.invoice_id).toBeNull();
-    expect(rc.body).toMatch(/DP booking pasien RM-/);
+    // DEC-138 (10): patient and RM, cashier, the service's DP line, subtotal and a PPN line (exempt service: Tanpa PPN)
+    expect(rc.body).toMatch(/Pasien Pasien DP · RM-\d+/);
+    expect(rc.body).toMatch(/\nKasir \S/);
+    expect(rc.body).toMatch(/DP booking .* Rp200\.000/);
+    expect(rc.body).toMatch(/Subtotal Rp200\.000\nTanpa PPN/);
+    expect(rc.body).toMatch(/Total dibayar Rp200\.000/);
     const ra = await as(AU, (db) => getReceipt(db, r.receipt_id));
     expect(ra.body).not.toMatch(/RM-\d/);
   });
@@ -409,6 +414,8 @@ describe("scenario 17: a clinic-caused cancellation refunded in cash", () => {
     const { deposit_id } = await as(FO, (db) => receiveDeposit(db, key(), apt, { method: "cash", cashTendered: 200_000 }));
     for (const p of [DOC, FIN, AU, CS]) expect(await code(as(p, (db) => refundDepositForClinic(db, key(), deposit_id, { method: "cash", reason: "Dokter sakit" }))), p.role).toBe("ERR_FORBIDDEN");
     expect(await code(as(FO2, (db) => refundDepositForClinic(db, key(), deposit_id, { method: "cash", reason: "Dokter sakit" })))).toBe("ERR_NOT_FOUND");
+    // HYG-AUDIT-2 (Refund DP at the Kasir): another tenant's FO gets not-found, the deposit stays held
+    expect(await code(as(BFO, (db) => refundDepositForClinic(db, key(), deposit_id, { method: "cash", reason: "Dokter sakit" })))).toBe("ERR_NOT_FOUND");
     const k = key();
     expect(await as(FO, (db) => refundDepositForClinic(db, k, deposit_id, { method: "cash", reason: "Dokter sakit" }))).toEqual({ deposit_id, state: "refunded", replayed: false });
     const d = await dep(deposit_id);
@@ -546,5 +553,27 @@ describe("the guard", () => {
     expect(await raw(h.admin.query(
       `insert into payment_allocations (tenant_id, branch_id, payment_id, booking_deposit_id, amount, vat_portion, method, environment, is_simulated)
        values ($1, $2, $3, $4, 200000, 0, 'edc', 'production', false)`, [A.tenantId, A.b1, pay.id, deposit_id]))).toBe("a deposit allocation names its deposit");
+  });
+});
+
+// HYG-AUDIT-2 E1-10 (0148 kasir_patient_sale_options): the Kasir lists a patient's scheduled appointments owing a booking DP at the branch
+// (FO/cashier cannot read catalog_versions), until the DP is taken; never another branch's or tenant's; no clinical content.
+describe("HYG-AUDIT-2 E1-10: appointments owing a DP for the Kasir", () => {
+  it("lists the DP appointment with its amount until Terima DP; refuses another branch, another tenant and a doctor", async () => {
+    const pt = await patient(A, "Pasien Opsi DP");
+    const apt = await appointment(A, pt, quarter(777 * H), DOC);
+    const other = await appointment(A, pt, quarter(779 * H), DOC, nodp.versionId);
+    const due = async (who = FO) => (await as(who, (db) => kasirPatientSaleOptions(db, A.b1, pt))).dp_due;
+    expect((await due()).map((x) => [x.id, Number(x.amount)])).toEqual([[apt, 200_000]]);
+    expect((await due()).some((x) => x.id === other)).toBe(false); // the service takes no DP
+    expect(JSON.stringify(await as(FO, (db) => kasirPatientSaleOptions(db, A.b1, pt)))).not.toMatch(/Pasien Opsi DP/);
+    expect((await due(OWN)).map((x) => x.id)).toEqual([apt]);
+    expect(await code(as(FO2, (db) => kasirPatientSaleOptions(db, A.b1, pt)))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(BFO, (db) => kasirPatientSaleOptions(db, A.b1, pt)))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(BFO, (db) => kasirPatientSaleOptions(db, B.b1, pt)))).toBe("ERR_NOT_FOUND"); // another tenant's patient
+    expect(await code(as(DOC, (db) => kasirPatientSaleOptions(db, A.b1, pt)))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(OWN, (db) => kasirPatientSaleOptions(db, null as never, pt)))).toBe("ERR_NOT_FOUND");
+    await as(FO, (db) => receiveDeposit(db, key(), apt, { method: "cash", cashTendered: 200_000 }));
+    expect(await due()).toEqual([]);
   });
 });

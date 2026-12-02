@@ -9,7 +9,7 @@ import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { publish } from "../../../src/modules/catalog/catalog";
 import {
-  batchWatch, cancelCount, getCount, getItem, holdBatch, itemOptions, listCounts, listItems, openVial, receiveStock, recordCount, saveItem, setLevel,
+  batchWatch, cancelCount, disposalView, disposeBatch, getCount, getItem, holdBatch, itemOptions, listCounts, listItems, openVial, receiveStock, recordCount, saveItem, setLevel,
   startCount, stockCard, stockContext, submitCount,
 } from "../../../src/modules/inventory/stock";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
@@ -174,9 +174,18 @@ export default defineCases(
         cancel: await outcome(asMine(env, "pharmacist", (db) => cancelCount(db as never, k(), v.count))),
         start: await outcome(asMine(env, "pharmacist", (db) => startCount(db as never, k(), false, [v.item]))),
         hold: await outcome(asMine(env, "pharmacist", (db) => holdBatch(db as never, k(), v.batch, "quarantined", "Coba lintas"))),
+        // HYG-AUDIT-2 (0147, SET-48): disposal of B's quarantined batch, witnessed by the caller's own owner. As B it is
+        // recorded (pending approval at the owner level); as A the batch is not found.
+        dispose: await outcome(asMine(env, "pharmacist", async (db) => {
+          const acc = await member(env, env.actor.tenantId, env.actor.branchId, "owner");
+          const witness = (await env.owner.query(`select s.id from staff s join memberships m on m.tenant_id = s.tenant_id and m.id = s.membership_id where m.account_id = $1 and s.tenant_id = $2`, [acc, env.actor.tenantId])).rows[0].id as string;
+          return disposeBatch(db as never, k(), { batchId: v.batch, quantity: "1", witnessId: witness, reason: "Coba lintas" });
+        })),
       };
       const read = await asMine(env, "pharmacist", (db) => getItem(db as never, v.item, null).then((x) => x.name, () => null));
-      return { attempts, body: { ...attempts, read } };
+      // The caller's Pemusnahan list: B's disposal (and its batch) never appears for A.
+      const disposals = await asMine(env, "pharmacist", (db) => disposalView(db as never, null).then((x) => x.disposals.map((d) => JSON.stringify(d))));
+      return { attempts, body: { ...attempts, read, disposals } };
     },
   },
 );

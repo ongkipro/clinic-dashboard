@@ -28,8 +28,8 @@ const plain = "inline-flex min-h-[var(--target)] items-center font-semibold text
 const card = "@container grid min-w-0 gap-2.5 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 
 // A closed visit's untouched steps did not apply to it (visit_close refuses an unpaid bill, a pending dispense or treatment): the track
-// draws them as "tidak perlu" (dashed), so a finished visit never looks unpaid. lazy: open visits keep the stored states; marking a skipped
-// step not_needed when it is skipped is the database's job (visit_close / step writers, R3).
+// draws them as "tidak perlu" (dashed), so a finished visit never looks unpaid. Since 0144 visit_close stores them as not_needed; this
+// only covers visits closed before it (a closed visit is final, so they are not rewritten). Open visits keep the stored states.
 const settled = (v: Visit): Visit =>
   v.closedAt ? { ...v, ...Object.fromEntries(STEP_COLUMNS.filter((c) => v[c] === "not_started").map((c) => [c, "not_needed"])) } : v;
 // The step an open visit is at, in the track's own words, when no blocker is written under it: the step in progress, or the step after
@@ -196,7 +196,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
           )}
           {shownClosed.length > 0 && (
             <details id="selesai" className="min-w-0 scroll-mt-20" open={view === "selesai"}>
-              <summary className="cursor-pointer text-base font-semibold text-foreground">Selesai <span className="font-normal text-muted-foreground">({shownClosed.length})</span></summary>
+              <summary className="flex min-h-[var(--target)] cursor-pointer items-center gap-1 text-base font-semibold text-foreground">Selesai <span className="font-normal text-muted-foreground">({shownClosed.length})</span></summary>
               <ul className="m-0 mt-2.5 grid min-w-0 list-none gap-2 p-0">{shownClosed.map(visitRow)}</ul>
             </details>
           )}

@@ -21,7 +21,7 @@ import {
   resolveBookingHostCsp,
 } from "./app/(public)/_pixel-policy";
 import { openAppPool } from "./db/rls/pool";
-import { type HostConfig, hostConfigFromEnv, resolveRequest } from "./lib/hosts";
+import { type HostConfig, hostConfigFromEnv, hostKind, resolveRequest } from "./lib/hosts";
 import { resolvePublicSiteBySlug } from "./modules/public-site";
 
 let cachedProxyPoolUrl: string | undefined;
@@ -110,6 +110,10 @@ function mediaTypeOf(contentType: string | null): string {
 }
 
 export async function proxy(request: NextRequest) {
+  // G-23: the vendor host's bare root opens the console instead of an empty 404 (the booking host's root stays refused).
+  if (request.nextUrl.pathname === "/" && hostKind(config(), request.headers.get("host")) === "vendor") {
+    return NextResponse.redirect(new URL("/vendor", request.url), 308);
+  }
   const decision = resolveRequest(config(), request.headers.get("host"), request.nextUrl.pathname);
   if (!decision.allow) return refused();
   const method = request.method.toUpperCase();

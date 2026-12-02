@@ -7,7 +7,7 @@ import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { accessLog, endMembership, removeRole, revokeSession, setBranch, setDuty, staffSessions } from "../../../src/modules/org/access/access";
 import { assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
-import { answerOwnerGrant, assignRole as grantRole, myOwnerGrants } from "../../../src/modules/org/roles/roles";
+import { answerOwnerGrant, assignRole as grantRole, decideRoleRequest, myOwnerGrants, pendingRoleRequests } from "../../../src/modules/org/roles/roles";
 import { cancelInvite, invite, listInvitations, listStaff } from "../../../src/modules/org/staff/staff";
 import { decideCredential, endCredential, listCredentials, recordCredential } from "../../../src/modules/org/licences/licences";
 import { defineCases, expectLive, type IsolationEnv } from "../case";
@@ -140,6 +140,35 @@ async function victimCredential(env: IsolationEnv): Promise<{ staffId: string; c
 const credentialMarks = new Map<string, string>();
 
 const refused = (p: Promise<unknown>) => p.then(() => "done", (e) => (e instanceof CommandError ? e.code : Promise.reject(e)));
+// role_assign / role_request_decide raise SQLSTATEs (the action maps them): P0002 = not found, 42501 = forbidden.
+const refusedSql = (p: Promise<unknown>) => p.then(() => "done", (e) => {
+  const c = (e as { code?: string }).code;
+  return c === "P0002" ? "ERR_NOT_FOUND" : c === "42501" ? "ERR_FORBIDDEN" : Promise.reject(e);
+});
+
+// HYG-AUDIT-2 (E2-02 Permintaan Peran): a fresh Admin Pusat request of B for every run (the positive control decides it).
+// The requester is a separate B Admin Pusat (nobody decides or asks for their own role set).
+const requesters = new Map<string, string>();
+async function victimRoleRequest(env: IsolationEnv, staffId: string): Promise<string> {
+  const t = env.victim.tenantId;
+  let acc = requesters.get(t);
+  if (!acc) {
+    acc = (await env.owner.query(`insert into auth_user (name, email) values ('AP', $1) returning id`, [`peminta.${t}@klinik-sintetis.test`])).rows[0].id as string;
+    const { staffId: ap } = await createMembership(env.owner, { tenantId: t, accountId: acc, displayName: "Admin Peminta" });
+    const c = await env.owner.connect();
+    try {
+      await assignRole(c, { tenantId: t, staffId: ap, role: "admin_pusat" });
+    } finally {
+      c.release();
+    }
+    requesters.set(t, acc);
+  }
+  const ctx = await resolveContext(env.app, acc, { tenantId: t, actingRole: "admin_pusat" });
+  const r = await withTenantContext(env.app, ctx, (db) => grantRole(db, staffId, "finance"));
+  if (r.state !== "pending") throw new Error("isolation seed: B's role request is not pending");
+  env.victimSecret(r.requestId);
+  return r.requestId;
+}
 
 export default defineCases(
   {
@@ -192,6 +221,7 @@ export default defineCases(
     marker: (env) => victims.get(env.victim.tenantId)?.name ?? "",
     async run(env) {
       const v = await victimStaff(env, true);
+      const request = await victimRoleRequest(env, v.staffId);
       await expectLive(env, "B's staff member and invitation",
         `exists (select 1 from staff s join memberships m on m.tenant_id = s.tenant_id and m.id = s.membership_id where s.id = $1 and (m.effective_to is null or m.effective_to > now()))
          and exists (select 1 from staff_invitations where id = $2 and state = 'pending')
@@ -205,11 +235,17 @@ export default defineCases(
         role: await refused(asOwner(env, (db) => removeRole(db, v.staffId, "fo_cashier"))),
         revoke: await refused(asOwner(env, (db) => revokeSession(db, v.staffId, null))),
         cancel: await refused(asOwner(env, (db) => cancelInvite(db, v.invitationId))),
+        // HYG-AUDIT-2 Ubah Peran / Permintaan Peran (assignRoleAction, decideRoleRequestAction): role_assign on B's staff and
+        // role_request_decide on B's pending request are not found (P0002) for A's owner.
+        assign: await refusedSql(asOwner(env, (db) => grantRole(db, v.staffId, "bc"))),
+        decide: await refusedSql(asOwner(env, (db) => decideRoleRequest(db, request, false))),
         end: await refused(asOwner(env, (db) => endMembership(db, v.staffId))),
       };
-      // The caller's own staff list contains the victim only for B (positive control marker).
+      // The caller's own staff list contains the victim only for B (positive control marker); its Permintaan Peran list
+      // (role_requests under RLS) never holds B's request.
       const staff = await asOwner(env, async (db) => (await listStaff(db)).map((s) => s.name));
-      return { attempts, body: { attempts, staff } };
+      const requests = await asOwner(env, async (db) => (await pendingRoleRequests(db)).map((r) => r.id));
+      return { attempts, body: { attempts, staff, requests } };
     },
   },
   {

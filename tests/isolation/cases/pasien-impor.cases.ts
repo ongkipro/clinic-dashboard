@@ -1,16 +1,19 @@
 // DEL-2 cross-tenant negative cases for T-128 opening-data import (PR-85, DATA-58).
 // Covers: /pasien/impor (route), app/(app)/pasien/impor/actions (action), modules/import/dry-run.export (export).
 import { createHash, randomBytes } from "node:crypto";
-import type pg from "pg";
+import pg from "pg";
 import { withTenantContext } from "../../../src/db/rls/context";
 import type { Json } from "../../../src/lib/command";
 import {
+  applyApproved,
   approveImportBatch,
   dryRunValidateImport,
+  stageForApproval,
   formatDryRunReconciliationCsv,
   listImportBatches,
 } from "../../../src/modules/import";
 import { assignRole, createMembership } from "../../../src/modules/org/identity";
+import { testPool } from "../../rls/harness";
 import { defineCases, type IsolationEnv } from "../case";
 
 const asJson = (v: unknown): Json => JSON.parse(JSON.stringify(v)) as Json;
@@ -72,6 +75,49 @@ async function ensureVictimBatch(env: IsolationEnv): Promise<{ batchId: string; 
   return entry;
 }
 
+// HYG-AUDIT-2 C-28: the Owner UI stages and applies through a clinic_executor pool. The isolation env has no executor
+// login, so the seeding (superuser) connection acts as clinic_executor via the startup role (same privileges, RLS and
+// definer checks as an executor login; the executor-path test covers a real executor login).
+let execPool: pg.Pool | undefined;
+function executor(env: IsolationEnv): pg.Pool {
+  const { connectionString } = (env.owner as unknown as { options: { connectionString: string } }).options;
+  if (!execPool) {
+    // HYG-015: testPool listens for the error the harness's DROP DATABASE at the end of the file raises.
+    execPool = testPool({ connectionString, options: "-c role=clinic_executor", max: 1, allowExitOnIdle: true, idleTimeoutMillis: 500 });
+  }
+  return execPool;
+}
+const importEnv = { ...process.env, DEPLOY_ENV: "local" };
+const stageInput = (tag: string) => ({
+  sourceSystem: "legacy_isolasi",
+  cutoverDate: "2026-11-25",
+  patients: [{ externalId: `ISO-${tag}`, fullName: "Pasien Sintetis Isolasi", birthDate: "1990-01-01", sex: "female", branchCode: "CAB01" }],
+  packages: [],
+  balances: [],
+  receivables: [],
+  bookingDps: [],
+});
+const stage = async (env: IsolationEnv, tenantId: string, branchId: string, actorStaffId: string, dek = randomBytes(32)) =>
+  stageForApproval(executor(env), {
+    tenantId, actorStaffId, tenantHmacKey: randomBytes(32), dek, dekVersion: 1,
+    branchIdByCode: new Map([["CAB01", branchId]]), input: stageInput(crypto.randomUUID().slice(0, 8)) as never, env: importEnv,
+  });
+// A fresh approved batch of B for every run (the positive control applies it).
+async function victimApproved(env: IsolationEnv) {
+  const t = env.victim.tenantId;
+  await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [t]);
+  const dek = randomBytes(32);
+  const staged = await stage(env, t, env.victim.branchId, await ensureImportOwner(env, t), dek);
+  await asImportOwner(env, t, (db) => approveImportBatch(db, staged.batchId, staged.validationRevision, staged.validatedManifestSha256, importEnv));
+  env.victimSecret(staged.batchId);
+  env.victimSecret(staged.validatedManifestSha256);
+  return { ...staged, dek };
+}
+const execOutcome = (p: Promise<unknown>) => p.then(() => "done", (e) => {
+  const m = /^(ERR_[A-Z_]+)/.exec((e as Error).message ?? "");
+  return m ? m[1] : Promise.reject(e);
+});
+
 export default defineCases(
   {
     kind: "route",
@@ -91,18 +137,37 @@ export default defineCases(
     marker: (env) => createHash("sha256").update(`victim-import-${env.victim.tenantId}`).digest("hex"),
     async run(env) {
       const vb = await ensureVictimBatch(env);
+      let approve: string;
+      let res: unknown = null;
       try {
-        const res = await asImportOwner(env, env.actor.tenantId, (db) =>
+        res = await asImportOwner(env, env.actor.tenantId, (db) =>
           approveImportBatch(db, vb.batchId, 1, vb.manifestSha, { ...process.env, DEPLOY_ENV: "local" }),
         );
-        return { attempts: { approve: "done" }, body: asJson({ res, manifest: vb.manifestSha }) };
+        approve = "done";
       } catch (e) {
         const msg = e instanceof Error ? e.message : "";
-        return {
-          attempts: { approve: msg.includes("ERR_NOT_FOUND") ? "ERR_NOT_FOUND" : "ERR_CONFLICT" },
-          body: { error: "not_found" },
-        };
+        approve = msg.includes("ERR_NOT_FOUND") ? "ERR_NOT_FOUND" : "ERR_CONFLICT";
       }
+      // HYG-AUDIT-2 C-28 (stageImportBatchAction, applyImportBatchAction over the executor): the caller's owner staging
+      // into B's tenant is refused (_import_executor_owner); applying B's approved batch under the caller's own tenant
+      // is refused and the batch stays approved. As B both succeed.
+      const actorOwner = await ensureImportOwner(env, env.actor.tenantId);
+      await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [env.actor.tenantId]);
+      const approved = await victimApproved(env);
+      const attempts = {
+        approve,
+        stage: await execOutcome(stage(env, env.victim.tenantId, env.victim.branchId, actorOwner)),
+        apply: await execOutcome(applyApproved(executor(env), {
+          tenantId: env.actor.tenantId, actorStaffId: actorOwner, batchId: approved.batchId, validationRevision: approved.validationRevision,
+          manifestSha256: approved.validatedManifestSha256, dek: approved.dek, env: importEnv,
+        })),
+      };
+      const after = (await env.owner.query(`select state from import_batches where id = $1`, [approved.batchId])).rows[0]?.state as string;
+      if (attempts.apply !== "done" && after !== "approved") throw new Error(`isolation: B's approved batch moved to ${after}`);
+      return {
+        attempts,
+        body: approve === "done" ? asJson({ res, manifest: vb.manifestSha, attempts, after }) : { error: "not_found", attempts, after },
+      };
     },
   },
   {

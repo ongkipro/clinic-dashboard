@@ -3,16 +3,20 @@
 // Apple light-only HIG surface: displays DPA/residency blockers explicitly, dry-run reconciliation
 // totals (tabular-nums BigInt Rupiah), zero-PII validation codes, and owner batch approval/rollback.
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
 import type { BatchSummaryDto } from "../../../../modules/import";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import {
+  applyImportBatchAction,
   approveImportBatchAction,
   dryRunImportAction,
   rollbackImportBatchAction,
+  stageImportBatchAction,
+  type ApplyBatchState,
   type ApproveBatchState,
+  type StageBatchState,
   type ImportDryRunState,
   type RollbackBatchState,
 } from "./actions";
@@ -39,14 +43,23 @@ export function ImportWorkspaceView({
   ctx,
   gateBlockers,
   batches,
+  syntheticOnly,
 }: {
   ctx: RenderedContext;
   gateBlockers: { code: string; label: string }[];
   batches: BatchSummaryDto[];
+  syntheticOnly: boolean; // non-production: only data declared synthetic may be stored (MIG-2)
 }) {
   const [dryState, dryAction, dryPending] = useActionState<ImportDryRunState, FormData>(dryRunImportAction, {});
   const [appState, appAction, appPending] = useActionState<ApproveBatchState, FormData>(approveImportBatchAction, {});
   const [rbState, rbAction, rbPending] = useActionState<RollbackBatchState, FormData>(rollbackImportBatchAction, {});
+  const [stState, stAction, stPending] = useActionState<StageBatchState, FormData>(stageImportBatchAction, {});
+  const [apState, apAction, apPending] = useActionState<ApplyBatchState, FormData>(applyImportBatchAction, {});
+  // The pasted text survives the action (a form action resets uncontrolled fields); editing it after a clean dry run
+  // asks for a new dry run before "Simpan untuk Persetujuan" (the server validates again anyway).
+  const [payload, setPayload] = useState("");
+  const [checkedRun, setCheckedRun] = useState<number | undefined>(undefined);
+  const cleanRun = dryState.summary && checkedRun === dryState.n;
 
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
@@ -86,16 +99,46 @@ export function ImportWorkspaceView({
               name="payload_json"
               rows={7}
               required
+              value={payload}
+              onChange={(e) => {
+                setPayload(e.target.value);
+                setCheckedRun(-1);
+              }}
               placeholder='{"cutoverDate":"2026-10-31","sourceSystem":"legacy_clinic_system","patients":[],"packages":[],"balances":[],"receivables":[],"bookingDps":[]}'
               className={`${FIELD_TEXTAREA} font-mono text-xs`}
             />
           </label>
-          <div className="flex items-center gap-3">
-            <Button type="submit" disabled={dryPending}>
+          {syntheticOnly && (
+            <label className="flex min-h-[var(--target)] items-start gap-3 text-sm text-foreground">
+              <input type="checkbox" name="synthetic" className="mt-0.5 size-5" />
+              <span>Berkas ini data contoh (sintetis), bukan data pasien nyata. Lingkungan ini hanya menerima data sintetis.</span>
+            </label>
+          )}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="submit" variant={cleanRun ? "secondary" : "default"} disabled={dryPending || stPending} onClick={() => setCheckedRun((dryState.n ?? 0) + 1)}>
               {dryPending ? "Memvalidasi..." : "Jalankan Uji Coba"}
             </Button>
+            {cleanRun && (
+              <Button type="submit" formAction={stAction} disabled={dryPending || stPending}>
+                {stPending ? "Menyimpan..." : "Simpan untuk Persetujuan"}
+              </Button>
+            )}
           </div>
+          {cleanRun && (
+            <p className="m-0 text-sm text-muted-foreground">
+              Uji coba bersih. Simpan batch ini untuk disetujui Owner; data baru masuk setelah batch disetujui dan diterapkan.
+            </p>
+          )}
         </form>
+
+        {(stState.error || stState.ok) && (
+          <p
+            role={stState.error ? "alert" : "status"}
+            className={`mt-4 rounded-lg border px-4 py-3 text-sm font-medium ${stState.error ? "border-destructive/25 bg-danger-soft text-destructive" : "border-success/25 bg-success-soft text-success"}`}
+          >
+            {stState.error || stState.ok}
+          </p>
+        )}
 
         {dryState.error && (
           <p role="alert" className="mt-4 rounded-lg border border-destructive/25 bg-danger-soft px-4 py-3 text-sm font-medium text-destructive">
@@ -170,14 +213,14 @@ export function ImportWorkspaceView({
         <h2 className="m-0 text-base font-semibold text-foreground">
           Riwayat Batch Impor
         </h2>
-        {(appState.error || rbState.error) && (
+        {(appState.error || rbState.error || apState.error) && (
           <p role="alert" className="mt-3 rounded-lg border border-destructive/25 bg-danger-soft px-4 py-3 text-sm font-medium text-destructive">
-            {appState.error || rbState.error}
+            {appState.error || rbState.error || apState.error}
           </p>
         )}
-        {(appState.ok || rbState.ok) && (
+        {(appState.ok || rbState.ok || apState.ok) && (
           <p role="status" className="mt-3 rounded-lg border border-success/25 bg-success-soft px-4 py-3 text-sm font-medium text-success">
-            {appState.ok || rbState.ok}
+            {appState.ok || rbState.ok || apState.ok}
           </p>
         )}
 
@@ -213,6 +256,16 @@ export function ImportWorkspaceView({
                           <input type="hidden" name="manifest_sha256" value={b.validatedManifestSha256} />
                           <Button type="submit" variant="secondary" size="sm" disabled={appPending}>
                             Setujui Batch
+                          </Button>
+                        </form>
+                      ) : b.state === "approved" && !b.payloadPurgedAt ? (
+                        <form action={apAction}>
+                          <ContextFields ctx={ctx} />
+                          <input type="hidden" name="batch_id" value={b.batchId} />
+                          <input type="hidden" name="validation_revision" value={String(b.validationRevision)} />
+                          <input type="hidden" name="manifest_sha256" value={b.validatedManifestSha256} />
+                          <Button type="submit" size="sm" disabled={apPending}>
+                            {apPending ? "Menerapkan..." : "Terapkan Batch"}
                           </Button>
                         </form>
                       ) : b.state === "applied" ? (

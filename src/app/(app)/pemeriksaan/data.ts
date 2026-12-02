@@ -5,6 +5,7 @@ import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { consentPage } from "../../../modules/clinical/consent/consent";
 import { examQueue, examSheet, type Queue, type Sheet } from "../../../modules/clinical/exam/exam";
+import { getRecord, type SignedRecord } from "../../../modules/clinical/records/records";
 import { commercialCatalog } from "../../../modules/catalog/catalog";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
@@ -36,7 +37,7 @@ export type SheetData =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden" }
   | { kind: "not-found" }
-  | { kind: "ok"; ctx: RenderedContext; sheet: Sheet; staffId: string; isDoctor: boolean; catalog: CatalogOption[]; consents: PlanConsents };
+  | { kind: "ok"; ctx: RenderedContext; sheet: Sheet; staffId: string; isDoctor: boolean; catalog: CatalogOption[]; consents: PlanConsents; record: SignedRecord | null };
 
 // Under a savepoint, as other optional page reads do (`modules/org/staff/staff.ts`): a refusal must not abort the
 // sheet's transaction.
@@ -49,6 +50,20 @@ async function planConsents(db: Db, visitId: string): Promise<PlanConsents> {
     return Object.fromEntries(page.plans.map((p) => [p.plan_id, p.consent]));
   } catch (e) {
     await db.query("rollback to savepoint sheet_consents");
+    if (e instanceof CommandError) return null;
+    throw e;
+  }
+}
+// The signed record with every version and correction (PR-13 "riwayat versi"; audited clinical read), under its own
+// savepoint: null when the reader refuses (a suspended tenant's clinical reads), and the sheet still renders.
+async function signedRecord(db: Db, examId: string): Promise<SignedRecord | null> {
+  await db.query("savepoint sheet_record");
+  try {
+    const r = await getRecord(db, examId);
+    await db.query("release savepoint sheet_record");
+    return r;
+  } catch (e) {
+    await db.query("rollback to savepoint sheet_record");
     if (e instanceof CommandError) return null;
     throw e;
   }
@@ -70,7 +85,8 @@ export async function loadSheet(visitId: string): Promise<SheetData> {
         ? (await commercialCatalog(db)).map((r) => ({ versionId: r.versionId, name: r.name, kind: r.kind }))
         : [];
       const consents = isDoctor && sheet.plans.length > 0 ? await planConsents(db, visitId) : null;
-      return { kind: "ok" as const, ctx: renderedContext(c), sheet, staffId: c.staffId, isDoctor, catalog, consents };
+      const record = sheet.examination?.state === "signed" ? await signedRecord(db, sheet.examination.id) : null;
+      return { kind: "ok" as const, ctx: renderedContext(c), sheet, staffId: c.staffId, isDoctor, catalog, consents, record };
     });
   } catch (e) {
     if (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN")) return { kind: "not-found" };

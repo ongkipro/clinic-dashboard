@@ -89,7 +89,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
             {/* finished tickets take no card each: one collapsed line per number */}
             {done.length > 0 && (
               <details id="selesai" className="min-w-0 scroll-mt-24">
-                <summary className="cursor-pointer text-base font-semibold text-foreground">{`Selesai (${done.length})`}</summary>
+                <summary className="flex min-h-[var(--target)] cursor-pointer items-center text-base font-semibold text-foreground">{`Selesai (${done.length})`}</summary>
                 <ul className="m-0 mt-2.5 grid min-w-0 list-none divide-y divide-border overflow-hidden rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
                   {done.map((t) => (
                     <li key={t.id} className="flex min-w-0 flex-wrap items-baseline gap-x-3 px-4 py-2.5">

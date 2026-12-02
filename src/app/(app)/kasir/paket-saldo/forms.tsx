@@ -115,7 +115,7 @@ export function TopUpForm({ ctx, patient, branch }: { ctx: RenderedContext; pati
       </div>
       <Notice s={s} />
       {s.receipt && <Link href={`/kasir/struk/${s.receipt}`} className="inline-flex min-h-[44px] items-center self-start font-semibold text-[var(--tint)]">Lihat Struk</Link>}
-      <Button type="submit" aria-disabled={pending} className="justify-self-start">Isi Saldo</Button>
+      <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">Isi Saldo</Button>
     </form>
   );
 }

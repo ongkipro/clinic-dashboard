@@ -22,9 +22,8 @@ const FILTERS = [
   { key: "menunggu", label: "Menunggu intake" },
 ] as const;
 const time = (iso: string) => `${new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso))} WIB`;
-// `exam_state` is "draft" | "signed" in the database (pemeriksaan_visits); the module type still says "draft".
 const stateOf = (v: QueueVisit): keyof typeof QUEUE_STATE =>
-  v.exam_id ? ((v.exam_state as string | null) === "signed" ? "signed" : "draft") : v.intake_state === "sent" ? "ready" : "waiting";
+  v.exam_id ? (v.exam_state === "signed" ? "signed" : "draft") : v.intake_state === "sent" ? "ready" : "waiting";
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
@@ -52,8 +51,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       <RowList label="Pasien hari ini">
         {shown.map((v) => {
           const st = QUEUE_STATE[stateOf(v)];
-          // `cautions` counts every allergy fact, a "Tidak ada riwayat alergi" answer included (the reader has no
-          // value), so the row says "alergi tercatat" and the sheet shows what was recorded.
+          // `cautions` counts the allergy facts that are not the structured "Tidak ada alergi" answer (0144); a free-text
+          // "no" typed before that choice existed is still counted, so the row says "catatan alergi" and the sheet shows it.
           const parts = [v.patient_mrn, `datang ${time(v.checked_in_at)}`, v.cautions > 0 ? `${v.cautions} catatan alergi` : "", v.author_name ? `diperiksa ${v.author_name}` : ""];
           return (
             <Row key={v.id} href={`/pemeriksaan/${v.id}`} title={v.patient_name} subtitle={parts.filter(Boolean).join(" · ")}>

@@ -95,6 +95,8 @@ let poTok: string; let supTok: string; let sup2Tok: string; let finTok: string;
 
 beforeAll(async () => {
   h = await createHarness();
+  // DEC-042 (0146): enforcement is off by default; these cases exercise the allowlist, so switch it on.
+  await h.admin.query(`update vendor_console_settings set ip_enforced = true where id = 1`);
   app = await openAppPool({ connectionString: h.urlAs(await h.createLoginRole("", [APP_GROUP_ROLE])), max: 4 });
   owner = testPool({ connectionString: h.ownerUrl(), max: 3 });
   consoleDb = await openAppPool({ connectionString: h.urlAs(await h.createLoginRole("", [VENDOR_GROUP_ROLE])), max: 3 }, VENDOR_GROUP_ROLE);
@@ -717,6 +719,9 @@ describe("Konsol Vendor › Sesi Dukungan: clinic filter and safe projection (T-
     const all = await listSessions(consoleDb, as(supTok), null);
     if (!all.ok) throw new Error(JSON.stringify(all));
     for (const id of [a1.id, a2.id, b1.id, b2.id]) expect(all.data.rows.map((r) => r.id), id).toContain(id);
+    // G-03: `mine` marks only the caller's own sessions (another operator's session offers no Perpanjang / Akhiri).
+    expect(all.data.rows.find((r) => r.id === b2.id)!.mine).toBe(false);
+    expect(all.data.rows.find((r) => r.id === b1.id)!.mine).toBe(true);
     // A well-formed id that names no clinic answers an empty list (the page turns it into not-found before asking).
     expect(await listSessions(consoleDb, as(supTok), crypto.randomUUID())).toMatchObject({ ok: true, data: { rows: [] } });
   });
@@ -734,14 +739,16 @@ describe("Konsol Vendor › Sesi Dukungan: clinic filter and safe projection (T-
     // The reader itself does answer the free text and the operator (why the projection is needed) …
     const raw = JSON.stringify(r.data.rows);
     for (const x of ["SENTINEL-TUJUAN-A", "Dukungan Satu", "public.branches", "\"end_reason\":\"operator\""]) expect(raw, x).toContain(x);
-    expect(Object.keys(r.data.rows[0]).sort()).toEqual(["end_reason", "ends_at", "extended", "id", "operator", "purpose", "requested_at", "scope", "state", "tenant_id"]);
+    expect(Object.keys(r.data.rows[0]).sort()).toEqual(["end_reason", "ends_at", "extended", "id", "mine", "operator", "purpose", "requested_at", "scope", "state", "tenant_id", "tenant_name"]);
 
-    // … and the page's rows hold exactly six fields, none of them text a person typed.
+    // … and the page's rows hold exactly eight fields, none of them text a person typed (HYG-AUDIT-2 G-03 adds the two flags that
+    // decide Perpanjang / Akhiri: extended, mine).
     const rows = projectRows(r.data.rows)!;
     expect(rows).toHaveLength(3);
-    for (const row of rows) expect(Object.keys(row).sort()).toEqual(["endsAt", "id", "kinds", "requestedAt", "state", "tenantId"]);
+    for (const row of rows) expect(Object.keys(row).sort()).toEqual(["endsAt", "extended", "id", "kinds", "mine", "requestedAt", "state", "tenantId"]);
+    for (const row of rows) expect(row.mine).toBe(true);
     const shown = JSON.stringify(rows);
-    for (const x of ["SENTINEL", "Budi", "penisilin", "Dukungan Satu", "public.", "branches", "staff", "operator", "purpose", "end_reason", "extended", "perpanjangan"]) expect(shown, x).not.toContain(x);
+    for (const x of ["SENTINEL", "Budi", "penisilin", "Dukungan Satu", "public.", "branches", "staff", "operator", "purpose", "end_reason", "perpanjangan"]) expect(shown, x).not.toContain(x);
     const by = new Map(rows.map((x) => [x.id, x]));
     expect(by.get(act.id)).toMatchObject({ tenantId: a.tenantId, state: "active", kinds: 2 });
     expect(by.get(pend.id)).toMatchObject({ tenantId: a.tenantId, state: "pending_approval", kinds: 1, endsAt: null });
@@ -771,7 +778,7 @@ describe("Konsol Vendor › Sesi Dukungan: clinic filter and safe projection (T-
       expect(projectRows(bad), JSON.stringify(bad)).toBeNull();
     }
     expect(projectRows([{ id: "a", tenant_id: "t", state: "active", requested_at: "0096-02-29T02:00:00Z", ends_at: "0096-02-29T03:00:00Z", scope: [] }])).toEqual([
-      { id: "a", tenantId: "t", state: "active", kinds: 0, requestedAt: "0096-02-29T02:00:00Z", endsAt: "0096-02-29T03:00:00Z" },
+      { id: "a", tenantId: "t", state: "active", kinds: 0, requestedAt: "0096-02-29T02:00:00Z", endsAt: "0096-02-29T03:00:00Z", extended: false, mine: false },
     ]);
     expect(projectRows([])).toEqual([]);
   });

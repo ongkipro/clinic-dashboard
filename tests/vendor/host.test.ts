@@ -92,6 +92,8 @@ const surfaceOf = async (b: Browser) =>
 
 beforeAll(async () => {
   h = await createHarness();
+  // DEC-042 (0146): enforcement is off by default; these cases exercise the allowlist, so switch it on.
+  await h.admin.query(`update vendor_console_settings set ip_enforced = true where id = 1`);
   authPool = await openAppPool({ connectionString: h.urlAs(await h.createLoginRole("", [AUTH_GROUP_ROLE])), max: 4 }, AUTH_GROUP_ROLE);
   vendorDb = await openAppPool({ connectionString: h.urlAs(await h.createLoginRole("", [VENDOR_GROUP_ROLE])), max: 2 }, VENDOR_GROUP_ROLE);
   ownerPool = testPool({ connectionString: h.ownerUrl(), max: 2 });

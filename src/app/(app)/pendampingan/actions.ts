@@ -1,13 +1,14 @@
 "use server";
 // Pendampingan actions (UX-7, PR-9, CLIN-001–003; T-051): Mulai Pendampingan (open the intake), Simpan Draf,
-// Kirim ke Dokter. Each refuses a form rendered in another context first (HYG-009 B2-1), carries the form's
+// Kirim ke Dokter, and Konfirmasi & Kirim ke Kasir (C-01). Each refuses a form rendered in another context first (HYG-009 B2-1), carries the form's
 // idempotency key (rotated after every answer: n), and lets the database decide authority. A refused score,
 // diagnosis or signing field comes back as a value (audited, nothing written), shown in words.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
-import { type FactInput, openIntake, saveIntake, sendIntake } from "../../../modules/clinical/intake/intake";
+import { type FactInput, NO_ALLERGY, openIntake, saveIntake, sendIntake } from "../../../modules/clinical/intake/intake";
+import { confirmSelection, type SelectionItem } from "../../../modules/pharmacy/pharmacy";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
@@ -33,7 +34,7 @@ const message = (e: unknown) => {
   return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
 };
 
-async function inContext<T>(f: FormData, fn: (db: Parameters<Parameters<typeof withTenantContext>[2]>[0], key: string) => Promise<T>): Promise<{ value?: T; error?: string }> {
+async function inContext<T>(f: FormData, fn: (db: Parameters<Parameters<typeof withTenantContext>[2]>[0], key: string) => Promise<T>, fail = message): Promise<{ value?: T; error?: string }> {
   const key = str(f, "key");
   if (!UUID.test(key)) return { error: COPY.ERR_INVALID_INPUT };
   const rc = await requestContext();
@@ -43,7 +44,7 @@ async function inContext<T>(f: FormData, fn: (db: Parameters<Parameters<typeof w
   try {
     return { value: await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key)) };
   } catch (e) {
-    return { error: message(e) };
+    return { error: fail(e) };
   }
 }
 
@@ -61,7 +62,8 @@ function payload(f: FormData) {
   const facts: FactInput[] = [];
   for (const kind of FACT_ORDER) {
     const same = str(f, `same_${kind}`);
-    const value = str(f, `fact_${kind}`);
+    // The structured "Tidak ada alergi" choice writes the one value the caution readers know is not an allergy.
+    const value = kind === "allergy" && str(f, "no_allergy") === "1" ? NO_ALLERGY : str(f, `fact_${kind}`);
     if (UUID.test(same) && !value) facts.push({ kind, same_as: same });
     else if (value) facts.push({ kind, value });
   }
@@ -90,4 +92,36 @@ export async function saveAction(p: IntakeState, f: FormData): Promise<IntakeSta
   revalidatePath(`/pendampingan/${visit}`);
   revalidatePath("/pendampingan");
   return next(p, { ok: send ? "Terkirim ke dokter. Dokter melihat intake ini di pemeriksaan." : "Draf tersimpan." });
+}
+
+// Konfirmasi & Kirim ke Kasir (C-01, 17:121, PR-18): the plan items the patient chose (`item`, repeated) with their
+// quantity (`qty_<item>`, blank = the plan's quantity) become the visit's selection (selection_confirm, once per visit);
+// the BC who confirms is the guiding and closing BC. The visit then waits in Kasir ▸ Siap ditagih.
+const SELECTION_REASON: Record<string, string> = {
+  special_item: "Item khusus disiapkan apoteker lewat resep, bukan lewat pilihan.",
+  product_without_stock_item: "Produk ini belum terhubung ke stok. Minta admin melengkapi katalog.",
+  "services and products only": "Paket dibeli di Kasir, bukan lewat pilihan ini.",
+  "the selection of this visit is confirmed": "Pilihan kunjungan ini sudah dikonfirmasi.",
+  "the visit is closed": "Kunjungan sudah selesai.",
+  quantity: "Jumlah diisi angka lebih dari 0 (paling banyak 1000).",
+};
+export async function confirmAction(p: IntakeState, f: FormData): Promise<IntakeState> {
+  const visit = str(f, "visit");
+  if (!UUID.test(visit)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  const chosen = [...new Set(f.getAll("item").filter((x): x is string => typeof x === "string" && UUID.test(x)))];
+  if (chosen.length === 0) return next(p, { error: "Pilih minimal satu item yang dibeli pasien." });
+  if (chosen.length > 50) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  const items: SelectionItem[] = [];
+  for (const id of chosen) {
+    const q = str(f, `qty_${id}`).replace(",", ".");
+    if (q && !/^\d{1,4}(\.\d{1,4})?$/.test(q)) return next(p, { error: SELECTION_REASON.quantity });
+    items.push(q ? { planItemId: id, quantity: q } : { planItemId: id });
+  }
+  const r = await inContext(f, (db, key) => confirmSelection(db, key, visit, { items }), (e) =>
+    (e instanceof CommandError ? SELECTION_REASON[(e as { reason?: string }).reason ?? ""] : undefined) ?? message(e));
+  if (r.error) return next(p, { error: r.error });
+  revalidatePath(`/pendampingan/${visit}`);
+  revalidatePath("/pendampingan");
+  revalidatePath("/kasir");
+  return next(p, { ok: "Pilihan dikonfirmasi dan dikirim ke Kasir (Siap ditagih)." });
 }

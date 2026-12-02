@@ -51,7 +51,9 @@ const ALIAS: Record<string, string> = {
   "Pesan (Inbox WA)": "pesan", "Pembayaran (port)": "pembayaran",
 };
 // Nav pages not rows of 19 §2.1–§2.15 tables (stated in prose there).
-const NAV_FROM_PROSE: Record<string, string> = { "kamus-kpi": "19 §2.13 prose: Kamus KPI is its own page (UX-59)" };
+const NAV_FROM_PROSE: Record<string, string> = {
+  "kamus-kpi": "19 §2.13 prose: Kamus KPI is its own page (UX-59)",
+};
 
 // Nav page → the 07 capability that grants it. Every role on the page must have that capability (column not "–").
 const CAPABILITY: Record<string, string | string[]> = {
@@ -215,7 +217,7 @@ export const rolesIn = (cell: string) => new Set(ROLE_WORDS.filter(([re]) => re.
 type CatalogRow = { page: string; roles: string; section: string };
 export function catalogRows(doc: string): CatalogRow[] {
   const out: CatalogRow[] = [];
-  const body = doc.slice(doc.indexOf("### 2.1 Dashboard"), doc.indexOf("### 2.16"));
+  const body = doc.slice(doc.indexOf("### 2.1 Ringkasan"), doc.indexOf("### 2.16"));
   for (const part of body.split(/^### /m).filter(Boolean)) {
     const section = part.split("\n")[0].trim();
     for (const m of part.matchAll(/^\| ([^|]+?) \| [^|]*\| ([^|]+?) \| (?:UX[^|]*|—) \| [^|]*\|$/gm)) if (m[1].trim() !== "Page") out.push({ page: m[1].trim(), roles: m[2].trim(), section });

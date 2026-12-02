@@ -69,7 +69,7 @@ async function victim(env: IsolationEnv): Promise<Seed> {
     await as(env, t, b, "owner", (db) => setPackageContents(db, k(), pk.versionId, [{ serviceItemId: svc.itemId, count: 2 }]));
     const ruleName = `Aturan Rahasia ${t.slice(0, 8)}`;
     const r = await as(env, t, b, "finance", (db) => createRule(db, k(), { contributionType: "closing_bc", name: ruleName, kind: "percent", basisPoints: 500 }));
-    await as(env, t, b, "owner", (db) => decideRuleVersion(db, r.versionId, "activate"));
+    await as(env, t, b, "owner", (db) => decideRuleVersion(db, k(), r.versionId, "activate"));
     s = { item: pk.itemId, itemName, rule: r.ruleId, ruleName };
     setup.set(t, s);
   }
@@ -96,7 +96,7 @@ async function victim(env: IsolationEnv): Promise<Seed> {
     await env.owner.query(`alter table commission_entitlements enable always trigger commission_entitlements_insert_only`);
   }
   const approved = (await as(env, t, b, "finance", (db) => openBatch(db, k(), month(2 * n)))).batchId;
-  const ap = await as(env, t, b, "finance", (db) => submitBatch(db, approved));
+  const ap = await as(env, t, b, "finance", (db) => submitBatch(db, k(), approved));
   await as(env, t, b, "owner", (db) => decideApproval(db, ap, true));
   const batch = (await as(env, t, b, "finance", (db) => openBatch(db, k(), month(2 * n - 1)))).batchId;
   for (const x of [s.itemName, s.ruleName, invoice, patient, draft, batch, approved, s.rule, `Staf Komisi Rahasia bc ${t}`]) env.victimSecret(x);
@@ -149,9 +149,9 @@ export default defineCases(
         target: await outcome(asMine(env, "owner", (db) => setStaffTarget(db as never, k(), victimBc.staffId, thisMonth(), { closingValueTarget: 1_000_000 }))),
         attribute: await outcome(asMine(env, "fo_cashier", (db) => attributeSale(db as never, k(), v.invoice, { closingBcId: bc.staffId, reason: "Coba lintas" }))),
         newVersion: await outcome(asMine(env, "finance", (db) => newRuleVersion(db as never, k(), v.rule, { kind: "percent", basisPoints: 900 }))),
-        decide: await outcome(asMine(env, "owner", (db) => decideRuleVersion(db as never, v.draft, "activate"))),
-        submit: await outcome(asMine(env, "finance", (db) => submitBatch(db as never, v.batch))),
-        markPaid: await outcome(asMine(env, "finance", (db) => markBatchPaid(db as never, v.approved, "transfer"))),
+        decide: await outcome(asMine(env, "owner", (db) => decideRuleVersion(db as never, k(), v.draft, "activate"))),
+        submit: await outcome(asMine(env, "finance", (db) => submitBatch(db as never, k(), v.batch))),
+        markPaid: await outcome(asMine(env, "finance", (db) => markBatchPaid(db as never, k(), v.approved, "transfer"))),
         simulate: await outcome(asMine(env, "finance", (db) => simulateRule(db as never, { itemId: v.item, price: 100_000, closingBcId: bc.staffId }))),
       };
       const read = await asMine(env, "owner", (db) => listRules(db as never).then((d) => d.rules.find((r) => r.id === v.rule)?.name ?? null));

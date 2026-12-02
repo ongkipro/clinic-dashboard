@@ -105,6 +105,8 @@ export type WebhookAnswer = { status: 200 | 400 | 401 | 404 | 413; outcome: stri
 // routed tenant's derived secret, then the database decides (duplicate, mismatch, settle). `pool` is an unbound pool
 // (no tenant context is ever set on it here).
 export async function receiveMockWebhook(pool: pg.Pool, rawBody: string, signature: string | null, env = deployEnv()): Promise<WebhookAnswer> {
+  // G-31 / BILL-29: the mock never runs in production, so refuse before any database work (no vendor audit row).
+  if (env === "production") return { status: 404, outcome: "port_unusable" };
   if (Buffer.byteLength(rawBody, "utf8") > MAX_BODY_BYTES) return { status: 413, outcome: "too_large" };
   let e: Record<string, unknown>;
   try {

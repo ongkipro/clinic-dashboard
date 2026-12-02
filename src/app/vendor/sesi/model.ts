@@ -5,7 +5,10 @@
 import type { SessionRow } from "../../../modules/vendor/support/support";
 
 export const STATES = ["pending_approval", "active", "expired", "ended"] as const satisfies readonly SessionRow["state"][];
-export type Row = { id: string; tenantId: string; state: SessionRow["state"]; kinds: number; requestedAt: string; endsAt: string | null };
+// `extended` and `mine` (HYG-AUDIT-2 G-03) decide whether Perpanjang (once) and Akhiri are offered: only the opener may use them.
+export type Row = {
+  id: string; tenantId: string; state: SessionRow["state"]; kinds: number; requestedAt: string; endsAt: string | null; extended: boolean; mine: boolean;
+};
 
 const ISO_TS = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
 const isLeapYear = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
@@ -27,7 +30,10 @@ export function projectRows(raw: unknown): Row[] | null {
     const state = STATES.find((s) => s === r?.state);
     if (!r || !state || typeof r.id !== "string" || typeof r.tenant_id !== "string" || !validTimestamp(r.requested_at) || !Array.isArray(r.scope)) return null;
     if (r.ends_at !== null && r.ends_at !== undefined && !validTimestamp(r.ends_at)) return null;
-    out.push({ id: r.id, tenantId: r.tenant_id, state, kinds: r.scope.length, requestedAt: r.requested_at, endsAt: r.ends_at ?? null });
+    out.push({
+      id: r.id, tenantId: r.tenant_id, state, kinds: r.scope.length, requestedAt: r.requested_at, endsAt: r.ends_at ?? null,
+      extended: r.extended === true, mine: r.mine === true,
+    });
   }
   return out;
 }

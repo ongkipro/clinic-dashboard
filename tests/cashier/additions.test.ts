@@ -16,8 +16,11 @@ import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { setKekRingForTests } from "../../src/lib/keys/runtime";
 import { decideApproval } from "../../src/modules/approvals/approvals";
-import { releaseAddition, visitAdditions } from "../../src/modules/cashier/additions/additions";
-import { issueKasirInvoice, kasirInvoice, kasirQueue, openKasirInvoice, receivePayment, requestVoid } from "../../src/modules/cashier/kasir/kasir";
+import { kasirAdditionQueue, releaseAddition, visitAdditions } from "../../src/modules/cashier/additions/additions";
+import {
+  cancelChargeOnce, getReceipt, issueKasirInvoice, kasirBranchStaff, kasirInvoice, kasirQueue, kasirSaleAttribution, openKasirInvoice, pollChargeOnce, receivePayment,
+  requestVoid,
+} from "../../src/modules/cashier/kasir/kasir";
 import { publish } from "../../src/modules/catalog/catalog";
 import { captureConsent, consentText } from "../../src/modules/clinical/consent/consent";
 import { addPlanItem, createPlan, openExam } from "../../src/modules/clinical/exam/exam";
@@ -28,6 +31,8 @@ import { list as listNotifications } from "../../src/modules/notifications/notif
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { SIGNATURE_HEADER } from "../../src/modules/payments/mock";
 import { createCharge, enableMockPort, receiveMockWebhook, simulate } from "../../src/modules/payments/payments";
+import { attributeSale } from "../../src/modules/commission/commission";
+import { sendWhatsappBill } from "../../src/modules/messaging/outbound/outbound";
 import { confirmSelection } from "../../src/modules/pharmacy/pharmacy";
 import { blockersOf, finishTreatment, getTreatment, startTreatment } from "../../src/modules/treatment/treatment";
 import { closeBlocker, closeVisit, today } from "../../src/modules/visits/visits";
@@ -489,5 +494,102 @@ describe("the addition invoice (plan r1 P1-3)", () => {
     expect(await code(h.admin.query(
       `insert into invoice_lines (tenant_id, branch_id, invoice_id, item_id, catalog_version_id, quantity, unit_price, discount, line_total, tax_category, tax_basis, vat_base, vat_amount, plan_item_id)
        select tenant_id, branch_id, $1, item_id, catalog_version_id, 1, 1, 0, 1, tax_category, tax_basis, 0, 0, plan_item_id from invoice_lines where id = $2`, [counter, line]))).toMatch(/raw:42501/);
+  });
+});
+
+// HYG-AUDIT-2 R3 cashier (E1-05, E1-17, DEC-138 (10)): the 0148 readers behind the Kasir screens and the receipt content.
+describe("HYG-AUDIT-2 E1-05: the Kasir reaches an approved addition (0148 readers) and the receipt names patient, cashier, subtotal and PPN", () => {
+  it("kasir_addition_queue lists the visit until the addition is billed; release names a collector from kasir_branch_staff; the bill pays and the visit closes", async () => {
+    const s = await visitReady({ name: "Pasien Antrean Tambahan" });
+    const { itemId } = await addition(s);
+    const row = async (who = FO) => (await as(who, (db) => kasirAdditionQueue(db, A.b1))).find((r) => r.visit_id === s.v);
+    expect(await row()).toMatchObject({ unbilled: 1, unreleased: 1, counted: false });
+    // The auditor reads the row masked; another branch's FO, another tenant's FO and a doctor do not read it.
+    expect((await row(AU))?.patient?.name ?? null).not.toBe("Pasien Antrean Tambahan");
+    expect(await code(as(FOB2, (db) => kasirAdditionQueue(db, A.b1)))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(BFO, (db) => kasirAdditionQueue(db, A.b1)))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(DOC, (db) => kasirAdditionQueue(db, A.b1)))).toBe("ERR_FORBIDDEN");
+    expect((await as(BFO, (db) => kasirAdditionQueue(db, B.b1))).some((r) => r.visit_id === s.v)).toBe(false);
+    // The collectors of branch 1: FO/cashier and managers there (not branch 2's FO, not another tenant's); the BCs of branch 1.
+    const staff = await as(FO, (db) => kasirBranchStaff(db, A.b1));
+    const ids = staff.collectors.map((x) => x.id);
+    expect(ids).toEqual(expect.arrayContaining([FO.staffId, FO2.staffId, MGR.staffId, MGR12.staffId]));
+    expect(ids).not.toContain(FOB2.staffId);
+    expect(ids).not.toContain(BFO.staffId);
+    expect(ids).not.toContain(DOC.staffId);
+    expect(staff.bcs.map((x) => x.id)).toEqual([BC.staffId]);
+    expect(JSON.stringify(staff)).not.toMatch(/Pasien|Kondisi|nasolabial/);
+    expect(await code(as(FOB2, (db) => kasirBranchStaff(db, A.b1)))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(BFO, (db) => kasirBranchStaff(db, A.b1)))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(DOC, (db) => kasirBranchStaff(db, A.b1)))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(OWN, (db) => kasirBranchStaff(db, B.b1)))).toBe("ERR_NOT_FOUND"); // another tenant's branch id
+    expect(await code(as(OWN, (db) => kasirBranchStaff(db, null as never)))).toBe("ERR_NOT_FOUND");
+    // Izinkan Mulai with a listed collector: the room may start it; the queue says released.
+    await release(FO, itemId, MGR.staffId);
+    expect(await row()).toMatchObject({ unbilled: 1, unreleased: 0 });
+    const { executionId } = (await start(s.v, itemId)) as { executionId: string };
+    await finish(executionId);
+    expect(await row()).toMatchObject({ unbilled: 1, counted: true });
+    // Buat Tagihan Tambahan (all-addition lines at the approved item and quantity), Terima: the queue clears, the visit closes.
+    const inv = await billAddition(s, itemId);
+    expect(await row()).toBeUndefined();
+    const paid = await as(FO, (db) => receivePayment(db, key(), inv, [{ method: "cash", amount: 400_000, cashTendered: 400_000 }]));
+    const r = await as(FO, (db) => getReceipt(db, paid.receipt_id));
+    const staffName = (await h.admin.query(`select display_name from staff where id = $1`, [FO.staffId])).rows[0].display_name as string;
+    expect(r.body).toContain("Pasien Antrean Tambahan · RM-");
+    expect(r.body).toContain(`Kasir ${staffName}`);
+    expect(r.body).toMatch(/Subtotal Rp400\.000/);
+    expect(r.body).toMatch(/Total tagihan Rp400\.000/);
+    expect(r.body).toContain("Tanpa PPN"); // exempt_medical, non-PKP
+    expect(r.body).toMatch(/Total dibayar Rp400\.000/);
+    expect(r.body).not.toContain("Diskon");
+    // The auditor's copy masks the patient line too.
+    expect((await as(AU, (db) => getReceipt(db, paid.receipt_id))).body).not.toContain("Pasien Antrean Tambahan");
+    expect((await as(FO, (db) => visitAdditions(db, s.v))).additions.find((x) => x.plan_item_id === itemId)).toMatchObject({ paid: true, counted: true });
+  });
+
+  it("kasir_sale_attribution: the Kasir readers at the tagihan's branch; never another branch or tenant", async () => {
+    const s = await visitReady();
+    const a = await as(FO, (db) => kasirSaleAttribution(db, s.invoiceId));
+    expect(a).toMatchObject({ invoice_id: s.invoiceId, branch_id: A.b1, pending: false });
+    expect(await code(as(FOB2, (db) => kasirSaleAttribution(db, s.invoiceId)))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(BFO, (db) => kasirSaleAttribution(db, s.invoiceId)))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(DOC, (db) => kasirSaleAttribution(db, s.invoiceId)))).toBe("ERR_FORBIDDEN");
+    expect((await as(FIN, (db) => kasirSaleAttribution(db, s.invoiceId))).invoice_id).toBe(s.invoiceId);
+  });
+
+  it("E1-07: Cek Status and Batalkan of a port charge carry the form's key — the same key replays the stored answer, one record each", async () => {
+    const s = await visitReady({ pay: false });
+    const c = await as(FO, (db) => createCharge(db, key(), s.invoiceId, { channel: "qris" }));
+    const kp = key();
+    const first = await as(FO, (db) => pollChargeOnce(db, kp, c.charge_id));
+    expect(await as(FO, (db) => pollChargeOnce(db, kp, c.charge_id))).toEqual(first);
+    const kc = key();
+    await as(FO, (db) => cancelChargeOnce(db, kc, c.charge_id));
+    // the same key again: the stored answer, not "charge cancelled/not pending"
+    expect(await code(as(FO, (db) => cancelChargeOnce(db, kc, c.charge_id)))).toBe("ok");
+    expect(await code(as(FO, (db) => cancelChargeOnce(db, key(), c.charge_id)))).not.toBe("ok"); // a new key meets the state guard
+    expect((await h.admin.query(`select command, count(*)::int n from idempotency_records where key in ($1, $2) group by command order by command`, [kp, kc])).rows)
+      .toEqual([{ command: "payment_charge_cancel", n: 1 }, { command: "payment_charge_poll", n: 1 }]);
+    // another tenant's FO with a key: refused, and the key is not taken
+    const kb = key();
+    expect(await code(as(BFO, (db) => cancelChargeOnce(db, kb, c.charge_id)))).not.toBe("ok");
+    expect((await h.admin.query(`select count(*)::int n from idempotency_records where key = $1`, [kb])).rows[0].n).toBe(0);
+  });
+
+  it("cross-tenant and cross-branch negatives of the newly wired writers: release, addition tagihan, attribution, WhatsApp bill", async () => {
+    const s = await visitReady({ pay: false });
+    const { itemId } = await addition(s);
+    expect(await code(release(BFO, itemId))).toBe("ERR_NOT_FOUND");
+    expect(await code(release(FOB2, itemId, FOB2.staffId))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(BFO, (db) => openKasirInvoice(db, key(), { patientId: s.pid, visitId: s.v })))).not.toBe("ok");
+    expect(await code(as(BFO, (db) => attributeSale(db, key(), s.invoiceId, { closingBcId: BC.staffId })))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(FOB2, (db) => attributeSale(db, key(), s.invoiceId, { closingBcId: BC.staffId })))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(BFO, (db) => sendWhatsappBill(db, key(), s.v)))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(FOB2, (db) => sendWhatsappBill(db, key(), s.v)))).toBe("ERR_NOT_FOUND");
+    // nothing was written for tenant A by tenant B
+    expect(Number((await h.admin.query(`select count(*)::int n from addition_releases where plan_item_id = $1`, [itemId])).rows[0].n)).toBe(0);
+    expect(Number((await h.admin.query(`select count(*)::int n from commission_sale_attributions where invoice_id = $1 and source = 'command'`, [s.invoiceId])).rows[0].n)).toBe(0);
+    expect(Number((await h.admin.query(`select count(*)::int n from outbound_messages where source_id = $1`, [s.v])).rows[0].n)).toBe(0);
   });
 });

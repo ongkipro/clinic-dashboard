@@ -1,5 +1,6 @@
 // Kasir ▸ Tagihan (UX-12): lines with the frozen price and tax badge, totals, the remaining amount, the tender sheet
-// (Terima Rp…), receipts, and the void request (secondary; unpaid tagihan only).
+// (Terima Rp…), receipts, and the void request (secondary; unpaid tagihan only). HYG-AUDIT-2 R3: a discount waiting for approval
+// per line (E1-02), Kirim Tagihan WhatsApp on an unpaid visit tagihan (E1-04), and the Atribusi BC card (E1-17).
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -8,9 +9,9 @@ import { BlockedState, LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { PROFILE_READERS } from "../../../../modules/patients/profile";
 import { loadInvoice } from "../data";
-import { PortPanel, TenderSheet, VoidForm } from "../forms";
+import { AttributionForm, BillForm, PortPanel, TenderSheet, VoidForm } from "../forms";
 import { card, Main, muted, NotOkState } from "../frame";
-import { FLAG, PAYERS, payState, rp, TAX_BADGE, TENDER, VOIDERS, when } from "../labels";
+import { BILL_SENDERS, FLAG, PAYERS, payState, rp, TAX_BADGE, TENDER, VOIDERS, when } from "../labels";
 
 export const metadata: Metadata = { title: "Tagihan — Kasir — Clinic Dashboard" };
 const link = "font-semibold text-[var(--tint)]";
@@ -50,6 +51,13 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
               <span className="text-right font-semibold tabular-nums">{rp(l.line_total)}</span>
               <span className={`${muted} tabular-nums`}>{`${rp(l.unit_price)} × ${l.quantity}${Number(l.discount) ? ` − diskon ${rp(l.discount)}` : ""}`}</span>
               <span className="justify-self-end"><StatusBadge tone="neutral">{TAX_BADGE[l.tax_category]}</StatusBadge></span>
+              {l.discount_requested != null && Number(l.discount_requested) > 0 && (
+                <span className="col-span-2 flex min-w-0 flex-wrap items-center gap-2">
+                  <StatusBadge tone="warning">Diskon menunggu persetujuan</StatusBadge>
+                  <span className={`${muted} tabular-nums`}>{`Diminta ${rp(l.discount_requested)}; baris ini belum bisa dibayar.`}</span>
+                </span>
+              )}
+              {l.promo_code && <span className={`${muted} col-span-2`}>{`Kode promo ${l.promo_code}`}</span>}
               {l.dispensing && <span className={`${muted} col-span-2`}>{l.dispensing.state === "handed" ? "Sudah diserahkan apoteker" : l.dispensing.state === "cancelled" ? "Penyerahan dibatalkan" : "Menunggu penyerahan apoteker"}</span>}
             </li>
           ))}
@@ -92,6 +100,27 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
           {i.state === "issued" && i.outstanding === 0 && i.patient && PAYERS.has(d.role) && (
             <Link href={`/piutang/refund/baru?tagihan=${i.id}`} className="inline-flex min-h-[var(--target)] items-center justify-self-start font-semibold text-[var(--tint)]">Ajukan Refund</Link>
           )}
+        </section>
+      )}
+      {owed && i.visit_id && !i.void_pending && BILL_SENDERS.has(d.role) && (
+        <section aria-label="Kirim tagihan" className={`${card} max-w-3xl`}>
+          <h2 className="m-0 text-base font-semibold text-foreground">Kirim Tagihan</h2>
+          <p className={muted}>Link tagihan lewat WhatsApp klinik, tanpa nama tindakan. Terkirim hanya bila pasien setuju menerima pesan.</p>
+          <BillForm ctx={d.ctx} visit={i.visit_id} />
+        </section>
+      )}
+      {d.attribution && (
+        <section aria-label="Atribusi BC" className={`${card} max-w-3xl`}>
+          <h2 className="m-0 text-base font-semibold text-foreground">Atribusi BC</h2>
+          <dl className="m-0 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-sm">
+            <dt>BC penutup</dt><dd className="m-0 text-right font-semibold">{d.attribution.closing?.name ?? "Belum ditentukan"}</dd>
+            <dt>BC pendamping</dt><dd className="m-0 text-right font-semibold">{d.attribution.guiding?.name ?? "Belum ditentukan"}</dd>
+          </dl>
+          {d.attribution.pending ? <p className="m-0 flex items-center gap-2"><StatusBadge tone="warning">Menunggu persetujuan koreksi</StatusBadge></p>
+            : PAYERS.has(d.role) && (
+              <AttributionForm ctx={d.ctx} invoice={i.id} bcs={d.bcs} closing={d.attribution.closing?.id ?? null} guiding={d.attribution.guiding?.id ?? null} />
+            )}
+          {PAYERS.has(d.role) && d.bcs.length === 0 && <p className={muted}>Belum ada staf BC di cabang ini.</p>}
         </section>
       )}
       {i.state === "issued" && paid === 0 && !i.void_pending && VOIDERS.has(d.role) && <VoidForm ctx={d.ctx} invoice={i.id} ownerOnly={d.voidOwnerOnly} />}

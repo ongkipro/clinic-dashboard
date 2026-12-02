@@ -27,10 +27,6 @@ const SEC_HEADERS = {
   "x-content-type-options": "nosniff",
 } as const;
 
-function sameOrigin(req: NextRequest): boolean {
-  return isSameBookingOrigin(req);
-}
-
 function normalizePhoneId(raw: string): string | null {
   const digits = raw.replace(/[\s().-]/g, "");
   const m = /^(?:\+?62|0)(8\d{7,12})$/.exec(digits);
@@ -88,7 +84,7 @@ async function verifyTurnstile(token: string, remoteIp: string): Promise<boolean
 }
 
 export async function POST(request: NextRequest) {
-  if (!sameOrigin(request)) {
+  if (!isSameBookingOrigin(request)) {
     return new NextResponse(null, { status: 403, headers: SEC_HEADERS });
   }
 
@@ -97,10 +93,12 @@ export async function POST(request: NextRequest) {
     return new NextResponse(null, { status: 404, headers: SEC_HEADERS });
   }
 
+  // Relative Location (RFC 9110 §10.2.2): the browser resolves it against the booking host it posted to. `request.url` on the
+  // standalone server is the app origin, which the booking CSP `form-action 'self'` blocks (HYG-AUDIT-2 browser evidence R-1).
   const redirectTo = (qs: string) =>
-    NextResponse.redirect(new URL(`/${encodeURIComponent(slug)}/booking?${qs}`, request.url), {
+    new NextResponse(null, {
       status: 303,
-      headers: SEC_HEADERS,
+      headers: { ...SEC_HEADERS, Location: `/${encodeURIComponent(slug)}/booking?${qs}` },
     });
 
   const clientIp = clientIpFrom(request);
@@ -160,7 +158,8 @@ export async function POST(request: NextRequest) {
 
   const turnstileToken = String(form.get("cf-turnstile-response") ?? "").trim();
   if (!(await verifyTurnstile(turnstileToken, clientIp))) {
-    return new NextResponse(null, { status: 403, headers: SEC_HEADERS });
+    // A missing, expired or failed token (including no JavaScript) returns to step 3 with the verification message.
+    return redirectTo("langkah=3&galat=verifikasi");
   }
 
   const treatmentSlug = String(form.get("layanan") ?? "").trim().toLowerCase();

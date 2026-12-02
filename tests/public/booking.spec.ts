@@ -11,7 +11,7 @@
 // - Durable OTP attempts (5 wrong attempts lock out across separate calls), expired OTP, 60s resend cooldown, idempotent replay & key conflict.
 // - Stale clinical review drift after OTP send refuses verify-and-book (canonical review-artifact-v1 enforcement).
 // - Neutral closed/unpublished/suspended/revoked-counsel byte-identical { state: "not_found" }.
-// - HTTP route handlers POST /api/v1/public/booking/{otp,verify}: cross-origin 403, Turnstile fail-closed 403, strict security headers.
+// - HTTP route handlers POST /api/v1/public/booking/{otp,verify}: cross-origin 403, Turnstile fail-closed (step 3 message), strict security headers.
 import { createHash } from "node:crypto";
 import { NextRequest } from "next/server";
 import type pg from "pg";
@@ -30,6 +30,10 @@ import {
 } from "../../src/app/(public)/[slug]/booking/model";
 import { POST as postOtp } from "../../src/app/api/v1/public/booking/otp/route";
 import { POST as postVerify } from "../../src/app/api/v1/public/booking/verify/route";
+import { publicBaseCsp, resolveBookingHostCsp } from "../../src/app/(public)/_pixel-policy";
+import { isSameBookingOrigin } from "../../src/lib/public-origin";
+import { handleAftercarePost } from "../../src/app/api/v1/public/aftercare/handler";
+import { handlePixelConsentPost } from "../../src/app/api/v1/public/pixel-consent/handler";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { assignBranch, assignRole, createMembership } from "../../src/modules/org/identity";
@@ -82,8 +86,8 @@ function nextMondayDateStr(): string {
 describe("T-126 pure UX-24 booking model (PR-67)", () => {
   const catalog: PublishedBookingCatalog = {
     branches: [
-      { slug: "senopati", name: "Cabang Senopati", timezone: "Asia/Jakarta", whatsapp: "+6281234567890" },
-      { slug: "kemang", name: "Cabang Kemang", timezone: "Asia/Jakarta", whatsapp: "+6281234567891" },
+      { slug: "senopati", name: "Cabang Senopati", timezone: "Asia/Jakarta", whatsapp: "+6281234567890", dpBooking: true, dpCutoffHours: 24 },
+      { slug: "kemang", name: "Cabang Kemang", timezone: "Asia/Jakarta", whatsapp: "+6281234567891", dpBooking: false, dpCutoffHours: 24 },
     ],
     treatments: [
       { slug: "facial-oksigen", name: "Facial Oksigen", durationMin: 45, dpRequired: false, dpAmount: null, branchSlugs: ["senopati"] },
@@ -139,8 +143,16 @@ describe("T-126 pure UX-24 booking model (PR-67)", () => {
     expect(publicState(null).kind).toBe("unavailable");
     expect(otpSender("Klinik A", "+6281234567890")).toContain("WhatsApp Klinik A");
     expect(otpSender("Klinik A", null)).toContain("nomor layanan Klinik A");
-    expect(dpNote(null)).toBeNull();
-    expect(dpNote(150_000)).toContain("Rp150.000");
+    const on = { dpBooking: true, dpCutoffHours: 24 };
+    expect(dpNote(null, on)).toBeNull();
+    expect(dpNote(150_000, on)).toContain("Rp150.000");
+    // G-33: the sentence follows SET-10 of the branch (cutoff, DP booking on/off) and states forfeiture (PR-22).
+    const n48 = dpNote(150_000, { dpBooking: true, dpCutoffHours: 48 }) ?? "";
+    expect(n48).toContain("paling lambat 48 jam sebelumnya");
+    expect(n48).toContain("kurang dari 48 jam sebelumnya atau tidak datang membuat DP hangus");
+    expect(n48).not.toContain("24 jam");
+    expect(dpNote(150_000, { dpBooking: false, dpCutoffHours: 24 })).toBeNull();
+    expect(dpNote(150_000, null)).toBeNull();
   });
 });
 
@@ -362,6 +374,30 @@ describe("T-126 public booking PostgreSQL seam & HTTP routes (PR-67, OD-1 Option
     expect(cat.treatments.map((t) => t.slug)).toEqual(["facial-oksigen", "peeling-medis"]);
     expect(cat.doctors).toEqual([]);
     expect(JSON.stringify(cat)).not.toMatch(UUID_RE);
+    // G-33: each branch carries its SET-10 rule; with nothing configured that is the default (DP booking off, 24 jam).
+    expect(cat.branches.map((b) => [b.dpBooking, b.dpCutoffHours])).toEqual(cat.branches.map(() => [false, 24]));
+    // A branch-scoped SET-10 on tenant B (48 jam, DP booking on) is read for B's branch only, and the unbound reader
+    // leaves no tenant context behind in the caller's transaction.
+    await h.admin.query(
+      `insert into setting_versions (tenant_id, branch_id, key, value, effective_from, state, changed_by, changed_as, changed_name, reason)
+       values ($1, $2, 'SET-10', '{"dp_booking": true, "batas_ubah": 48}'::jsonb, clock_timestamp() - interval '1 minute', 'active', $3, 'owner', 'Pemilik', 'Uji G-33')`,
+      [B.tenantId, B.branchId, B.owner.staffId],
+    );
+    const catB = await getPublicBookingCatalog(app, B.siteSlug);
+    if (catB.state !== "open") throw new Error("unreachable");
+    expect(catB.branches.find((b) => b.slug === B.branchSlug)).toMatchObject({ dpBooking: true, dpCutoffHours: 48 });
+    const catA = await getPublicBookingCatalog(app, A.siteSlug);
+    if (catA.state !== "open") throw new Error("unreachable");
+    expect(catA.branches.every((b) => !b.dpBooking && b.dpCutoffHours === 24)).toBe(true);
+    const c = await app.connect();
+    try {
+      await c.query("begin");
+      await getPublicBookingCatalog(c, B.siteSlug);
+      expect((await c.query<{ t: string | null }>(`select public.app_tenant_id()::text as t`)).rows[0].t).toBeNull();
+      await c.query("rollback");
+    } finally {
+      c.release();
+    }
 
     const slots = await getPublicBookingSlots(app, {
       slug: A.siteSlug,
@@ -660,6 +696,38 @@ describe("T-126 public booking PostgreSQL seam & HTTP routes (PR-67, OD-1 Option
         ),
       ),
     ).toContain("ERR_VERSION_CONFLICT");
+
+    // 1b. G-33 (review fix): a DP-flagged service while the branch's SET-10 DP booking is OFF (the default) is booked
+    // outright: no hold, no holdUntil (deposit_receive would refuse a DP, and the page shows no DP sentence).
+    // Index 12: four steps clear of slots 0, 4 and 8 used here, and of the last slot the race test uses.
+    expect(slots.slots.length).toBeGreaterThan(16);
+    const slotOff = slots.slots[12].startsAt;
+    const tokenOff = `tok-dpoff-${++seq}`;
+    await requestPublicBookingOtp(
+      app,
+      {
+        slug: A.siteSlug, treatmentSlug: "peeling-medis", branchSlug: A.branchSlug, slotStartIso: slotOff, sourceTag: "situs",
+        phoneE164: "+6281234000555", patientName: "Dewi Tanpa DP", birthDate: "1991-03-03", sex: "female",
+        otpCode: "135790", intentToken: tokenOff, clientIp: "198.51.100.25",
+      },
+      LOCAL_ENV,
+    );
+    const verOff = await verifyPublicBookingOtpAndBook(
+      app,
+      { slug: A.siteSlug, intentToken: tokenOff, otpCode: "135790", commandKey: `cmd-dpoff-${seq}` },
+      LOCAL_ENV,
+    );
+    expect(verOff).toMatchObject({ state: "confirmed", holdUntil: null });
+    expect(
+      (await h.admin.query(`select state, hold_until from appointments where tenant_id = $1 and starts_at = $2 and source = 'situs'`, [A.tenantId, slotOff])).rows[0],
+    ).toEqual({ state: "booked", hold_until: null });
+
+    // SET-10 DP booking ON for A's branch -> the flagged service below is held (both switches on).
+    await h.admin.query(
+      `insert into setting_versions (tenant_id, branch_id, key, value, effective_from, state, changed_by, changed_as, changed_name, reason)
+       values ($1, $2, 'SET-10', '{"dp_booking": true, "batas_ubah": 24}'::jsonb, clock_timestamp() - interval '1 second', 'active', $3, 'owner', 'Pemilik', 'Uji G-33 hold')`,
+      [A.tenantId, A.branchId, A.owner.staffId],
+    );
 
     // 2. SAME phone books DP-enabled service at non-overlapping slot -> reuses existing patient, creates 'held' with holdUntil
     const token2 = `tok-dp-${++seq}`;
@@ -1511,7 +1579,11 @@ describe("T-126 public booking PostgreSQL seam & HTTP routes (PR-67, OD-1 Option
           body: fd,
         }),
       );
-      expect(noTokenRes.status).toBe(403);
+      // Review fix: the refusal is the uniform step 3 message, not a bare 403 (nothing is written before this point).
+      expect(noTokenRes.status).toBe(303);
+      expect(noTokenRes.headers.get("location")).toContain("/klinik-alpha/booking?langkah=3&galat=verifikasi");
+      // R-1: relative Location so the browser stays on the booking host (form-action 'self').
+      expect(noTokenRes.headers.get("location")).toMatch(/^\/klinik-alpha\/booking\?/);
       expect(noTokenRes.headers.get("cache-control")).toBe("private, no-store");
     } finally {
       if (prevSecret === undefined) delete process.env.TURNSTILE_SECRET_KEY;
@@ -1520,6 +1592,151 @@ describe("T-126 public booking PostgreSQL seam & HTTP routes (PR-67, OD-1 Option
       else process.env.TRUSTED_IP_HEADER = prevTrusted;
       if (prevDeploy === undefined) delete process.env.DEPLOY_ENV;
       else process.env.DEPLOY_ENV = prevDeploy;
+    }
+  });
+});
+
+// G-01 (DEC-138 (5)): booking documents are no-referrer, so a same-origin form POST carries `Origin: null`; it is
+// accepted only with the browser-controlled `Sec-Fetch-Site: same-origin`, and the production BOOKING_HOST + https rule
+// still holds. Pure: no database.
+describe("G-01 shared public origin check (src/lib/public-origin.ts)", () => {
+  const req = (headers: Record<string, string>) =>
+    new NextRequest("https://booking.test.local/api/v1/public/booking/otp?slug=klinik-a", { method: "POST", headers });
+  const LOCAL = { DEPLOY_ENV: "local" };
+  const PROD = { DEPLOY_ENV: "production", BOOKING_HOST: "booking.test.local" };
+
+  it("accepts Origin: null only together with Sec-Fetch-Site: same-origin", () => {
+    expect(isSameBookingOrigin(req({ host: "booking.test.local", origin: "null", "sec-fetch-site": "same-origin" }), LOCAL)).toBe(true);
+    expect(isSameBookingOrigin(req({ host: "booking.test.local", origin: "null", "sec-fetch-site": "same-origin" }), PROD)).toBe(true);
+    expect(isSameBookingOrigin(req({ host: "booking.test.local", origin: "null" }), LOCAL)).toBe(false);
+    expect(isSameBookingOrigin(req({ host: "booking.test.local", origin: "null", "sec-fetch-site": "same-site" }), LOCAL)).toBe(false);
+    expect(isSameBookingOrigin(req({ host: "booking.test.local", origin: "null", "sec-fetch-site": "cross-site" }), PROD)).toBe(false);
+    expect(isSameBookingOrigin(req({ host: "booking.test.local", "sec-fetch-site": "same-origin" }), LOCAL)).toBe(false);
+  });
+
+  it("keeps the explicit-origin rules: host match, https in production, BOOKING_HOST fail-closed, Fetch Metadata", () => {
+    expect(isSameBookingOrigin(req({ host: "booking.test.local", origin: "https://booking.test.local" }), PROD)).toBe(true);
+    expect(isSameBookingOrigin(req({ host: "booking.test.local", origin: "http://booking.test.local" }), PROD)).toBe(false);
+    expect(isSameBookingOrigin(req({ host: "booking.test.local", origin: "https://evil.example" }), LOCAL)).toBe(false);
+    expect(
+      isSameBookingOrigin(req({ host: "booking.test.local", origin: "https://booking.test.local", "sec-fetch-site": "cross-site" }), PROD),
+    ).toBe(false);
+    expect(
+      isSameBookingOrigin(req({ host: "booking.test.local", origin: "null", "sec-fetch-site": "same-origin" }), { DEPLOY_ENV: "production" }),
+    ).toBe(false);
+  });
+
+  it("the otp and verify routes refuse Origin: null alone (403) and pass Origin: null + same-origin through the origin gate", async () => {
+    const prev = process.env.DEPLOY_ENV;
+    const prevHost = process.env.BOOKING_HOST;
+    process.env.DEPLOY_ENV = "local";
+    delete process.env.BOOKING_HOST;
+    try {
+      for (const post of [postOtp, postVerify]) {
+        const path = post === postOtp ? "otp" : "verify";
+        const alone = await post(
+          new NextRequest(`http://booking.test.local/api/v1/public/booking/${path}?slug=klinik-alpha`, {
+            method: "POST",
+            headers: { host: "booking.test.local", origin: "null" },
+          }),
+        );
+        expect(alone.status, path).toBe(403);
+        // Past the origin gate the request fails on its (empty) form, never on the origin: otp answers 400 (no form
+        // body), verify redirects back to step 4 (no intent cookie). Neither path touches the database.
+        const same = await post(
+          new NextRequest(`http://booking.test.local/api/v1/public/booking/${path}?slug=klinik-alpha`, {
+            method: "POST",
+            headers: { host: "booking.test.local", origin: "null", "sec-fetch-site": "same-origin" },
+          }),
+        );
+        expect(same.status, path).not.toBe(403);
+        expect([400, 303], path).toContain(same.status);
+      }
+    } finally {
+      if (prev === undefined) delete process.env.DEPLOY_ENV;
+      else process.env.DEPLOY_ENV = prev;
+      if (prevHost === undefined) delete process.env.BOOKING_HOST;
+      else process.env.BOOKING_HOST = prevHost;
+    }
+  });
+});
+
+// Review fix: every handler that uses the shared helper refuses `Origin: null` + `Sec-Fetch-Site: cross-site`, and
+// production without BOOKING_HOST, with 403 before any database work or cookie (the db stub throws if touched).
+describe("G-01 negative cases for all four handlers (otp, verify, pixel-consent, aftercare)", () => {
+  const untouchable = new Proxy({}, { get: () => { throw new Error("database touched"); } }) as never;
+  const cases: { name: string; path: string; call: (r: NextRequest, env: Record<string, string>) => Promise<Response> }[] = [
+    { name: "otp", path: "/api/v1/public/booking/otp?slug=klinik-alpha", call: (r) => postOtp(r) },
+    { name: "verify", path: "/api/v1/public/booking/verify?slug=klinik-alpha", call: (r) => postVerify(r) },
+    { name: "pixel-consent", path: "/api/v1/public/pixel-consent", call: (r, env) => handlePixelConsentPost(r, { db: untouchable, env }) },
+    { name: "aftercare", path: "/api/v1/public/aftercare", call: (r, env) => handleAftercarePost(r, untouchable, { env }) },
+  ];
+  const withEnv = async (env: Record<string, string>, fn: () => Promise<void>) => {
+    const prev = { d: process.env.DEPLOY_ENV, b: process.env.BOOKING_HOST };
+    process.env.DEPLOY_ENV = env.DEPLOY_ENV;
+    if (env.BOOKING_HOST) process.env.BOOKING_HOST = env.BOOKING_HOST;
+    else delete process.env.BOOKING_HOST;
+    try {
+      await fn();
+    } finally {
+      if (prev.d === undefined) delete process.env.DEPLOY_ENV;
+      else process.env.DEPLOY_ENV = prev.d;
+      if (prev.b === undefined) delete process.env.BOOKING_HOST;
+      else process.env.BOOKING_HOST = prev.b;
+    }
+  };
+  const fd = () => {
+    const f = new FormData();
+    f.set("slug", "klinik-alpha");
+    f.set("pilihan", "terima");
+    return f;
+  };
+
+  for (const c of cases) {
+    it(`${c.name}: Origin null + Sec-Fetch-Site cross-site -> 403, nothing written`, async () => {
+      const env = { DEPLOY_ENV: "local" };
+      await withEnv(env, async () => {
+        const res = await c.call(
+          new NextRequest(`http://booking.test.local${c.path}`, {
+            method: "POST",
+            headers: { host: "booking.test.local", origin: "null", "sec-fetch-site": "cross-site" },
+            body: fd(),
+          }),
+          env,
+        );
+        expect(res.status).toBe(403);
+        expect(res.headers.get("set-cookie")).toBeNull();
+      });
+    });
+    it(`${c.name}: production without BOOKING_HOST -> 403 even for a matching https origin`, async () => {
+      const env = { DEPLOY_ENV: "production" };
+      await withEnv(env, async () => {
+        const res = await c.call(
+          new NextRequest(`https://booking.test.local${c.path}`, {
+            method: "POST",
+            headers: { host: "booking.test.local", origin: "https://booking.test.local", "sec-fetch-site": "same-origin" },
+            body: fd(),
+          }),
+          env,
+        );
+        expect(res.status).toBe(403);
+        expect(res.headers.get("set-cookie")).toBeNull();
+      });
+    });
+  }
+});
+
+// G-07 (DEC-138 (5)): the Turnstile loader is admitted on the booking page only, and only with a configured site key.
+describe("G-07 booking Turnstile CSP", () => {
+  it("widens script-src and frame-src to challenges.cloudflare.com on /{slug}/booking only when TURNSTILE_SITE_KEY is set", () => {
+    const withKey = { TURNSTILE_SITE_KEY: "1x00000000000000000000AA" };
+    const booking = resolveBookingHostCsp({ pathname: "/klinik-a/booking", cookieHeader: null, nonce: "n0nce", env: withKey }).csp;
+    expect(booking).toContain("script-src 'self' 'nonce-n0nce' https://challenges.cloudflare.com");
+    expect(booking).toContain("frame-src https://challenges.cloudflare.com");
+    expect(booking).toContain("form-action 'self'");
+    expect(resolveBookingHostCsp({ pathname: "/klinik-a/booking", cookieHeader: null, nonce: "n0nce", env: {} }).csp).toBe(publicBaseCsp("n0nce"));
+    for (const path of ["/klinik-a", "/klinik-a/kebijakan-privasi", "/klinik-a/perawatan/x", "/klinik-a/booking/x"]) {
+      expect(resolveBookingHostCsp({ pathname: path, cookieHeader: null, nonce: "n0nce", env: withKey }).csp, path).not.toContain("challenges.cloudflare.com");
     }
   });
 });

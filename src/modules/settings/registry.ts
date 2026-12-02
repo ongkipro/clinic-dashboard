@@ -48,6 +48,9 @@ export type SettingDef = {
   changers: Role[]; // change directly
   drafts: Draft[]; // may only propose
   note?: string; // a short rule shown under the row (fixed parts, where the per-item value lives)
+  // DEC-138 (2): the row stays seeded and versioned but Pengaturan neither lists nor saves it until the feature that
+  // reads it exists; the text says which feature. Remove the field when that feature lands.
+  hidden?: string;
 } & (
   | { kind: "value"; spec: Spec; default: Value; source: Source }
   // `href`: the page that changes the row; absent while no page can (the row then says so instead of linking; B-08 / D-32).
@@ -135,6 +138,7 @@ export const SETTINGS: SettingDef[] = [
     key: "SET-41", group: "uang", label: "Cicilan maksimum, tanggal mundur", scope: "tenant", changers: ["owner"], drafts: AP_TO_OWNER,
     kind: "value", spec: obj([["cicilan_maks", "Cicilan maksimum", O(I(2, 24, "kali"), "Tanpa batas")], ["mundur", "Tanggal mundur (dengan persetujuan)", I(0, 3, "hari")]]),
     default: { cicilan_maks: null, mundur: 1 }, source: { kind: "decision", ref: "B-03, P-25" }, note: "Kelompok umur piutang tetap: 0–30, 31–60, 61–90, > 90 hari.",
+    hidden: "back-dated invoices (E1-09): no invoice can be dated back yet",
   },
   {
     key: "SET-43", group: "uang", label: "Matriks persetujuan: void, selisih opname, PO, pemusnahan", scope: "tenant", changers: ["owner"], drafts: AP_TO_OWNER,
@@ -153,6 +157,7 @@ export const SETTINGS: SettingDef[] = [
   {
     key: "SET-49", group: "uang", label: "Perpanjangan paket oleh manajer", scope: "tenant", changers: ["owner"], drafts: AP_TO_OWNER,
     kind: "value", spec: I(0, 90, "hari"), default: 90, source: { kind: "decision", ref: "19 §5 SET-49" }, note: "Paling banyak satu kali per paket; 0 = tidak diizinkan.",
+    hidden: "package extension by a manager: no extension command exists yet",
   },
 
   { key: "SET-39", group: "pajak", label: "Status PKP dan tanggal efektif; kategori pajak per item; pembulatan", scope: "tenant", changers: ["owner"], drafts: [], kind: "ref", defaultText: "Non-PKP sampai ada bukti; pembulatan ke rupiah", boundsText: "PKP perlu catatan saran pajak (PR-24); tarif PPN tetap", href: "/kepatuhan", owner: "Register Kepatuhan" },
@@ -235,7 +240,8 @@ export const SETTINGS: SettingDef[] = [
     default: { nilai_tinggi: "mingguan", lainnya: "bulanan", kedaluwarsa: 30 }, source: { kind: "decision", ref: "CD-22, K18" }, note: "Vial terbuka dan toksin selalu dihitung harian (CD-22).",
   },
 
-  { key: "SET-28", group: "klinis", label: "Templat catatan per perawatan", scope: "tenant", changers: ["facility_head"], drafts: [], kind: "ref", defaultText: "Templat riset §5.2, ditinjau penanggung jawab klinik", boundsText: "Berversi; kolom RME wajib tidak bisa dihapus", owner: "Templat bawaan platform" },
+  // DEC-138 (2): note templates are platform-managed in Release 1 (read-only row, no href).
+  { key: "SET-28", group: "klinis", label: "Templat catatan per perawatan", scope: "tenant", changers: ["facility_head"], drafts: [], kind: "ref", defaultText: "Templat riset §5.2, ditinjau penanggung jawab klinik", boundsText: "Berversi; kolom RME wajib tidak bisa dihapus", owner: "Dikelola platform" },
   {
     key: "SET-29", group: "klinis", label: "Protokol foto (sudut)", scope: "tenant", changers: ["facility_head"], drafts: [],
     kind: "value",
@@ -260,13 +266,16 @@ export const SETTINGS: SettingDef[] = [
   },
 
   { key: "SET-32", group: "dokumen", label: "Templat struk, persetujuan, surat, halaman legal; ukuran kertas struk", scope: "tenant", changers: ["admin_pusat", "facility_head"], drafts: [], kind: "ref", defaultText: "Templat vendor (UX-54); 80 mm", boundsText: "Berversi; kolom legal dan klinis wajib tidak bisa dihapus; 58/80 mm/A4", href: "/templat/dokumen", owner: "Templat Dokumen" },
-  { key: "SET-33", group: "dokumen", label: "Format nomor RM, invoice, PO", scope: "tenant", changers: ["admin_pusat"], drafts: [], kind: "ref", defaultText: "Prefiks cabang + tahun + urut", boundsText: "Prefiks dan pemisah saja; urutan tanpa celah dan tidak dipakai ulang", owner: "Format bawaan" },
+  // DEC-138 (2): number formats are fixed per module (DEC-050 MRN, DEC-083 invoice/receipt, DEC-077 PO): a read-only info card.
+  { key: "SET-33", group: "dokumen", label: "Format nomor RM, invoice, PO", scope: "tenant", changers: ["admin_pusat"], drafts: [], kind: "ref", defaultText: "Tetap per modul: prefiks + tahun/bulan + urut", boundsText: "Tetap; urutan tanpa celah dan tidak dipakai ulang", owner: "Format tetap per modul" },
 
   { key: "SET-34", group: "akses", label: "Peran per staf, cabang", scope: "tenant", changers: ["owner", "admin_pusat"], drafts: [], kind: "ref", defaultText: "Undangan", boundsText: "Matriks 07; peran Level 2 perlu persetujuan owner; tidak ada yang mengubah perannya sendiri", href: "/staf", owner: "Staf & Undangan" },
+  // DEC-138 (1): clinical signing is TOTP step-up only in Release 1; the signing-method choice is gone (PIN is a later
+  // phase). Migration 0147 re-seeds the row.
   {
-    key: "SET-35", group: "akses", label: "Batas waktu sesi perangkat non-FO; metode tanda tangan klinis", scope: "tenant", changers: ["owner"], drafts: [],
-    kind: "value", spec: obj([["batas_sesi", "Batas waktu sesi", I(5, 60, "menit")], ["tanda_tangan", "Tanda tangan klinis", { t: "enum", of: [{ v: "pin", l: "PIN" }, { v: "otp", l: "OTP" }] }]]),
-    default: { batas_sesi: 15, tanda_tangan: "pin" }, source: P25, note: "Kunci layar FO/Kasir tetap 120 detik (IAM-7).",
+    key: "SET-35", group: "akses", label: "Batas waktu sesi perangkat non-FO", scope: "tenant", changers: ["owner"], drafts: [],
+    kind: "value", spec: obj([["batas_sesi", "Batas waktu sesi", I(5, 60, "menit")]]),
+    default: { batas_sesi: 15 }, source: P25, note: "Kunci layar FO/Kasir tetap 120 detik (IAM-7). Tanda tangan rekam medis memakai kode autentikator.",
   },
 
   { key: "SET-45", group: "privasi", label: "Teks dan tujuan persetujuan (versi)", scope: "tenant", changers: ["owner"], drafts: [], kind: "ref", defaultText: "Templat vendor per tujuan (PRIV-1)", boundsText: "Tujuan dari daftar tetap; masa simpan tetap menurut hukum", href: "/privasi", owner: "Privasi & Persetujuan" },

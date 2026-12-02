@@ -2,8 +2,8 @@
 // reader vendor_console_support_list (0046 / 0049) through listSessions (authority re-check, HYG-008b). Support and onboarding open it
 // (19 §3); another vendor role gets the permission state and no reader is called.
 // The reader also answers the session's free-text purpose, the operator's name and the end reason. This list shows none of them
-// (PR-60): `projectRows` (model.ts) names the only fields that leave the reader's answer. Opening, extending and ending a session are
-// not on this page.
+// (PR-60): `projectRows` (model.ts) names the only fields that leave the reader's answer. HYG-AUDIT-2 G-03: Ajukan Sesi, and Perpanjang
+// (once) / Akhiri on the caller's own sessions, through the existing entry points (session-actions.tsx; the database decides).
 // Tenant names are tenant-controlled: rendered as React text (escaped, SEC-21).
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -14,13 +14,14 @@ import { call, type Caller, consoleGate, vendorPool } from "../_lib/server";
 import { ConsoleShell, mayOpen, PermissionState, RefusedScreen, tenantParam } from "../_lib/shell";
 import type { TenantRow } from "../tenant/tenant-list";
 import { projectRows, type Row } from "./model";
+import { OpenSessionForm, SessionRowActions } from "./session-actions";
 import s from "../_lib/console.module.css";
 
 export const metadata: Metadata = { title: "Sesi Dukungan" };
 
 const HREF = "/vendor/sesi";
 const TITLE = "Sesi Dukungan";
-const LEAD = "Klinik, status, lingkup dan waktu tiap sesi. Tujuan sesi tidak ditampilkan di daftar ini; pengajuan dan perpanjangan sesi belum tersedia di halaman ini.";
+const LEAD = "Ajukan sesi dukungan ke satu klinik, lalu perpanjang sekali atau akhiri. Tujuan sesi tidak ditampilkan di daftar ini.";
 
 const STATE: Record<Row["state"], { label: string; tone: StatusTone }> = {
   // Short on purpose: a badge does not wrap, and the longer wording overflowed the card at 390 px with 200 % text.
@@ -30,7 +31,8 @@ const STATE: Record<Row["state"], { label: string; tone: StatusTone }> = {
   ended: { label: "Selesai", tone: "neutral" },
 };
 
-type Read = { kind: "ok"; rows: Row[]; names: Map<string, string | null> } | { kind: "permission" } | { kind: "error" } | { kind: "not-found" };
+type Kind = { table: string; class: string };
+type Read = { kind: "ok"; rows: Row[]; names: Map<string, string | null>; kinds: Kind[] } | { kind: "permission" } | { kind: "error" } | { kind: "not-found" };
 const refused = (reason: string | undefined): Read => (reason === "role_not_held" ? { kind: "permission" } : { kind: "error" });
 
 async function read(caller: Caller, tenantId: string | null): Promise<Read> {
@@ -43,7 +45,8 @@ async function read(caller: Caller, tenantId: string | null): Promise<Read> {
     const r = await listSessions(await vendorPool(), caller, tenantId);
     if (!r.ok) return refused(r.reason);
     const rows = projectRows(r.data.rows);
-    return rows ? { kind: "ok", rows, names } : { kind: "error" };
+    const kinds = Array.isArray(r.data.kinds) ? r.data.kinds : [];
+    return rows ? { kind: "ok", rows, names, kinds } : { kind: "error" };
   } catch (e) {
     // The code only: a database error message can quote row values.
     console.error("vendor/sesi: read failed", (e as { code?: string }).code ?? "unknown");
@@ -73,6 +76,11 @@ function Sessions({ rows, names }: { rows: Row[]; names: Map<string, string | nu
       {name(r)}
     </Link>
   );
+  // Only the opener extends (once, an active session) or ends (an open session); the database refuses anyone else.
+  const actions = (r: Row) =>
+    r.mine && (r.state === "active" || r.state === "pending_approval") ? (
+      <SessionRowActions sessionId={r.id} extended={r.extended || r.state !== "active"} />
+    ) : null;
   const badge = (r: Row) => <StatusBadge tone={STATE[r.state].tone}>{STATE[r.state].label}</StatusBadge>;
   return (
     <>
@@ -86,6 +94,7 @@ function Sessions({ rows, names }: { rows: Row[]; names: Map<string, string | nu
               <th scope="col">Lingkup</th>
               <th scope="col">Diajukan</th>
               <th scope="col">Batas waktu</th>
+              <th scope="col"><span className="sr-only">Tindakan</span></th>
             </tr>
           </thead>
           <tbody>
@@ -99,6 +108,7 @@ function Sessions({ rows, names }: { rows: Row[]; names: Map<string, string | nu
                 <td>{kinds(r.kinds)}</td>
                 <td>{when(r.requestedAt)}</td>
                 <td>{deadline(r)}</td>
+                <td>{actions(r)}</td>
               </tr>
             ))}
           </tbody>
@@ -115,6 +125,7 @@ function Sessions({ rows, names }: { rows: Row[]; names: Map<string, string | nu
               <div><dt>Batas waktu</dt><dd>{deadline(r)}</dd></div>
             </dl>
             <p className={s.help}>ID sesi {r.id}</p>
+            {actions(r)}
           </li>
         ))}
       </ul>
@@ -162,6 +173,13 @@ export default async function SesiPage({ searchParams }: { searchParams: Promise
           </Link>
         </div>
       )}
+      <section className={s.section}>
+        <OpenSessionForm
+          tenants={[...r.names].map(([id, name]) => ({ id, name: name ?? NO_NAME }))}
+          kinds={r.kinds}
+          tenantId={tenantId}
+        />
+      </section>
       {r.rows.length === 0 ? (
         <div className={s.box} role="status" data-state={tenantId ? "filtered-empty" : "empty"}>
           <p className={s.boxMuted}>{tenantId ? "Tidak ada sesi dukungan untuk klinik ini." : "Belum ada sesi dukungan."}</p>
