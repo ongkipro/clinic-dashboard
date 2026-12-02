@@ -1128,6 +1128,13 @@
       "when": 1795710000000,
       "tag": "0160_sweep_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 161,
+      "version": "7",
+      "when": 1795713600000,
+      "tag": "0161_qris_manual",
+      "breakpoints": true
     }
   ]
 }
