@@ -487,7 +487,7 @@ describe("T-116 route mounts: pages, error boundaries and page bodies (no databa
     const reports = (Object.keys(REPORTS) as ReportId[]).sort();
     const nav3 = ["atribusi", "audit", "terjadwal"];
     expect(folders("page")).toEqual([...reports, "kamus-kpi", ...nav3].sort());
-    expect(folders("error")).toEqual([...reports, ...nav3].sort());
+    expect(folders("error")).toEqual([...reports, "kamus-kpi", ...nav3].sort()); // kamus-kpi has its own boundary (F1-24)
     for (const id of reports) expect(REPORTS[id].href, id).toBe(`/laporan/${id}`); // the nav row and the dictionary name the same path as the folder
   });
 
@@ -508,7 +508,7 @@ describe("T-116 route mounts: pages, error boundaries and page bodies (no databa
       const el = e.default({ error: new Error("rahasia: koneksi basis data putus"), retry });
       expect(el.props.retry, id).toBe(retry);
       const out = renderToStaticMarkup(el);
-      expect(out, id).toContain(`<h1 class="m-0 text-[2rem] font-bold leading-tight">${REPORTS[id].title.replaceAll("&", "&amp;")}</h1>`);
+      expect(out, id).toContain(`<h1 class="m-0 text-2xl font-bold leading-8 tracking-[-0.02em] text-foreground">${REPORTS[id].title.replaceAll("&", "&amp;")}</h1>`);
       expect(out, id).toContain("Laporan belum bisa dimuat. Tidak ada yang berubah.");
       expect(out, id).toContain('role="alert"');
       expect(out, id).toContain("Coba Lagi");

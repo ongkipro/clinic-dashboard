@@ -25,6 +25,7 @@ const muted = "m-0 text-xs leading-relaxed text-muted-foreground [overflow-wrap:
 export function AuditInternalView({ data, today }: { data: AuditInternalData; today: string }) {
   return (
     <ListPage as="section" title={AUDIT_INTERNAL_TITLE} state={{ kind: "rows" }}>
+      <p className="m-0 text-sm text-muted-foreground">Transaksi yang perlu dicek: diskon manual, void, refund, hapus buku, selisih stok dan kas.</p>
       <form
         method="get"
         action="/audit/internal"
@@ -56,43 +57,29 @@ export function AuditInternalView({ data, today }: { data: AuditInternalData; to
 
       <KpiRow
         items={[
+          // One basis-line type: the amount (the period is in the toolbar).
           {
             label: "Diskon manual",
             value: String(data.manualDiscounts.length),
-            basis: `${data.from} – ${data.to}`,
+            basis: `Nilai ${rp(data.totals.manualDiscountTotal)}`,
           },
           {
             label: "Tagihan batal (void)",
             value: String(data.voids.length),
-            basis: `${data.from} – ${data.to}`,
+            basis: `Nilai ${rp(data.totals.voidTotal)}`,
           },
           {
             label: "Refund & hapus buku",
             value: String(data.refunds.length + data.writeOffs.length),
-            basis: `${data.refunds.length} refund · ${data.writeOffs.length} hapus buku`,
+            basis: `Refund dibayar ${rp(data.totals.paidRefundTotal)} · hapus buku ${rp(data.totals.writeOffTotal)}`,
           },
           {
             label: "Selisih stok & kas",
             value: String(data.stockVariances.length + data.cashVariances.length),
-            basis: `${data.stockVariances.length} baris stok · ${data.cashVariances.length} hitungan kas`,
+            basis: `Selisih kas ${rp(data.totals.cashVarianceTotal)} · stok ${STOCK_COUNT_WINDOW_NOTE.toLowerCase()}`,
           },
         ]}
       />
-
-      <section aria-labelledby="h-aktivitas-mencurigakan" className={panel}>
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <h2 id="h-aktivitas-mencurigakan" className="m-0 text-base font-semibold text-foreground">
-            Aktivitas mencurigakan (komposit)
-          </h2>
-          <StatusBadge tone="neutral">Belum tersedia</StatusBadge>
-        </div>
-        <p role="status" className={muted}>
-          {SUSPICIOUS_COMPOSITE_UNAVAILABLE}
-        </p>
-        <p className={muted}>
-          Sumber SEC-9 yang sudah tersedia ditampilkan pada daftar terpisah di bawah (diskon manual, void, refund, hapus buku, selisih stok, dan selisih kas).
-        </p>
-      </section>
 
       <section aria-labelledby="h-diskon-manual" className={panel}>
         <h2 id="h-diskon-manual" className="m-0 text-base font-semibold text-foreground">
@@ -238,7 +225,7 @@ export function AuditInternalView({ data, today }: { data: AuditInternalData; to
                     <span className="font-medium">{`${s.itemName} (${s.batchNo})`}</span>
                     <span className={muted}>{`${s.branchName} · ${formatDateTime(s.countedAt)} · Sistem ${s.systemQty ?? "—"} / Hitung ${s.countedQty ?? "—"} ${s.unit}`}</span>
                   </div>
-                  <span className="font-semibold tabular-nums">{`${s.difference > 0 ? "+" : ""}${s.difference} ${s.unit}`}</span>
+                  <span className={`font-semibold tabular-nums ${s.difference < 0 ? "text-[var(--warning)]" : ""}`}>{`${s.difference < 0 ? "Kurang" : "Lebih"} ${Math.abs(s.difference)} ${s.unit}`}</span>
                 </li>
               ))}
             </ul>
@@ -270,6 +257,18 @@ export function AuditInternalView({ data, today }: { data: AuditInternalData; to
       </div>
 
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[900px]:grid-cols-2 items-start">
+        <section aria-labelledby="h-aktivitas-mencurigakan" className={panel}>
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <h2 id="h-aktivitas-mencurigakan" className="m-0 text-base font-semibold text-foreground">
+              Aktivitas mencurigakan
+            </h2>
+            <StatusBadge tone="neutral">Belum tersedia</StatusBadge>
+          </div>
+          <p role="status" className={muted}>
+            {SUSPICIOUS_COMPOSITE_UNAVAILABLE}
+          </p>
+        </section>
+
         <section aria-labelledby="h-persetujuan" className={panel}>
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
             <h2 id="h-persetujuan" className="m-0 text-base font-semibold text-foreground">

@@ -22,7 +22,7 @@ const TITLE = "Piutang & Kewajiban Layanan";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 const PREPAID: Ledger[] = ["paid_not_delivered", "package_liability", "patient_balance", "booking_dp"];
-const SET: Record<string, string> = { payments: "Transaksi pembayaran", invoice_lines: "Baris invoice", commissions: "Komisi per penerima", stock: "Mutasi stok" };
+const SET: Record<string, string> = { payments: "Transaksi pembayaran", invoice_lines: "Baris tagihan", commissions: "Komisi per penerima", stock: "Mutasi stok" };
 
 const qs = (f: Filters, extra: Record<string, string> = {}) => {
   const p = new URLSearchParams({ dari: f.from, sampai: f.to, ...extra });
@@ -84,8 +84,8 @@ function LedgerCard({ l, d }: { l: Ledger; d: Rollforward }) {
           {dims.map(([k, a]) => <li key={k} className={`${muted} tabular-nums`}>{`${dimLabel(k)} ${rp(a)}`}</li>)}
         </ul>
       )}
-      <p className={muted}>{`Pemeriksaan: ${CHECK[d.checks[l].level]}`}{l === "patient_balance" && " · per cabang asal saldo (FIFO)"}
-        {l === "commission_payable" && " · per penerima dan carry-forward batch"}{(l === "cash_bank" || l === "gateway_clearing") && " · penerimaan = alokasi + belum dialokasikan"}</p>
+      <p className={muted}>{`Pemeriksaan: ${CHECK[d.checks[l].level]}`}{l === "patient_balance" && " · per cabang asal saldo"}
+        {l === "commission_payable" && " · per penerima; sisa potongan dibawa ke batch berikutnya"}{(l === "cash_bank" || l === "gateway_clearing") && " · uang diterima sama dengan yang sudah dan belum dialokasikan ke tagihan"}</p>
     </section>
   );
 }
@@ -117,7 +117,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         <button type="submit" className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg border border-border bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs hover:bg-secondary-pressed">Terapkan</button>
       </form>
       <KpiRow items={[
-        { label: "Kewajiban prabayar (K5)", value: k5Complete ? rp(k5) : UNAVAILABLE, basis: k5Complete ? `Per ${day(f.to)} · layanan, paket, saldo, DP` : "Riwayat sebelum cutover PPN belum lengkap" },
+        { label: "Kewajiban prabayar", value: k5Complete ? rp(k5) : UNAVAILABLE, basis: k5Complete ? `Per ${day(f.to)} · layanan, paket, saldo, DP` : "Riwayat sebelum cutover PPN belum lengkap" },
         { label: "Piutang pasien", value: rp(d.ledgers.receivables.closing), basis: `Per ${day(f.to)}` },
         { label: "Komisi terutang", value: rp(d.ledgers.commission_payable.closing), basis: `Per ${day(f.to)}` },
       ]} />
@@ -188,15 +188,18 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[900px]:grid-cols-2 items-start">
         {(["cash_bank", "gateway_clearing", "inter_branch"] as Ledger[]).map((l) => <LedgerCard key={l} l={l} d={d} />)}
       </div>
-      <p className={muted}>Kliring gateway menunggu settlement (dicatat di modul Buku Besar). Utang pemasok ada di Pembelian › Utang.</p>
-      <Link href="/pembelian/utang" className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Buka Utang Pemasok</Link>
+      <p className={muted}>
+        Kliring gateway berisi pembayaran yang menunggu dana cair dari penyedia pembayaran. Utang pemasok ada di{" "}
+        <Link href="/pembelian/utang" className="font-semibold text-[var(--tint)]">Utang Pemasok</Link>.
+      </p>
 
       <h2 className="m-0 text-base font-semibold text-foreground">Ekspor</h2>
       {d.can_export ? (
         <section aria-label="Ekspor CSV" className={panel}>
-          <p className={muted}>CSV berisi tanggal, kode cabang, jumlah, nomor dokumen dan ID; tanpa nama atau data klinis pasien. Jurnal tersedia setelah peta posting ditandatangani.</p>
+          <p className={muted}>CSV berisi tanggal, kode cabang, jumlah, nomor dokumen dan ID; tanpa nama atau data klinis pasien. Jurnal tersedia setelah pemetaan akun disetujui akuntan.</p>
           <ul className="m-0 grid min-w-0 list-none grid-cols-[minmax(0,1fr)] gap-1 p-0 min-[700px]:grid-cols-2">
-            {[...LEDGERS.map((l) => [l, LEDGER[l]] as const), ...TRANSACTION_SETS.map((s) => [s, SET[s]] as const)].map(([k, label]) => (
+            {/* the PPN export only for a period in which the clinic was PKP (the page says "bukan PKP" otherwise) */}
+            {[...LEDGERS.filter((l) => l !== "vat" || d.vat.pkp_ever).map((l) => [l, LEDGER[l]] as const), ...TRANSACTION_SETS.map((s) => [s, SET[s]] as const)].map(([k, label]) => (
               <li key={k}><a href={`/keuangan/kewajiban/ekspor?${qs(f, { jenis: k })}`} download className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)] [overflow-wrap:anywhere]">{`Ekspor ${label}`}</a></li>
             ))}
           </ul>

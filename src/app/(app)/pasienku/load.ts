@@ -17,8 +17,8 @@ import type { Amount, ContactRow, FollowupReason, PackageRow, PasienkuData, Pasi
 // The BC only: every reader below is the BC's own (target_mine admits the eight own-target roles, pendampingan_visits and the BC queue of followup_list the BC).
 export const READERS = ["bc"] as const;
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// The drill-down pages that exist on main. /saya/target and /lead/tindak-lanjut are built by HYG-NAV-1 and are not integrated yet: a link to a page that is not built is a dead link, so it is null.
-export const LINKS = { visit: (id: string) => `/pendampingan/${id}`, patient: (id: string) => `/pasien/${id}`, komisi: "/saya/komisi" } as const;
+// The drill-down pages (PR-33: each value drills down). /saya/target is the BC's Target tab (HYG-NAV-1).
+export const LINKS = { visit: (id: string) => `/pendampingan/${id}`, patient: (id: string) => `/pasien/${id}`, komisi: "/saya/komisi", target: "/saya/target" } as const;
 export const OPEN_LIMIT = 200; // followup_list answers at most 200 rows: a full page is not a count
 export const REASONS = {
   followups: "Tugas tindak lanjut belum bisa dibaca",
@@ -103,7 +103,7 @@ export function targetOf(t: MyTarget): { target: Target; commission: PasienkuDat
   const tgt: Amount | null = t.target === null ? null : amountOf(t.target.closing_value_target);
   const net = int(t.scorecard?.commission_net) ? ({ state: "value", rp: t.scorecard.commission_net } as const) : ({ state: "unavailable", reason: REASONS.badAmount } as const);
   return {
-    target: { period: periodLabel(t.period), closing, target: tgt, plansActual: nat(t.plans_actual) ? t.plans_actual : null, plansTarget: t.target && nat(t.target.plans_target) ? t.target.plans_target : null, href: null },
+    target: { period: periodLabel(t.period), closing, target: tgt, plansActual: nat(t.plans_actual) ? t.plans_actual : null, plansTarget: t.target && nat(t.target.plans_target) ? t.target.plans_target : null, href: LINKS.target },
     commission: { amount: net, href: LINKS.komisi },
   };
 }
@@ -150,7 +150,7 @@ export async function summaryIn(db: pg.ClientBase, role: string, activeBranchId:
 
   const { target, commission } = tg.ok
     ? targetOf(tg.value)
-    : { target: { period: periodLabel(monthOf(today)), closing: gap(REASONS.target), target: null, plansActual: null, plansTarget: null, href: null } satisfies Target, commission: { amount: gap(REASONS.target), href: LINKS.komisi } };
+    : { target: { period: periodLabel(monthOf(today)), closing: gap(REASONS.target), target: null, plansActual: null, plansTarget: null, href: LINKS.target } satisfies Target, commission: { amount: gap(REASONS.target), href: LINKS.komisi } };
 
   const data: PasienkuData = {
     contact: fromFollowups(contactRows),

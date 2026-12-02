@@ -30,10 +30,12 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     throw e;
   }
   const a = attainment(t);
+  // Same words as Komisi Saya for a monthly period.
+  const unit = t.period.includes("Q") ? "Triwulan" : "Bulan";
   const chips = [
-    { label: "Sebelumnya", href: `/saya/target?periode=${shiftPeriod(t.period, -1)}`, active: false },
-    { label: "Periode ini", href: "/saya/target", active: asked === null },
-    ...(asked ? [{ label: "Berikutnya", href: `/saya/target?periode=${shiftPeriod(t.period, 1)}`, active: false }] : []),
+    { label: `${unit} lalu`, href: `/saya/target?periode=${shiftPeriod(t.period, -1)}`, active: false },
+    { label: `${unit} ini`, href: "/saya/target", active: asked === null },
+    ...(asked ? [{ label: `${unit} berikutnya`, href: `/saya/target?periode=${shiftPeriod(t.period, 1)}`, active: false }] : []),
   ];
   return (
     <ListPage as="section" title={TITLE} filters={chips} state={{ kind: "rows" }}>
@@ -47,22 +49,27 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           </div>
         )}
         <p className="m-0 font-semibold">{a.text}</p>
-        <p className={muted}>Nilai closing dihitung dari pembayaran penjualan yang Anda tutup, tanpa PPN, dikurangi refund pada periode ini.</p>
+        <p className={muted}>Nilai closing dihitung dari pembayaran penjualan yang Anda tutup, tanpa PPN, dikurangi pengembalian dana pada periode ini.</p>
       </section>
       <dl className="m-0 grid min-w-0 gap-0 rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
-        {figures(t).slice(1).map(([k, v]) => (
+        {/* A state sentence is not a number: "—" here, the reason in the note below (Staf › Target keeps the sentence). */}
+        {figures(t).slice(1).map(([k, v]) => [k, k === "Utilisasi jam kerja" && t.scorecard.utilization_bps === null ? "—" : v]).map(([k, v]) => (
           <div key={k} className="flex min-h-[var(--target)] min-w-0 flex-wrap items-center justify-between gap-x-3 border-b border-[var(--separator)] px-4 last:border-b-0 [border-bottom-width:0.5px]">
             <dt className="text-[var(--label-2)]">{k}</dt><dd className="m-0 tabular-nums">{v}</dd>
           </div>
         ))}
       </dl>
+      <p className={muted}>
+        Rencana terpilih penuh: rencana perawatan yang diambil pasien seluruhnya.
+        {t.scorecard.utilization_bps === null ? " Utilisasi belum dihitung karena belum ada jadwal kerja pada periode ini." : ""}
+      </p>
     </ListPage>
   );
 }
 
 export default function TargetSayaPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[760px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={3} label="Memuat target" />}><Body searchParams={searchParams} /></Suspense>
     </main>
   );

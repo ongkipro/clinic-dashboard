@@ -27,6 +27,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   const cur = t.versions[0];
   return (
     <>
+      <Link href={`/templat/dokumen?jenis=${t.kind}`} className="inline-flex min-h-[var(--target)] items-center justify-self-start text-[var(--tint)] no-underline">‹ Templat Dokumen</Link>
       <PageTitle title={t.name} />
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span className="font-semibold">{KIND_LABEL[t.kind]}{t.letter_type ? ` · ${LETTER_TYPE_LABEL[t.letter_type]}` : ""}</span>
@@ -36,7 +37,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         <section aria-label="Pratinjau" className={card}>
           <h2 className="m-0 text-base font-semibold text-foreground">Pratinjau versi {cur.version}</h2>
           <p className={muted}>Dengan data contoh; tidak memuat data pasien.</p>
-          <pre className="m-0 min-w-0 whitespace-pre-wrap rounded-[var(--radius-field)] bg-white p-3 font-sans [overflow-wrap:anywhere]">{cur.preview}</pre>
+          <pre className="m-0 min-w-0 whitespace-pre-wrap rounded-[var(--radius-field)] border border-border bg-[var(--surface)] p-3 font-sans [overflow-wrap:anywhere]">{cur.preview}</pre>
         </section>
       )}
       {t.writable && t.state === "active" && (
@@ -57,7 +58,6 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         </ol>
       </section>
       {t.writable && <RetireForm ctx={d.ctx} template={t.id} active={t.state === "active"} />}
-      <Link href={`/templat/dokumen?jenis=${t.kind}`} className="inline-flex min-h-[44px] items-center font-semibold text-[var(--tint)]">Kembali ke Templat Dokumen</Link>
     </>
   );
 }

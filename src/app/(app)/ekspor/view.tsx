@@ -1,12 +1,13 @@
 // Ekspor Data view (UX-32, PR-52; T-122).
 // Single primary action (Mulai Ekspor); download is a guarded POST form (never GET/prefetch).
+import { cn } from "cn";
 import Link from "next/link";
-import { PageTitle } from "../../../components/templates/templates";
+import { buttonVariants } from "../../../components/ui/button";
 import { BlockedState } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { DownloadExportForm, StartExportForm } from "./forms";
-import { instant, remaining, ROUTE, size, STATE_LABEL, type EksporModel, type Job } from "./model";
+import { failureText, instant, remaining, ROUTE, size, STATE_LABEL, type EksporModel, type Job } from "./model";
 
 const TITLE = "Ekspor Data Klinik";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
@@ -44,17 +45,25 @@ function JobRow({ j, now, ctx }: { j: Job; now: string; ctx: RenderedContext | n
           </dd>
         </div>
       </dl>
-      {j.state === "failed" && <p className={muted}>{`Ekspor gagal${j.errorCode ? ` (${j.errorCode})` : ""}. Mulai ekspor baru.`}</p>}
+      {j.state === "failed" && <p className={muted}>{`Ekspor gagal: ${failureText(j.errorCode)}. Mulai ekspor baru.`}</p>}
       {j.state === "expired" && <p className={muted}>Berkas sudah dihapus setelah 24 jam. Mulai ekspor baru bila masih diperlukan.</p>}
       {j.canDownload && ctx && <DownloadExportForm ctx={ctx} exportId={j.id} />}
     </li>
   );
 }
 
+// F2-06 (a): the page container lives on <main> (page.tsx) like every other page; this view fills it.
 export function EksporView({ model, ctx = null }: { model: EksporModel; ctx?: RenderedContext | null }) {
   return (
-    <div className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
-      <PageTitle title={TITLE} />
+    <>
+      <header className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        <h1 className="m-0 min-w-0 text-2xl font-bold leading-8 tracking-[-0.02em] text-foreground [overflow-wrap:anywhere]">{TITLE}</h1>
+        {model.kind === "ok" && (
+          <Link href={`${ROUTE}/backup`} className={cn(buttonVariants({ variant: "outline" }), "no-underline")}>
+            Lihat status backup
+          </Link>
+        )}
+      </header>
       {model.kind === "blocked" ? (
         <BlockedState reason={model.reason} unblock={model.unblock} />
       ) : model.kind === "error" ? (
@@ -66,17 +75,24 @@ export function EksporView({ model, ctx = null }: { model: EksporModel; ctx?: Re
         </div>
       ) : (
         <>
-          <section aria-labelledby="ekspor-mulai" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-            <h2 id="ekspor-mulai" className="m-0 text-base font-semibold text-foreground">Ekspor semua data klinik</h2>
-            <p className={muted}>
-              Rekam medis sebagai bundle FHIR dan PDF per rekam, media klinis terpisah, serta data keuangan dan CRM sebagai CSV, dengan manifest SHA-256 setiap berkas.
-              Berkas dapat diunduh selama 24 jam setelah selesai, lalu dihapus otomatis.
-            </p>
+          <section aria-label="Mulai ekspor" className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+            <p className="m-0 text-sm text-foreground">Satu berkas ZIP berisi seluruh data klinik, semua cabang:</p>
+            <ul className="m-0 grid list-disc gap-0.5 pl-5 text-sm text-foreground">
+              <li>Rekam medis (PDF dan format standar FHIR)</li>
+              <li>Foto klinis</li>
+              <li>Keuangan dan CRM (CSV, bisa dibuka di Excel)</li>
+            </ul>
+            <p className={muted}>Pembuatan berkas berjalan di latar. Muat ulang halaman ini untuk melihat statusnya; unduh dari Riwayat ekspor dalam 24 jam setelah siap, lalu berkas dihapus otomatis.</p>
+            <details className="min-w-0">
+              <summary className="inline-flex min-h-[var(--target)] cursor-pointer items-center text-sm font-semibold text-primary">Detail teknis</summary>
+              <p className={muted}>Rekam medis sebagai bundle FHIR dan PDF per rekam, media klinis terpisah, data keuangan dan CRM sebagai CSV, dengan manifest SHA-256 untuk setiap berkas.</p>
+            </details>
             {model.canStart && ctx ? (
               <StartExportForm ctx={ctx} />
             ) : (
               <p role="status" className="m-0 font-semibold">{`${model.startBlocked ?? "Ekspor tidak tersedia saat ini"}.`}</p>
             )}
+            <p className={muted}>Setiap permintaan dan unduhan ekspor tercatat di Log Audit.</p>
           </section>
           <section aria-labelledby="ekspor-daftar" className="grid min-w-0 gap-2">
             <h2 id="ekspor-daftar" className="m-0 text-base font-semibold text-foreground">Riwayat ekspor</h2>
@@ -92,11 +108,8 @@ export function EksporView({ model, ctx = null }: { model: EksporModel; ctx?: Re
               </ul>
             )}
           </section>
-          <Link href={`${ROUTE}/backup`} className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-primary">
-            Lihat status backup
-          </Link>
         </>
       )}
-    </div>
+    </>
   );
 }

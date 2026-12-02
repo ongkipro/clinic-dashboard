@@ -41,7 +41,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       {d.cautions.length > 0 && (
         <section aria-label="Alergi" className="grid min-w-0 gap-1 rounded-[var(--radius-field)] bg-[var(--danger-soft)] p-4 text-[var(--danger)] print:hidden">
           <h2 className="m-0 text-base font-semibold text-foreground">Alergi tercatat</h2>
-          <ul className="m-0 grid gap-1 pl-5">{d.cautions.map((c) => <li key={c.fact_id} className="[overflow-wrap:anywhere]">{c.value}</li>)}</ul>
+          <ul className="m-0 grid list-disc gap-1 pl-5">{d.cautions.map((c) => <li key={c.fact_id} className="[overflow-wrap:anywhere]">{c.value}</li>)}</ul>
         </section>
       )}
       {open && d.blocker && <BlockedState reason={BLOCKER_LABEL[d.blocker]} unblock={d.blocker === "payment_unpaid" ? "Kasir menyelesaikan pembayaran" : d.blocker === "stock_unavailable" ? "Pilih depot lain atau lepaskan batch yang ditahan di Stok" : "Hubungi dokter penulis resep"} />}
@@ -49,7 +49,6 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         <h2 className="m-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">{`${d.item.name} · ${Number(d.quantity)} ${d.item.unit}`}</h2>
         {d.external_use && <p className="m-0 font-semibold text-[var(--tint)]">Etiket biru — obat luar, tidak untuk diminum</p>}
         {d.prescription && <p className="m-0 [overflow-wrap:anywhere]">{d.prescription.signa}</p>}
-        <p className={muted}>{d.patient.mrn ? `Untuk ${d.patient.name} (${d.patient.mrn})` : `Untuk ${d.patient.name}`}</p>
         {batches.length > 0 && (
           <p className={muted}>{`${d.state === "handed" ? "Batch" : "Batch disarankan (FEFO)"}: ${batches.map((b) => `${b.batch_no}, kedaluwarsa ${date(b.expiry)} × ${Number(b.quantity)}`).join("; ")}`}</p>
         )}
@@ -62,7 +61,11 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
           {d.prescription.kfa_code && <p className={muted}>{`Kode KFA ${d.prescription.kfa_code}`}</p>}
         </section>
       )}
-      {d.state === "queued" && <p className={`${muted} print:hidden`}>Belum disiapkan: pilih depot dan siapkan dari daftar Siapkan.</p>}
+      {d.state === "queued" && (
+        <p className={`${muted} print:hidden`}>
+          Belum disiapkan: pilih depot dan siapkan dari daftar <Link href="/apotek/siapkan" className="font-semibold text-[var(--tint)]">Siapkan</Link>.
+        </p>
+      )}
       {open && <LabelForm ctx={r.ctx} dispensing={d.id} external={d.external_use} printed={d.label?.print_count ?? 0} />}
       {d.label && <p className={`${muted} print:hidden`}>{`Etiket dicetak ${d.label.print_count}× · terakhir ${when(d.label.last_printed_at)}`}</p>}
       {d.state === "prepared" && <section aria-label="Penyerahan" className={`${card} print:hidden`}><HandOverForm ctx={r.ctx} dispensing={d.id} blocked={!!d.blocker} /></section>}
@@ -78,10 +81,9 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       )}
       {d.state === "cancelled" && <p className={muted}>{`Dibatalkan: ${d.cancel_reason}`}</p>}
       <div className="flex min-w-0 flex-wrap items-center gap-2 print:hidden">
-        {d.source !== "counter" && <Link href={`/keluhan/baru?visit=${d.patient.visit_id}`} className="inline-flex min-h-[var(--target)] items-center px-1 font-semibold text-[var(--tint)]">Tandai Keluhan Klinis</Link>}
-        {open && <CancelForm ctx={r.ctx} dispensing={d.id} />}
+        {d.source !== "counter" && <Link href={`/keluhan/baru?visit=${d.patient.visit_id}`} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Tandai Keluhan Klinis</Link>}
       </div>
-      <Link href={d.state === "queued" ? "/apotek/siapkan" : "/apotek/serahkan"} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)] print:hidden">Kembali</Link>
+      {open && <div className="border-t border-[var(--separator)] pt-2 print:hidden [border-top-width:0.5px]"><CancelForm ctx={r.ctx} dispensing={d.id} /></div>}
     </>
   );
 }

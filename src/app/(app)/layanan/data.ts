@@ -11,11 +11,15 @@ import { type RenderedContext, renderedContext } from "../../../modules/org/cont
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { priceBranches, priceRows, summarise } from "../../../modules/catalog/prices/prices";
 import { listStaff } from "../../../modules/org/staff/staff";
+import { type AdminServiceWebRow, getSiteAdminView } from "../../../modules/public-site/db";
+import { settingValue } from "../../../modules/settings/settings";
 import type { BranchPrices } from "../katalog/harga-cabang/summary";
 
 export const READERS = ["owner", "admin_pusat", "manager", "facility_head", "pharmacist"] as const;
 export const EDITORS = ["owner", "admin_pusat", "manager"] as const;
 const UNPUBLISHED_READERS = ["owner", "admin_pusat", "manager", "facility_head"];
+// The Master Layanan readers that /situs admits (situs/page.tsx ALLOWED_ROLES; site_admin_view's actor list).
+export const SITE_EDITORS = ["owner", "admin_pusat", "facility_head"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Base = { canEdit: boolean; role: string; staffId: string; ctx: RenderedContext };
@@ -25,7 +29,9 @@ export type DetailData =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden" }
   | { kind: "not-found" }
-  | ({ kind: "ok"; item: { id: string; kind: string; code: string }; commercial: CommercialRow | null; versions: Version[]; openReview: string | null; staffNames: Record<string, string>; prices: BranchPrices | null } & Base);
+  | ({ kind: "ok"; item: { id: string; kind: string; code: string }; commercial: CommercialRow | null; versions: Version[]; openReview: string | null; staffNames: Record<string, string>; prices: BranchPrices | null;
+      // Situs tab (audit E2-07): undefined = this role does not read the site; null = no web field yet.
+      web: AdminServiceWebRow["webField"] | undefined } & Base);
 export type StaffOption = { id: string; name: string; roles: string[] };
 
 async function context() {
@@ -56,6 +62,22 @@ async function clinicalStaff(db: Parameters<typeof listStaff>[0]): Promise<Staff
     .map((s) => ({ id: s.staffId, name: s.name, roles: s.roles.map((r) => r.role).filter((r) => CLINICAL.includes(r)) }));
 }
 
+// Situs tab (audit E2-07). lazy: the whole site admin view is read for one service; add a per-item reader in
+// public-site/db.ts if it grows. A refusal (42501: e.g. a suspended tenant's site capability) hides the tab's data
+// instead of failing the page; it runs under a savepoint so the page's transaction survives.
+async function webField(db: Parameters<typeof getSiteAdminView>[0], id: string): Promise<AdminServiceWebRow["webField"] | undefined> {
+  await db.query("savepoint site_view");
+  try {
+    const f = (await getSiteAdminView(db)).services.find((s) => s.itemId === id)?.webField ?? null;
+    await db.query("release savepoint site_view");
+    return f;
+  } catch (e) {
+    await db.query("rollback to savepoint site_view");
+    if ((e as { code?: string }).code === "42501") return undefined;
+    throw e;
+  }
+}
+
 export async function loadService(id: string, opts: { staff?: boolean } = {}): Promise<DetailData & { staff?: StaffOption[] }> {
   if (!UUID.test(id)) return { kind: "not-found" };
   const x = await context();
@@ -82,14 +104,20 @@ export async function loadService(id: string, opts: { staff?: boolean } = {}): P
         return { branches, summary: summarise(await priceRows(db, id), branches.map((b) => b.id), commercial.normalPrice) };
       })() : null,
       staff: opts.staff && x.base.canEdit ? await clinicalStaff(db) : undefined,
+      web: commercial && SITE_EDITORS.includes(x.c.actingRole) ? await webField(db, id) : undefined,
       ...x.base,
     };
   });
 }
 
-export async function loadNew(): Promise<{ kind: "redirect"; to: string } | { kind: "forbidden" } | ({ kind: "ok"; staff: StaffOption[] } & Base)> {
+export type Durations = { persiapan: number; tindakan: number; jeda: number };
+export async function loadNew(): Promise<{ kind: "redirect"; to: string } | { kind: "forbidden" } | ({ kind: "ok"; staff: StaffOption[]; durations: Durations } & Base)> {
   const x = await context();
   if (x.kind !== "ok") return x;
   if (!x.base.canEdit) return { kind: "forbidden" };
-  return { kind: "ok", staff: await withTenantContext(await appPool(), x.c, clinicalStaff), ...x.base };
+  // SET-4 (audit E2-15): the tenant's default durations pre-fill a new service.
+  const { staff, durations } = await withTenantContext(await appPool(), x.c, async (db) => ({
+    staff: await clinicalStaff(db), durations: await settingValue<Durations>(db, "SET-4"),
+  }));
+  return { kind: "ok", staff, durations, ...x.base };
 }

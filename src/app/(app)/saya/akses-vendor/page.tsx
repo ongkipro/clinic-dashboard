@@ -19,7 +19,8 @@ import { DualIdentityDecision, EndSession, RevokeDualIdentity, ScopeDecision } f
 export const metadata: Metadata = { title: "Akses Vendor — Clinic Dashboard" };
 
 const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
-const at = (s: string | null | undefined) => (s ? fmt.format(new Date(s)) : "—");
+const at = (s: string | null | undefined) => (s ? `${fmt.format(new Date(s))} WIB` : "—");
+const atD = (d: Date) => `${fmt.format(d)} WIB`;
 
 const STATE: Record<OwnerSession["state"], { label: string; tone: "warning" | "success" | "neutral" | "danger" }> = {
   pending_approval: { label: "Menunggu persetujuan", tone: "warning" },
@@ -190,10 +191,12 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                 <span className="font-semibold">Akses onboarding vendor</span>
                 <StatusBadge tone={p.grant.grant.active ? "success" : "neutral"}>{p.grant.grant.active ? "Berlaku" : "Berakhir"}</StatusBadge>
               </div>
+              {/* An ended grant leads with its end; the original expiry would read as still valid. */}
               <p className={muted}>
-                Diberikan {at(p.grant.grant.granted_at)} · berlaku sampai {at(p.grant.grant.expires_at)}
+                {p.grant.grant.ended_at
+                  ? `Berakhir ${at(p.grant.grant.ended_at)}${p.grant.grant.end_reason === "go_live" ? " · klinik mulai beroperasi" : ""} · diberikan ${at(p.grant.grant.granted_at)}`
+                  : `Diberikan ${at(p.grant.grant.granted_at)} · berlaku sampai ${at(p.grant.grant.expires_at)}`}
                 {p.grant.grant.renewed ? " · sudah diperpanjang" : ""}
-                {p.grant.grant.ended_at ? ` · berakhir ${at(p.grant.grant.ended_at)}${p.grant.grant.end_reason === "go_live" ? " (klinik live)" : ""}` : ""}
               </p>
               {p.grant.drafts.length > 0 && (
                 <p className="m-0">
@@ -206,9 +209,9 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         </Section>
       )}
 
-      <Section id="identitas" title="Identitas ganda" lead="Akun yang sekaligus staf vendor dan staf klinik ini butuh persetujuan Pemilik Platform dan Owner. Owner dapat mencabutnya kapan saja; akun itu langsung berhenti menjadi staf klinik ini.">
+      <Section id="identitas" title="Akun vendor yang juga staf klinik" lead="Identitas ganda: akun yang sekaligus staf vendor dan staf klinik ini butuh persetujuan Pemilik Platform dan Owner. Owner dapat mencabutnya kapan saja; akun itu langsung berhenti menjadi staf klinik ini.">
         {p.dual.length === 0 ? (
-          <p role="status" className={`${card} text-[var(--label-2)]`}>Tidak ada identitas ganda.</p>
+          <p role="status" className={`${card} text-[var(--label-2)]`}>Tidak ada akun vendor yang juga staf klinik.</p>
         ) : (
           <ul className="m-0 grid list-none gap-3 p-0" aria-label="Identitas ganda">
             {p.dual.map((d) => (
@@ -220,8 +223,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                   </StatusBadge>
                 </div>
                 <p className={muted}>
-                  Diajukan {fmt.format(d.requestedAt)} · Pemilik Platform: {d.platformDecidedAt ? `memutuskan ${fmt.format(d.platformDecidedAt)}` : "belum memutuskan"} · Owner: {d.clinicApprovedAt ? `menyetujui ${fmt.format(d.clinicApprovedAt)}` : "belum menyetujui"}
-                  {d.revokedAt ? ` · dicabut Owner ${fmt.format(d.revokedAt)}` : ""}
+                  Diajukan {atD(d.requestedAt)} · Pemilik Platform: {d.platformDecidedAt ? `memutuskan ${atD(d.platformDecidedAt)}` : "belum memutuskan"} · Owner: {d.clinicApprovedAt ? `menyetujui ${atD(d.clinicApprovedAt)}` : "belum menyetujui"}
+                  {d.revokedAt ? ` · dicabut Owner ${atD(d.revokedAt)}` : ""}
                 </p>
                 {p.isOwner && !d.clinicApprovedAt && (d.state === "pending" || d.state === "approved") && (
                   <DualIdentityDecision requestId={d.requestId} ctx={p.ctx} label={d.vendorName ?? "akun vendor"} />
@@ -233,9 +236,9 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         )}
       </Section>
 
-      <Section id="infrastruktur" title="Akses infrastruktur">
+      <Section id="infrastruktur" title="Akses infrastruktur" lead="Akses teknisi vendor ke server, basis data dan cadangan tampil di sini setelah pencatatannya aktif.">
         <p role="status" className={`${card} text-[var(--label-2)]`}>
-          Akses teknisi vendor ke server, database dan cadangan akan tampil di sini setelah pencatatannya aktif saat sistem dipasang (SEC-20). Saat ini belum ada catatan.
+          Belum ada catatan akses teknisi vendor ke server, basis data atau cadangan.
         </p>
       </Section>
     </div>
@@ -244,7 +247,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function AksesVendorPage(props: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 gap-6">
+    <main className="mx-auto grid w-full max-w-[760px] min-w-0 gap-6">
       <PageTitle title="Akses Vendor" />
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body searchParams={props.searchParams} />

@@ -7,16 +7,36 @@ import {
   batchWatch, getCount, getItem, itemOptions, listCounts, listItems, stockCard, stockContext, type CardRow, type CountDetail, type CountRow,
   type ItemDetail, type ItemOption, type ItemRow, type StockContext, type Watch,
 } from "../../../modules/inventory/stock";
+import { type DepotRow, listDepots } from "../../../modules/inventory/depots/depots";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
+import { recallTrace, type RecallTrace } from "../../../modules/pharmacy/pharmacy";
 import { READERS } from "./labels";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Base = { kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "no-branch" };
 type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 export type Frame = { ctx: RenderedContext; stock: StockContext; branch: { id: string; name: string } };
+export type Recalls = Record<string, RecallTrace>;
 
 const notFound = (e: unknown) => e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN");
+
+// PR-18 recall trace (T-065 item 7; audit E2-03): who received a recalled batch. Pharmacist only (07 Prescribe / dispense;
+// the manager is "–" for dispensing), and only on request (`?lacak=<batch>`): the reader audits every read as a clinical read,
+// so a page load never traces on its own (review F-1). A refused trace hides that batch's list, never the page (review F-2).
+async function recalls(db: Db, role: string, batchIds: string[], want?: string): Promise<Recalls> {
+  const out: Recalls = {};
+  if (role !== "pharmacist" || !want || !batchIds.includes(want)) return out;
+  await db.query("savepoint recall_trace");
+  try {
+    out[want] = await recallTrace(db, want);
+    await db.query("release savepoint recall_trace");
+  } catch (e) {
+    await db.query("rollback to savepoint recall_trace");
+    if (!(e instanceof CommandError)) throw e;
+  }
+  return out;
+}
 
 // The frame of every Stok page: the reader's context and the branch looked at (a branch role: its active branch;
 // a tenant-wide role: ?cabang= or the first branch).
@@ -43,10 +63,17 @@ export const homeRole = async () => {
 
 export const loadItems = (cabang?: string) => frame(cabang, async (db, f) => ({ items: (await listItems(db, f.branch.id)) as ItemRow[] }));
 
-export async function loadItem(id: string, cabang?: string) {
+export async function loadItem(id: string, cabang?: string, lacak?: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
   try {
-    return await frame(cabang, async (db, f) => ({ item: (await getItem(db, id, f.branch.id)) as ItemDetail, card: (await stockCard(db, id, f.branch.id, 20)) as CardRow[] }));
+    return await frame(cabang, async (db, f) => {
+      const item = (await getItem(db, id, f.branch.id)) as ItemDetail;
+      const card = (await stockCard(db, id, f.branch.id, 20)) as CardRow[];
+      // PR-16 item class (audit E2-08): stock_item_get does not return it; the column is readable under the stock_items
+      // policy (0077 grant, RLS stock_item_readable), so it is read directly instead of changing the reader.
+      const cls = (await db.query<{ material_class: string }>(`select material_class from stock_items where id = $1`, [id])).rows[0]?.material_class ?? "standard";
+      return { item, card, cls, recalls: await recalls(db, f.stock.role, item.batches.filter((b) => b.state === "recalled").map((b) => b.id), lacak) };
+    });
   } catch (e) {
     if (notFound(e)) return { kind: "not-found" as const };
     throw e;
@@ -58,20 +85,36 @@ export const loadNewItem = () => frame(undefined, async (db, f) => ({ options: f
 export async function loadCard(itemId: string | undefined, cabang?: string) {
   return frame(cabang, async (db, f) => {
     const items = (await listItems(db, f.branch.id)) as ItemRow[];
-    const pick = items.find((i) => i.id === itemId) ?? items[0] ?? null;
+    // Without a choice, the first item holding stock (audit V5: the first item of the master list often has no movement).
+    const pick = items.find((i) => i.id === itemId) ?? items.find((i) => i.quantity > 0) ?? items[0] ?? null;
     return { items, pick, rows: pick ? ((await stockCard(db, pick.id, f.branch.id, 200)) as CardRow[]) : [] };
   });
 }
 
-export const loadWatch = (cabang?: string) => frame(cabang, async (db, f) => ({ watch: (await batchWatch(db, f.branch.id)) as Watch }));
+export const loadWatch = (cabang?: string, lacak?: string) => frame(cabang, async (db, f) => {
+  const watch = (await batchWatch(db, f.branch.id)) as Watch;
+  return { watch, recalls: await recalls(db, f.stock.role, watch.batches.filter((b) => b.state === "recalled").map((b) => b.id), lacak) };
+});
 
 export const loadCounts = (cabang?: string) =>
-  frame(cabang, async (db, f) => ({ counts: (await listCounts(db, f.branch.id)) as CountRow[], items: (await listItems(db, f.branch.id)) as ItemRow[] }));
+  frame(cabang, async (db, f) => ({
+    counts: (await listCounts(db, f.branch.id)) as CountRow[], items: (await listItems(db, f.branch.id)) as ItemRow[],
+    // E2-09: the depots a count can be limited to (only the counters need them).
+    depots: f.stock.can_count ? ((await listDepots(db, f.branch.id)) as DepotRow[]).filter((d) => d.active).map((d) => ({ id: d.id, name: d.name })) : [],
+  }));
 
 export async function loadCount(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
   try {
-    return await frame(undefined, async (db) => ({ count: (await getCount(db, id)) as CountDetail }));
+    return await frame(undefined, async (db) => {
+      const count = (await getCount(db, id)) as CountDetail;
+      // E2-09: the depot of each line (stock_count_get returns none). Both columns are granted to the app role under the
+      // stock_readable policies (0078:150, depots_read), so the line ids map to depot names without changing the reader.
+      const depots = Object.fromEntries((await db.query<{ id: string; name: string }>(
+        `select l.id, d.name from stock_count_lines l join depots d on d.tenant_id = l.tenant_id and d.id = l.depot_id where l.count_id = $1`, [id])).rows
+        .map((r) => [r.id, r.name]));
+      return { count, depots: depots as Record<string, string> };
+    });
   } catch (e) {
     if (notFound(e)) return { kind: "not-found" as const };
     throw e;

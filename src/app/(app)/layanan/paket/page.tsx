@@ -23,11 +23,11 @@ async function Body() {
   if (p.kind === "forbidden") return <Main><PageTitle title="Templat Paket" /><PermissionState object="templat paket" /></Main>;
   return (
     <Main>
-      <PageTitle title="Templat Paket" action={{ label: "Buat Paket", href: "/katalog/baru" }} />
+      <PageTitle title="Templat Paket" action={{ label: "Buat Paket", href: "/katalog/baru?jenis=package" }} />
       {p.templates.length === 0 ? (
         <div role="status" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
           <p className="m-0 text-[var(--label-2)]">Belum ada paket aktif.</p>
-          <Link href="/katalog/baru" className={link}>Buat Paket</Link>
+          <Link href="/katalog/baru?jenis=package" className={link}>Buat Paket</Link>
         </div>
       ) : (
         <ul aria-label="Templat paket" className="m-0 grid min-w-0 list-none gap-3 p-0 min-[1180px]:grid-cols-2">
@@ -52,7 +52,7 @@ async function Body() {
                   : (
                     <ol aria-label={`Isi ${t.row.name}`} className="m-0 grid list-none gap-1 p-0">
                       {rows.map((r) => <li key={r.seq} className="flex justify-between gap-2 border-b border-[var(--separator)] py-1 [border-bottom-width:0.5px]"><span className="[overflow-wrap:anywhere]">{r.service ?? "Layanan"}</span><span className="tabular">× {r.count}</span></li>)}
-                      <li className={`${muted} pt-1`}>Total {sessions(rows)} sesi{t.contents.sold ? " · sudah terjual (isi terkunci)" : ""}</li>
+                      <li className={`${muted} flex flex-wrap items-center gap-2 pt-1`}>Total {sessions(rows)} sesi{t.contents.sold && <StatusBadge tone="locked">Isi terkunci (sudah terjual)</StatusBadge>}</li>
                     </ol>
                   )}
                 <div className="flex min-w-0 flex-wrap gap-x-4">

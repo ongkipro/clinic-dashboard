@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ListPage, Row, RowList } from "../../../../components/templates/templates";
 import { LinkTabs } from "../../../../components/ui/link-tabs";
-import { LoadingList, PermissionState } from "../../../../components/ui/states";
+import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { loadIncidents } from "./data";
 import { ReportForm } from "./forms";
@@ -19,31 +19,15 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const q = await searchParams;
   const d = await loadIncidents(typeof q.cabang === "string" ? q.cabang : undefined);
   if (d.kind === "redirect") redirect(d.to);
-  if (d.kind === "forbidden" || d.kind === "not-found") return <PermissionState object="insiden keselamatan pasien" />;
+  if (d.kind === "forbidden" || d.kind === "not-found") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "insiden keselamatan pasien" }} />;
   if (d.kind === "no-branch") return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Pilih cabang aktif di Saya › Ganti Cabang." }} />;
   const l = d.list;
   const rows = l.incidents;
   return (
-    <ListPage as="section" title={`${TITLE} · ${d.branch.name}`}
+    // A branch role reads its active branch (the shell names it); the owner and auditor pick one here, so the title names it.
+    <ListPage as="section" title={d.wide ? `${TITLE} · ${d.branch.name}` : TITLE}
       state={rows.length === 0 && !l.can_report ? { kind: "empty", message: "Belum ada insiden di cabang ini." } : { kind: "rows" }}>
       <div className="grid min-w-0 gap-4">
-        {l.can_report && <ReportForm ctx={d.ctx} branch={d.branch.id} patients={d.patients} />}
-        {!l.register && <p className="m-0 text-[0.94rem] text-[var(--label-2)]">Insiden yang Anda laporkan dan statusnya. Investigasi hanya terlihat oleh Penanggung Jawab Klinik.</p>}
-        {rows.length === 0 ? (
-          <p className="m-0 text-[var(--label-2)]">{l.register ? "Belum ada insiden di cabang ini." : "Anda belum melaporkan insiden."}</p>
-        ) : (
-          <RowList label={l.register ? "Register insiden" : "Laporan saya"}>
-            {rows.map((i) => (
-              <Row key={i.id} href={`/keluhan/insiden/${i.id}`} title={`${CLASS_LABEL[i.classification].short} · ${when(i.occurred_at)}`}
-                subtitle={[i.patient_name && `${i.patient_name} · ${i.patient_mrn}`, i.summary, l.register && `dilaporkan ${i.reported_name}`].filter(Boolean).join(" · ")}>
-                <span className="flex min-w-0 flex-wrap justify-end gap-1">
-                  {i.state === "investigating" && !i.investigated_at && l.register && <StatusBadge tone="warning">Investigasi belum selesai</StatusBadge>}
-                  <StatusBadge tone={STATE[i.state].tone}>{STATE[i.state].label}</StatusBadge>
-                </span>
-              </Row>
-            ))}
-          </RowList>
-        )}
         {d.wide && d.branches.length > 1 && (
           <LinkTabs
             label="Cabang"
@@ -54,6 +38,25 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
               active: b.id === d.branch.id,
             }))}
           />
+        )}
+        {l.can_report && <ReportForm ctx={d.ctx} branch={d.branch.id} patients={d.patients} />}
+        {!l.register && <p className="m-0 text-sm text-[var(--label-2)]">Insiden yang Anda laporkan dan statusnya. Investigasi hanya terlihat oleh Penanggung Jawab Klinik.</p>}
+        {rows.length === 0 ? (
+          <p className="m-0 text-[var(--label-2)]">{l.register ? "Belum ada insiden di cabang ini." : "Anda belum melaporkan insiden."}</p>
+        ) : (
+          <RowList label={l.register ? "Register insiden" : "Laporan saya"}>
+            {rows.map((i) => (
+              <Row key={i.id} href={`/keluhan/insiden/${i.id}`}
+                title={`${CLASS_LABEL[i.classification].short} · ${CLASS_LABEL[i.classification].long} · ${when(i.occurred_at)}`}
+                subtitle={[i.patient_name && `${i.patient_name} · ${i.patient_mrn}`, i.summary, l.register && `dilaporkan ${i.reported_name}`].filter(Boolean).join(" · ")}
+                trailing={
+                  <span className="flex min-w-0 max-w-[45%] flex-wrap justify-end gap-1">
+                    {i.state === "investigating" && !i.investigated_at && l.register && <StatusBadge tone="warning" className="whitespace-normal text-left">Investigasi belum selesai</StatusBadge>}
+                    <StatusBadge tone={STATE[i.state].tone} className="whitespace-normal text-left">{STATE[i.state].label}</StatusBadge>
+                  </span>
+                } />
+            ))}
+          </RowList>
         )}
       </div>
     </ListPage>

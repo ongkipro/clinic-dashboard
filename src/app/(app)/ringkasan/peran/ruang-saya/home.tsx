@@ -21,7 +21,8 @@ function widget<T, U>(r: Read<T>, object: string, map: (d: T) => U): Widget<U> {
 
 // A visit's operational status, from the same execution states Ruang shows; no blocker or clinical text.
 function status(v: RoomVisit): RoomSlot["status"] {
-  if (v.closed) return { tone: "locked", label: "Kunjungan selesai" };
+  // a finished visit is "done" (success); the locked tone is reserved for signed records and locked periods (DESIGN.md)
+  if (v.closed) return { tone: "success", label: "Kunjungan selesai" };
   const ex = v.items.map((i) => i.execution);
   if (ex.length > 0 && ex.every((e) => e?.state === "finished")) return { tone: "success", label: STATE_LABEL.finished };
   const live = ex.find((e) => e && e.state !== "finished");
@@ -30,14 +31,21 @@ function status(v: RoomVisit): RoomSlot["status"] {
   return { tone: "neutral", label: "Belum dimulai" };
 }
 
+// "Facial Glow, Facial Glow" read as a duplicate: the same service twice is "Facial Glow × 2"
+function services(names: string[]): string {
+  const n = new Map<string, number>();
+  for (const x of names) n.set(x, (n.get(x) ?? 0) + 1);
+  return [...n.entries()].map(([x, c]) => (c > 1 ? `${x} × ${c}` : x)).join(", ") || "Tindakan";
+}
+
 function groups(visits: RoomVisit[]): RoomGroup[] {
   const m = new Map<string, RoomGroup>();
   for (const v of visits) {
     const key = v.room?.id ?? "";
     const g = m.get(key) ?? { key: key || "none", roomName: v.room?.name ?? "Ruang belum ditentukan", slots: [] };
     g.slots.push({
-      id: v.visit_id, href: `/ruang/${v.visit_id}`, at: v.checked_in_at, atLabel: "datang",
-      patientName: v.patient_name, patientMrn: v.patient_mrn, serviceName: v.items.map((i) => i.name).join(", ") || "Tindakan", status: status(v),
+      id: v.visit_id, href: `/ruang/${v.visit_id}`, at: v.checked_in_at, atLabel: "Datang",
+      patientName: v.patient_name, patientMrn: v.patient_mrn, serviceName: services(v.items.map((i) => i.name)), status: status(v),
     });
     m.set(key, g);
   }
@@ -59,6 +67,7 @@ export async function RuangSayaHome({ context }: { context: ActingContext }) {
         // The established Jadwal day link (jadwal/page.tsx "Kelola"); today is the appointment's branch-local day.
         href: `/jadwal?cabang=${d.branchId}&tampilan=hari&tanggal=${d.today}`,
         at: a.startsAt.toISOString(),
+        atLabel: "Janji",
         patientName: a.patientName,
         patientMrn: a.patientMrn,
         serviceName: a.serviceName,
@@ -66,7 +75,10 @@ export async function RuangSayaHome({ context }: { context: ActingContext }) {
       commission={widget(d.commission, "komisi saya", (t) => ({
         month: t.period,
         amount: t.scorecard.commission_net,
-        basis: "Hak komisi dikurangi penyesuaian bulan ini, sebelum dibayarkan",
+        basis: "Perkiraan komisi bulan ini setelah penyesuaian; dibayar setelah batch disetujui",
+        // F1-20: Komisi Saya (nav OWN incl. N T) reads ?bulan=YYYY-MM and lists the lines behind this figure (a quarterly target period has no
+        // single month to open, so it opens the current month)
+        href: /^\d{4}-\d{2}$/.test(t.period) ? `/saya/komisi?bulan=${t.period}` : "/saya/komisi",
       }))}
     />
   );

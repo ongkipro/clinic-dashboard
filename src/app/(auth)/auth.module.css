@@ -116,22 +116,27 @@
   outline: 2px solid color-mix(in srgb, var(--tint) 35%, transparent);
   outline-offset: 0;
 }
+/* Show-password toggle: fills the field's height, so the target is 44 px on compact and 36 px on desktop. */
 .eyeBtn {
   position: absolute;
-  right: 4px;
+  top: 0;
+  right: 0;
+  bottom: 0;
   display: inline-grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: var(--target);
   border: 0;
-  border-radius: 6px;
+  border-radius: 0 var(--radius-field) var(--radius-field) 0;
   background: transparent;
   color: var(--label-2);
   cursor: pointer;
 }
 .eyeBtn:hover {
-  background: var(--surface-2);
   color: var(--label);
+}
+.eyeBtn:focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: -3px;
 }
 .eyeBtn svg {
   width: 16px;
@@ -143,6 +148,11 @@
   font-size: 1.25rem;
   text-align: center;
 }
+/* The hint ("6 digit") reads as a hint, not as spaced digits already typed. */
+.code::placeholder {
+  letter-spacing: normal;
+  font-size: 1rem;
+}
 .help {
   font-size: 0.75rem;
   color: var(--label-2);
@@ -152,7 +162,8 @@
   font: inherit;
   font-size: 0.875rem;
   font-weight: 600;
-  min-height: var(--button-primary);
+  /* 44 px touch target on compact (--target), 40 px on desktop (--button-primary). */
+  min-height: max(var(--button-primary), var(--target));
   padding: 0 16px;
   border: 0;
   border-radius: var(--radius-field);
@@ -186,8 +197,16 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
   text-align: center;
+  /* Buttons and links in this style look the same (underline on hover only). */
+  text-decoration: none;
   text-underline-offset: 3px;
+}
+.secondary svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
 }
 .secondary:hover {
   text-decoration: underline;
@@ -408,4 +427,71 @@
   color: var(--tint);
   font-size: 0.75rem;
   font-weight: 600;
+}
+
+/* Whose session a sign-in step belongs to (enrolment, lock screen). */
+.account {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  min-width: 0;
+  font-size: 0.875rem;
+  color: var(--label);
+  overflow-wrap: anywhere;
+}
+.account svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--label-2);
+}
+/* One muted line under the card (who to contact). */
+.hint {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--label-2);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* Way out of a sign-in step ("Bukan Anda? Keluar"), under the card. */
+.exit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 4px;
+  min-width: 0;
+}
+
+/* Step cue above a multi-step form ("Langkah 1 dari 2"). */
+.step {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--label-2);
+}
+/* Section title with its status badge; card title with its description. */
+.headingRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+.cardHead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  min-width: 0;
+}
+/* Card footer buttons: full width on compact, content width from 700 px (one rule for every card). */
+.cardAction {
+  justify-self: stretch;
+}
+@media (min-width: 700px) {
+  .cardAction {
+    justify-self: start;
+  }
 }

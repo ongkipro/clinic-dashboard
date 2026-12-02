@@ -53,15 +53,16 @@ export function prefill(q: Query, pub: PublishedBookingCatalog): Prefill {
   };
 }
 
+// page null = a page outside PAGES (the policy pages): the generic "situs" source tag.
 export function bookingHref(
   slug: string,
-  ctx: { page: Page; treatment?: string | null; branch?: string | null; doctor?: string | null },
+  ctx: { page: Page | null; treatment?: string | null; branch?: string | null; doctor?: string | null },
 ): string {
   const p = new URLSearchParams();
   if (ctx.treatment) p.set("layanan", ctx.treatment);
   if (ctx.branch) p.set("cabang", ctx.branch);
   if (ctx.doctor) p.set("dokter", ctx.doctor);
-  p.set("sumber", ctx.page);
+  p.set("sumber", ctx.page ?? "situs");
   return `/${encodeURIComponent(slug)}/booking?${p}`;
 }
 
@@ -71,12 +72,17 @@ export function waNumber(raw: string | null | undefined): string | null {
   return m ? `62${m[1]}` : null;
 }
 
+// UI-6: a time zone is shown as WIB / WITA / WIT, never as its IANA id; times as "13.15" (house format).
+const ZONE: Record<string, string> = { "Asia/Jakarta": "WIB", "Asia/Makassar": "WITA", "Asia/Jayapura": "WIT" };
+export const zoneLabel = (tz: string) => ZONE[tz] ?? tz;
+export const clockLabel = (hhmm: string) => hhmm.replace(":", ".");
+
 export type WaLink = { href: string; label: string } | null;
 
 // Finding #3: neutral wording + coarse page ref ONLY (never leaks treatment/medical specifics or PII).
 export function whatsappLink(
   raw: string | null | undefined,
-  ctx: { brand: string; page: Page },
+  ctx: { brand: string; page: Page | null },
 ): WaLink {
   const n = waNumber(raw);
   if (!n) return null;
@@ -90,7 +96,7 @@ export type TenantPublic = { state: TenantState; sitePublished: boolean; brand: 
 
 export const NEUTRAL = Object.freeze({
   kind: "unavailable" as const,
-  title: "Halaman tidak ditemukan",
+  title: "Halaman Tidak Ditemukan", // one wording with the site's not-found page ([slug]/not-found.tsx, NEUTRAL_NOT_FOUND_META)
   body: "Halaman yang Anda cari tidak tersedia.",
 });
 
@@ -110,5 +116,5 @@ export function otpSender(brand: string, tenantWhatsapp: string | null): string 
 const idr = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 export function dpNote(dp: number | null | undefined): string | null {
   if (!dp || !Number.isSafeInteger(dp) || dp <= 0) return null;
-  return `DP booking ${idr.format(dp).replace(/\s/g, "")}. Dipakai saat Anda datang; berpindah ke saldo bila jadwal diubah paling lambat 24 jam sebelumnya.`;
+  return `Uang muka (DP) ${idr.format(dp).replace(/\s/g, "")} untuk janji ini. Dipakai saat Anda datang; berpindah ke saldo bila jadwal diubah paling lambat 24 jam sebelumnya.`;
 }

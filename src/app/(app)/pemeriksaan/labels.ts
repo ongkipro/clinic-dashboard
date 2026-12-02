@@ -18,7 +18,7 @@ export const TEMPLATE_FIELDS: Record<string, { key: string; label: string; optio
 };
 export const VITALS: { key: string; label: string; unit: string }[] = [
   { key: "td_sistolik", label: "Tekanan darah sistolik", unit: "mmHg" }, { key: "td_diastolik", label: "Tekanan darah diastolik", unit: "mmHg" },
-  { key: "nadi", label: "Nadi", unit: "x/menit" }, { key: "suhu_c10", label: "Suhu (×10, mis. 365 = 36,5 °C)", unit: "°C×10" }, { key: "berat_kg", label: "Berat badan", unit: "kg" },
+  { key: "nadi", label: "Nadi", unit: "x/menit" }, { key: "suhu_c10", label: "Suhu", unit: "°C" }, { key: "berat_kg", label: "Berat badan", unit: "kg" },
 ];
 // A small seeded picker (plan r1 point 2); the closed code system arrives with SATUSEHAT (T-102).
 export const ICD10: [string, string][] = [
@@ -28,17 +28,67 @@ export const ICD10: [string, string][] = [
 export const SECTION_LABEL = { subjective: "Subjektif", objective: "Objektif", assessment: "Asesmen", plan_note: "Catatan rencana" } as const;
 export const MAP_LABEL: Record<string, string> = { face_front: "Wajah depan", face_left: "Wajah kiri", face_right: "Wajah kanan", body: "Tubuh" };
 export const LAYER_LABEL: Record<string, string> = { keluhan: "Keluhan", pemeriksaan: "Pemeriksaan", tindakan: "Tindakan" };
-export const LAYER_COLOR: Record<string, string> = { keluhan: "var(--warning)", pemeriksaan: "var(--tint)", tindakan: "var(--danger)" };
 export const UNIT_LABEL: Record<string, string> = { unit: "unit", ml: "ml", mg: "mg", cm2: "cm²" };
 export const FACT_LABEL: Record<string, string> = {
   allergy: "Alergi", medication: "Obat yang sedang dipakai", pregnancy: "Kehamilan / menyusui", condition: "Kondisi kesehatan",
   skincare: "Perawatan kulit di rumah", prior_treatment: "Perawatan sebelumnya", note: "Catatan lain",
 };
+// The lock tone is reserved for a signed record (DESIGN.md `--locked`); an open draft is in progress.
 export const QUEUE_STATE: Record<string, { tone: "neutral" | "warning" | "success" | "locked"; label: string }> = {
   waiting: { tone: "neutral", label: "Menunggu intake" },
   ready: { tone: "warning", label: "Siap diperiksa" },
-  draft: { tone: "locked", label: "Sedang diperiksa" },
+  draft: { tone: "neutral", label: "Sedang diperiksa" },
+  signed: { tone: "locked", label: "Ditandatangani" },
 };
+// The examination's state as the readers return it. The module types still say `state: "draft"` and omit the
+// signature fields (`exam_sheet` returns `state`, `signed_at`, `version` since 0071; `pemeriksaan_visits` returns
+// `exam_state`), so the pages read them through this guard instead of trusting the narrow type.
+export type ExamSignature = { signed: boolean; signedAt: string | null; version: number | null };
+export function examSignature(exam: object | null | undefined): ExamSignature {
+  const e = (exam ?? {}) as { state?: unknown; signed_at?: unknown; version?: unknown };
+  const signed = e.state === "signed";
+  return {
+    signed,
+    signedAt: signed && typeof e.signed_at === "string" ? e.signed_at : null,
+    version: signed && typeof e.version === "number" ? e.version : null,
+  };
+}
+// An intake answer that only says "no" (the BC form is free text, so "Tidak ada riwayat alergi obat" or "Tidak
+// hamil" arrive as allergy / pregnancy facts). Display only: such a fact is not shown as a danger alert. Only a
+// whole-value negation counts; a value that names anything else ("tidak ada, kecuali lateks", "tidak tahu",
+// "hamil 3 bulan") stays a caution, so a doubtful answer stays red.
+const NEGATED = new RegExp(
+  "^(?:(?:tidak|tdk|tak)(?:\\s+(?:ada|punya|memiliki|sedang|pernah))?|belum\\s+(?:ada|pernah))" +
+    "(?:\\s+(?:riwayat|keluhan))?" +
+    "(?:\\s+(?:alergi|hamil(?:\\s*(?:/|dan|atau)\\s*(?:tidak\\s+)?menyusui)?|menyusui))?" +
+    "(?:\\s+(?:obat|makanan|apa\\s*pun|apapun))?$" +
+    "|^(?:tanpa\\s+alergi|nihil|negatif|none|no|nil|-+)$",
+  "i",
+);
+export const isNegated = (value: string): boolean => NEGATED.test(value.trim().replace(/[.!]+$/, "").replace(/\s+/g, " "));
+
+// Body temperature is stored as tenths of a degree (`suhu_c10`, 340–420, checked by the database) and typed and
+// shown in °C with one decimal ("36,5").
+export const formatC10 = (c10: number): string => `${Math.trunc(c10 / 10)},${Math.abs(c10 % 10)}`;
+export function parseC10(text: string): number | null {
+  const m = /^(\d{2})(?:[.,](\d))?$/.exec(text.trim());
+  return m ? Number(m[1]) * 10 + Number(m[2] ?? "0") : null;
+}
+export const formatVital = (key: string, value: number): string => (key === "suhu_c10" ? formatC10(value) : String(value));
+
+// Age in whole years on the visit's day in the clinic's time zone (no clock read: the sheet shows the age at
+// this visit). `birth` is a date ("1995-07-09"); null when absent or unreadable.
+export function ageAt(birth: string | null, onIso: string): number | null {
+  const b = /^(\d{4})-(\d{2})-(\d{2})/.exec(birth ?? "");
+  const on = new Date(onIso);
+  if (!b || Number.isNaN(on.getTime())) return null;
+  // Calendar parts in WIB through id-ID parts (NFR-8: en-CA stays the single machine date key, in jadwal/labels.ts).
+  const part = (t: string) => Number(new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", year: "numeric", month: "numeric", day: "numeric" })
+    .formatToParts(on).find((x) => x.type === t)?.value);
+  const [y, m, d] = [part("year"), part("month"), part("day")];
+  const age = y - Number(b[1]) - (m * 100 + d < Number(b[2]) * 100 + Number(b[3]) ? 1 : 0);
+  return age >= 0 ? age : null;
+}
 // Doses: integer micro-units in the database; shown and entered with up to six decimals (no float maths).
 export function formatDose(micro: number): string {
   const s = String(micro).padStart(7, "0");
@@ -52,4 +102,6 @@ export function parseDose(text: string): number | null {
   const v = Number(m[1]) * 1_000_000 + Number((m[2] ?? "").padEnd(6, "0"));
   return v >= 1 && v <= 1_000_000_000 ? v : null;
 }
-export const rupiah = (n: number | null) => (n == null ? "Harga belum ada" : new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n));
+// UI-6 rupiah ("Rp1.500.000"): Intl puts a no-break space after "Rp"; the app prints it without one.
+export const rupiah = (n: number | null) =>
+  n == null ? "Harga belum ada" : new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n).replace(/\s/g, "");

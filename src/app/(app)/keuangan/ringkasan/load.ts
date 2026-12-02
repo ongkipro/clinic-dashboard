@@ -8,8 +8,9 @@ import type { Role } from "../../../../auth/policy";
 import { NAV } from "../../../../components/shell/nav";
 import { CommandError } from "../../../../lib/command";
 import { isCalendarDate } from "../../../../modules/accounting/ledger/ledger";
+import { READERS as REKON } from "../rekon/load";
 import type { FinanceSummaryProps } from "./model";
-import { HREF, readFinanceSummary } from "./reader";
+import { HREF, readFinanceSummary, withLinks } from "./reader";
 
 export const PATH = "/keuangan/ringkasan";
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -18,6 +19,8 @@ export const READ_FAILED = "Ringkasan keuangan belum bisa dibaca. Tidak ada yang
 export function readers(): readonly Role[] {
   return NAV.flatMap((g) => g.pages).find((p) => p.href === PATH)?.roles ?? [];
 }
+// A page whose guard is its nav row (the Laporan pages): may this role open it?
+const navAdmits = (href: string, role: Role) => NAV.flatMap((g) => g.pages).some((p) => p.href === href && p.roles.includes(role));
 
 export type Query = { dari?: string; sampai?: string; cabang?: string };
 export type Filters = { from: string; to: string; branch: string | null };
@@ -36,16 +39,19 @@ export function filters(q: Query, now: Date = new Date()): Filters {
 const fmt = (iso: string) => new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
 export const periodLabel = (f: Pick<Filters, "from" | "to">) => (f.from === f.to ? fmt(f.from) : `${fmt(f.from)} – ${fmt(f.to)}`);
 
-export async function financeIn(db: pg.ClientBase, q: Query, now: Date = new Date()): Promise<FinancePage> {
+// `role` (the acting role, from data.ts): adds the drill-downs to Mutasi / Laporan / Rekon for the role that may open them (F1-12).
+export async function financeIn(db: pg.ClientBase, q: Query, now: Date = new Date(), role?: Role): Promise<FinancePage> {
   const f = filters(q, now);
   const retryHref = `${PATH}?${new URLSearchParams({ dari: f.from, sampai: f.to, ...(f.branch ? { cabang: f.branch } : {}) })}`;
   await db.query("savepoint ringkasan_keuangan_page");
   try {
     const branches = (await db.query<{ id: string; name: string }>(`select id, name from branches order by created_at, id`)).rows;
     const scope = { branches, branch: f.branch, from: f.from, to: f.to, action: PATH, period: periodLabel(f) };
-    const data = await readFinanceSummary(db, { from: f.from, to: f.to, branchId: f.branch });
+    const w = { from: f.from, to: f.to, branchId: f.branch };
+    const read = await readFinanceSummary(db, w);
+    const data = role ? withLinks(read, w, { mutasi: role === "finance", sales: navAdmits("/laporan/penjualan", role), rekon: (REKON as readonly string[]).includes(role) }) : read;
     await db.query("release savepoint ringkasan_keuangan_page");
-    return { kind: "ok", props: { scope, ledgerHref: HREF.ledger, state: { kind: "ready", data } } };
+    return { kind: "ok", props: { scope, ledgerHref: HREF.ledger, lockHref: role === "finance" ? `${HREF.ledger}#kunci-periode` : undefined, state: { kind: "ready", data } } };
   } catch (e) {
     await db.query("rollback to savepoint ringkasan_keuangan_page");
     if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") return { kind: "not-found" }; // another tenant's branch (TEN-1)

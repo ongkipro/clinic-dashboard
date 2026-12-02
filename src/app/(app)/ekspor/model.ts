@@ -92,6 +92,15 @@ export function projectEkspor(o: { actingRole: string; reader: unknown; now: Dat
   };
 }
 
+// F2-06 (b): a failed job's worker code (src/workers/export.ts normalizeErrorCode, 0135 lease_exhausted) is never shown;
+// the owner reads why in plain Indonesian (UI-5).
+const LIMIT_CODES = new Set(["export_file_too_large", "export_total_too_large", "export_too_many_entries"]);
+export function failureText(code: string | null): string {
+  if (code && LIMIT_CODES.has(code)) return "Data melebihi batas ekspor percontohan (256 MiB / 10.000 berkas)";
+  if (code === "tenant_closed") return "Klinik berstatus ditutup tidak dapat meminta ekspor baru";
+  return "Pembuatan berkas gagal";
+}
+
 export const STATE_LABEL: Record<ExportState, { label: string; tone: "neutral" | "warning" | "success" | "danger" | "locked" }> = {
   queued: { label: "Dalam antrean", tone: "neutral" },
   running: { label: "Sedang dibuat", tone: "warning" },

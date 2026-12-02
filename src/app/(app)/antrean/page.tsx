@@ -15,7 +15,7 @@ import { StatusBadge } from "../../../components/ui/status-badge";
 import type { Ticket } from "../../../modules/visits/queue/queue";
 import { DISPLAY, loadAntrean } from "./data";
 import { PairDisplay, RevokeDisplay, TicketActions, WalkIn } from "./forms";
-import { STATE, time, ZONE } from "./labels";
+import { dayLabel, STATE, time, ZONE } from "./labels";
 
 export const metadata: Metadata = { title: "Antrean — Clinic Dashboard" };
 type Q = { cabang?: string; aksi?: string };
@@ -47,7 +47,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const row = (t: Ticket) => (
     <li key={t.id} className={card}>
       <div className="flex min-w-0 flex-wrap items-center gap-3">
-        <span className="text-[2rem] font-bold leading-none tabular-nums">{t.number}</span>
+        <span className="text-2xl font-bold leading-8 tabular-nums">{t.number}</span>
         <StatusBadge tone={STATE[t.state].tone}>{STATE[t.state].label}</StatusBadge>
         {t.roomName && <span className={muted}>{t.roomName}{t.calledAt ? ` · ${time(t.calledAt, tz)} ${zone}` : ""}</span>}
       </div>
@@ -55,10 +55,11 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
       <TicketActions ctx={p.ctx} ticket={t.id} label={`${t.number} ${t.patientName}`} rooms={p.board.rooms} state={t.state} />
     </li>
   );
-  const groups: [string, string, Ticket[]][] = [["menunggu", "Menunggu", by("waiting")], ["dipanggil", "Dipanggil", by("called")], ["dilewati", "Dilewati", by("skipped")], ["selesai", "Selesai", by("done")]];
+  const groups: [string, string, Ticket[]][] = [["menunggu", "Menunggu", by("waiting")], ["dipanggil", "Dipanggil", by("called")], ["dilewati", "Dilewati", by("skipped")]];
+  const done = by("done");
   return (
     <Shell>
-      <PageTitle title="Antrean" subtitle={`${p.branch.name} · ${zone}`} />
+      <PageTitle title="Antrean" subtitle={`${p.branch.name} · ${dayLabel(p.board.today)}`} />
       {p.pickBranch && p.branches.length > 1 && (
         <LinkTabs
           label="Cabang"
@@ -68,7 +69,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
       )}
       <Section id="datang" title="Pasien Datang tanpa janji">
         <div className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-          <WalkIn ctx={p.ctx} branch={named} />
+          <WalkIn ctx={p.ctx} branch={named} focus={q.aksi === "datang"} />
           <p className={muted}>Pasien baru? Daftarkan dulu di Pendaftaran Pasien. Pasien dengan janji dicatat datang di Hari Ini dan langsung mendapat nomor.</p>
           <div className="flex min-w-0 flex-wrap gap-2">
             <Link className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")} href="/pasien/baru">Pendaftaran Pasien</Link>
@@ -78,11 +79,29 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
       </Section>
       {p.board.tickets.length === 0
         ? <EmptyState message="Belum ada nomor antrean hari ini." />
-        : groups.filter(([, , xs]) => xs.length > 0).map(([id, title, xs]) => (
-            <Section key={id} id={id} title={`${title} (${xs.length})`}>
-              <ul className="m-0 grid min-w-0 list-none gap-2 p-0">{xs.map(row)}</ul>
-            </Section>
-          ))}
+        : (
+          <>
+            {groups.filter(([, , xs]) => xs.length > 0).map(([id, title, xs]) => (
+              <Section key={id} id={id} title={`${title} (${xs.length})`}>
+                <ul className="m-0 grid min-w-0 list-none gap-2 p-0">{xs.map(row)}</ul>
+              </Section>
+            ))}
+            {/* finished tickets take no card each: one collapsed line per number */}
+            {done.length > 0 && (
+              <details id="selesai" className="min-w-0 scroll-mt-24">
+                <summary className="cursor-pointer text-base font-semibold text-foreground">{`Selesai (${done.length})`}</summary>
+                <ul className="m-0 mt-2.5 grid min-w-0 list-none divide-y divide-border overflow-hidden rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
+                  {done.map((t) => (
+                    <li key={t.id} className="flex min-w-0 flex-wrap items-baseline gap-x-3 px-4 py-2.5">
+                      <span className="font-semibold tabular-nums">{t.number}</span>
+                      <span className="min-w-0 text-sm [overflow-wrap:anywhere]">{t.patientName} <span className={muted}>{`· ${t.patientMrn}`}</span></span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </>
+        )}
       {DISPLAY.includes(p.role) && (
         <Section id="layar" title="Layar TV">
           <div className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">

@@ -1,20 +1,17 @@
 // Laporan Audit page (19 §2.13, UX-53; Auditor & Owner).
 // Reuses the exact Audit Internal core reader (zero duplication, zero patient identity).
+// HYG-AUDIT-1: the approvals list and the export have no auditor reader yet (an R3 definer), so their permanent "Belum tersedia" cards
+// are not rendered; the rows use the shared ReportTable (cards below 700 px, a focusable table region above).
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
-import { KpiRow, ListPage } from "../../../../components/templates/templates";
+import { KpiRow, ListPage, ReportTable } from "../../../../components/templates/templates";
 import { LoadingList } from "../../../../components/ui/states";
-import { StatusBadge } from "../../../../components/ui/status-badge";
 import { todayJakarta } from "../../audit/internal/data";
-import {
-  APPROVALS_UNAVAILABLE,
-  EXPORT_UNAVAILABLE,
-  rp,
-  STOCK_COUNT_WINDOW_NOTE,
-} from "../../audit/internal/labels";
+import { rp, STOCK_COUNT_WINDOW_NOTE } from "../../audit/internal/labels";
 import { loadAuditInternalPage } from "../../audit/internal/server";
+import { day } from "../../keuangan/kewajiban/labels";
 import { FormDateRangePicker } from "../../../../components/ui/form-date";
 import { FormSelect } from "../../../../components/ui/form-select";
 
@@ -22,7 +19,6 @@ export const metadata: Metadata = { title: "Laporan Audit — Clinic Dashboard" 
 const TITLE = "Laporan Audit";
 
 const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
-const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 
 async function Body({
   searchParams,
@@ -78,85 +74,36 @@ async function Body({
       <KpiRow
         items={[
           { label: "Diskon manual", value: String(d.manualDiscounts.length), basis: `Nilai ${rp(discountSum)}` },
-          { label: "Void tagihan", value: String(d.voids.length), basis: `Nilai ${rp(voidSum)}` },
-          { label: "Refund", value: String(d.refunds.length), basis: `Dampak ${rp(refundSum)}` },
-          { label: "Hapus buku", value: String(d.writeOffs.length), basis: `Nilai ${rp(writeOffSum)}` },
+          { label: "Tagihan dibatalkan", value: String(d.voids.length), basis: `Nilai ${rp(voidSum)}` },
+          { label: "Refund", value: String(d.refunds.length), basis: `Nilai ${rp(refundSum)}` },
+          { label: "Hapus buku piutang", value: String(d.writeOffs.length), basis: `Nilai ${rp(writeOffSum)}` },
         ]}
       />
 
+      {/* the four tiles above already carry those counts and values: the table holds the variances (the stock count keeps its own window) */}
       <section aria-labelledby="h-ringkasan-audit" className={panel}>
         <h2 id="h-ringkasan-audit" className="m-0 text-base font-semibold text-foreground">
-          Rekap sumber audit ({d.from} – {d.to})
+          {`Rekap audit · ${d.from === d.to ? day(d.from) : `${day(d.from)} – ${day(d.to)}`}`}
         </h2>
-        <div className="w-full overflow-x-auto rounded-lg border border-border">
-          <table className="w-full border-collapse text-left text-sm">
-            <thead>
-              <tr className="h-10 border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground">
-                <th className="px-3 py-2 font-semibold">Kategori</th>
-                <th className="px-3 py-2 text-right font-semibold">Jumlah</th>
-                <th className="px-3 py-2 text-right font-semibold">Nilai / Catatan</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr className="border-b border-border transition-colors hover:bg-muted/35">
-                <td className="px-3 py-2.5">Diskon manual</td>
-                <td className="px-3 py-2.5 text-right tabular-nums">{d.manualDiscounts.length}</td>
-                <td className="px-3 py-2.5 text-right tabular-nums">{rp(discountSum)}</td>
-              </tr>
-              <tr className="border-b border-border transition-colors hover:bg-muted/35">
-                <td className="px-3 py-2.5">Tagihan batal (void)</td>
-                <td className="px-3 py-2.5 text-right tabular-nums">{d.voids.length}</td>
-                <td className="px-3 py-2.5 text-right tabular-nums">{rp(voidSum)}</td>
-              </tr>
-              <tr className="border-b border-border transition-colors hover:bg-muted/35">
-                <td className="px-3 py-2.5">Refund</td>
-                <td className="px-3 py-2.5 text-right tabular-nums">{d.refunds.length}</td>
-                <td className="px-3 py-2.5 text-right tabular-nums">{rp(refundSum)}</td>
-              </tr>
-              <tr className="border-b border-border transition-colors hover:bg-muted/35">
-                <td className="px-3 py-2.5">Hapus buku piutang</td>
-                <td className="px-3 py-2.5 text-right tabular-nums">{d.writeOffs.length}</td>
-                <td className="px-3 py-2.5 text-right tabular-nums">{rp(writeOffSum)}</td>
-              </tr>
-              <tr className="border-b border-border transition-colors hover:bg-muted/35">
-                <td className="px-3 py-2.5">Selisih hitung stok</td>
-                <td className="px-3 py-2.5 text-right tabular-nums">{d.stockVariances.length}</td>
-                <td className="px-3 py-2.5 text-right text-muted-foreground">{STOCK_COUNT_WINDOW_NOTE}</td>
-              </tr>
-              <tr>
-                <td className="py-2 pr-3">Selisih kas shift</td>
-                <td className="py-2 pr-3 text-right tabular-nums">{d.cashVariances.length}</td>
-                <td className="py-2 text-right tabular-nums">{rp(cashVarSum)}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div className="flex flex-wrap gap-4 pt-1">
-          <Link href="/audit/internal" className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">
-            Lihat rincian di Audit Internal
-          </Link>
-          <Link href="/audit" className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">
-            Buka Log Audit
-          </Link>
-        </div>
+        <ReportTable
+          caption="Selisih pada periode"
+          columns={[{ id: "kategori", label: "Kategori" }, { id: "jumlah", label: "Jumlah", numeric: true }, { id: "nilai", label: "Nilai", numeric: true }]}
+          rows={[
+            { kategori: "Selisih kas shift", jumlah: String(d.cashVariances.length), nilai: rp(cashVarSum) },
+            { kategori: `Selisih hitung stok (${STOCK_COUNT_WINDOW_NOTE.toLowerCase()})`, jumlah: String(d.stockVariances.length), nilai: "—" },
+          ]}
+        />
+        <ul className="m-0 grid list-none gap-1 p-0 text-sm">
+          <li>
+            <Link href={`/audit/internal?${new URLSearchParams({ dari: d.from, sampai: d.to, ...(d.branchId ? { cabang: d.branchId } : {}) })}`} className="font-semibold text-[var(--tint)]">Audit Internal</Link>
+            <span className="text-muted-foreground"> — rincian per transaksi</span>
+          </li>
+          <li>
+            <Link href="/audit" className="font-semibold text-[var(--tint)]">Log Audit</Link>
+            <span className="text-muted-foreground"> — riwayat perubahan data</span>
+          </li>
+        </ul>
       </section>
-
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[56em]:grid-cols-2 items-start">
-        <section aria-labelledby="h-lap-persetujuan" className={panel}>
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-            <h2 id="h-lap-persetujuan" className="m-0 text-base font-semibold text-foreground">Persetujuan</h2>
-            <StatusBadge tone="neutral">Belum tersedia</StatusBadge>
-          </div>
-          <p role="status" className={muted}>{APPROVALS_UNAVAILABLE}</p>
-        </section>
-        <section aria-labelledby="h-lap-ekspor" className={panel}>
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-            <h2 id="h-lap-ekspor" className="m-0 text-base font-semibold text-foreground">Ekspor</h2>
-            <StatusBadge tone="neutral">Belum tersedia</StatusBadge>
-          </div>
-          <p role="status" className={muted}>{EXPORT_UNAVAILABLE}</p>
-        </section>
-      </div>
     </ListPage>
   );
 }
@@ -167,7 +114,9 @@ export default function LaporanAuditPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    // @container: the filter and grids below size by this page's own width (their @min-[..] classes had no container ancestor, so the
+    // filter stayed a stacked three-row phone layout at 1440, V3)
+    <main className="@container mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={5} />}>
         <Body searchParams={searchParams} />
       </Suspense>

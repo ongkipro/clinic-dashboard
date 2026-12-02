@@ -9,10 +9,13 @@ import { type Branch, listBranches, offeredServices } from "../../../modules/org
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { type Calendar, calendar } from "../../../modules/scheduling/appointments/appointments";
+import { settingValue } from "../../../modules/settings/settings";
 
 export const READERS = ["owner", "admin_pusat", "manager", "fo_cashier", "central_cs", "bc", "doctor", "nurse", "therapist"];
 export const WRITERS = ["owner", "admin_pusat", "manager", "fo_cashier", "central_cs"];
-export const SEARCHERS = ["fo_cashier", "central_cs"]; // patient_matches (T-037)
+export const SEARCHERS = ["fo_cashier", "central_cs"]; // patient_matches (T-037); the other writers start from the patient's profile (Buat Janji)
+// SET-10 (CD-06): the DP rule shown before Batalkan; the cancel definer applies it (deposit_on_patient_change).
+export type DpRule = { dp_booking: boolean; batas_ubah: number };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -24,7 +27,8 @@ export type JadwalData =
   | { kind: "no-branch" }
   | {
       kind: "ok"; ctx: RenderedContext; role: string; write: boolean; search: boolean; branches: Branch[]; branch: Branch; view: View; day: string; days: string[];
-      today: string; cal: Calendar; services: { versionId: string; name: string }[]; patient: Picked | null; openNew: boolean; nowMs: number;
+      today: string; cal: Calendar; services: { versionId: string; itemId: string; name: string }[]; patient: Picked | null; openNew: boolean; nowMs: number;
+      dp: DpRule | null;
     };
 
 const addDays = (d: string, n: number) => {
@@ -54,8 +58,20 @@ export async function loadJadwal(q: { cabang?: string; tampilan?: string; tangga
     const write = WRITERS.includes(c.actingRole);
     const offered = new Set(await offeredServices(db, branch.id));
     const services = write
-      ? (await commercialCatalog(db)).filter((r) => r.kind === "service" && offered.has(r.itemId)).map((r) => ({ versionId: r.versionId, name: r.name }))
+      ? (await commercialCatalog(db)).filter((r) => r.kind === "service" && offered.has(r.itemId)).map((r) => ({ versionId: r.versionId, itemId: r.itemId, name: r.name }))
       : [];
+    // The branch's SET-10 value (setting_value_at: every tenant member reads active rows); a read failure shows no DP line, never a wrong one.
+    let dp: DpRule | null = null;
+    if (write) {
+      await db.query("savepoint jadwal_set10");
+      try {
+        const v = (await settingValue(db, "SET-10", branch.id)) as Partial<DpRule> | null;
+        dp = v && typeof v.dp_booking === "boolean" && Number.isInteger(v.batas_ubah) ? { dp_booking: v.dp_booking, batas_ubah: v.batas_ubah as number } : null;
+        await db.query("release savepoint jadwal_set10");
+      } catch {
+        await db.query("rollback to savepoint jadwal_set10");
+      }
+    }
     // A prefilled patient: one row in the minimal projection, under RLS; unknown or foreign ids are ignored.
     let patient: Picked | null = null;
     if (write && q.pasien && UUID.test(q.pasien)) {
@@ -73,6 +89,7 @@ export async function loadJadwal(q: { cabang?: string; tampilan?: string; tangga
       kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, write, search: SEARCHERS.includes(c.actingRole), branches, branch, view, day, days, today,
       cal: await calendar(db, branch.id, days[0], days[days.length - 1]), services, patient, openNew: write && (q.aksi === "baru" || patient !== null),
       nowMs: Number(clock.ms), // the database clock (render-time decisions use it, never Date.now in render)
+      dp,
     };
   });
 }

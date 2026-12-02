@@ -13,7 +13,9 @@
 //   are per staff, branch NULL), so a branch-filtered owed figure would leave payments out. No allocation is guessed: with a branch
 //   selected, K17 owed and the batch list are unavailable with the reason; consolidated shows both;
 // - a figure a reader refuses for the role is unavailable ("Tidak tersedia untuk peran ini"); a branch outside scope propagates;
-// - links go only to built pages (Panel 2): Mutasi, Rekon and Laporan are not built → no href;
+// - links go only to built pages a role can open, with the summary's own ?dari=&sampai=&cabang= (F1-12, F1-05; HYG-AUDIT-1): K1 and each
+//   method → Mutasi (finance only, its page guard), K2 / K3 → Laporan Penjualan (nav O F M), every Kewajiban link keeps the period and branch;
+// - the reconciliation cue counts recon_report items (owner / finance / auditor, this page's readers) → Rekonsiliasi for the same period;
 // - slice 3: "settlement gateway tertunda" is unavailable. No settlement fact exists on main (G-SETTLE: ledger_rule_gateway_settlement is
 //   never invoked; payment_charges.settled_at is the charge being paid), so the gateway_clearing closing is every gateway receipt to date,
 //   not what awaits settlement. The clearing ledger itself stays as the roll-forward / Kewajiban show it.
@@ -24,6 +26,7 @@ import { rollforward, type Rollforward } from "../../../../modules/accounting/su
 import { listBatches } from "../../../../modules/commission/commission";
 import { payableOverview } from "../../../../modules/purchasing/payables/payables";
 import { listShifts } from "../../../../modules/cashier/shifts/shifts";
+import { readRecon } from "../../../../modules/accounting/recon/report";
 import type { Amount, BatchState, FinanceSummaryData, Method, Roll, RollLedger } from "./model";
 
 export const FORBIDDEN = "Tidak tersedia untuk peran ini";
@@ -32,7 +35,7 @@ export const REASON = {
   k17Branch: "Komisi yang sudah dibayar tidak tercatat per cabang; lihat Semua Cabang",
   batchesBranch: "Batch komisi berlaku untuk semua cabang",
   openingIncomplete: "Riwayat sebelum cutover belum lengkap",
-  settlementUnrecorded: "Settlement dari penyedia pembayaran belum dicatat",
+  settlementUnrecorded: "Pencairan dari penyedia pembayaran belum dicatat",
 } as const;
 // built destinations only (Panel 2 slice-1 decision)
 export const HREF = {
@@ -58,15 +61,19 @@ async function part<T>(db: pg.ClientBase, fn: () => Promise<T>): Promise<T | "fo
   }
 }
 
+// The summary's own window as a query string, so a drill-down opens the same period and branch (F1-05).
+export const windowQuery = (w: { from: string; to: string; branchId?: string | null }) =>
+  new URLSearchParams({ dari: w.from, sampai: w.to, ...(w.branchId ? { cabang: w.branchId } : {}) }).toString();
+
 // One sub-ledger roll-forward → the view's Roll (pure): opening / closing only when the reader says complete.
-export function rollFrom(ledger: RollLedger, rf: Rollforward): Roll {
+export function rollFrom(ledger: RollLedger, rf: Rollforward, q?: string): Roll {
   const r = rf.ledgers[ledger];
   return {
     ledger,
     opening: r.opening_complete ? value(n(r.opening)) : off(REASON.openingIncomplete),
     movements: Object.entries(r.terms).map(([term, rp]) => ({ term, rp: n(rp) })),
     closing: r.closing_complete ? value(n(r.closing)) : off(REASON.openingIncomplete),
-    href: `${HREF.kewajiban}#h-${ledger}`,
+    href: `${HREF.kewajiban}${q ? `?${q}` : ""}#h-${ledger}`,
   };
 }
 
@@ -95,6 +102,24 @@ export function k4From(r: { by_dim: Record<string, unknown>; extra: unknown } | 
 
 export type FinanceWindow = { from: string; to: string; branchId?: string | null };
 
+// F1-12: the page's drill-downs to the pages built after T-114, added by the page core (financeIn) for the acting role; a data-only caller
+// gets none. Each link only for a role whose page guard admits it: K1 and each method → Mutasi Pembayaran (finance only, mutasi/server.ts),
+// else K1 → Laporan Penjualan (its nav row O F M; it holds K1 for the same window); K2 / K3 → Laporan Penjualan; the reconciliation cue →
+// Rekonsiliasi (rekon/load.ts READERS: owner, finance, auditor).
+// lazy: a hand-typed future ?sampai= opens Mutasi's not-found (it refuses future days); the page's own filter never produces one.
+export function withLinks(d: FinanceSummaryData, w: FinanceWindow, may: { mutasi: boolean; sales: boolean; rekon: boolean }): FinanceSummaryData {
+  const q = windowQuery(w);
+  const sales = may.sales ? `/laporan/penjualan?${q}` : undefined;
+  const mutasi = may.mutasi ? `/keuangan/mutasi?${q}` : undefined;
+  return {
+    ...d,
+    k1: { ...d.k1, methods: d.k1.methods.map((m) => (mutasi && m.amount.state === "value" ? { ...m, href: mutasi } : m)), href: mutasi ?? sales },
+    k2: { ...d.k2, href: sales },
+    k3: { ...d.k3, href: sales },
+    cues: { ...d.cues, reconHref: may.rekon ? `/keuangan/rekon?${q}` : undefined },
+  };
+}
+
 export async function readFinanceSummary(db: pg.ClientBase, w: FinanceWindow): Promise<FinanceSummaryData> {
   const branchId = w.branchId ?? null;
   const k = (id: "k1" | "k2" | "k3" | "k4" | "k5" | "k6" | "k17") => part(db, () => kpi(db, { kpi: id, from: w.from, to: w.to, branchId }));
@@ -103,20 +128,29 @@ export async function readFinanceSummary(db: pg.ClientBase, w: FinanceWindow): P
   const batches = branchId ? null : await part(db, () => listBatches(db));
   const payables = await part(db, () => payablesFor(db, branchId));
   const shifts = await part(db, () => listShifts(db, { branchId }));
+  // F1-12: the reconciliation differences of the same window (recon_report admits owner / finance / auditor: this page's readers). A
+  // refusal hides the cue (null), never a 0; a reconciliation fault hides it too (Rekonsiliasi shows its own error state) and never fails
+  // this page — but another tenant's branch still propagates as not-found (TEN-1).
+  const recon = await part(db, () => readRecon(db, { from: w.from, to: w.to, branchId })).catch((e: unknown) => {
+    if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") throw e;
+    console.error("keuangan/ringkasan: recon reader failed", { error: e instanceof Error ? e.name : "unknown" });
+    return "forbidden" as const;
+  });
 
+  const q = windowQuery(w);
   const money = (r: { total: number | null } | "forbidden"): Amount => (r === "forbidden" ? off(FORBIDDEN) : value(r.total === null ? 0 : n(r.total)));
   const rec = rf === "forbidden" ? null : rf.ledgers.receivables;
   return {
     // K1 per method from dashboard_kpi k1 (the K1 definition itself): method dims are receipts; cash_refund / dp_refund are the negative
-    // cash-outs. Σ methods − refunds = the reader's total, signed. No href: Mutasi is not built.
+    // cash-outs. Σ methods − refunds = the reader's total, signed. The Mutasi / Laporan links are the page's (withLinks).
     k1: k1From(k1),
     gatewayPending: { amount: rf === "forbidden" ? off(FORBIDDEN) : off(REASON.settlementUnrecorded), count: null },
     k2: { amount: money(k2) },
     k3: { amount: money(k3) },
     k4: { aging: k4From(k4), href: HREF.piutang },
-    k5: { packageExpiry30: k5 === "forbidden" ? off(FORBIDDEN) : value(n(k5.by_dim.packages_expiring_30)), href: HREF.kewajiban },
-    k6: { amount: money(k6), href: `${HREF.kewajiban}#h-patient_balance` },
-    rolls: rf === "forbidden" ? [] : ROLLS.map((l) => rollFrom(l, rf)),
+    k5: { packageExpiry30: k5 === "forbidden" ? off(FORBIDDEN) : value(n(k5.by_dim.packages_expiring_30)), href: `${HREF.kewajiban}?${q}` },
+    k6: { amount: money(k6), href: `${HREF.kewajiban}?${q}#h-patient_balance` },
+    rolls: rf === "forbidden" ? [] : ROLLS.map((l) => rollFrom(l, rf, q)),
     // signed as the books carry them: a refund (sale value refunded, excl. VAT, from K3) and a write-off reduce, so they are negative
     refundsWriteOffs: {
       refunds: k3 === "forbidden" ? off(FORBIDDEN) : value(n(k3.by_dim.refund)),
@@ -134,7 +168,7 @@ export async function readFinanceSummary(db: pg.ClientBase, w: FinanceWindow): P
     cues: {
       openShifts: shifts === "forbidden" ? null : shifts.rows.filter((s) => s.state !== "closed").length,
       shiftVariance: shifts === "forbidden" ? null : shifts.rows.filter((s) => s.state === "pending_approval").length,
-      reconDiffs: null, // T-108 Rekon not built
+      reconDiffs: recon === "forbidden" ? null : recon.items.length,
       shiftHref: HREF.shifts,
     },
   };

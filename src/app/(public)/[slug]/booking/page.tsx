@@ -5,19 +5,22 @@ import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { appPool } from "../../../../modules/org/context/store";
+import { resolvePublicSiteBySlug } from "../../../../modules/public-site";
 import {
   getPublicBookingCatalog,
   getPublicBookingSlots,
   verifyBookingCookiePayload,
 } from "../../../../modules/public-site/booking/db";
+import { PublicShell } from "../_shared";
 import {
+  clockLabel,
   firstStep,
   prefill,
   type Query,
   type Step,
   whatsappLink,
 } from "./model";
-import { BookingUnavailable, BookingView, type BookingViewState, type SlotOption } from "./view";
+import { BookingUnavailable, BookingView, type BookingViewState, screen, type SlotOption } from "./view";
 
 // Blocking dynamic route so closed/unpublished/unknown tenants never stream stale/partial state.
 export const instant = false;
@@ -64,6 +67,12 @@ async function BookingContent({
   if (catalogRes.state !== "open") {
     return <BookingUnavailable />;
   }
+  // The site chrome (clinic name, accent, policy links): both readers admit the same live, published, counsel-valid
+  // tenants, so a published site is expected here; without it the neutral screen stays (no tenant data, PR-67).
+  const site = await resolvePublicSiteBySlug(catalogRes.slug, db);
+  if (site.state !== "published") {
+    return <BookingUnavailable />;
+  }
 
   const pf = prefill(q, catalogRes);
   const defaultStep = firstStep(pf);
@@ -95,7 +104,7 @@ async function BookingContent({
     if (slotsRes.state === "open") {
       slots = slotsRes.slots.map((s) => ({
         value: s.startsAt,
-        label: s.localTime,
+        label: clockLabel(s.localTime),
       }));
     }
   }
@@ -147,11 +156,11 @@ async function BookingContent({
     const messages: Record<string, string> = {
       otp_salah: "Kode OTP tidak sesuai. Periksa kembali kode 6 digit Anda.",
       otp_kedaluwarsa: "Kode OTP sudah kedaluwarsa. Minta kode baru untuk melanjutkan.",
-      otp_terkunci: "Batas percobaan kode OTP tercapai. Mulai ulang pemesanan untuk mendapatkan kode baru.",
+      otp_terkunci: "Batas percobaan kode OTP tercapai. Mulai ulang pembuatan janji untuk mendapatkan kode baru.",
       batas_permintaan: "Terlalu banyak permintaan kode. Tunggu beberapa menit lalu coba lagi.",
-      kirim_gagal: "Pengiriman kode OTP sedang mengalami kendala. Silakan coba lagi beberapa saat.",
+      kirim_gagal: "Kode OTP belum dapat dikirim. Silakan coba lagi beberapa saat.",
       slot_penuh: "Waktu yang dipilih sudah terisi. Silakan pilih waktu lain.",
-      tidak_tersedia: "Booking online sedang tidak tersedia untuk pilihan ini.",
+      tidak_tersedia: "Janji online sedang tidak dapat dibuat untuk pilihan ini. Coba lagi beberapa saat lagi.",
     };
     state = {
       kind: "error",
@@ -171,27 +180,30 @@ async function BookingContent({
 
   const basePath = `/${encodeURIComponent(catalogRes.slug)}/booking`;
   return (
-    <BookingView
-      brand={catalogRes.brand}
-      whatsapp={branchForWa?.whatsapp ?? null}
-      catalog={catalogRes}
-      prefill={{ ...pf, branchSlug: effectiveBranchSlug }}
-      step={step}
-      chosenDate={chosenDate}
-      chosenSlot={chosenSlot}
-      slots={slots}
-      maskedPhone={safeMaskedPhone}
-      intentId={hasIntent ? "active" : null}
-      wa={wa}
-      actions={{
-        step1: basePath,
-        step2: basePath,
-        step3: `/api/v1/public/booking/otp?slug=${encodeURIComponent(catalogRes.slug)}`,
-        step4: `/api/v1/public/booking/verify?slug=${encodeURIComponent(catalogRes.slug)}`,
-        resend: `/api/v1/public/booking/otp?slug=${encodeURIComponent(catalogRes.slug)}&ulang=1`,
-      }}
-      state={state}
-    />
+    <PublicShell site={site.dto} active="booking" cta={null}>
+      <BookingView
+        brand={catalogRes.brand}
+        whatsapp={branchForWa?.whatsapp ?? null}
+        catalog={catalogRes}
+        prefill={{ ...pf, branchSlug: effectiveBranchSlug }}
+        step={step}
+        chosenDate={chosenDate}
+        minDate={todayJakarta()}
+        chosenSlot={chosenSlot}
+        slots={slots}
+        maskedPhone={safeMaskedPhone}
+        intentId={hasIntent ? "active" : null}
+        wa={wa}
+        actions={{
+          step1: basePath,
+          step2: basePath,
+          step3: `/api/v1/public/booking/otp?slug=${encodeURIComponent(catalogRes.slug)}`,
+          step4: `/api/v1/public/booking/verify?slug=${encodeURIComponent(catalogRes.slug)}`,
+          resend: `/api/v1/public/booking/otp?slug=${encodeURIComponent(catalogRes.slug)}&ulang=1`,
+        }}
+        state={state}
+      />
+    </PublicShell>
   );
 }
 
@@ -205,10 +217,10 @@ export default function PublicBookingPage({
   return (
     <Suspense
       fallback={
-        <main className="min-h-dvh bg-[#F5F5F7] px-4 pt-8" aria-busy="true">
+        <main className={screen} aria-busy="true">
           <div className="mx-auto grid max-w-[640px] gap-4">
-            <div className="h-9 w-48 rounded-xl bg-[#E5E5EA]" />
-            <div className="h-44 rounded-2xl bg-[#E5E5EA]" />
+            <div className="h-9 w-48 rounded-[var(--radius-field)] bg-[var(--surface-2)]" />
+            <div className="h-44 rounded-[var(--radius-group)] bg-[var(--surface-2)]" />
           </div>
         </main>
       }

@@ -11,8 +11,9 @@ export type PixelConsentBannerProps = {
   presentationToken: string;
 };
 
+// DESIGN.md tokens and rem type only (G-18); both choices keep equal weight (no dark pattern).
 const btnCls =
-  "inline-flex min-h-[44px] min-w-[8rem] flex-1 items-center justify-center rounded-full border border-[#D2D2D7] bg-white px-5 text-[15px] font-semibold text-[#1D1D1F] transition hover:bg-[#F5F5F7] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0071E3]";
+  "inline-flex min-h-[44px] min-w-[8rem] flex-1 items-center justify-center rounded-full border border-[var(--control-border)] bg-[var(--surface)] px-5 text-[0.9375rem] font-semibold text-[var(--label)] transition hover:bg-[var(--surface-2)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tint)]";
 
 export function PixelConsentBanner({
   clinicName,
@@ -26,19 +27,19 @@ export function PixelConsentBanner({
     <section
       role="region"
       aria-labelledby="persetujuan-pixel-judul"
-      className="fixed inset-x-0 bottom-0 z-30 grid gap-3 border-t border-[#D2D2D7] bg-white p-4 shadow-[0_-2px_12px_rgba(0,0,0,0.08)] min-[820px]:inset-x-auto min-[820px]:right-4 min-[820px]:bottom-4 min-[820px]:max-w-[28rem] min-[820px]:rounded-2xl min-[820px]:border"
+      className="fixed inset-x-0 bottom-0 z-30 grid gap-3 border-t border-[var(--separator)] bg-[var(--surface)] p-4 pb-[max(env(safe-area-inset-bottom),16px)] shadow-[0_-2px_12px_rgb(0_0_0/0.08)] min-[820px]:inset-x-auto min-[820px]:right-4 min-[820px]:bottom-4 min-[820px]:max-w-[28rem] min-[820px]:rounded-[var(--radius-sheet)] min-[820px]:border min-[820px]:pb-4"
     >
-      <h2 id="persetujuan-pixel-judul" className="m-0 text-[16px] font-semibold text-[#1D1D1F]">
+      <h2 id="persetujuan-pixel-judul" className="m-0 text-[1rem] font-semibold text-[var(--label)]">
         Izin pengukuran iklan
       </h2>
-      <p className="m-0 text-[14px] leading-relaxed text-[#6E6E73] [overflow-wrap:anywhere]">
+      <p className="m-0 text-[0.875rem] leading-relaxed text-[var(--label-2)] [overflow-wrap:anywhere]">
         {clinicName} ingin memakai pengukuran iklan pihak ketiga hanya di halaman beranda dan detail cabang. Halaman
         daftar cabang, perawatan, dokter, keluhan, dan booking tidak pernah memakai pengukuran ini. Anda dapat menolak
         tanpa kehilangan fitur apa pun.
       </p>
       <a
         href={privacyHref}
-        className="inline-flex min-h-[44px] items-center self-start text-[14px] font-semibold text-[#0071E3] underline-offset-2 hover:underline"
+        className="inline-flex min-h-[44px] items-center self-start text-[0.875rem] font-semibold text-[var(--tint)] underline-offset-2 hover:underline"
       >
         Baca Kebijakan Privasi
       </a>

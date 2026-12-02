@@ -51,7 +51,11 @@ export function DecideForm({ ctx, request, visit, prominent, open, label }: {
       <div className="flex min-w-0 flex-wrap gap-2">
         {!declining && <Button type="submit" name="decision" value="approve" size={prominent ? "lg" : "default"} variant={prominent ? "default" : "plain"} aria-disabled={pending}>Setujui</Button>}
         {declining
-          ? <Button type="submit" name="decision" value="decline" variant="destructive" aria-disabled={pending}>Tolak Permintaan</Button>
+          ? <>
+              <Button type="submit" name="decision" value="decline" variant="destructive" aria-disabled={pending}>Tolak Permintaan</Button>
+              {/* A mis-tap on Tolak backs out without a reload (UI-13: destructive actions always offer Batal). */}
+              <Button type="button" variant="plain" onClick={() => setDeclining(false)}>Batal</Button>
+            </>
           : <Button type="button" variant={prominent ? "secondary" : "plain"} onClick={() => setDeclining(true)}>Tolak</Button>}
       </div>
     </form>

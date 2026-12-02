@@ -24,7 +24,7 @@ export function SharingForm({ ctx, item, enabled, name }: { ctx: RenderedContext
   const id = useId();
   return (
     <div className="grid min-w-0 gap-2">
-      <Button type="button" variant="plain" aria-expanded={open} onClick={() => setOpen(!open)} className="justify-self-start">
+      <Button type="button" variant="plain" aria-expanded={open} onClick={() => setOpen(!open)} className="justify-self-start px-0 font-semibold">
         {enabled ? "Matikan Berbagi Keluarga" : "Izinkan Berbagi Keluarga"}
       </Button>
       {open && (

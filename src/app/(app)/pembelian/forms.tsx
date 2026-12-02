@@ -237,13 +237,13 @@ export function ReturnForm({ ctx, branch, suppliers, batches }: { ctx: RenderedC
 }
 
 // ── Transfer ───────────────────────────────────────────────────────────────────────────────────────────
-export function TransferForm({ ctx, depots, branches, batches }: { ctx: RenderedContext; depots: Opt[]; branches: Opt[];
-  batches: { depot_id: string; batch_id: string; label: string }[] }) {
+export function TransferForm({ ctx, depots, branches, batches, fromBranch }: { ctx: RenderedContext; depots: Opt[]; branches: Opt[];
+  batches: { depot_id: string; batch_id: string; label: string }[]; fromBranch: string }) {
   const [s, act, pending] = useActionState<BuyFormState, FormData>(transferSendAction, {});
   const [from, setFrom] = useState(depots[0]?.id ?? "");
   const id = useId();
   return (
-    <Sheet label="Kirim ke Cabang Lain" prominent>
+    <Sheet label={`Kirim dari ${fromBranch}`} prominent>
       <form action={act} key={`k${s.n ?? 0}`} aria-label="Kirim transfer" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key />
         <div className={grid2}>

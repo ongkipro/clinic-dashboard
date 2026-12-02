@@ -77,21 +77,24 @@ export function CreateTenantForm() {
       )}
       <fieldset className={s.fieldset}>
         <legend className={s.legend}>Badan usaha</legend>
-        {field("legalName", "Nama badan usaha", <input {...attrs("legalName")} autoComplete="organization" placeholder="Contoh: PT Klinik Cantik Sejahtera" maxLength={160} required />, "Sesuai akta, misalnya PT Klinik Cantik Sejahtera.")}
+        {field("legalName", "Nama badan usaha", <input {...attrs("legalName")} autoComplete="organization" placeholder="Contoh: PT Klinik Cantik Sejahtera" maxLength={160} required />, "Sesuai akta pendirian.")}
         <div className={s.field}>
           <label className={s.label} htmlFor="sak">
             Standar akuntansi
           </label>
-          <NativeSelect id="sak" name="sak" defaultValue="emkm" wrapperClassName="max-w-xs">
+          <NativeSelect id="sak" name="sak" defaultValue="emkm" wrapperClassName="max-w-xs" aria-describedby="sak-help">
             <option value="emkm">SAK EMKM</option>
             <option value="ep">SAK EP</option>
           </NativeSelect>
+          <p className={s.help} id="sak-help">
+            SAK EMKM untuk usaha mikro, kecil dan menengah; SAK EP untuk entitas privat yang lebih besar.
+          </p>
         </div>
       </fieldset>
       <fieldset className={s.fieldset}>
         <legend className={s.legend}>Cabang pertama</legend>
         <div className={s.row2}>
-          {field("branchCode", "Kode cabang", <input {...attrs("branchCode")} autoCapitalize="characters" placeholder="Contoh: PST" maxLength={8} required />, "Misalnya PST.")}
+          {field("branchCode", "Kode cabang", <input {...attrs("branchCode")} className={`${s.input} ${s.inputCode}`} autoCapitalize="characters" placeholder="Contoh: PST" maxLength={8} required />, "2–8 huruf besar atau angka.")}
           <div className={s.field}>
             <label className={s.label} htmlFor="timezone">
               Zona waktu

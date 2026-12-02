@@ -5,89 +5,113 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { PageTitle } from "../../../../components/templates/templates";
 import { BlockedState, LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { withTenantContext } from "../../../../db/rls/context";
 import { renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
-import { listPromoCodes } from "../../../../modules/promo/promo";
+import { listPromoCodes, type PromoCodeRow } from "../../../../modules/promo/promo";
 import { getSiteAdminView } from "../../../../modules/public-site";
 import { CreatePromoForm, TogglePromoButton } from "./forms";
 
-export const metadata: Metadata = { title: "Kode Promo & Voucher — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Kode Promo — Clinic Dashboard" };
 
 const ALLOWED_ROLES = new Set(["owner", "admin_pusat", "marketing"]);
+const rp = (n: number) => `Rp${new Intl.NumberFormat("id-ID").format(n)}`;
+const day = (d: string) =>
+  new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${d.slice(0, 10)}T00:00:00Z`));
+const todayJakarta = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
+
+// The newest version's terms as one meta line: discount · items · period · branches · per-patient limit.
+function terms(p: PromoCodeRow, items: Map<string, string>, branches: Map<string, string>) {
+  const v = p.versions[0];
+  if (!v) return { line: "Syarat belum tercatat", given: 0, ended: false };
+  const names = v.item_ids.map((id) => items.get(id) ?? "Layanan nonaktif");
+  const itemText = names.length > 2 ? `${names.slice(0, 2).join(", ")} +${names.length - 2} layanan` : names.join(", ");
+  const branchText = v.branch_ids.length === 0 ? "Semua cabang" : v.branch_ids.map((id) => branches.get(id) ?? "Cabang").join(", ");
+  const parts = [
+    v.discount_kind === "percent" ? `${v.discount_value}%` : rp(v.discount_value),
+    itemText,
+    `${day(v.valid_from)}–${day(v.valid_to)}`,
+    branchText,
+    ...(v.per_patient_limit ? [`maks ${v.per_patient_limit}/pasien`] : []),
+  ];
+  return { line: parts.join(" · "), given: p.versions.reduce((s, x) => s + Number(x.discount_given), 0), ended: v.valid_to.slice(0, 10) < todayJakarta() };
+}
 
 async function Body() {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked" || !rc.active.context.roles.some((r) => ALLOWED_ROLES.has(r))) {
+  // Scope is per acting role (identity.ts: app.roles carries the acting role only), as on every other page.
+  if (rc.kind === "blocked" || !ALLOWED_ROLES.has(rc.active.context.actingRole)) {
     return (
       <BlockedState
-        reason="Anda tidak memiliki akses ke Kode Promo & Voucher."
-        unblock="Halaman ini hanya tersedia untuk Marketing, Admin Pusat, dan Owner."
+        reason="Anda tidak memiliki akses ke Kode Promo"
+        unblock="Halaman ini hanya tersedia untuk Marketing, Admin Pusat, dan Owner"
       />
     );
   }
 
   const ctx = renderedContext(rc.active.context);
+  const branches = rc.active.branches.map((b) => ({ id: b.id, name: b.name }));
   const { promos, services } = await withTenantContext(await appPool(), rc.active.context, async (db) => {
     const [promoList, siteView] = await Promise.all([listPromoCodes(db), getSiteAdminView(db)]);
     return {
       promos: promoList,
-      services: siteView.services.map((s) => ({ id: s.itemId, name: s.name, code: s.code })),
+      services: siteView.services.map((s) => ({ id: s.itemId, name: s.name })),
     };
   });
+  const itemName = new Map(services.map((s) => [s.id, s.name]));
+  const branchName = new Map(branches.map((b) => [b.id, b.name]));
 
   return (
-    <div className="grid min-w-0 gap-6">
-      <header className="flex min-w-0 flex-wrap items-start justify-between gap-4">
-        <div className="grid min-w-0 gap-1">
-          <h1 className="m-0 text-2xl font-bold leading-8 tracking-[-0.02em] text-foreground [overflow-wrap:anywhere]">Kode Promo &amp; Voucher</h1>
-          <p className="m-0 text-[0.9375rem] text-[var(--label-2)] [overflow-wrap:anywhere]">
-            Hanya berlaku di kasir dan pesan langsung berpersetujuan (tidak ditampilkan di situs publik sesuai Permenkes 1787/2010).
-          </p>
-        </div>
-        <Link
-          href="/situs"
-          className="inline-flex min-h-[var(--target)] items-center rounded-lg border border-border bg-background px-4 text-sm font-medium text-foreground shadow-xs no-underline hover:bg-muted"
-        >
-          Kembali ke Situs Klinik
-        </Link>
-      </header>
-
-      <CreatePromoForm ctx={ctx} services={services} />
-
-      <section className="grid min-w-0 gap-3">
-        <h2 className="m-0 text-base font-semibold text-foreground">Daftar Kode Promo</h2>
+    <div className="grid w-full max-w-3xl min-w-0 gap-6">
+      <section aria-labelledby="promo-daftar" className="grid min-w-0 gap-3">
+        <h2 id="promo-daftar" className="m-0 text-base font-semibold text-foreground">Daftar Kode Promo</h2>
         {promos.length === 0 ? (
-          <p className="m-0 rounded-[var(--radius-group)] border border-border bg-card p-5 text-[0.9375rem] text-[var(--label-2)] shadow-xs">
+          <p role="status" className="m-0 rounded-[var(--radius-group)] border border-border bg-card p-4 text-sm text-muted-foreground shadow-xs">
             Belum ada kode promo yang dibuat.
           </p>
         ) : (
-          <ul className="m-0 grid min-w-0 list-none gap-3 p-0">
-            {promos.map((p) => (
-              <li
-                key={p.id}
-                className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-[var(--radius-group)] border border-[var(--separator)] bg-card p-4 shadow-xs"
-              >
-                <div className="grid min-w-0 gap-0.5">
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span className="font-mono text-[1rem] font-bold [overflow-wrap:anywhere]">{p.code}</span>
-                    <StatusBadge tone={p.active ? "success" : "neutral"}>
-                      {p.active ? "Aktif" : "Nonaktif"}
-                    </StatusBadge>
+          <ul className="m-0 grid min-w-0 list-none gap-0 overflow-hidden rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
+            {promos.map((p) => {
+              const t = terms(p, itemName, branchName);
+              return (
+                <li key={p.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--separator)] px-4 py-3 last:border-b-0 [border-bottom-width:0.5px]">
+                  <div className="grid min-w-0 flex-1 gap-0.5">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="font-mono text-base font-bold [overflow-wrap:anywhere]">{p.code}</span>
+                      <StatusBadge tone={t.ended ? "neutral" : p.active ? "success" : "neutral"}>
+                        {t.ended ? "Berakhir" : p.active ? "Aktif" : "Nonaktif"}
+                      </StatusBadge>
+                    </div>
+                    <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">{t.line}</p>
+                    <p className="m-0 text-xs tabular-nums text-muted-foreground">
+                      Terpakai {p.used} dari {p.quota} · Diskon diberikan {rp(t.given)}
+                    </p>
                   </div>
-                  <p className="m-0 text-[0.875rem] text-[var(--label-2)]">
-                    Terpakai {p.used} / {p.quota}
-                  </p>
-                </div>
-                <TogglePromoButton ctx={ctx} promoId={p.id} active={p.active} />
-              </li>
-            ))}
+                  <TogglePromoButton ctx={ctx} promoId={p.id} active={p.active} />
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>
+
+      <details className="group grid min-w-0 rounded-[var(--radius-group)] border border-border bg-card shadow-xs" open={promos.length === 0}>
+        <summary className="flex min-h-[var(--target)] cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-base font-semibold text-foreground">
+          Buat Kode Promo
+          <span aria-hidden="true" className="text-muted-foreground transition-transform group-open:rotate-90">›</span>
+        </summary>
+        <div className="border-t border-[var(--separator)] p-4 [border-top-width:0.5px]">
+          {services.length === 0 ? (
+            <p className="m-0 text-sm text-muted-foreground">Belum ada layanan aktif di katalog untuk dipasangi kode promo.</p>
+          ) : (
+            <CreatePromoForm ctx={ctx} services={services} branches={branches} />
+          )}
+        </div>
+      </details>
     </div>
   );
 }
@@ -95,6 +119,10 @@ async function Body() {
 export default function SitusPromoPage() {
   return (
     <main className="mx-auto grid w-full max-w-[1200px] min-w-0 gap-4">
+      <PageTitle title="Kode Promo" subtitle="Hanya untuk kasir dan pesan ke pasien yang sudah memberi izin; tidak tampil di situs klinik (Permenkes 1787/2010)." />
+      <p className="m-0 text-sm">
+        <Link href="/situs" className="font-semibold text-primary">Lihat Situs Klinik</Link>
+      </p>
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body />
       </Suspense>

@@ -152,7 +152,7 @@ try {
   flow.push(["the Batas tercapai filter shows Sari only", /Sari Pasien Sintetis/.test(c0) && !/Tono/.test(c0)
     && (await own.p.getByRole("navigation", { name: "Saring status" }).getByRole("link", { name: "Batas tercapai" }).getAttribute("aria-current")) === "page"]);
   await own.p.goto(`${BASE}/otomasi?skenario=isi_ulang`);
-  await own.p.getByText("Tidak ada pengiriman untuk saringan ini.").first().waitFor();
+  await own.p.getByText("Tidak ada pengiriman untuk filter ini.").first().waitFor();
   flow.push(["an empty scenario filter: filtered-empty with Hapus Filter; the filter bars stay", (await own.p.getByRole("link", { name: "Hapus Filter" }).count()) === 1
     && (await own.p.getByRole("navigation", { name: "Saring skenario" }).count()) === 1]);
   await layouts(own.p, "/otomasi?skenario=isi_ulang", "filter-kosong");

@@ -18,16 +18,17 @@ function Message({ state }: { state: EvidenceState }) {
   return null;
 }
 
-export function UploadForm({ obligationKey, ctx }: { obligationKey: string; ctx: RenderedContext }) {
+// `prominent`: the view's one tinted action while the item has no evidence yet (otherwise Tandai Disetujui is).
+export function UploadForm({ obligationKey, ctx, prominent }: { obligationKey: string; ctx: RenderedContext; prominent: boolean }) {
   const [state, action, pending] = useActionState<EvidenceState, FormData>(uploadAction, {});
   const [open, setOpen] = useState(false);
-  if (!open) return <Button type="button" variant="secondary" onClick={() => setOpen(true)}>Unggah Bukti</Button>;
+  if (!open) return <Button type="button" variant={prominent ? "default" : "secondary"} onClick={() => setOpen(true)} className="justify-self-start max-md:w-full">Unggah Bukti</Button>;
   return (
     <form action={action} className="grid min-w-0 gap-4">
       <input type="hidden" name="key" value={obligationKey} />
       <ContextFields ctx={ctx} />
       <label className="grid min-w-0 content-start gap-1">
-        <span className="font-semibold">Berkas (PDF, PNG atau JPEG, maks. 5 MB)</span>
+        <span className="font-semibold">Bukti (PDF, PNG atau JPEG, maks. 5 MB)</span>
         <input className={`${input} py-2`} type="file" name="file" accept="application/pdf,image/png,image/jpeg" required />
       </label>
       <label className="grid min-w-0 content-start gap-1">
@@ -66,7 +67,7 @@ export function DecideForm({ obligationKey, itemId, fileId, approved, ctx }: { o
         <label className="grid min-w-0 content-start gap-1">
           <span className="font-semibold">Berlaku sampai (opsional)</span>
           <FormDatePicker name="valid" aria-describedby={`${itemId}-valid`}  />
-          <span id={`${itemId}-valid`} className="text-[0.88rem] text-[var(--label-2)]">Kosongkan untuk masa berlaku bawaan kewajiban ini.</span>
+          <span id={`${itemId}-valid`} className="text-xs text-[var(--label-2)]">Kosongkan untuk masa berlaku bawaan kewajiban ini.</span>
         </label>
       )}
       <Message state={state} />

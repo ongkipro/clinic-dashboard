@@ -2,13 +2,14 @@
 // Ruang Tindakan forms (UX-9; T-064). Every write form posts its rendered context (HYG-009 B2-1) and a fresh
 // idempotency key (remounted after every answer: n); forms stay mounted after success so the result shows. The timer
 // is computed here from the database's stage start and clock offset; reaching any length changes nothing (UX-9).
+import { CircleCheck, CircleMinus, TriangleAlert } from "lucide-react";
 import { useActionState, useEffect, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import type { Outcome, Stage } from "../../../modules/treatment/treatment";
 import { extraMaterialAction, finishAction, type RoomFormState, startAction, timerAction } from "./actions";
-import { OUTCOME_LABEL, OUTCOME_NOTE, STAGE_LABEL } from "./labels";
+import { CLINICAL_CONTROL, OUTCOME_LABEL, OUTCOME_NOTE, STAGE_LABEL } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT_CLINICAL } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
@@ -47,7 +48,7 @@ export function StageTimer({ stageStartedAt, pausedAt, serverNow }: { stageStart
   const end = pausedAt ? new Date(pausedAt).getTime() : now;
   const s = Math.max(0, Math.floor((end - new Date(stageStartedAt).getTime()) / 1_000));
   const text = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
-  return <span role="timer" aria-label={`Waktu tahap ${text}${pausedAt ? ", dijeda" : ""}`} className="text-[1.75rem] font-bold tabular-nums">{text}</span>;
+  return <span role="timer" aria-label={`Waktu tahap ${text}${pausedAt ? ", dijeda" : ""}`} className="text-2xl font-bold leading-8 tabular-nums">{text}</span>;
 }
 
 type Person = { staff_id: string; name: string };
@@ -69,16 +70,21 @@ export function StartForm({ ctx, visit, item, performers, supervisors, assistant
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} /><input type="hidden" name="item" value={item.id} />
       <ul aria-label="Sebelum mulai" className="m-0 grid min-w-0 list-none gap-0 p-0">
         <li className={row}>
-          <input id={`${id}-i`} type="checkbox" name="identity" checked={identity} onChange={(e) => setIdentity(e.target.checked)} className="size-5 shrink-0" />
+          <input id={`${id}-i`} type="checkbox" name="identity" checked={identity} onChange={(e) => setIdentity(e.target.checked)} className="size-5 shrink-0 accent-primary" />
           <label htmlFor={`${id}-i`} className="min-w-0 [overflow-wrap:anywhere]">Identitas pasien sudah dicocokkan (nama dan tanggal lahir)</label>
         </li>
+        {/* Status rows: icon + word in the status colour (UI-3); the checkbox above is the only control. */}
         <li className={row}>
-          <span aria-hidden className="size-5 shrink-0 text-center">{blockers.length === 0 ? "✓" : "!"}</span>
-          <span className="min-w-0 [overflow-wrap:anywhere]">{blockers.length === 0 ? "Persetujuan tindakan, pemeriksaan, dan pembayaran siap" : "Belum siap — lihat kendala di atas"}</span>
+          {blockers.length === 0
+            ? <CircleCheck aria-hidden className="size-5 shrink-0 text-[var(--success)]" />
+            : <TriangleAlert aria-hidden className="size-5 shrink-0 text-[var(--danger)]" />}
+          <span className="min-w-0 [overflow-wrap:anywhere]">{blockers.length === 0 ? "Siap: persetujuan tindakan, pemeriksaan, dan pembayaran" : "Belum siap — lihat kendala di atas"}</span>
         </li>
         <li className={row}>
-          <span aria-hidden className="size-5 shrink-0 text-center">{requests.length > 0 ? "✓" : "–"}</span>
-          <span className="min-w-0 [overflow-wrap:anywhere]">{requests.length > 0 ? "Bahan sudah dikeluarkan apoteker" : "Tanpa bahan dari apotek (minta lewat Bahan Tambahan bila perlu)"}</span>
+          {requests.length > 0
+            ? <CircleCheck aria-hidden className="size-5 shrink-0 text-[var(--success)]" />
+            : <CircleMinus aria-hidden className="size-5 shrink-0 text-[var(--label-2)]" />}
+          <span className="min-w-0 [overflow-wrap:anywhere]">{requests.length > 0 ? "Bahan sudah dikeluarkan apoteker" : "Tidak perlu bahan dari apotek (bila perlu, minta lewat Bahan Tambahan setelah mulai)"}</span>
         </li>
       </ul>
       <div className="grid min-w-0 content-start gap-1">
@@ -116,8 +122,8 @@ export function StartForm({ ctx, visit, item, performers, supervisors, assistant
       </div>
       {requests.length > 0 && <input type="hidden" name="request" value={requests[0].id} />}
       <Notice s={s} />
-      <Button type="submit" size="lg" aria-disabled={pending || !ready}>{pending ? "Memulai…" : "Mulai"}</Button>
-      {!ready && <p className={hint}>Mulai aktif setelah semua butir siap dan pelaksana dipilih.</p>}
+      <Button type="submit" size="lg" aria-disabled={pending || !ready} className={CLINICAL_CONTROL}>{pending ? "Memulai…" : "Mulai"}</Button>
+      {!ready && <p className={hint}>Mulai aktif setelah identitas dicocokkan, semua butir siap, dan pelaksana dipilih.</p>}
     </form>
   );
 }
@@ -133,11 +139,11 @@ export function TimerControls({ ctx, execution, stage, paused, stages }: { ctx: 
       <Notice s={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         {!paused && nextStage && (
-          <Button type="submit" name="next" value={`stage:${nextStage}`} variant="secondary" aria-disabled={pending}>{`Lanjut ke ${STAGE_LABEL[nextStage]}`}</Button>
+          <Button type="submit" name="next" value={`stage:${nextStage}`} variant="secondary" aria-disabled={pending} className={CLINICAL_CONTROL}>{`Lanjut ke ${STAGE_LABEL[nextStage]}`}</Button>
         )}
         {paused
-          ? <Button type="submit" name="next" value="resume" variant="secondary" aria-disabled={pending}>Lanjutkan</Button>
-          : <Button type="submit" name="next" value="pause" variant="plain" aria-disabled={pending}>Jeda</Button>}
+          ? <Button type="submit" name="next" value="resume" variant="secondary" aria-disabled={pending} className={CLINICAL_CONTROL}>Lanjutkan</Button>
+          : <Button type="submit" name="next" value="pause" variant="plain" aria-disabled={pending} className={CLINICAL_CONTROL}>Jeda</Button>}
       </div>
     </form>
   );
@@ -152,7 +158,7 @@ export function FinishForm({ ctx, execution, lines }: { ctx: RenderedContext; ex
   const [deviate, setDeviate] = useState(false);
   const id = useId();
   if (s.ok) return <Notice s={s} />;
-  if (!open) return <Button type="button" size="lg" onClick={() => setOpen(true)}>Selesai Tindakan</Button>;
+  if (!open) return <Button type="button" size="lg" onClick={() => setOpen(true)} className={CLINICAL_CONTROL}>Selesai Tindakan</Button>;
   return (
     <form action={act} key={`f${s.n ?? 0}`} aria-label="Selesai tindakan" className="grid w-full max-w-2xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="execution" value={execution} />
@@ -176,7 +182,7 @@ export function FinishForm({ ctx, execution, lines }: { ctx: RenderedContext; ex
         <div className="grid min-w-0 gap-2">
           <p className="m-0 font-semibold">Bahan</p>
           <p className={hint}>Bahan dianggap terpakai sesuai yang dikeluarkan. Isi hanya bila berbeda.</p>
-          {!deviate && <Button type="button" variant="plain" onClick={() => setDeviate(true)}>Ada penyimpangan bahan</Button>}
+          {!deviate && <Button type="button" variant="plain" onClick={() => setDeviate(true)} className={`${CLINICAL_CONTROL} justify-self-start`}>Ada penyimpangan bahan</Button>}
           {deviate && lines.map((l) => (
             <div key={`${l.request}:${l.item}`} className="grid min-w-0 grid-cols-[minmax(0,1fr)_8rem] items-center gap-2">
               <label htmlFor={`${id}-${l.request}-${l.item}`} className="[overflow-wrap:anywhere]">{`${l.name} (dikeluarkan ${l.issued} ${l.unit}, sisa ${l.open})`}</label>
@@ -187,8 +193,8 @@ export function FinishForm({ ctx, execution, lines }: { ctx: RenderedContext; ex
       )}
       <Notice s={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
-        <Button type="submit" size="lg" aria-disabled={pending || !outcome}>{pending ? "Menyimpan…" : "Simpan Hasil"}</Button>
-        <Button type="button" variant="plain" onClick={() => setOpen(false)}>Batal</Button>
+        <Button type="submit" size="lg" aria-disabled={pending || !outcome} className={CLINICAL_CONTROL}>{pending ? "Menyimpan…" : "Simpan Hasil"}</Button>
+        <Button type="button" variant="plain" onClick={() => setOpen(false)} className={CLINICAL_CONTROL}>Batal</Button>
       </div>
     </form>
   );
@@ -199,7 +205,7 @@ export function ExtraMaterialForm({ ctx, visit, item, depots, stock }: { ctx: Re
   const [s, act, pending] = useActionState<RoomFormState, FormData>(extraMaterialAction, {});
   const [open, setOpen] = useState(false);
   const id = useId();
-  if (!open) return (<><Notice s={s} /><Button type="button" variant="plain" onClick={() => setOpen(true)}>Bahan Tambahan</Button></>);
+  if (!open) return (<><Notice s={s} /><Button type="button" variant="plain" onClick={() => setOpen(true)} className={CLINICAL_CONTROL}>Bahan Tambahan</Button></>);
   return (
     <form action={act} key={`x${s.n ?? 0}`} aria-label="Bahan tambahan" className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} /><input type="hidden" name="item" value={item} />
@@ -224,8 +230,8 @@ export function ExtraMaterialForm({ ctx, visit, item, depots, stock }: { ctx: Re
       </div>
       <Notice s={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
-        <Button type="submit" variant="secondary" aria-disabled={pending || depots.length === 0}>Kirim ke Apoteker</Button>
-        <Button type="button" variant="plain" onClick={() => setOpen(false)}>Tutup</Button>
+        <Button type="submit" variant="secondary" aria-disabled={pending || depots.length === 0} className={CLINICAL_CONTROL}>Kirim ke Apoteker</Button>
+        <Button type="button" variant="plain" onClick={() => setOpen(false)} className={CLINICAL_CONTROL}>Tutup</Button>
       </div>
       {depots.length === 0 && <p className={hint}>Belum ada depot ruang di cabang ini. Apoteker membuatnya di Stok › Depot.</p>}
     </form>

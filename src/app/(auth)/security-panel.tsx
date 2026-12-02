@@ -8,8 +8,10 @@ import { useState } from "react";
 import { EnrolForm } from "./aktifkan-2fa/enrol-form";
 import { callAuth } from "./client";
 import { FormInput } from "../../components/ui/form-input";
+import { StatusBadge } from "../../components/ui/status-badge";
 import s from "./auth.module.css";
 
+// `since` is formatted on the server by the caller with `sessionSince` (./session-since.ts).
 export type SessionView = { id: string; device: string; ip: string | null; since: string; current: boolean };
 
 type Props = {
@@ -100,7 +102,7 @@ function PasswordSection({ base, email }: { base?: string; email: string }) {
           </label>
           <input className={s.input} id="confirm" name="confirm" type="password" autoComplete="new-password" placeholder="Ulangi kata sandi baru" required />
         </div>
-        <button className={s.primary} type="submit" aria-disabled={b.busy}>
+        <button className={`${s.primary} ${s.cardAction}`} type="submit" aria-disabled={b.busy}>
           {b.busy ? "Menyimpan…" : "Ubah Kata Sandi"}
         </button>
       </form>
@@ -115,25 +117,31 @@ function TotpSection({ base, here, enrolPath, totpEnabled, totpRequired }: Omit<
   if (!totpEnabled) {
     return (
       <section aria-labelledby="dua-langkah" className={s.section}>
-        <h2 id="dua-langkah" className={s.heading}>
-          Verifikasi Dua Langkah
-        </h2>
-        <p className={s.help}>Belum aktif. Pasang aplikasi autentikator agar akun tidak bisa dibuka hanya dengan kata sandi.</p>
+        <div className={s.headingRow}>
+          <h2 id="dua-langkah" className={s.heading}>
+            Verifikasi Dua Langkah
+          </h2>
+          <StatusBadge tone="warning">Belum aktif</StatusBadge>
+        </div>
+        <p className={s.help}>Pasang aplikasi autentikator agar akun tidak bisa dibuka hanya dengan kata sandi.</p>
         <EnrolForm base={base} home={here} />
       </section>
     );
   }
   return (
     <section aria-labelledby="dua-langkah" className={s.section}>
-      <h2 id="dua-langkah" className={s.heading}>
-        Verifikasi Dua Langkah
-      </h2>
+      <div className={s.headingRow}>
+        <h2 id="dua-langkah" className={s.heading}>
+          Verifikasi Dua Langkah
+        </h2>
+        <StatusBadge tone="success">Aktif</StatusBadge>
+      </div>
       <p className={s.help}>
-        Aktif dengan aplikasi autentikator.{totpRequired ? " Akun Anda wajib memakainya, jadi autentikator hanya bisa diganti, tidak dimatikan." : ""}
+        Memakai aplikasi autentikator.{totpRequired ? " Akun Anda wajib memakainya, jadi autentikator hanya bisa diganti, tidak dimatikan." : ""}
       </p>
       <form
         className={s.group}
-        aria-label="Kode cadangan baru"
+        aria-labelledby="kode-cadangan"
         onSubmit={(e) => {
           e.preventDefault();
           const form = e.currentTarget;
@@ -148,6 +156,12 @@ function TotpSection({ base, here, enrolPath, totpEnabled, totpRequired }: Omit<
           });
         }}
       >
+        <div className={s.cardHead}>
+          <h3 id="kode-cadangan" className={s.heading}>
+            Kode cadangan
+          </h3>
+          <p className={s.help}>Buat kode cadangan baru dengan kata sandi dan kode dari aplikasi autentikator. Kode lama langsung tidak berlaku.</p>
+        </div>
         <Alerts error={codes.error} ok={codes.ok} />
         {backup && (
           <ul className={s.codes} aria-label="Kode cadangan">
@@ -175,21 +189,17 @@ function TotpSection({ base, here, enrolPath, totpEnabled, totpRequired }: Omit<
             name="code"
             autoComplete="one-time-code"
             pattern="[0-9 ]{6,7}"
-            placeholder="000000"
-            aria-describedby="codesCodeHelp"
+            placeholder="6 digit"
             required
           />
-          <p id="codesCodeHelp" className={s.help}>
-            Isi kata sandi dan 6 digit dari aplikasi autentikator Anda: kode cadangan baru dibuat hanya dengan keduanya.
-          </p>
         </div>
-        <button className={s.secondaryButton} type="submit" aria-disabled={codes.busy}>
+        <button className={`${s.secondaryButton} ${s.cardAction}`} type="submit" aria-disabled={codes.busy}>
           {codes.busy ? "Membuat…" : "Buat Kode Cadangan Baru"}
         </button>
       </form>
       <form
         className={s.group}
-        aria-label={totpRequired ? "Ganti autentikator" : "Matikan autentikator"}
+        aria-labelledby="ganti-autentikator"
         onSubmit={(e) => {
           e.preventDefault();
           const f = new FormData(e.currentTarget);
@@ -204,12 +214,17 @@ function TotpSection({ base, here, enrolPath, totpEnabled, totpRequired }: Omit<
           });
         }}
       >
+        <div className={s.cardHead}>
+          <h3 id="ganti-autentikator" className={s.heading}>
+            {totpRequired ? "Ganti autentikator" : "Matikan autentikator"}
+          </h3>
+          <p className={s.help}>
+            {totpRequired
+              ? "Untuk ponsel baru: masukkan kata sandi dan kode dari autentikator lama, lalu pasang autentikator baru."
+              : "Masukkan kata sandi dan kode dari autentikator untuk mematikannya."}
+          </p>
+        </div>
         <Alerts error={off.error} />
-        <p className={s.help}>
-          {totpRequired
-            ? "Untuk ponsel baru: masukkan kata sandi dan kode dari autentikator lama, lalu pasang autentikator baru."
-            : "Masukkan kata sandi dan kode dari autentikator untuk mematikannya."}
-        </p>
         <div className={s.field}>
           <label className={s.label} htmlFor="offPassword">
             Kata sandi
@@ -218,11 +233,11 @@ function TotpSection({ base, here, enrolPath, totpEnabled, totpRequired }: Omit<
         </div>
         <div className={s.field}>
           <label className={s.label} htmlFor="offCode">
-            Kode 6 digit
+            Kode autentikator
           </label>
-          <FormInput unstyled lock="digits" maxLength={6} className={`${s.input} ${s.code}`} id="offCode" name="code" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" placeholder="000000" required />
+          <FormInput unstyled lock="digits" maxLength={6} className={`${s.input} ${s.code}`} id="offCode" name="code" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" placeholder="6 digit" required />
         </div>
-        <button className={totpRequired ? s.secondaryButton : s.destructive} type="submit" aria-disabled={off.busy}>
+        <button className={`${totpRequired ? s.secondaryButton : s.destructive} ${s.cardAction}`} type="submit" aria-disabled={off.busy}>
           {off.busy ? "Memeriksa…" : totpRequired ? "Ganti Autentikator" : "Matikan Autentikator"}
         </button>
       </form>

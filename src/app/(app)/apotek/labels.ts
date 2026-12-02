@@ -27,3 +27,8 @@ export const CHECK_LABEL: Record<Check, string> = {
   counselling: "Konseling",
 };
 export const DEPOT_KIND: Record<string, string> = { apotek: "Apotek", gudang: "Gudang", ruang: "Ruang" };
+// "Gudang (Gudang)" read as a stutter (audit V-R1): the kind only when the name does not already say it.
+export const depotLabel = (d: { name: string; kind: string }) => {
+  const k = DEPOT_KIND[d.kind] ?? d.kind;
+  return d.name.toLocaleLowerCase("id").includes(k.toLocaleLowerCase("id")) ? d.name : `${d.name} (${k})`;
+};

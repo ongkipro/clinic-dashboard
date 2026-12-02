@@ -3,6 +3,7 @@
 // inputs: a staff × day grid at regular widths, a list per day at compact widths, switched by CSS only.
 // After a refused save the fields remount from the values the action returns (the T-035 lesson); after a
 // save the page reloads from the database.
+import Link from "next/link";
 import { useActionState, useId } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
@@ -17,10 +18,22 @@ import { FormDatePicker, FormTimePicker } from "../../../components/ui/form-date
 const input = `${FIELD_INPUT} px-2`;
 const hintCls = "text-xs text-muted-foreground";
 
+// A refused save names the appointments that clash (UX-33), each with a link to its day on the Kalender (where Ubah Jadwal lives).
 function Notice({ s }: { s: JadwalState }) {
   return (
     <>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
+      {s.error && s.conflicts && s.conflicts.length > 0 && (
+        <ul aria-label="Janji yang bentrok" className="m-0 grid list-none gap-1 p-0">
+          {s.conflicts.map((c) => (
+            <li key={c.id} className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm">
+              <span className="tabular-nums">{`${c.day} · ${c.time}`}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{`${c.patient} · ${c.service} · ${c.staff}`}</span>
+              <Link href={c.href} className="font-semibold text-[var(--tint)]">Buka di Kalender</Link>
+            </li>
+          ))}
+        </ul>
+      )}
       {s.ok && <p role="status" className="m-0 text-[var(--success)]">{s.ok}</p>}
     </>
   );
@@ -40,7 +53,8 @@ function Cell({ staff, date, v, past, onLeave }: { staff: Staff; date: string; v
   const n = (k: string) => `s_${staff.id}_${date}_${k}`;
   const who = `${staff.name}, ${dayLabel(date)}`;
   if (past) {
-    return <span className={hintCls}>{v.starts ? `${v.starts}–${v.ends}${v.bstart ? ` (istirahat ${v.bstart}–${v.bend})` : ""}` : "—"}</span>;
+    const dot = (t: string) => t.replace(":", ".");
+    return <span className={hintCls}>{v.starts ? `${dot(v.starts)}–${dot(v.ends)}${v.bstart ? ` (istirahat ${dot(v.bstart)}–${dot(v.bend)})` : ""}` : "Tidak bekerja"}</span>;
   }
   return (
     <div className="grid min-w-0 content-start gap-1">
@@ -102,7 +116,7 @@ export function WeekForm({ ctx, branch, week, days, today, staff, shifts, leave 
           </section>
         ))}
       </div>
-      <p className={hintCls}>Kosongkan jam untuk hari libur staf. Tulis 24:00 untuk sampai tengah malam. Hari yang sudah lewat tidak dapat diubah.</p>
+      <p className={hintCls}>Baris atas: jam kerja (mulai, selesai). Baris bawah: istirahat (opsional). Kosongkan jam untuk hari libur staf; pilih 24.00 untuk sampai tengah malam. Hari yang sudah lewat tidak dapat diubah.</p>
       <Notice s={state} />
       <div><Button type="submit" aria-disabled={pending}>Simpan Jadwal</Button></div>
     </form>
@@ -113,7 +127,7 @@ function Field({ label, children }: { label: string; children: (id: string) => R
   const id = useId();
   return (
     <div className="grid min-w-0 content-start gap-1">
-      <label htmlFor={id} className="font-semibold">{label}</label>
+      <label htmlFor={id} className="text-sm font-medium text-foreground">{label}</label>
       {children(id)}
     </div>
   );

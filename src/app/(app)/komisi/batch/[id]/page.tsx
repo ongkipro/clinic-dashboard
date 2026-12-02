@@ -23,8 +23,13 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
   const { batch: b, lines } = d.d;
   const total = lines.reduce((s, l) => s + Number(l.net_payable), 0);
   const carry = lines.reduce((s, l) => s + Number(l.carry_forward_out), 0);
+  // The closing date of the period (period_end is the next period's start, exclusive).
+  const closes = day(new Date(new Date(b.period_end).getTime() - 1).toISOString());
+  const filling = b.state === "draft" && lines.length === 0;
   const recipients = lines.length === 0 ? (
-    <p className={muted}>{b.state === "draft" ? "Penerima dan nilainya dihitung saat batch diajukan." : "Tidak ada komisi di batch ini."}</p>
+    <p className={muted}>{b.state === "draft"
+      ? `Penerima dan nilainya dihitung saat batch diajukan (setelah ${closes}). Komisi yang sedang berjalan tampil di Rekap Komisi & Batch.`
+      : "Tidak ada komisi di batch ini."}</p>
   ) : (
     <ul className="m-0 grid min-w-0 list-none gap-0 p-0">
       {lines.map((l) => (
@@ -36,7 +41,7 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
           <p className={muted}>{l.types.map((t) => TYPE[t]).join(", ") || "Bawaan dari bulan sebelumnya"}</p>
           <p className={`${muted} tabular-nums`}>
             {[`Komisi ${rp(Number(l.gross))}`, Number(l.adjustments) !== 0 && `Penyesuaian ${rp(Number(l.adjustments))}`,
-              Number(l.carry_forward_in) > 0 && `Bawaan masuk −${rp(Number(l.carry_forward_in))}`,
+              Number(l.carry_forward_in) > 0 && `Bawaan masuk ${rp(-Number(l.carry_forward_in))}`,
               Number(l.carry_forward_out) > 0 && `Dibawa ke bulan berikutnya ${rp(Number(l.carry_forward_out))}`].filter(Boolean).join(" · ")}
           </p>
         </li>
@@ -48,7 +53,7 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
       {sp.diajukan === "1" && b.state !== "draft" && <SuccessNotice message="Batch diajukan. Owner menyetujuinya di Persetujuan." />}
       {sp.dibayar === "1" && b.state === "paid" && <SuccessNotice message="Batch ditandai dibayar." />}
       {d.d.can_submit && <SubmitBatchForm ctx={d.ctx} batch={b.id} />}
-      {b.state === "draft" && b.open_period && <p className={muted}>Bulan ini belum selesai. Batch dapat diajukan setelah tanggal tutup.</p>}
+      {b.state === "draft" && b.open_period && <p className={muted}>{`Bulan ini belum selesai. Batch dapat diajukan setelah ${closes}.`}</p>}
       {b.state === "pending_approval" && (d.d.can_approve
         ? b.submitted_by_me
           ? <p className={muted}>Anda yang mengajukan batch ini; persetujuan oleh orang lain.</p>
@@ -62,12 +67,13 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
       {d.d.role === "auditor" && <p className={muted}>Mode baca.</p>}
     </div>
   );
+  // "Langkah berikutnya", not "Tindakan": in this app "Tindakan" is a treatment (Jasa Tindakan, tindakan selesai).
   return (
     <DetailPage
       title={`Batch ${month(b.period)}`}
-      subtitle={`${day(b.period_start)} – ${day(new Date(new Date(b.period_end).getTime() - 1).toISOString())} · ${lines.length} penerima · ${rp(total)}${carry > 0 ? ` · dibawa ${rp(carry)}` : ""}`}
+      subtitle={`${day(b.period_start)} – ${closes}${filling ? " · belum ada penerima" : ` · ${lines.length} penerima · ${rp(total)}`}${carry > 0 ? ` · dibawa ${rp(carry)}` : ""}`}
       status={{ tone: BATCH[b.state][1], label: BATCH[b.state][0] }}
-      sections={[{ id: "penerima", label: "Penerima", content: recipients }, { id: "aksi", label: "Tindakan", content: actions }]}
+      sections={[{ id: "penerima", label: "Penerima", content: recipients }, { id: "aksi", label: "Langkah berikutnya", content: actions }]}
       related={[{ label: "Rekap Komisi & Batch", href: "/komisi" }, { label: "Aturan Komisi", href: "/komisi/aturan" }]}
     />
   );

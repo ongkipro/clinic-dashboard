@@ -91,16 +91,16 @@ async function run() {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${BASE}/saya/peran`);
     await page.getByRole("button", { name: "Terima Peran Owner" }).waitFor();
-    await page.locator("main").getByText("Anda hanya punya satu peran").waitFor();
+    await page.locator("main").getByText("Anda hanya memiliki satu peran").waitFor();
     const before = (await page.locator("main").innerText()).replace(/\s+/g, " ");
     report.before = before.slice(0, 400);
-    flow.push(["grant shows who granted it; Owner not yet a role", before.includes("Ibu Ratna Pemilik Klinik") && before.includes("menunjuk Anda sebagai Owner") && before.includes("Anda hanya punya satu peran")]);
+    flow.push(["grant shows who granted it; Owner not yet a role", before.includes("Ibu Ratna Pemilik Klinik") && before.includes("menunjuk Anda sebagai Owner") && before.includes("Anda hanya memiliki satu peran")]);
     await page.getByRole("button", { name: "Terima Peran Owner" }).click();
     // The page re-renders with Owner in the role list and no grant left.
     await page.locator("main").getByText("Keuangan").first().waitFor();
     await page.getByRole("button", { name: /^Owner/ }).first().waitFor();
     const after = (await page.locator("main").innerText()).replace(/\s+/g, " ");
-    flow.push(["after Terima, Owner is a role to switch to and the grant is gone", after.includes("Owner") && after.includes("Keuangan") && !after.includes("Terima Peran Owner") && !after.includes("Anda hanya punya satu peran")]);
+    flow.push(["after Terima, Owner is a role to switch to and the grant is gone", after.includes("Owner") && after.includes("Keuangan") && !after.includes("Terima Peran Owner") && !after.includes("Anda hanya memiliki satu peran")]);
     await measure(page, "accepted-390", "accepted-390");
     await ctx.close();
 

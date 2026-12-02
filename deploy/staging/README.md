@@ -76,8 +76,43 @@ Then sign in at `https://stg-vendor.klinikmu.com/vendor/masuk` and enrol TOTP.
 Staging demo data is seeded exclusively through real application writers (`scripts/demo/seed.ts`) — including vendor tenant provisioning, maker-checker first-owner invitation, onboarding compliance & checklist, PR-59 go-live, Better Auth with production database rate limiting enabled, fresh per-sign StepUp proofs, and event-driven ledger outbox completeness verification — and reset by dropping, recreating, re-migrating, and stamping `platform_environment = 'staging'` (`scripts/demo/reset.ts`), never by deleting clinical or financial rows one by one. Reset must only target a dedicated, disposable staging PostgreSQL instance whose admin endpoint cannot address production.
 
 - Both scripts fail closed unless **`DEPLOY_ENV=staging`**, **`public.platform_environment.deploy_env = 'staging'`**, AND **`public.residency_attestations` exists with zero `production` rows**.
-- `scripts/demo/seed.ts` requires explicit deployed configuration (`DATABASE_URL`, `APP_DATABASE_URL`, `AUTH_DATABASE_URL`, `VENDOR_DATABASE_URL`, `DEMO_CREDENTIALS_FILE`, `APP_URL`, `VENDOR_URL`, `BETTER_AUTH_SECRET`, `DEMO_VENDOR_ALLOWLIST_CIDR`), holds a live `SHARE` fence on the marker tables + `SEED_LOCK_KEY`, verifies every physical connection across all four pools against the fence, and refuses to run twice (`DemoAlreadySeededError`); reset first before re-seeding.
+- `scripts/demo/seed.ts` requires explicit deployed configuration (`DATABASE_URL`, `APP_DATABASE_URL`, `AUTH_DATABASE_URL`, `VENDOR_DATABASE_URL`, `DEMO_CREDENTIALS_FILE`, `APP_URL`, `VENDOR_URL`, `BETTER_AUTH_SECRET`, `DEMO_VENDOR_ALLOWLIST_CIDR`, `KEK_FILE`), holds a live `SHARE` fence on the marker tables + `SEED_LOCK_KEY`, verifies every physical connection across all four pools against the fence, and refuses to run twice (`DemoAlreadySeededError`); reset first before re-seeding.
 - Demo passwords and TOTP secrets are generated at runtime and written atomically (Linux POSIX, verified ancestor chain + pinned parent fd + `O_EXCL | O_NOFOLLOW` + `fchmod 0600`) strictly to `DEMO_CREDENTIALS_FILE` **outside the repository** (never printed to stdout/stderr or committed).
+
+### How to run (corrected 2026-12-01, system audit H-17)
+
+Until 2026-12-01, `node scripts/demo/seed.ts` stopped at once (`ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`: TypeScript parameter
+properties, extensionless imports); the scripts ran only inside Vitest. They now run from a full repository checkout with its
+`node_modules` (Node 26, `pnpm install`):
+
+```sh
+pnpm demo:reset   # node scripts/demo/reset.ts (plain Node type stripping)
+pnpm demo:seed    # node --import ./scripts/demo/register-ts.mjs scripts/demo/seed.ts
+```
+
+- `demo:seed` needs `scripts/demo/register-ts.mjs`: the seed drives about seventy application modules under `src/` that are
+  written for the bundler, so the hook transpiles them with the already-installed `typescript` compiler. `reset.ts` and
+  `guard.ts` need no hook. `pnpm exec vitest run tests/demo/seed.test.ts` stays the automated check (throwaway databases).
+- `demo:reset` reads `DATABASE_URL` (the owner role of the staging database), optional `ADMIN_DATABASE_URL` (default: the same
+  server's `postgres` database) and `DEMO_GRANT_CONNECT_ROLES` (comma list; on this stack
+  `clinic_app_login,clinic_auth_login,clinic_vendor_login,clinic_operator_login`; without them the recreated database refuses
+  those logins until the next deploy re-runs `roles.sh`). It closes the database to new connections, terminates every other
+  session itself and drops it **without** `FORCE`; stop the `app` and `worker` services first so they do not fail health checks
+  while the database is recreated, and start them again afterwards.
+- `demo:seed` reads the variables listed above. `KEK_FILE` must name the staging KEK (it encrypts patient identity numbers;
+  the seed refuses to start without it), and the KEK loader accepts only a file owned by the user running the process (uid
+  1000 on this server, see "One-time host preparation"). `BETTER_AUTH_SECRET` must be the app's own value, or the TOTP
+  secrets written to the database cannot be verified by the running app. `DEMO_CREDENTIALS_FILE` must sit outside the
+  repository; its directory must be owned by that user and not group- or world-writable, and every directory above it must
+  be owned by root or that user and not writable by others (a root-owned sticky directory such as `/tmp` only as an
+  ancestor). For example `$HOME/klinikmu-demo/credentials.json`; a file directly in `/tmp`, or under any world-writable
+  directory that root does not own, is refused.
+- Where: the deployed image does **not** contain `scripts/` or `typescript` (the Dockerfile copies only the migration runner,
+  `vendor-bootstrap.ts` and the compiled worker into `/app/migrate`), so neither command runs inside the `app` or `migrate`
+  containers. Run them from a repository checkout on the server, on the Docker network of the application, with each
+  password read from the running containers by variable name only (as in "After the first deploy"). This path has not been
+  executed against the live staging database yet; it was checked on 2026-12-01 by importing all three scripts under plain
+  Node 26 and by both commands refusing with exit 1 when configuration is missing.
 
 ## Verified locally (2026-11-26)
 

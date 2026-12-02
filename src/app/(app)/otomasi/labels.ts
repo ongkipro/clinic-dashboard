@@ -1,11 +1,12 @@
 // Otomasi, Pengingat & Aftercare (UX-55; T-097): copy and codes.
+// [key, label, unit helper]: every day value says what it counts from (one helper pattern).
 export const SCENARIOS: [string, string, string][] = [
-  ["pengingat", "Pengingat janji", "H- (hari sebelum janji)"],
-  ["aftercare", "Aftercare", "H+ (hari setelah kunjungan)"],
-  ["kepuasan", "Tindak lanjut kepuasan", "H+"],
-  ["rencana", "Tindak lanjut rencana", "H+"],
-  ["belum_jadwal", "Belum ada jadwal", "H+"],
-  ["isi_ulang", "Isi ulang produk", "H- (sebelum perkiraan habis)"],
+  ["pengingat", "Pengingat janji", "hari sebelum janji"],
+  ["aftercare", "Aftercare", "hari setelah kunjungan"],
+  ["kepuasan", "Tindak lanjut kepuasan", "hari setelah kunjungan"],
+  ["rencana", "Tindak lanjut rencana perawatan", "hari setelah kunjungan"],
+  ["belum_jadwal", "Belum buat janji berikutnya", "hari setelah kunjungan"],
+  ["isi_ulang", "Isi ulang produk", "hari sebelum perkiraan habis"],
 ];
 export const SCENARIO_LABEL: Record<string, string> = Object.fromEntries([...SCENARIOS.map(([k, l]) => [k, l]), ["ulang_tahun", "Ucapan ulang tahun"]]);
 export const STATE_FILTERS: [string, string][] = [["all", "Semua"], ["queued", "Antre"], ["sent", "Terkirim"], ["capped", "Batas tercapai"], ["skipped", "Dilewati"]];

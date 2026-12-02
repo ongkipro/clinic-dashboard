@@ -22,7 +22,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const sendable = d.p.can_transfer && (d.p.role === "purchasing" || d.p.role === "pharmacist");
   return (
     <>
-      <ListPage as="section" title={`Transfer · ${d.branch.name}`} filters={SEGMENTS(d.p.role, "transfer", branchQ(d.p.role, d.branch.id))}
+      <ListPage as="section" title={`Transfer Antar Cabang · ${d.branch.name}`} filters={SEGMENTS(d.p.role, "transfer", branchQ(d.p.role, d.branch.id))}
         state={inter.length === 0 ? { kind: "empty", message: "Belum ada transfer antar cabang untuk cabang ini." } : { kind: "rows" }}>
         <ul aria-label="Daftar transfer" className="m-0 grid min-w-0 list-none gap-2 p-0">
           {inter.map((t) => {
@@ -47,7 +47,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         </ul>
       </ListPage>
       {sendable && d.holdings.length > 0 && (
-        <TransferForm ctx={d.ctx} depots={d.depots.filter((x) => x.kind !== "ruang").map((x) => ({ id: x.id, name: x.name }))}
+        <TransferForm ctx={d.ctx} fromBranch={d.branch.name} depots={d.depots.filter((x) => x.kind !== "ruang").map((x) => ({ id: x.id, name: x.name }))}
           branches={d.p.branches.filter((b) => b.id !== d.branch.id)}
           batches={d.holdings.map((h) => ({ depot_id: h.depot_id, batch_id: h.batch_id, label: `${h.name} · ${h.batch_no} · ${qty(h.quantity)} ${h.unit}` }))} />
       )}

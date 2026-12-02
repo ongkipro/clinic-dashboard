@@ -10,7 +10,7 @@ import type { RenderedContext } from "../../../modules/org/context/context";
 import { CHECKS } from "../../../modules/pharmacy/checks";
 import type { ItemRef } from "../../../modules/pharmacy/pharmacy";
 import { cancelAction, handOverAction, labelAction, mapAction, type PharmacyFormState, prepareAction, prepareMaterialsAction } from "./actions";
-import { CHECK_LABEL, DEPOT_KIND } from "./labels";
+import { CHECK_LABEL, depotLabel } from "./labels";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
 
@@ -76,7 +76,7 @@ export function PrepareMaterialsForm({ ctx, item, name, depots }: { ctx: Rendere
       <div className="grid min-w-0 max-w-md gap-1">
         <label htmlFor={`${id}-f`} className="text-xs font-medium text-muted-foreground">Keluarkan dari</label>
         <FormSelect id={`${id}-f`} name="from" required defaultValue={sources[0]?.id ?? ""}>
-          {sources.map((d) => <option key={d.id} value={d.id}>{`${d.name} (${DEPOT_KIND[d.kind] ?? d.kind})`}</option>)}
+          {sources.map((d) => <option key={d.id} value={d.id}>{depotLabel(d)}</option>)}
         </FormSelect>
       </div>
       <Notice s={s} />
@@ -97,7 +97,7 @@ export function PrepareForm({ ctx, dispensing, name, depots, depot }: { ctx: Ren
       <div className="grid min-w-0 max-w-md gap-1">
         <label htmlFor={`${id}-d`} className="text-xs font-medium text-muted-foreground">Ambil dari</label>
         <FormSelect id={`${id}-d`} name="depot" defaultValue={depot ?? ""}>
-          {sources.map((d) => <option key={d.id} value={d.id}>{`${d.name} (${DEPOT_KIND[d.kind] ?? d.kind})`}</option>)}
+          {sources.map((d) => <option key={d.id} value={d.id}>{depotLabel(d)}</option>)}
         </FormSelect>
       </div>
       <Notice s={s} />
@@ -158,7 +158,7 @@ export function CancelForm({ ctx, dispensing }: { ctx: RenderedContext; dispensi
   const [open, setOpen] = useState(false);
   const id = useId();
   if (s.ok) return <Notice s={s} />;
-  if (!open) return <Button type="button" variant="plain" onClick={() => setOpen(true)} className="print:hidden">Batalkan Penyerahan…</Button>;
+  if (!open) return <Button type="button" variant="ghost" onClick={() => setOpen(true)} className="px-0 text-destructive print:hidden">Batalkan Penyerahan…</Button>;
   return (
     <form action={act} key={`c${s.n ?? 0}`} aria-label="Batalkan penyerahan" className="grid min-w-0 gap-2 print:hidden">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="dispensing" value={dispensing} />

@@ -1,14 +1,16 @@
+import type { Metadata } from "next";
+import { AuthHeader } from "../../(auth)/auth-header";
 import { VerifyForm } from "../../(auth)/verifikasi/verify-form";
-import s from "../_lib/console.module.css";
+import s from "../../(auth)/auth.module.css";
+
+export const metadata: Metadata = { title: "Verifikasi" };
 
 export default function VendorVerifikasiPage() {
   return (
     <main className={s.screen}>
       <div className={s.panel}>
-        <p className={s.eyebrow}>Konsol Vendor</p>
-        <h1 className={s.title}>Verifikasi</h1>
-        <p className={s.lead}>Masukkan kode dari aplikasi autentikator untuk melanjutkan.</p>
-        <VerifyForm base="/vendor/api/auth" home="/vendor/tenant" />
+        <AuthHeader surface="vendor" title="Verifikasi" lead="Masukkan kode dari aplikasi autentikator untuk melanjutkan." />
+        <VerifyForm base="/vendor/api/auth" home="/vendor/tenant" signIn="/vendor/masuk" />
       </div>
     </main>
   );

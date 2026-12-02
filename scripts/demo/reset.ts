@@ -23,7 +23,7 @@ import { existsSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import pg from "pg";
-import { MIGRATIONS_FOLDER, runMigrations } from "../../src/db/migrate";
+import { MIGRATIONS_FOLDER, runMigrations } from "../../src/db/migrate.ts";
 import {
   assertStagingDatabase,
   assertStagingEnv,
@@ -32,7 +32,7 @@ import {
   RESET_OP_LOCK_KEY,
   SEED_LOCK_KEY,
   type DemoEnv,
-} from "./guard";
+} from "./guard.ts";
 
 const PROTECTED_DATABASES = new Set(["postgres", "template0", "template1"]);
 const IDENT_RE = /^[a-z][a-z0-9_]{0,62}$/;

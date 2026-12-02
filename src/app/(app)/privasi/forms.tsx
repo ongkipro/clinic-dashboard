@@ -52,7 +52,7 @@ export function PublishText({ ctx }: { ctx: RenderedContext }) {
   const [s, act, pending] = useActionState<PrivState, FormData>(publishTextAction, {});
   const v = s.values ?? {};
   return (
-    <form action={act} key={`t${s.n ?? 0}`} aria-label="Terbitkan versi baru" className={box}>
+    <form action={act} key={`t${s.n ?? 0}`} aria-label="Terbitkan versi baru" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       <Hidden ctx={ctx} />
       <Field label="Jenis persetujuan">{(id) => (
         <FormSelect id={id} name="purpose" defaultValue={v.purpose ?? "care_notice"}>

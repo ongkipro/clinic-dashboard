@@ -4,7 +4,7 @@
 // supplier the balance (open payable and net of unallocated payments).
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { ListPage } from "../../../../components/templates/templates";
+import { KpiRow, ListPage } from "../../../../components/templates/templates";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { loadPayables } from "../data";
@@ -23,12 +23,15 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const branch = wideRole(d.p.role) ? d.branch.id : null;
   const open = o.invoices.filter((i) => i.state === "open");
   const totalOpen = open.reduce((s, i) => s + Number(i.outstanding), 0);
+  const nearest = open.map((i) => i.due_date).sort()[0];
   return (
     <>
       <ListPage as="section" title={`Utang Pemasok · ${d.branch.name}`} filters={SEGMENTS(d.p.role, "utang", branchQ(d.p.role, d.branch.id))}
         state={o.invoices.length === 0 && o.uninvoiced.length === 0 && o.expected_credits.length === 0 ? { kind: "empty", message: "Belum ada faktur, penerimaan, atau retur yang perlu dicatat." } : { kind: "rows" }}>
         <div className="grid min-w-0 gap-4">
-          <p className="m-0 text-[1.06rem]">{`Belum dibayar: ${rp(totalOpen)} dari ${open.length} faktur`}</p>
+          {/* Audit V3 P2: the page's key number as a KPI tile with the nearest due date. */}
+          <KpiRow items={[{ label: "Belum dibayar", value: rp(totalOpen),
+            basis: `${open.length} faktur${nearest ? ` · jatuh tempo terdekat ${date(nearest)}` : ""}` }]} />
           {o.invoices.length > 0 && (
             <section aria-label="Faktur pemasok" className="grid min-w-0 gap-2">
               <h2 className="m-0 text-base font-semibold text-foreground">Faktur</h2>
@@ -93,7 +96,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
               </ul>
             </section>
           )}
-          {o.balances.length > 0 && (
+          {o.balances.length > 1 && (
             <section aria-label="Saldo pemasok" className={card}>
               <h2 className="m-0 text-base font-semibold text-foreground">Saldo per pemasok</h2>
               <ul className="m-0 grid gap-1 pl-5">

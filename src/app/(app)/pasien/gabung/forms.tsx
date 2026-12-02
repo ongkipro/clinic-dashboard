@@ -34,7 +34,7 @@ export function Find({ ctx, side, other }: { ctx: RenderedContext; side: "a" | "
     <div className="grid min-w-0 gap-2">
       <form action={act} key={`f${s.n ?? 0}`} role="search" className="flex min-w-0 flex-wrap gap-2">
         <ContextFields ctx={ctx} />
-        <label htmlFor={id} className="sr-only">Cari pasien {side.toUpperCase()}</label>
+        <label htmlFor={id} className="w-full text-sm font-medium text-foreground">Cari pasien {side.toUpperCase()}</label>
         <input id={id} name="q" defaultValue={s.q ?? ""} className={`${input} flex-[1_1_14rem]`} placeholder="Nama, No. RM atau nomor HP" autoComplete="off" />
         <Button type="submit" variant="secondary" aria-disabled={pending}>Cari</Button>
       </form>

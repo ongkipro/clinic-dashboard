@@ -20,7 +20,7 @@ const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object"
 
 export const WHY = {
   backup: "Catatan backup dari vendor belum tersedia",
-  drill: "Catatan uji restore dari vendor belum tersedia",
+  drill: "Catatan uji pemulihan dari vendor belum tersedia",
 } as const;
 
 export function signal(v: unknown, now: Date, staleMs: number, why: string): Signal {

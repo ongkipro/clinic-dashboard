@@ -17,7 +17,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const COPY: Record<string, string> = {
   owner_only: "Ekspor penuh hanya untuk Owner.",
-  step_up_required: "Masukkan kode autentikator 6 digit (TOTP) yang masih berlaku untuk verifikasi ulang.",
+  step_up_required: "Masukkan kode autentikator 6 digit yang masih berlaku untuk verifikasi ulang.",
   second_factor_required: "Aktifkan autentikasi dua faktor (2FA) terlebih dahulu sebelum meminta ekspor.",
   export_in_progress: "Ekspor lain masih dalam antrean atau sedang dibuat. Tunggu sampai selesai.",
   exports: "Terlalu banyak permintaan ekspor dalam 5 menit terakhir. Coba lagi beberapa menit lagi.",

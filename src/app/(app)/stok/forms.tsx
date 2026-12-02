@@ -35,14 +35,18 @@ function Key() {
 // A sheet: a plain button that opens the form in place; kept open once used.
 function Sheet({ label, prominent, children }: { label: string; prominent?: boolean; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
-  if (!open) return <Button type="button" variant={prominent ? "default" : "plain"} onClick={() => setOpen(true)}>{label}</Button>;
+  // Content width, not a full-width bar in a grid parent (audit V-R5 P2 "Hitung Stok", P3 "Terima Stok").
+  if (!open) return <Button type="button" variant={prominent ? "default" : "plain"} onClick={() => setOpen(true)} className="justify-self-start">{label}</Button>;
   return <div className="grid min-w-0 gap-3 rounded-[var(--radius-field)] bg-[var(--surface-2)] p-4">{children}</div>;
 }
 
 export type ItemFormValue = {
   id?: string; unit: string; vial_size: number | null; opened_use_hours: number | null; storage: string; registration_no: string | null; high_value: boolean; active: boolean;
+  material_class?: string;
 };
-export function ItemForm({ ctx, options, value }: { ctx: RenderedContext; options?: { catalog_item_id: string; name: string; code: string }[]; value?: ItemFormValue }) {
+export function ItemForm({ ctx, options, value, unitLocked = false }: {
+  ctx: RenderedContext; options?: { catalog_item_id: string; name: string; code: string }[]; value?: ItemFormValue; unitLocked?: boolean;
+}) {
   const [s, act, pending] = useActionState<StockFormState, FormData>(saveItemAction, {});
   const id = useId();
   const v = value;
@@ -63,8 +67,9 @@ export function ItemForm({ ctx, options, value }: { ctx: RenderedContext; option
       <div className="grid min-w-0 gap-3 min-[820px]:grid-cols-2 items-start">
         <div className={field}>
           <label htmlFor={`${id}-u`}>Satuan pakai</label>
-          <input id={`${id}-u`} name="unit" required maxLength={12} defaultValue={v?.unit ?? ""} placeholder="Contoh: ml, U, pcs" className={input} />
-          <p className={hint}>Mis. ml, U, pcs. Tidak dapat diubah setelah ada stok.</p>
+          <input id={`${id}-u`} name="unit" required maxLength={12} defaultValue={v?.unit ?? ""} placeholder="Contoh: ml, U, pcs" className={input}
+            readOnly={unitLocked} aria-readonly={unitLocked || undefined} />
+          <p className={hint}>{unitLocked ? "Tidak dapat diubah: item sudah punya batch, batas stok, atau hitungan." : "Mis. ml, U, pcs. Tidak dapat diubah setelah ada stok."}</p>
         </div>
         <div className={field}>
           <label htmlFor={`${id}-s`}>Suhu simpan</label>
@@ -89,7 +94,8 @@ export function ItemForm({ ctx, options, value }: { ctx: RenderedContext; option
       <label className="flex min-h-[var(--target)] items-center gap-3"><input type="checkbox" name="high_value" defaultChecked={v?.high_value ?? false} className="size-5" /> Nilai tinggi (dihitung lebih sering)</label>
       {v && <label className="flex min-h-[var(--target)] items-center gap-3"><input type="checkbox" name="active" defaultChecked={v.active} className="size-5" /> Aktif</label>}
       <Notice s={s} />
-      <Button type="submit" aria-disabled={pending} className="justify-self-start">{v ? "Simpan Item" : "Tambah Item"}</Button>
+      {/* H-12: on /stok/item/[id] "Terima Stok" is the one tinted action, so saving the item's data is a section save (outline). */}
+      <Button type="submit" variant={v ? "outline" : "default"} aria-disabled={pending} className="justify-self-start">{v ? "Simpan Item" : "Tambah Item"}</Button>
     </form>
   );
 }
@@ -184,8 +190,9 @@ export function BatchActions({ ctx, batch, state, vialItem, canHold, canOpen, vi
   );
 }
 
-export function StartCountForm({ ctx, items }: { ctx: RenderedContext; items: { id: string; name: string; unit: string }[] }) {
+export function StartCountForm({ ctx, items, depots }: { ctx: RenderedContext; items: { id: string; name: string; unit: string }[]; depots: { id: string; name: string }[] }) {
   const [s, act, pending] = useActionState<StockFormState, FormData>(startCountAction, {});
+  const id = useId();
   return (
     <Sheet label="Hitung Stok" prominent>
       <form action={act} key={`s${s.n ?? 0}`} aria-label="Mulai hitung stok" className="grid min-w-0 gap-3">
@@ -197,6 +204,16 @@ export function StartCountForm({ ctx, items }: { ctx: RenderedContext; items: { 
             <label key={i.id} className="flex min-h-[44px] min-w-0 items-center gap-3 [overflow-wrap:anywhere]"><input type="checkbox" name="items" value={i.id} className="size-5 shrink-0" />{i.name}</label>
           ))}
         </fieldset>
+        {/* E2-09: a count can hold only one depot's stock (DEC-071: stock is held per depot). */}
+        {depots.length > 1 && (
+          <div className={field}>
+            <label htmlFor={`${id}-d`}>Depot</label>
+            <FormSelect id={`${id}-d`} name="depot" defaultValue="">
+              <option value="">Semua depot</option>
+              {depots.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </FormSelect>
+          </div>
+        )}
         <label className="flex min-h-[var(--target)] items-center gap-3"><input type="checkbox" name="blind" defaultChecked className="size-5" /> Hitung buta (jumlah sistem disembunyikan)</label>
         <Notice s={s} />
         <Button type="submit" aria-disabled={pending} className="justify-self-start">Mulai Hitung</Button>
@@ -240,13 +257,25 @@ export function SubmitCountForm({ ctx, count, open }: { ctx: RenderedContext; co
   );
 }
 
+// UI-5 destructive confirm (audit E2-12): the first click only asks; cancelling throws away every recorded line.
 export function CancelCountForm({ ctx, count }: { ctx: RenderedContext; count: string }) {
   const [s, act, pending] = useActionState<StockFormState, FormData>(cancelCountAction, {});
+  const [confirm, setConfirm] = useState(false);
   return (
     <form action={act} key={`x${s.n ?? 0}`} aria-label="Batalkan hitungan" className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="count" value={count} />
       <Notice s={s} />
-      <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">Batalkan Hitungan</Button>
+      {confirm ? (
+        <>
+          <p className="m-0">Batalkan hitungan? Semua jumlah yang sudah dicatat dibuang.</p>
+          <div className="flex min-w-0 flex-wrap gap-2">
+            <Button type="button" variant="plain" onClick={() => setConfirm(false)}>Batal</Button>
+            <Button type="submit" variant="destructive" aria-disabled={pending}>Batalkan Hitungan</Button>
+          </div>
+        </>
+      ) : (
+        <Button type="button" variant="secondary" onClick={() => setConfirm(true)} className="justify-self-start">Batalkan Hitungan</Button>
+      )}
     </form>
   );
 }

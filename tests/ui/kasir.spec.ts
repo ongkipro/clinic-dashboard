@@ -139,7 +139,7 @@ try {
   const inv = fo.p.url().replace(BASE, "");
   const t0 = await main(fo.p);
   flow.push(["the tagihan: frozen price, tax badge, remaining amount, unavailable tenders named",
-    /Serum Vitamin C[\s\S]*Rp333\.000/.test(t0) && /PPN/.test(t0) && /Sisa Rp333\.000/.test(t0) && /QRIS: Belum tersedia — menunggu port pembayaran/.test(t0) && /Saldo: Saldo pasien belum aktif/.test(t0)]);
+    /Serum Vitamin C[\s\S]*Rp333\.000/.test(t0) && /PPN/.test(t0) && /Sisa Rp333\.000/.test(t0) && /QRIS: Belum tersedia — menunggu pembayaran online diaktifkan/.test(t0) && /Saldo: Saldo pasien belum aktif/.test(t0)]);
   flow.push(["QRIS, Link and Saldo chips are disabled",
     (await fo.p.getByRole("button", { name: "QRIS" }).getAttribute("disabled")) !== null && (await fo.p.getByRole("button", { name: "Saldo" }).getAttribute("disabled")) !== null]);
   await layouts(fo.p, inv, "tagihan");

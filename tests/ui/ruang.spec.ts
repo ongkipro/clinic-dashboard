@@ -127,7 +127,7 @@ try {
   await nur.p.goto(`${BASE}/ruang`);
   await nur.p.getByRole("heading", { name: "Ruang Tindakan", level: 1 }).waitFor();
   const list = await main(nur.p);
-  flow.push(["list: visits grouped (Belum ditentukan), each item not started; the unsigned visit listed", /Belum ditentukan[\s\S]*Ayu Lestari[\s\S]*Facial Hidrasi[\s\S]*Belum dimulai/.test(list) && /Citra Dewi/.test(list)]);
+  flow.push(["list: visits grouped (Belum ditentukan), each item not started; the unsigned visit listed", /[Bb]elum ditentukan[\s\S]*Ayu Lestari[\s\S]*Facial Hidrasi[\s\S]*Belum dimulai/.test(list) && /Citra Dewi/.test(list)]);
   await layouts(nur.p, "/ruang", "ruang");
 
   // The blocked visit: its blockers, no Mulai.

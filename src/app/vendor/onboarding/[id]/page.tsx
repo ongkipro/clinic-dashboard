@@ -2,18 +2,23 @@
 // owner, status and blocker; the go-live blockers the database reports; Tandai Siap Live (platform
 // owner) enabled only when nothing blocks. Platform page: item keys, vendor notes and vendor staff
 // names only (vendor_console_checklist); tenant names are React text (SEC-21).
-import Link from "next/link";
+// The page rule is the menu rule (19 §3, PR-87): onboarding and platform owner only, checked before the reader runs.
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { LinkTabs } from "../../../../components/ui/link-tabs";
+import { StatusBadge } from "../../../../components/ui/status-badge";
 import { checklist } from "../../../../modules/vendor/checklist/checklist";
 import { blockerLabel } from "../../../../modules/vendor/checklist/labels";
 import { consoleGate, vendorPool } from "../../_lib/server";
-import { ConsoleShell, RefusedScreen } from "../../_lib/shell";
+import { ConsoleShell, mayOpen, PermissionState, RefusedScreen, tenantViews, whenWib } from "../../_lib/shell";
 import { STATE, type State } from "../../tenant/tenant-list";
 import { ChecklistEditor, GoLive } from "./checklist-actions";
 import s from "../../_lib/console.module.css";
 
+export const metadata: Metadata = { title: "Ceklis Onboarding" };
+
+const HREF = "/vendor/onboarding";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const when = new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Jakarta" });
 
 export default async function ChecklistPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -22,6 +27,13 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
   if (gate.kind === "signed-out") redirect("/vendor/masuk");
   if (gate.kind === "enrol-totp") redirect("/vendor/aktifkan-2fa");
   if (gate.kind === "refused") return <RefusedScreen reason={gate.reason} />;
+  if (!mayOpen(gate.user.roles, HREF)) {
+    return (
+      <ConsoleShell user={gate.user} current={HREF}>
+        <PermissionState title="Onboarding" href={HREF} />
+      </ConsoleShell>
+    );
+  }
   const r = await checklist(await vendorPool(), gate.caller, id);
   if (!r.ok && r.code === "ERR_NOT_FOUND") notFound();
   if (!r.ok) throw new Error("vendor_console_checklist refused");
@@ -31,16 +43,15 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
   const state = STATE[t.state as State];
   const tenantItems = t.items.filter((i) => !i.branch_id);
   const branches = [...new Map(t.items.filter((i) => i.branch_id).map((i) => [i.branch_id!, i])).values()];
+  const name = t.name ?? "Belum ada nama badan usaha";
   return (
-    <ConsoleShell user={gate.user} current="/vendor/onboarding">
-      <div className={`${s.page} ${s.narrow}`}>
-        <Link prefetch={false} className={`${s.plain} ${s.back}`} href="/vendor/onboarding">
-          ‹ Onboarding
-        </Link>
-        <div className={s.header}>
-          <h1 className={s.title}>{t.name ?? "Belum ada nama badan usaha"}</h1>
-          <span className={`${s.badge} ${state.tone}`}>{state.label}</span>
+    <ConsoleShell user={gate.user} current={HREF} leaf={name}>
+      <div className={s.page}>
+        <div className={s.titleRow}>
+          <h1 className={s.title}>{name}</h1>
+          {state && <StatusBadge tone={state.badgeTone}>{state.label}</StatusBadge>}
         </div>
+        <LinkTabs label="Data tenant" items={tenantViews(gate.user.roles, t.id, HREF)} variant="pills" />
         {t.items.length === 0 ? (
           <div className={s.box} role="status">
             <p className={s.boxText}>Ceklis onboarding belum ada.</p>
@@ -50,13 +61,14 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
           <>
             <section className={s.section} aria-labelledby="golive">
               <h2 id="golive" className={s.sectionTitle}>
-                Go-live
+                Aktivasi
               </h2>
               {t.go_live_at ? (
                 <div className={s.box} role="status">
                   <p className={s.boxText}>
-                    <strong>Live sejak {when.format(new Date(t.go_live_at))}.</strong> Tanggal ini menjadi awal tagihan biaya server.
+                    <strong>Aktif sejak {whenWib(t.go_live_at)}.</strong> Tanggal ini menjadi awal tagihan biaya server.
                   </p>
+                  <p className={s.boxMuted}>Ceklis terkunci setelah klinik aktif.</p>
                 </div>
               ) : t.blockers.length > 0 ? (
                 <div className={s.box}>
@@ -87,14 +99,14 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
             </section>
             <section className={s.section} aria-labelledby="klinik">
               <h2 id="klinik" className={s.sectionTitle}>
-                Klinik
+                Seluruh klinik
               </h2>
-              <ChecklistEditor tenantId={t.id} items={tenantItems} staff={t.staff} editable={editable} label="Ceklis klinik" />
+              <ChecklistEditor tenantId={t.id} items={tenantItems} staff={t.staff} editable={editable} label="Ceklis seluruh klinik" />
             </section>
             {branches.map((b) => (
               <section key={b.branch_id} className={s.section} aria-labelledby={`cabang-${b.branch_code}`}>
                 <h2 id={`cabang-${b.branch_code}`} className={s.sectionTitle}>
-                  {b.branch_name ?? `Cabang ${b.branch_code}`}
+                  Cabang · {b.branch_name ?? b.branch_code}
                 </h2>
                 <ChecklistEditor tenantId={t.id} items={t.items.filter((i) => i.branch_id === b.branch_id)} staff={t.staff} editable={editable} label={`Ceklis cabang ${b.branch_code}`} />
               </section>

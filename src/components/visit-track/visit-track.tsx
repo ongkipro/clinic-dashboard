@@ -2,8 +2,10 @@
 // every patient screen: ten independent visit steps as segments that fill in, each with
 // its word label, and the one blocking item written beneath. Each segment has a symbol
 // and an accessible name ("Langkah 4 dari 10: Dokter — menunggu"), so colour is never
-// the only signal (UI-3). Compact width wraps the ten segments into two rows of five so
-// every label stays readable (Caption 2, 11 px minimum). Server component.
+// the only signal (UI-3). The layout follows the track's own width (container queries, in rem
+// so it follows the text size too), never the viewport: one row of ten from 44rem, two rows of
+// five below it; below 19rem even five 12 px labels collide, so the segments stay one row and
+// only the current step is written beneath (every step keeps its accessible name). Server component.
 // `summary` (list rows inside a link): segments are hidden from assistive technology and
 // one sentence names the current step, so a row's link name stays short.
 import { cn } from "cn";
@@ -23,7 +25,7 @@ export const VISIT_STEPS = [
 ] as const;
 export type VisitStep = (typeof VISIT_STEPS)[number];
 
-// Two labels outgrow a segment at 11 px; they break at a syllable with a visible hyphen
+// Two labels outgrow a narrow segment at 12 px; they break at a syllable with a visible hyphen
 // (never mid-word without one). The accessible name keeps the full word.
 const LABEL_BREAKS: Partial<Record<VisitStep, string>> = {
   Pendampingan: "Pendam\u00adpingan",
@@ -70,7 +72,7 @@ export function VisitTrack({ states, blocker, className, summary }: VisitTrackPr
     throw new Error("VisitTrack: a blocked step needs its blocker text");
   }
   return (
-    <div data-slot="visit-track" className={cn("grid min-w-0 gap-1.5", className)}>
+    <div data-slot="visit-track" className={cn("@container grid min-w-0 gap-1.5", className)}>
       {summary && (
         <span className="sr-only">
           {current ? stepLabel(current.step, current.state) : "Kunjungan selesai"}
@@ -79,7 +81,7 @@ export function VisitTrack({ states, blocker, className, summary }: VisitTrackPr
       <ol
         aria-label={summary ? undefined : "Jalur Kunjungan"}
         aria-hidden={summary ? true : undefined}
-        className="m-0 grid min-w-0 list-none grid-cols-5 gap-x-[3px] gap-y-2 p-0 min-[700px]:grid-cols-10"
+        className="m-0 grid min-w-0 list-none grid-cols-5 gap-x-[3px] gap-y-2 p-0 @max-[19rem]:grid-cols-10 @[44rem]:grid-cols-10"
       >
         {VISIT_STEPS.map((step) => {
           const state = states[step] ?? "belum";
@@ -113,7 +115,7 @@ export function VisitTrack({ states, blocker, className, summary }: VisitTrackPr
                 aria-hidden="true"
                 data-slot="segment-label"
                 className={cn(
-                  "max-w-full text-center text-[11px] leading-[13px] hyphens-manual [overflow-wrap:normal]",
+                  "max-w-full text-center text-xs leading-4 hyphens-manual [overflow-wrap:normal] @max-[19rem]:hidden",
                   isCurrent ? "font-semibold text-[var(--label)]" : "text-[var(--label-2)]",
                 )}
               >
@@ -123,8 +125,13 @@ export function VisitTrack({ states, blocker, className, summary }: VisitTrackPr
           );
         })}
       </ol>
+      {/* Below 19rem the per-segment labels are hidden: the current step is written once instead
+          (a visual line; the segments above keep their accessible names). */}
+      <p aria-hidden="true" data-slot="visit-track-current" className="m-0 hidden text-xs leading-4 font-semibold text-[var(--label)] @max-[19rem]:block">
+        {current ? `${current.step} — ${STATE_WORD[current.state]}` : "Kunjungan selesai"}
+      </p>
       {blocker && (
-        <p className="m-0 text-[0.88rem] leading-5 text-[var(--danger)]" data-slot="visit-track-blocker">
+        <p className="m-0 text-sm leading-5 text-[var(--danger)]" data-slot="visit-track-blocker">
           {blocker}
         </p>
       )}

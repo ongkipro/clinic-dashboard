@@ -16,7 +16,14 @@ import { type RoleHome, roleHome } from "../../../../modules/reporting/dashboard
 import { RoleHomeView } from "./role-home-view";
 import { RuangSayaHome } from "./ruang-saya/home";
 
-export const metadata: Metadata = { title: "Ringkasan — Clinic Dashboard" };
+// F1-20: five menu entries share this route, so the tab title names the home the acting role sees ("Ringkasan Marketing — …"). The
+// (app) layout already renders at request time (connection()), so reading the request context here is no extra deferral; any role
+// without a home, or no context, keeps the generic title.
+export async function generateMetadata(): Promise<Metadata> {
+  const rc = await requestContext();
+  const title = rc.kind === "ok" ? HOMES[rc.active.context.actingRole]?.title : undefined;
+  return { title: `${title ?? "Ringkasan"} — Clinic Dashboard` };
+}
 
 // The five dashboard_home homes: one reader call in the request's context. A refusal from the database (the role check in SQL) is the
 // permission state; any other failure is the error state, logged without content.

@@ -1,4 +1,6 @@
 // Konsol Vendor › Integrasi (UX-42, 19 §3; T-129 + HYG-024). Support only; closed error vocabulary, zero phone digits or patient IDs.
+// A table at ≥ 700 px and the same rows as cards below it (NAV-7), so the status is not absent on a phone.
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { readIntegrations, type CodeCount } from "../../../modules/vendor/console/console";
@@ -6,12 +8,15 @@ import { consoleGate, vendorPool } from "../_lib/server";
 import { ConsoleShell, mayOpen, PermissionState, RefusedScreen, tenantParam } from "../_lib/shell";
 import s from "../_lib/console.module.css";
 
+export const metadata: Metadata = { title: "Integrasi" };
+
 const HREF = "/vendor/integrasi";
 const TITLE = "Integrasi";
-const LEAD = "Status WABA, SATUSEHAT (kode kategori tertutup), dan webhook pembayaran per klinik.";
+const LEAD = "Status WhatsApp Business, SATUSEHAT (kode kategori tertutup), dan webhook pembayaran per klinik.";
 
 const formatCodes = (codes: readonly CodeCount[]) =>
   codes.length === 0 ? "Tidak ada" : codes.map((c) => `${c.code} (${c.count})`).join(", ");
+const NO_NAME = "Belum ada nama badan usaha";
 
 export default async function IntegrasiPage({ searchParams }: { searchParams: Promise<{ tenant?: string | string[] }> }) {
   const gate = await consoleGate();
@@ -19,7 +24,7 @@ export default async function IntegrasiPage({ searchParams }: { searchParams: Pr
   if (gate.kind === "enrol-totp") redirect("/vendor/aktifkan-2fa");
   if (gate.kind === "refused") return <RefusedScreen reason={gate.reason} />;
   const shell = (body: React.ReactNode) => <ConsoleShell user={gate.user} current={HREF}>{body}</ConsoleShell>;
-  if (!mayOpen(gate.user.roles, HREF)) return shell(<PermissionState title={TITLE} />);
+  if (!mayOpen(gate.user.roles, HREF)) return shell(<PermissionState title={TITLE} href={HREF} />);
 
   const tp = tenantParam((await searchParams).tenant);
   if (tp.kind === "invalid") notFound();
@@ -32,13 +37,18 @@ export default async function IntegrasiPage({ searchParams }: { searchParams: Pr
     console.error("vendor/integrasi: read failed", (e as { code?: string }).code ?? "unknown");
     res = { ok: false as const, code: "ERR_INTERNAL", reason: "read_error" };
   }
+  const head = (
+    <div className={s.head}>
+      <h1 className={s.title}>{TITLE}</h1>
+      <p className={s.lead}>{LEAD}</p>
+    </div>
+  );
   if (!res.ok) {
     if (res.code === "ERR_NOT_FOUND") notFound();
-    if (res.reason === "role_not_held") return shell(<PermissionState title={TITLE} />);
+    if (res.reason === "role_not_held") return shell(<PermissionState title={TITLE} href={HREF} />);
     return shell(
       <div className={s.page}>
-        <h1 className={s.title}>{TITLE}</h1>
-        <p className={s.lead}>{LEAD}</p>
+        {head}
         <div className={s.box} role="alert" data-state="error">
           <p className={s.boxText}>Status integrasi belum dapat dimuat.</p>
           <Link prefetch={false} href={tenantId ? `${HREF}?tenant=${tenantId}` : HREF} className={s.plain}>
@@ -50,59 +60,79 @@ export default async function IntegrasiPage({ searchParams }: { searchParams: Pr
   }
 
   const rows = res.data.rows;
+  const clinic = (r: (typeof rows)[number]) => (
+    <Link prefetch={false} className={s.cardLink} href={`${HREF}?tenant=${r.tenantId}`}>
+      {r.legalName ?? NO_NAME}
+    </Link>
+  );
   return shell(
     <div className={s.page}>
-      <h1 className={s.title}>{TITLE}</h1>
-      <p className={s.lead}>{LEAD}</p>
+      {head}
       {tenantId ? (
-        <p className={s.boxMuted}>
-          Filter klinik aktif ·{" "}
+        <div className={s.actions}>
+          <p className={s.boxMuted}>Filter klinik aktif</p>
           <Link prefetch={false} href={HREF} className={s.plain}>
             Semua klinik
           </Link>
-        </p>
+          <Link prefetch={false} href={`/vendor/tenant/${tenantId}`} className={s.plain}>
+            ‹ Detail tenant
+          </Link>
+        </div>
       ) : null}
       {rows.length === 0 ? (
         <div className={s.box} role="status" data-state="empty">
           <p className={s.boxText}>Belum ada klinik terdaftar untuk pemantauan integrasi.</p>
         </div>
       ) : (
-        <div className={s.tableWrap} role="region" aria-label="Status integrasi per klinik" tabIndex={0}>
-          <table className={s.table}>
-            <caption className="sr-only">Status integrasi per klinik</caption>
-            <thead>
-              <tr>
-                <th scope="col">Klinik</th>
-                <th scope="col">WABA</th>
-                <th scope="col">SATUSEHAT</th>
-                <th scope="col">Webhook Pembayaran</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.tenantId} data-tenant={r.tenantId}>
-                  <th scope="row">
-                    <Link prefetch={false} className={s.cardLink} href={`${HREF}?tenant=${r.tenantId}`}>
-                      {r.legalName ?? "Belum ada nama badan usaha"}
-                    </Link>
-                  </th>
-                  <td>
-                    {r.whatsapp.activeAccounts}/{r.whatsapp.accountsCount} aktif · gagal 24j: {r.whatsapp.failed24h}
-                    <p className={s.help}>Kode: {formatCodes(r.whatsapp.codes)}</p>
-                  </td>
-                  <td>
-                    Antrean: {r.satusehat.queued} · gagal 24j: {r.satusehat.failed24h}
-                    <p className={s.help}>Kode: {formatCodes(r.satusehat.codes)}</p>
-                  </td>
-                  <td>
-                    Ditolak 24j: {r.payments.rejected24h}
-                    <p className={s.help}>Kode: {formatCodes(r.payments.codes)}</p>
-                  </td>
+        <>
+          <div className={s.tableWrap} role="region" aria-label="Status integrasi per klinik" tabIndex={0}>
+            <table className={s.table}>
+              <caption className="sr-only">Status integrasi per klinik</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Klinik</th>
+                  <th scope="col">WhatsApp Business</th>
+                  <th scope="col">SATUSEHAT</th>
+                  <th scope="col">Webhook Pembayaran</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.tenantId} data-tenant={r.tenantId}>
+                    <th scope="row">{clinic(r)}</th>
+                    <td>
+                      {r.whatsapp.activeAccounts}/{r.whatsapp.accountsCount} aktif · gagal 24 jam: {r.whatsapp.failed24h}
+                      <p className={s.help}>Kode: {formatCodes(r.whatsapp.codes)}</p>
+                    </td>
+                    <td>
+                      Antrean: {r.satusehat.queued} · gagal 24 jam: {r.satusehat.failed24h}
+                      <p className={s.help}>Kode: {formatCodes(r.satusehat.codes)}</p>
+                    </td>
+                    <td>
+                      Ditolak 24 jam: {r.payments.rejected24h}
+                      <p className={s.help}>Kode: {formatCodes(r.payments.codes)}</p>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <ul className={s.cards} aria-label="Status integrasi per klinik">
+            {rows.map((r) => (
+              <li key={r.tenantId} className={s.card} data-tenant={r.tenantId}>
+                <p className={s.cardTitle}>{clinic(r)}</p>
+                <dl className={s.pairs}>
+                  <div><dt>WhatsApp Business</dt><dd>{r.whatsapp.activeAccounts}/{r.whatsapp.accountsCount} aktif · gagal 24 jam: {r.whatsapp.failed24h}</dd></div>
+                  <div><dt>Kode WhatsApp</dt><dd>{formatCodes(r.whatsapp.codes)}</dd></div>
+                  <div><dt>SATUSEHAT</dt><dd>Antrean: {r.satusehat.queued} · gagal 24 jam: {r.satusehat.failed24h}</dd></div>
+                  <div><dt>Kode SATUSEHAT</dt><dd>{formatCodes(r.satusehat.codes)}</dd></div>
+                  <div><dt>Webhook pembayaran</dt><dd>Ditolak 24 jam: {r.payments.rejected24h}</dd></div>
+                  <div><dt>Kode pembayaran</dt><dd>{formatCodes(r.payments.codes)}</dd></div>
+                </dl>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </div>,
   );

@@ -164,8 +164,10 @@ export function projectSummary(raw: unknown, branch: Branch): Projection {
         { key: "complaints", label: "Keluhan terbuka", metric: count(c.complaints), href: d.complaints },
       ],
       todayTiles: [
+        // every visit checked in today (booked AND walk-in) first; the arrival tile counts booked appointments only and says so
+        { key: "visits", label: "Kunjungan hari ini", metric: count(t.visits), href: d.today },
         { key: "appointments", label: "Janji hari ini", metric: count(t.appointments), href: d.today },
-        { key: "arrived", label: "Sudah datang", metric: count(t.arrived), href: d.queue },
+        { key: "arrived", label: "Janji sudah datang", metric: count(t.arrived), href: d.queue },
         { key: "in_treatment", label: "Dalam tindakan", metric: count(t.in_treatment), href: d.today },
         { key: "waiting_payment", label: "Menunggu pembayaran", metric: count(t.waiting_payment), href: d.unpaid },
         { key: "no_shows", label: "Tidak datang", metric: count(t.no_shows), href: d.noShows },
@@ -216,8 +218,9 @@ export type Filter = "semua" | "perlu";
 export const parseFilter = (v: unknown): Filter => (v === "perlu" ? "perlu" : "semua");
 export const filterHref = (f: Filter) => (f === "semua" ? ROUTE : `${ROUTE}?tampilan=perlu`);
 
-// Perlu Ditangani hides a zero (UX-20 contract, same component) but keeps an unavailable value visible.
-export const visibleChase = (s: BranchSummary) => s.chase.filter((c) => c.metric.kind !== "count" || c.metric.value > 0);
+// Perlu Ditangani hides a zero (UX-20 contract, same component) and a source that has no reader yet (reader_pending: "Belum tersedia" read
+// as "nothing to do" and filled the first screen, R4 143 P1); a value a live reader could not give (invalid) stays visible.
+export const visibleChase = (s: BranchSummary) => s.chase.filter((c) => (c.metric.kind === "count" ? c.metric.value > 0 : c.metric.kind === "money" || c.metric.reason !== "reader_pending"));
 
 function isEmpty(s: BranchSummary): boolean {
   const metrics = [...s.chase, ...s.todayTiles, ...s.tomorrowTiles, ...s.stockTiles].map((x) => x.metric);

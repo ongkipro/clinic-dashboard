@@ -13,7 +13,11 @@ const BY_KIND: Partial<Record<string, (id: string) => string>> = {
   waitlist_entry: () => "/jadwal",
   patient: (id) => `/pasien/${id}`,
 };
-export function subjectHref(kind: string, id: string): string | null {
-  const f = BY_KIND[kind];
+// A subject kind whose page depends on the notification type: intake_ready (doctor, 0069) opens the visit's examination sheet.
+const BY_TYPE: Partial<Record<string, (id: string) => string>> = {
+  intake_ready: (id) => `/pemeriksaan/${id}`,
+};
+export function subjectHref(kind: string, id: string, type?: string): string | null {
+  const f = (type && BY_TYPE[type]) || BY_KIND[kind];
   return f && UUID.test(id) ? f(id) : null;
 }

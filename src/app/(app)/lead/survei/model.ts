@@ -13,7 +13,7 @@ export function totals(rows: SurveySummary[]): Total {
 }
 const nf = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 });
 export const avgText = (t: Total) => (t.avg === null ? "Belum ada survei" : `${nf.format(t.avg)} dari 5`);
-export const lowText = (t: Total) => (t.lowPct === null ? "—" : `${nf.format(t.lowPct)}% (${t.low})`);
+export const lowText = (t: Total) => (t.lowPct === null ? "—" : `${nf.format(t.lowPct)}% · ${t.low} survei`);
 export const FOLLOWUP: Record<NonNullable<SurveyRow["followup_state"]>, string> = { open: "Tindak lanjut terbuka", done: "Tindak lanjut selesai", dismissed: "Tindak lanjut ditutup" };
 // Marketing sees no identity for non-consented patients (consent_masked); the reader already blanks the name.
 export const who = (r: SurveyRow) => (r.consent_masked ? "Pasien (tanpa persetujuan promosi)" : [r.patient_name, r.patient_mrn].filter(Boolean).join(" · ") || "Pasien");

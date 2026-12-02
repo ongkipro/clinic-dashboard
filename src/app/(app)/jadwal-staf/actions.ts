@@ -9,9 +9,12 @@ import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
+import { calendar } from "../../../modules/scheduling/appointments/appointments";
 import { addLeave, cancelLeave, type LeaveKind, type ShiftRow, setWeek } from "../../../modules/scheduling/rosters/rosters";
 
-export type JadwalState = { error?: string; ok?: string; values?: Record<string, string>; n?: number };
+// `conflicts`: on appointment_conflict, the live appointments of the staff and days in the form (UX-33 "list the affected appointments").
+export type Conflict = { id: string; day: string; time: string; patient: string; service: string; staff: string; href: string };
+export type JadwalState = { error?: string; ok?: string; values?: Record<string, string>; n?: number; conflicts?: Conflict[] };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
@@ -19,7 +22,7 @@ const COPY: Record<string, string> = {
   ERR_NOT_FOUND: "Cabang atau data tidak ditemukan. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Data sudah berubah. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  appointment_conflict: "Jadwal bentrok dengan janji temu yang sudah dipesan.",
+  appointment_conflict: "Jadwal bentrok dengan janji temu yang sudah dipesan. Pindahkan atau batalkan janji ini dulu:",
   shift_overlap: "Staf ini sudah terjadwal di jam yang sama (di cabang ini atau cabang lain).",
   break_outside_shift: "Istirahat harus berada di dalam jam kerja hari itu.",
   break_overlap: "Jam istirahat saling bertumpuk.",
@@ -29,7 +32,7 @@ const COPY: Record<string, string> = {
   staff_not_at_branch: "Staf tidak ditugaskan di cabang ini.",
   staff_not_listed: "Data jadwal tidak cocok dengan daftar staf. Muat ulang halaman.",
   staff: "Daftar staf tidak valid. Muat ulang halaman.",
-  rows: "Tulis jam dengan format JJ:MM, misalnya 09:00.",
+  rows: "Pilih jam mulai dan selesai, misalnya 09.00–17.00.",
   week: "Minggu tidak valid. Muat ulang halaman.",
   leave_past: "Cuti tidak boleh dimulai sebelum hari ini (zona waktu cabang).",
   leave_cancelled: "Cuti ini sudah dibatalkan.",
@@ -41,7 +44,25 @@ const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k
 const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$"))) as Record<string, string>;
 const done = (prev: JadwalState, s: JadwalState): JadwalState => ({ ...s, n: (prev.n ?? 0) + 1 });
 
-async function run(prev: JadwalState, f: FormData, work: (db: Parameters<Parameters<typeof withTenantContext>[2]>[0]) => Promise<unknown>, ok: string): Promise<JadwalState> {
+type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
+// The scope of a refused save: the branch, the staff and the days it touched (to name the appointments that clash).
+type Scope = { branch: string; staff: string[]; from: string; to: string };
+const ZONE: Record<string, string> = { "Asia/Jakarta": "WIB", "Asia/Makassar": "WITA", "Asia/Jayapura": "WIT" };
+// The live appointments of those staff on those days, through the calendar reader the three roster writers may call (appointments_window).
+async function conflictsOf(db: Db, s: Scope): Promise<Conflict[]> {
+  const tz = ((await db.query(`select timezone from branches where id = $1`, [s.branch])).rows[0]?.timezone as string | undefined) ?? "Asia/Jakarta";
+  const clock = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: tz });
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: tz });
+  const label = new Intl.DateTimeFormat("id-ID", { weekday: "short", day: "numeric", month: "short", timeZone: tz });
+  return (await calendar(db, s.branch, s.from, s.to)).appointments
+    .filter((a) => s.staff.includes(a.performerId) && ["held", "booked", "confirmed", "arrived"].includes(a.state))
+    .slice(0, 20)
+    .map((a) => ({ id: a.id, day: label.format(a.startsAt), time: `${clock.format(a.startsAt)}–${clock.format(a.endsAt)} ${ZONE[tz] ?? ""}`.trim(),
+      patient: a.patientName, service: a.serviceName, staff: a.performerName,
+      href: `/jadwal?${new URLSearchParams({ cabang: s.branch, tampilan: "hari", tanggal: day.format(a.startsAt) })}` }));
+}
+
+async function run(prev: JadwalState, f: FormData, work: (db: Db) => Promise<unknown>, ok: string, scope?: Scope): Promise<JadwalState> {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
   if (rc.kind === "blocked") return done(prev, { error: COPY.ERR_FORBIDDEN, values: keep(f) });
@@ -51,7 +72,12 @@ async function run(prev: JadwalState, f: FormData, work: (db: Parameters<Paramet
   } catch (e) {
     if (e instanceof CommandError) {
       const r = (e as { reason?: string }).reason ?? "";
-      return done(prev, { error: COPY[r] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN, values: keep(f) });
+      let conflicts: Conflict[] | undefined;
+      if (r === "appointment_conflict" && scope) {
+        // a second, read-only transaction (the refused one rolled back); a failed read only leaves the list out
+        conflicts = await withTenantContext(await appPool(), rc.active.context, (db) => conflictsOf(db, scope)).catch(() => undefined);
+      }
+      return done(prev, { error: COPY[r] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN, values: keep(f), ...(conflicts ? { conflicts } : {}) });
     }
     console.error("jadwal-staf: save failed", { error: e instanceof Error ? e.name : "unknown" });
     return done(prev, { error: "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.", values: keep(f) });
@@ -87,7 +113,10 @@ export async function saveWeekAction(prev: JadwalState, f: FormData): Promise<Ja
   // The staff the form showed (a role-filtered grid replaces only those; impl review r1 P1).
   const staff = f.getAll("staff").filter((x): x is string => typeof x === "string" && UUID.test(x));
   const rows = weekRows(f);
-  return run(prev, f, (db) => setWeek(db, branch, week, staff, rows), "Jadwal minggu ini tersimpan.");
+  const end = new Date(`${week}T12:00:00Z`);
+  end.setUTCDate(end.getUTCDate() + 6);
+  return run(prev, f, (db) => setWeek(db, branch, week, staff, rows), "Jadwal minggu ini tersimpan.",
+    { branch, staff, from: week, to: end.toISOString().slice(0, 10) });
 }
 
 export async function addLeaveAction(prev: JadwalState, f: FormData): Promise<JadwalState> {
@@ -99,7 +128,12 @@ export async function addLeaveAction(prev: JadwalState, f: FormData): Promise<Ja
   if (!UUID.test(staff)) return done(prev, { error: "Pilih staf.", values: keep(f) });
   // Validated here: a blank date would fail the ::date cast before the function runs (impl review r1 P2).
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return done(prev, { error: "Isi tanggal mulai (dan selesai, bila lebih dari sehari).", values: keep(f) });
-  return run(prev, f, (db) => addLeave(db, { branchId: branch, staffId: staff, kind: str(f, "kind") as LeaveKind, from, to, reason: str(f, "reason") }), "Ketidakhadiran dicatat.");
+  // appointments_window reads at most 62 days: a longer leave lists the clashes of its first 62 days
+  const cap = new Date(`${from}T12:00:00Z`);
+  cap.setUTCDate(cap.getUTCDate() + 62);
+  const until = to < cap.toISOString().slice(0, 10) ? to : cap.toISOString().slice(0, 10);
+  return run(prev, f, (db) => addLeave(db, { branchId: branch, staffId: staff, kind: str(f, "kind") as LeaveKind, from, to, reason: str(f, "reason") }), "Ketidakhadiran dicatat.",
+    { branch, staff: [staff], from, to: until });
 }
 
 export async function cancelLeaveAction(prev: JadwalState, f: FormData): Promise<JadwalState> {

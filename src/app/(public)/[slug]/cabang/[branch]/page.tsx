@@ -5,10 +5,17 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { loadPublicSite, NEUTRAL_NOT_FOUND_META, PublicShell, safeJsonLd, weekdayLabel } from "../../_shared";
 import { PublicPixelGate } from "../../_pixel-gate";
-import { bookingHref, whatsappLink } from "../../booking/model";
+import { bookingHref, clockLabel, whatsappLink, zoneLabel } from "../../booking/model";
 
 // Blocking dynamic route so unknown/unpublished/revoked tenants return a real HTTP 404 (not streamed 200).
 export const instant = false;
+
+// schema.org day names by EXTRACT(DOW) weekday (0 = Minggu), for MedicalClinic.openingHoursSpecification (UX-51).
+const SCHEMA_DAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+// A closure date (YYYY-MM-DD, a calendar day at the branch) in the house format "25 Des 2026"; formatted in UTC so the
+// calendar day never shifts.
+const dayFmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" });
+const closureDay = (date: string) => dayFmt.format(new Date(`${date}T00:00:00Z`));
 
 export async function generateMetadata({
   params,
@@ -50,10 +57,14 @@ export default async function BranchDetailPage({
     "@type": "MedicalClinic",
     name: `${dto.brand} — ${item.name}`,
     address: item.address ?? undefined,
+    openingHoursSpecification:
+      item.hours.length > 0
+        ? item.hours.map((h) => ({ "@type": "OpeningHoursSpecification", dayOfWeek: SCHEMA_DAY[h.weekday], opens: h.opens, closes: h.closes }))
+        : undefined,
   };
 
   return (
-    <PublicShell site={dto} active="cabang">
+    <PublicShell site={dto} active="cabang" cta={{ page: "cabang", branch: item.slug, whatsapp: item.whatsapp }}>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLd(ld) }}
@@ -102,7 +113,7 @@ export default async function BranchDetailPage({
         </header>
 
         <section className="grid gap-3 rounded-[var(--radius-group)] bg-[var(--bg-grouped)] p-5">
-          <h2 className="m-0 text-[1.125rem] font-semibold">Jam Operasional ({item.timezone})</h2>
+          <h2 className="m-0 text-[1.125rem] font-semibold">Jam Operasional ({zoneLabel(item.timezone)})</h2>
           {item.hours.length === 0 ? (
             <p className="m-0 text-[0.9375rem] text-[var(--label-2)]">Hubungi cabang untuk informasi jam operasional.</p>
           ) : (
@@ -110,7 +121,7 @@ export default async function BranchDetailPage({
               {item.hours.map((h) => (
                 <li key={`${h.weekday}-${h.opens}`} className="flex justify-between gap-4 border-b border-[var(--separator)] py-1.5 last:border-none">
                   <span className="font-medium">{weekdayLabel(h.weekday)}</span>
-                  <span className="tabular-nums text-[var(--label-2)]">{h.opens} – {h.closes}</span>
+                  <span className="tabular-nums text-[var(--label-2)]">{clockLabel(h.opens)}–{clockLabel(h.closes)}</span>
                 </li>
               ))}
             </ul>
@@ -122,10 +133,12 @@ export default async function BranchDetailPage({
             <h2 className="m-0 text-[1.0625rem] font-semibold">Penyesuaian Jadwal Operasional</h2>
             <ul className="m-0 grid list-none gap-1.5 p-0 text-[0.9375rem]">
               {item.closures.map((c, idx) => (
-                <li key={`${c.date}-${idx}`} className="flex justify-between gap-4">
-                  <span className="font-medium tabular-nums">{c.date}</span>
+                <li key={`${c.date}-${idx}`} className="flex flex-wrap justify-between gap-x-4 gap-y-0.5">
+                  <span className="font-medium tabular-nums">{closureDay(c.date)}</span>
                   <span className="tabular-nums">
-                    {c.opens && c.closes ? `Tutup sementara ${c.opens} – ${c.closes}` : "Tutup sepanjang hari"}
+                    {c.opens && c.closes
+                      ? `Tutup sementara ${clockLabel(c.opens)}–${clockLabel(c.closes)} ${zoneLabel(item.timezone)}`
+                      : "Tutup sepanjang hari"}
                   </span>
                 </li>
               ))}

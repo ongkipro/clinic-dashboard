@@ -1,4 +1,6 @@
 // Permintaan Klinis labels (UX-27, 19:93, PR-45; T-056): shared by the pages, the actions and the forms.
+import { ROLE_LABEL } from "../../../components/shell/nav";
+
 export const KIND_LABEL: Record<string, string> = { addition: "Tindakan Tambahan", plan_change: "Ubah Rencana", substitution: "Tukar Treatment" };
 export const STATE: Record<string, { tone: "neutral" | "warning" | "success" | "danger"; label: string }> = {
   pending: { tone: "warning", label: "Menunggu" },
@@ -6,9 +8,11 @@ export const STATE: Record<string, { tone: "neutral" | "warning" | "success" | "
   declined: { tone: "danger", label: "Ditolak" },
   cancelled: { tone: "neutral", label: "Dibatalkan" },
 };
-export const ROLE_LABEL: Record<string, string> = {
-  bc: "BC", doctor: "Dokter", nurse: "Perawat", therapist: "Terapis", facility_head: "Penanggung Jawab Klinik",
-};
+// One role vocabulary for the app (nav.ts is canonical, D-36).
+export const roleLabel = (role: string) => (ROLE_LABEL as Record<string, string>)[role] ?? role;
+// "1 Des 2026, 13.15 WIB", kept on one line (no-break spaces) so a phone never splits the date.
+const fmtAt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
+export const when = (iso: string) => `${fmtAt.format(new Date(iso))} WIB`.replace(/ /g, "\u00a0");
 export const UNIT_LABEL: Record<string, string> = { unit: "unit", ml: "ml", mg: "mg", cm2: "cm²" };
 export const PROPOSERS = new Set(["bc", "doctor", "nurse", "therapist"]);
 export const READERS = new Set(["bc", "doctor", "nurse", "therapist", "facility_head", "records_officer"]);

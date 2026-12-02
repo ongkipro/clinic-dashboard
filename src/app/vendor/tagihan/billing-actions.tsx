@@ -5,7 +5,9 @@
 // the executor worker does.
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { FormInput } from "../../../components/ui/form-input";
 import { NativeSelect } from "../../../components/ui/native-select";
+import { ConfirmButton } from "../_lib/confirm-button";
 import { post } from "../_lib/post";
 import s from "../_lib/console.module.css";
 
@@ -42,14 +44,14 @@ export function FeeChangeForm({ tenantId, minMonth }: { tenantId: string; minMon
       {err && <p className={s.alert} role="alert">{err}</p>}
       <div className={s.row2}>
         <label className={s.field}><span className={s.label}>Biaya baru (Rp, tanpa PPN)</span>
-          <input className={s.input} name="amount" type="number" min={1} step={1} required inputMode="numeric" placeholder="Contoh: 1500000" /></label>
+          <FormInput unstyled lock="digits" className={s.input} name="amount" required maxLength={12} pattern="0*[1-9][0-9]*" title="Isi nominal rupiah lebih dari 0, tanpa titik." placeholder="Contoh: 1500000" /></label>
         <label className={s.field}><span className={s.label}>Berlaku mulai bulan</span>
           <input className={s.input} name="month" type="month" min={minMonth} required /></label>
       </div>
       <label className={s.field}><span className={s.label}>Alasan</span>
         <input className={s.input} name="reason" required minLength={10} maxLength={500} placeholder="Tulis alasan perubahan biaya" /></label>
       <p className={s.help}>Berlaku setelah disetujui Pemilik Platform lain. Tagihan yang sudah terbit tidak berubah.</p>
-      <div className={s.actions}><button type="submit" className={s.primary} aria-disabled={busy[0]}>Ajukan Perubahan Biaya</button></div>
+      <div className={s.actions}><button type="submit" className={s.plain} aria-disabled={busy[0]}>Ajukan Perubahan Biaya</button></div>
     </form>
   );
 }
@@ -73,12 +75,12 @@ export function WaiverForm({ tenantId, invoices }: { tenantId: string; invoices:
             {invoices.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
           </NativeSelect></label>
         <label className={s.field}><span className={s.label}>Nominal (Rp)</span>
-          <input className={s.input} name="amount" type="number" min={1} step={1} required inputMode="numeric" placeholder="Contoh: 500000" /></label>
+          <FormInput unstyled lock="digits" className={s.input} name="amount" required maxLength={12} pattern="0*[1-9][0-9]*" title="Isi nominal rupiah lebih dari 0, tanpa titik." placeholder="Contoh: 500000" /></label>
       </div>
       <label className={s.field}><span className={s.label}>Alasan</span>
         <input className={s.input} name="reason" required minLength={10} maxLength={500} placeholder="Tulis alasan pembebasan atau kredit" /></label>
       <p className={s.help}>Nominal sama dengan sisa tagihan = pembebasan; lebih kecil = kredit sebagian. Berlaku setelah disetujui Pemilik Platform lain.</p>
-      <div className={s.actions}><button type="submit" className={s.primary} aria-disabled={busy[0]}>Ajukan Pembebasan</button></div>
+      <div className={s.actions}><button type="submit" className={s.plain} aria-disabled={busy[0]}>Ajukan Pembebasan</button></div>
     </form>
   );
 }
@@ -97,14 +99,17 @@ export function RequestActions({ requestId, canDecide, canCancel }: { requestId:
           <label className={s.field}><span className={s.label}>Alasan (wajib bila menolak)</span>
             <input className={s.input} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="Tulis alasan keputusan" /></label>
           <div className={s.actions}>
-            <button type="button" className={s.primary} aria-disabled={busy[0]} onClick={() => void run(go, "billing-decide", { requestId, approve: true, reason }, setErr, busy, "Pengajuan disetujui.")}>Setujui</button>
-            <button type="button" className={s.danger} aria-disabled={busy[0]} onClick={() => void run(go, "billing-decide", { requestId, approve: false, reason }, setErr, busy, "Pengajuan ditolak.")}>Tolak</button>
+            {/* A row decision is a plain button (DESIGN.md: lists of approvals use plain buttons; one tinted action per view). */}
+            <button type="button" className={s.plain} aria-disabled={busy[0]} onClick={() => void run(go, "billing-decide", { requestId, approve: true, reason }, setErr, busy, "Pengajuan disetujui.")}>Setujui</button>
+            <ConfirmButton label="Tolak" question="Tolak pengajuan ini? Pengajuan ditutup dan tidak dapat disetujui lagi." busy={busy[0]}
+              onConfirm={() => void run(go, "billing-decide", { requestId, approve: false, reason }, setErr, busy, "Pengajuan ditolak.")} />
           </div>
         </>
       )}
       {canCancel && (
         <div className={s.actions}>
-          <button type="button" className={s.plain} aria-disabled={busy[0]} onClick={() => void run(go, "billing-cancel", { requestId }, setErr, busy, "Pengajuan dibatalkan.")}>Batalkan Pengajuan</button>
+          <ConfirmButton label="Batalkan Pengajuan" question="Batalkan pengajuan ini? Pengajuan ditutup dan perlu diajukan ulang bila masih diperlukan." busy={busy[0]}
+            onConfirm={() => void run(go, "billing-cancel", { requestId }, setErr, busy, "Pengajuan dibatalkan.")} />
         </div>
       )}
     </div>
@@ -140,21 +145,24 @@ export function IssueButton({ tenantId }: { tenantId: string }) {
   const go = useGo();
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
+  // An issued invoice can never be changed or withdrawn (17 UX-43), so the one tinted action of the page asks first.
   return (
     <div className={s.actions}>
       {err && <p className={s.alert} role="alert">{err}</p>}
-      <button type="button" className={s.primary} aria-disabled={busy} onClick={async () => {
-        if (busy) return;
-        setBusy(true);
-        setErr(undefined);
-        const r = await post("billing-issue", { tenantId });
-        setBusy(false);
-        if (!r.ok) return setErr(r.message);
-        const issued = Number(r.data.issued ?? 0);
-        const held = Number(r.data.held ?? 0);
-        const heldNote = `${held} tagihan tertahan: status pajak vendor belum dikonfirmasi.`;
-        go(`?ok=${encodeURIComponent(issued > 0 ? `${issued} tagihan diterbitkan.${held > 0 ? ` ${heldNote}` : ""}` : held > 0 ? heldNote : "Tidak ada tagihan yang jatuh waktu terbit.")}`);
-      }}>Terbitkan Tagihan</button>
+      <ConfirmButton tone="primary" label="Terbitkan Tagihan" busy={busy}
+        question="Terbitkan tagihan yang sudah jatuh waktu? Tagihan yang terbit tidak dapat diubah atau dibatalkan."
+        onConfirm={async () => {
+          if (busy) return;
+          setBusy(true);
+          setErr(undefined);
+          const r = await post("billing-issue", { tenantId });
+          setBusy(false);
+          if (!r.ok) return setErr(r.message);
+          const issued = Number(r.data.issued ?? 0);
+          const held = Number(r.data.held ?? 0);
+          const heldNote = `${held} tagihan tertahan: status pajak vendor belum dikonfirmasi.`;
+          go(`?ok=${encodeURIComponent(issued > 0 ? `${issued} tagihan diterbitkan.${held > 0 ? ` ${heldNote}` : ""}` : held > 0 ? heldNote : "Tidak ada tagihan yang jatuh waktu terbit.")}`);
+        }} />
     </div>
   );
 }

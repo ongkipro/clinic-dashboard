@@ -152,7 +152,7 @@ export function RevokeForm({ ctx, cabang, credential }: Base & { credential: str
   return (
     <form action={act} key={`v${credential}${s.n ?? 0}`} aria-label="Cabut kredensial" className="grid min-w-0 gap-2">
       <Hidden ctx={ctx} cabang={cabang} /><input type="hidden" name="credential" value={credential} />
-      <label className="inline-flex min-h-[var(--target)] items-center gap-2"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />Saya paham pengiriman cabang ini berhenti sampai kredensial baru disimpan</label>
+      <label className="inline-flex min-h-[var(--target)] items-center gap-2"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />Saya paham data cabang ini berhenti dikirim sampai kredensial baru disimpan</label>
       <Notice s={s} />
       <Button type="submit" variant="destructive" aria-disabled={pending || !sure} disabled={!sure} className="justify-self-start">Cabut Kredensial</Button>
     </form>

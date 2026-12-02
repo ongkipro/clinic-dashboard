@@ -125,13 +125,13 @@ try {
   await mgr.p.goto(`${BASE}/simulasi`);
   await mgr.p.getByRole("heading", { name: "Simulasi Pembayaran", level: 1 }).waitFor();
   const s0 = await main(mgr.p);
-  flow.push(["Simulasi: the SIMULASI banner and 'port belum aktif'", /SIMULASI — gateway tiruan/.test(s0) && /Port simulasi belum aktif/.test(s0)]);
-  await mgr.p.getByRole("button", { name: "Aktifkan Port Simulasi" }).click();
+  flow.push(["Simulasi: the SIMULASI banner and 'simulasi pembayaran belum diaktifkan'", /SIMULASI — mode simulasi: pembayaran tiruan/.test(s0) && /Simulasi pembayaran belum diaktifkan/.test(s0)]);
+  await mgr.p.getByRole("button", { name: "Aktifkan Simulasi Pembayaran" }).click();
   await mgr.p.getByText(/Belum ada tagihan QRIS, VA, atau Link/).first().waitFor();
-  flow.push(["the manager enables the mock port", (await mgr.p.getByRole("button", { name: "Aktifkan Port Simulasi" }).count()) === 0]);
+  flow.push(["the manager enables the payment simulation", (await mgr.p.getByRole("button", { name: "Aktifkan Simulasi Pembayaran" }).count()) === 0]);
   // The manager's session stays open (2FA enrolled once) for the last step.
 
-  // FO: a tagihan for the visit; Bayar Lewat Port → QRIS charge (SIMULASI), pending.
+  // FO: a tagihan for the visit; Pembayaran Online → QRIS charge (SIMULASI), pending.
   const fo = await open("fo", "203.0.113.212");
   await fo.p.goto(`${BASE}/kasir/kunjungan/${seed.visit}`);
   await fo.p.getByRole("heading", { name: "Buat Tagihan", level: 1 }).waitFor();
@@ -140,18 +140,18 @@ try {
   await fo.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor();
   const inv = fo.p.url().replace(BASE, "");
   const t0 = await main(fo.p);
-  flow.push(["the tagihan offers Bayar Lewat Port with SIMULASI; the tender sheet points QRIS/VA/Link there",
-    /Bayar Lewat Port/.test(t0) && /SIMULASI — tidak ada uang sungguhan/.test(t0) && /QRIS, VA, dan Link: gunakan Bayar Lewat Port/.test(t0)]);
+  flow.push(["the tagihan offers Pembayaran Online with SIMULASI; the tender sheet points QRIS/VA/Link there",
+    /Pembayaran Online/.test(t0) && /SIMULASI — tidak ada uang sungguhan/.test(t0) && /QRIS, VA, dan Link: gunakan Pembayaran Online di bawah/.test(t0)]);
   await layouts(fo.p, inv, "tagihan-port");
-  const pf = fo.p.getByRole("form", { name: "Buat tagihan port" });
+  const pf = fo.p.getByRole("form", { name: "Buat tagihan pembayaran online" });
   await pf.getByRole("button", { name: "Buat QRIS Rp333.000" }).click();
   await fo.p.getByText(/QRIS Rp333\.000 · menunggu pembayaran/).first().waitFor();
   flow.push(["a pending QRIS charge with its order number and Cek Status; no cash sheet while it waits", (await fo.p.getByRole("button", { name: "Cek Status" }).count()) === 1
-    && /Nomor pesanan [A-Z0-9]{8}-[0-9a-f]{32}/.test(await main(fo.p)) && (await fo.p.getByRole("form", { name: "Terima pembayaran" }).count()) === 0]);
+    && /Nomor referensi [A-Z0-9]{8}-[0-9a-f]{32}/.test(await main(fo.p)) && (await fo.p.getByRole("form", { name: "Terima pembayaran" }).count()) === 0]);
   await layouts(fo.p, inv, "tagihan-qris-pending");
   // Cek Status before the gateway pays: nothing changes.
   await fo.p.getByRole("button", { name: "Cek Status" }).click();
-  await ok(fo.p, "Belum ada perubahan dari port.");
+  await ok(fo.p, "Belum ada perubahan status pembayaran.");
 
   // Simulasi: the charge listed; Lunas sends a signed webhook → applied; Kirim Ulang Webhook → duplicate, ignored.
   await fo.p.goto(`${BASE}/simulasi`);
@@ -177,7 +177,7 @@ try {
 
   // A second charge (the line still owes real money): Kedaluwarsa closes it; a third is cancelled from the Kasir.
   await fo.p.goto(`${BASE}${inv}`);
-  await fo.p.getByRole("form", { name: "Buat tagihan port" }).getByRole("button", { name: "Buat QRIS Rp333.000" }).click();
+  await fo.p.getByRole("form", { name: "Buat tagihan pembayaran online" }).getByRole("button", { name: "Buat QRIS Rp333.000" }).click();
   await fo.p.getByText(/QRIS Rp333\.000 · menunggu pembayaran/).first().waitFor();
   await fo.p.goto(`${BASE}/simulasi`);
   await fo.p.getByRole("group", { name: /^Simulasi QRIS/ }).first().getByRole("button", { name: "Kedaluwarsa" }).click();
@@ -185,9 +185,9 @@ try {
   await fo.p.goto(`${BASE}/simulasi`);
   flow.push(["Kedaluwarsa closes the charge (gateway and clinic)", /Kedaluwarsa[\s\S]*gateway: expired/.test(await main(fo.p))]);
   await fo.p.goto(`${BASE}${inv}`);
-  await fo.p.getByRole("form", { name: "Buat tagihan port" }).getByRole("button", { name: "Buat QRIS Rp333.000" }).click();
+  await fo.p.getByRole("form", { name: "Buat tagihan pembayaran online" }).getByRole("button", { name: "Buat QRIS Rp333.000" }).click();
   await fo.p.getByRole("button", { name: "Batalkan" }).click();
-  await fo.p.getByRole("form", { name: "Buat tagihan port" }).waitFor();
+  await fo.p.getByRole("form", { name: "Buat tagihan pembayaran online" }).waitFor();
   flow.push(["Batalkan a pending charge: the cash sheet is back", (await fo.p.getByRole("form", { name: "Terima pembayaran" }).count()) === 1]);
   await fo.c.close();
 

@@ -105,14 +105,14 @@ async function run() {
       ["/kepatuhan", "Saran pajak", "register"],
       ["/kepatuhan/tax_advice", "terkunci", "detail-locked"],
       ["/kepatuhan?status=approved", "Tidak ada kewajiban dengan status ini", "filtered-empty"],
-      ["/kepatuhan/vendor_pse", "kewajiban vendor", "vendor-status"],
+      ["/kepatuhan/vendor_pse", "kewajiban penyedia aplikasi", "vendor-status"],
     ]);
     await page.goto(`${BASE}/kepatuhan`);
-    await page.locator("main").getByText("Kewajiban vendor (status saja)").waitFor();
+    await page.locator("main").getByText("Kewajiban penyedia aplikasi").first().waitFor();
     const reg = await page.locator("main").innerText();
-    flow.push(["register lists tenant and vendor obligations", reg.includes("Kewajiban klinik") && reg.includes("Kewajiban vendor (status saja)") && reg.includes("Pendaftaran PSE")]);
+    flow.push(["register lists tenant and vendor obligations", reg.includes("Kewajiban klinik") && reg.includes("Kewajiban penyedia aplikasi") && reg.includes("Pendaftaran PSE")]);
     await page.goto(`${BASE}/kepatuhan/vendor_pse`);
-    await page.locator("main").getByText("kewajiban vendor").waitFor();
+    await page.locator("main").getByText("kewajiban penyedia aplikasi").first().waitFor();
     const vendor = await page.locator("main").innerText();
     flow.push(["vendor item: status only (no files, no upload)", vendor.includes("Menunggu persetujuan") && !vendor.includes("Berkas") && (await page.getByRole("button", { name: "Unggah Bukti" }).count()) === 0]);
     await page.goto(`${BASE}/kepatuhan/tax_advice`);

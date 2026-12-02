@@ -11,42 +11,48 @@ import { BlockedState, LoadingList, PermissionState } from "../../../../componen
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { loadDetail } from "../data";
 import { CancelForm, DecideForm } from "../forms";
-import { formatDose, KIND_LABEL, ROLE_LABEL, rupiah, STATE, UNIT_LABEL } from "../labels";
+import { formatDose, KIND_LABEL, roleLabel, rupiah, STATE, UNIT_LABEL, when } from "../labels";
 
 export const metadata: Metadata = { title: "Permintaan Klinis — Clinic Dashboard" };
 
-const when = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso));
 const muted = "m-0 text-sm text-muted-foreground";
 const card = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const pair = "grid min-w-0 content-start gap-0.5";
+const back = <Link href="/permintaan" className="inline-flex min-h-[var(--target)] items-center justify-self-start text-[var(--tint)] no-underline">‹ Permintaan Klinis</Link>;
 const dose = (m?: number | null, u?: string | null) => (m && u ? ` · ${formatDose(m)} ${UNIT_LABEL[u] ?? u}` : "");
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const d = await loadDetail(id);
   if (d.kind === "redirect") redirect(d.to);
-  if (d.kind === "forbidden" || d.kind === "no-branch") return <PermissionState object="permintaan klinis" />;
+  if (d.kind === "forbidden" || d.kind === "no-branch") return <>{back}<PageTitle title="Permintaan Klinis" /><PermissionState object="permintaan klinis" /></>;
   if (d.kind === "not-found") notFound();
   const r = d.request;
   const st = STATE[r.state];
   const decider = d.role === "doctor" || d.role === "facility_head";
   return (
     <>
+      {back}
       <PageTitle title={r.patient_name} />
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span className="font-semibold">{`${r.patient_mrn} · ${KIND_LABEL[r.kind]}`}</span>
         <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
       </div>
       <section aria-label="Rincian" className={card}>
-        <dl className="m-0 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-1 [&>dd]:mb-2">
-          <dt className={muted}>Rencana</dt><dd className="m-0 [overflow-wrap:anywhere]">{`${r.plan_title}${r.full && r.plan_condition ? ` · ${r.plan_condition}` : ""}`}</dd>
-          {r.target_name && <><dt className={muted}>Item sekarang</dt><dd className="m-0">{`${r.target_name} × ${r.target_qty}${r.full ? dose(r.target_dose_micro, r.target_dose_unit) : ""}`}</dd></>}
-          <dt className={muted}>{r.kind === "addition" ? "Item tambahan" : "Menjadi"}</dt>
-          <dd className="m-0">{`Tahap ${r.stage} · ${r.item_name} × ${r.qty}${r.full ? dose(r.dose_micro, r.dose_unit) : ""}`}</dd>
-          <dt className={muted}>Dampak harga</dt><dd className="m-0 tabular-nums">{rupiah(r.price_impact)} <span className={muted}>(perkiraan; pembayaran di kasir)</span></dd>
-          <dt className={muted}>Diusulkan</dt><dd className="m-0">{`${r.requester_name} (${ROLE_LABEL[r.requested_as] ?? r.requested_as}) · ${when(r.requested_at)}`}</dd>
-          {r.full && r.reason && <><dt className={muted}>Alasan</dt><dd className="m-0 [overflow-wrap:anywhere]">{r.reason}</dd></>}
-          {r.decided_at && r.decider_name && <><dt className={muted}>Diputuskan</dt><dd className="m-0">{`${r.decider_name} · ${when(r.decided_at)}`}</dd></>}
-          {r.full && r.decision_reason && <><dt className={muted}>Alasan penolakan</dt><dd className="m-0 [overflow-wrap:anywhere]">{r.decision_reason}</dd></>}
+        <dl className="m-0 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 min-[700px]:grid-cols-2">
+          <div className={`${pair} min-[700px]:col-span-2`}><dt className={muted}>Rencana</dt><dd className="m-0 [overflow-wrap:anywhere]">{`${r.plan_title}${r.full && r.plan_condition ? ` · ${r.plan_condition}` : ""}`}</dd></div>
+          {r.target_name && <div className={pair}><dt className={muted}>Item sekarang</dt><dd className="m-0">{`${r.target_name} × ${r.target_qty}${r.full ? dose(r.target_dose_micro, r.target_dose_unit) : ""}`}</dd></div>}
+          <div className={pair}>
+            <dt className={muted}>{r.kind === "addition" ? "Item tambahan" : "Menjadi"}</dt>
+            <dd className="m-0">{`Tahap ${r.stage} · ${r.item_name} × ${r.qty}${r.full ? dose(r.dose_micro, r.dose_unit) : ""}`}</dd>
+          </div>
+          <div className={pair}><dt className={muted}>Dampak harga</dt><dd className="m-0"><span className="tabular-nums">{rupiah(r.price_impact)}</span> <span className={muted}>(perkiraan; pembayaran di kasir)</span></dd></div>
+          <div className={pair}><dt className={muted}>Diusulkan</dt><dd className="m-0 [overflow-wrap:anywhere]">{`${r.requester_name} (${roleLabel(r.requested_as)}) · ${when(r.requested_at)}`}</dd></div>
+          {r.full && r.reason && <div className={`${pair} min-[700px]:col-span-2`}><dt className={muted}>Alasan</dt><dd className="m-0 [overflow-wrap:anywhere]">{r.reason}</dd></div>}
+          {r.decided_at && r.decider_name && (
+            <div className={pair}><dt className={muted}>Diputuskan</dt><dd className="m-0 [overflow-wrap:anywhere]">{`${r.decider_name}${r.decided_as ? ` (${roleLabel(r.decided_as)})` : ""} · ${when(r.decided_at)}`}</dd></div>
+          )}
+          {r.full && r.decision_reason && <div className={`${pair} min-[700px]:col-span-2`}><dt className={muted}>Alasan penolakan</dt><dd className="m-0 [overflow-wrap:anywhere]">{r.decision_reason}</dd></div>}
         </dl>
       </section>
       {r.state === "approved" && r.consent && r.consent !== "active" && (
@@ -63,7 +69,6 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
           <CancelForm ctx={d.ctx} request={r.id} open={r.can_cancel} />
         </section>
       )}
-      <Link href="/permintaan" className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Kembali ke Permintaan Klinis</Link>
     </>
   );
 }

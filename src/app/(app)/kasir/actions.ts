@@ -9,10 +9,12 @@ import { CommandError } from "../../../lib/command";
 import { issueKasirInvoice, openKasirInvoice, receivePayment, requestVoid, TENDER_METHODS, type KasirLine, type Tender, type TenderMethod } from "../../../modules/cashier/kasir/kasir";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
+import { searchPatients, type PatientHit } from "../../../modules/packages/packages";
 import { cancelCharge, createCharge, pollCharge } from "../../../modules/payments/payments";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 
 export type KasirFormState = { error?: string; ok?: string; n?: number; id?: string; receipt?: string; change?: number };
+export type FindState = { error?: string; n?: number; q?: string; hits?: PatientHit[] };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MONEY = /^\d{1,13}$/;
@@ -36,7 +38,7 @@ const REASON: Record<string, string> = {
   counter_products_only: "Jual Cepat hanya untuk produk.",
   special_item: "Produk ini tidak dijual bebas (daftar khusus apotek).",
   product_without_stock_item: "Produk ini belum punya item stok. Apoteker dapat menambahkannya di Stok.",
-  payment_port: "QRIS dan link bayar menunggu port pembayaran.",
+  payment_port: "QRIS dan Link Bayar belum bisa dipakai: pembayaran online belum diaktifkan.",
   balance: "Pasien ini belum punya saldo.",
   insufficient: "Saldo pasien tidak cukup untuk jumlah ini.",
   method_disabled: "Metode ini dimatikan di Pengaturan › Uang & Kasir.",
@@ -49,7 +51,7 @@ const REASON: Record<string, string> = {
   selection_link_repeated: "Produk pilihan yang sama tercantum dua kali. Muat ulang halaman.",
   "selection item not found": "Produk pilihan tidak ditemukan di kunjungan ini. Muat ulang halaman.",
   "only the owner may decide this void": "Hanya owner yang dapat memutuskan void ini.",
-  "charge pending": "Tagihan port sudah berubah. Muat ulang halaman.",
+  "charge pending": "Tagihan QRIS/VA/Link sudah berubah. Muat ulang halaman.",
   mock_in_production: "Simulasi tidak tersedia di produksi.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
@@ -153,19 +155,20 @@ export async function voidAction(p: KasirFormState, f: FormData): Promise<KasirF
   return run(p, f, (db, key) => requestVoid(db, key, invoice, reason), () => ({ ok: "Void diajukan. Menunggu persetujuan di Persetujuan." }));
 }
 
-// ── Bayar Lewat Port (T-073): create a charge, Cek Status, Batalkan ──────────────────────────────────────────────────
+// ── Pembayaran Online (T-073): create a QRIS/VA/Link charge, Cek Status, Batalkan ───────────────────────────────────
 const SETTLED: Record<string, string> = {
-  applied: "Pembayaran diterima lewat port.",
-  flagged: "Pembayaran diterima tetapi perlu ditinjau (masuk saldo pasien setelah saldo aktif).",
-  duplicate: "Belum ada perubahan dari port.",
-  rejected_amount: "Jumlah dari port tidak sama dengan tagihan. Ditolak dan dicatat.",
+  applied: "Pembayaran online diterima.",
+  flagged: "Pembayaran online diterima tetapi perlu ditinjau (masuk saldo pasien setelah saldo aktif).",
+  duplicate: "Belum ada perubahan status pembayaran.",
+  rejected_amount: "Jumlah dari penyedia pembayaran tidak sama dengan tagihan. Ditolak dan dicatat.",
 };
+const CHANNEL: Record<string, string> = { qris: "QRIS", va: "VA", payment_link: "Link Bayar" };
 export async function chargeAction(p: KasirFormState, f: FormData): Promise<KasirFormState> {
   const invoice = str(f, "invoice");
   const channel = str(f, "channel");
   if (!UUID.test(invoice) || !["qris", "va", "payment_link"].includes(channel)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   return run(p, f, (db, key) => createCharge(db, key, invoice, { channel: channel as "qris" | "va" | "payment_link" }),
-    (r) => ({ ok: r.reused ? "Tagihan port yang masih menunggu ditampilkan." : "Tagihan port dibuat. Menunggu pembayaran." }));
+    (r) => ({ ok: r.reused ? `Tagihan ${CHANNEL[channel]} yang masih menunggu ditampilkan.` : `Tagihan ${CHANNEL[channel]} dibuat. Menunggu pembayaran.` }));
 }
 export async function pollAction(p: KasirFormState, f: FormData): Promise<KasirFormState> {
   const charge = str(f, "charge");
@@ -175,6 +178,24 @@ export async function pollAction(p: KasirFormState, f: FormData): Promise<KasirF
 export async function cancelChargeAction(p: KasirFormState, f: FormData): Promise<KasirFormState> {
   const charge = str(f, "charge");
   if (!UUID.test(charge)) return next(p, { error: COPY.ERR_INVALID_INPUT });
-  return run(p, f, async (db) => { await cancelCharge(db, charge); return null; }, () => ({ ok: "Tagihan port dibatalkan." }));
+  return run(p, f, async (db) => { await cancelCharge(db, charge); return null; }, () => ({ ok: "Tagihan QRIS/VA/Link dibatalkan." }));
+}
+
+// ── Cari pasien (Jual Cepat's optional patient; Paket & Saldo beneficiaries): a read through the Kasir patient search
+// (package_patient_search: the Kasir readers, branch roles at their active branch). A POST, so no name lands in a URL.
+export async function findPatientAction(p: FindState, f: FormData): Promise<FindState> {
+  const q = str(f, "q").slice(0, 80);
+  const done = (s: FindState): FindState => ({ ...s, n: (p.n ?? 0) + 1 });
+  if (q.length < 2) return done({ error: "Tulis minimal 2 huruf nama atau No. RM.", q });
+  const rc = await requestContext();
+  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "blocked") return done({ error: COPY.ERR_FORBIDDEN, q });
+  if (staleContext(f, rc.active.context)) return done({ error: STALE_CONTEXT, q });
+  try {
+    const hits = (await withTenantContext(await appPool(), rc.active.context, (db) => searchPatients(db, q))) as PatientHit[];
+    return done({ hits: hits.slice(0, 20), q });
+  } catch (e) {
+    return done({ error: message(e), q });
+  }
 }
 

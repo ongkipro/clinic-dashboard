@@ -58,7 +58,21 @@ const CAPABILITY: Record<string, string | string[]> = {
   "jadwal-praktik": "Staff schedules", "kalender": "Booking & schedule", "daftar-reservasi": "Booking & schedule", "booking-online": "Booking & schedule",
   "daftar-tunggu": "Booking & schedule", "daftar-pasien": "Patient identity", "pendaftaran": "Patient identity", "gabung-data": "Patient identity",
   "keluarga": "Patient identity", "impor-pasien": "Patient identity", "antrean-dokter": "Examination, plan, sign", "pendampingan": "Intake / observasi kulit",
-  "permintaan-klinis": ["Clinical requests decide", "Treatment checklist"], // decide (doctor, delegated nurse) or propose from the room (therapist; PROPOSERS) "koreksi-rm": "Late record correction approval", "ruang": "Treatment checklist",
+  // decide (doctor, delegated nurse) or propose from the room (therapist; PROPOSERS)
+  "permintaan-klinis": ["Clinical requests decide", "Treatment checklist"],
+  "koreksi-rm": "Late record correction approval", "ruang": "Treatment checklist",
+  // B-07: rows the sweep lacked (keluhan is why H-01 passed). A page whose roles span two 07 rows lists both.
+  "keluhan": "Complaint tasks", "insiden": "Complaint tasks", "persetujuan-tindakan": "Examination, plan, sign",
+  "logbook": ["Treatment checklist", "Stock & purchasing"], // room staff log cycles; the manager owns devices and waste
+  "piutang": "Cashier & receipts", "pembayaran": "Cashier & receipts", "check-in": "Booking & schedule", "hari-ini": "Booking & schedule",
+  "antrean": "Booking & schedule", "lead": "WhatsApp inbox", "tindak-lanjut": "WhatsApp inbox", "kampanye": "Templates & reminder rules",
+  "whatsapp": ["WhatsApp inbox", "Templates & reminder rules"], // numbers per brand: Admin Pusat holds templates, not the inbox
+  "email-google": "Templates & reminder rules", "mutasi": "Ledger, periods, exports", "kewajiban": "Ledger, periods, exports",
+  "rekonsiliasi": "Ledger, periods, exports", "pajak": "Ledger, periods, exports",
+  "biaya": ["Ledger, periods, exports", "Stock & purchasing"], // the manager records branch costs (19:182 "Finance, manager")
+  "audit-internal": "Audit log, data requests", "privasi": "Audit log, data requests", "status-backup": "Tenant data export",
+  "matriks-persetujuan": "Tenant/branch settings", "jam-operasional": "Tenant/branch settings", "ruang-alat": "Tenant/branch settings",
+  "target-staf": "Staff schedules",
   "kasir": "Cashier & receipts", "jual-cepat": "Cashier & receipts", "tagihan-terbuka": "Cashier & receipts", "paket-saldo": "Cashier & receipts",
   "tutup-kasir": "Cashier & receipts", "master-layanan": "Catalog & branch prices", "templat-paket": "Catalog & branch prices",
   "kode-promo": "Public site & promos", "situs": "Public site & promos", "siapkan": "Prescribe / dispense", "serahkan": "Prescribe / dispense",
@@ -83,9 +97,106 @@ const EXTRA_ROLES: Record<string, { roles: string[]; why: string }> = {
   "jadwal-praktik": { roles: ["owner"], why: "07 Staff schedules: Owner ●" },
   "jam-operasional": { roles: ["owner", "manager"], why: "SET-2 changers admin_pusat, manager (registry); Owner full settings" },
   "ruang-alat": { roles: ["owner"], why: "07 Tenant/branch settings: Owner ●" },
-  "permintaan-klinis": { roles: ["nurse", "therapist"], why: "19 'delegated clinician'; 07 Clinical requests decide: Nurse ◐ (delegated)" },
+  "permintaan-klinis": {
+    roles: ["nurse", "therapist", "facility_head"],
+    why: "19 'delegated clinician'; 07 Clinical requests decide: Nurse ◐ (delegated), Facility head ● (D-16, guard READERS)",
+  },
   "persetujuan": { roles: ["pharmacist"], why: "catalog_materials_review approver (APPROVAL_TYPES, DEC-047)" },
   "satusehat": { roles: ["admin_pusat", "doctor"], why: "07 SATUSEHAT monitor: Admin Pusat ◐, Doctor ◐" },
+  // HYG-AUDIT-1 integration: rows widened to the roles the page's own guard already admits AND 07 gives a non-"–" cell for the
+  // page's capability (C-17, D-16, E1-06); each was a reasoned ENTRY_ROLES entry (reached only by URL or a segment bar) before.
+  "daftar-reservasi": { roles: ["owner", "admin_pusat", "manager"], why: "C-17: 07 Booking & schedule Owner ◐, Admin Pusat ◐, Manager ●; guard CALENDAR_READERS" },
+  "booking-online": { roles: ["owner", "admin_pusat", "manager"], why: "C-17: 07 Booking & schedule Owner ◐, Admin Pusat ◐, Manager ●; loader CALENDAR_READERS" },
+  "daftar-tunggu": { roles: ["owner", "admin_pusat", "manager"], why: "C-17: 07 Booking & schedule Owner ◐, Admin Pusat ◐, Manager ●; loader WAITLIST_READERS" },
+  "insiden": {
+    roles: ["doctor", "nurse", "pharmacist", "bc", "manager"],
+    why: "D-16: incident reporters and readers; 07 Complaint tasks Doctor ●, Nurse ●, Pharmacist ●, BC ◐, Manager ◐; guard READERS",
+  },
+  "logbook": {
+    roles: ["doctor", "therapist", "owner", "admin_pusat", "auditor"],
+    why: "D-16: 07 Treatment checklist Doctor ●, Therapist ● (log cycles); Stock & purchasing Owner ◐, Admin Pusat ◐, Auditor ◐ (read); guard READERS",
+  },
+  "jual-cepat": { roles: ["manager", "owner", "finance"], why: "E1-06: 07 Cashier & receipts Manager ●, Owner ◐, Finance ◐; guard COUNTER (was the Kasir segment bar only)" },
+  "tagihan-terbuka": {
+    roles: ["manager", "owner", "finance", "auditor"],
+    why: "E1-06: 07 Cashier & receipts Manager ●, Owner ◐, Finance ◐, Auditor ◐ (read); loader kasir READERS (was the Kasir segment bar only)",
+  },
+  "paket-saldo": { roles: ["manager", "owner"], why: "E1-06 / UX-13 (17:204, owner and manager decide Batalkan Paket): 07 Cashier & receipts Manager ●, Owner ◐; guard READERS" },
+  "piutang": { roles: ["manager", "auditor"], why: "E1-06 / B-04: 07 Cashier & receipts Manager ●, Auditor ◐ (read); guard READERS" },
+  "tutup-kasir": { roles: ["owner", "finance", "auditor"], why: "E1-06 / B-04: 07 Cashier & receipts Owner ◐, Finance ◐, Auditor ◐ (read); guard READERS" },
+  "lead": { roles: ["manager"], why: "C-17: 07 WhatsApp inbox Manager ●; guard LEAD_READERS" },
+  "tindak-lanjut": { roles: ["manager"], why: "C-17: 07 WhatsApp inbox Manager ●; followup writer (FOLLOWUP_READERS, manager works its branch)" },
+  "otomasi": { roles: ["owner"], why: "C-17: 07 Templates & reminder rules Owner ●; guard PAGE_ROLES" },
+  "kampanye": { roles: ["owner", "admin_pusat"], why: "C-17: 07 Templates & reminder rules Owner ●, Admin Pusat ●; guard PAGE_ROLES" },
+};
+
+// B-07 (4): the reverse direction. Each entry is a page guard the structural sweep imports (its exported role set) and the
+// nav page it backs; a guard role outside that page's menu row must be reasoned here, the mirror of EXTRA_ROLES: the page
+// reached from a segment bar, a record, a drill-down or a home tile instead of the menu. An unreasoned role fails the gate
+// (a page a role can only reach by typing its URL). Roles listed here for an OWNER question are tagged with its finding.
+type Guard = { page: string; file: string; name: string; load: () => Promise<Record<string, unknown>> };
+const GUARDS: Guard[] = [
+  { page: "keluhan", file: "keluhan/labels", name: "FLAGGERS", load: () => import("../../src/app/(app)/keluhan/labels") },
+  { page: "insiden", file: "keluhan/insiden/labels", name: "READERS", load: () => import("../../src/app/(app)/keluhan/insiden/labels") },
+  { page: "logbook", file: "logbook/labels", name: "READERS", load: () => import("../../src/app/(app)/logbook/labels") },
+  { page: "permintaan-klinis", file: "permintaan/labels", name: "READERS", load: () => import("../../src/app/(app)/permintaan/labels") },
+  { page: "kasir", file: "kasir/labels", name: "READERS", load: () => import("../../src/app/(app)/kasir/labels") },
+  { page: "jual-cepat", file: "kasir/labels", name: "COUNTER", load: () => import("../../src/app/(app)/kasir/labels") },
+  { page: "piutang", file: "piutang/data", name: "READERS", load: () => import("../../src/app/(app)/piutang/data") },
+  { page: "paket-saldo", file: "kasir/paket-saldo/data", name: "READERS", load: () => import("../../src/app/(app)/kasir/paket-saldo/data") },
+  { page: "tutup-kasir", file: "kasir/tutup/data", name: "READERS", load: () => import("../../src/app/(app)/kasir/tutup/data") },
+  { page: "kartu-stok", file: "stok/labels", name: "READERS", load: () => import("../../src/app/(app)/stok/labels") },
+  { page: "po", file: "pembelian/labels", name: "READERS", load: () => import("../../src/app/(app)/pembelian/labels") },
+  { page: "rekap-komisi", file: "komisi/data", name: "BATCH_READERS", load: () => import("../../src/app/(app)/komisi/data") },
+  { page: "aturan-komisi", file: "komisi/data", name: "RULE_READERS", load: () => import("../../src/app/(app)/komisi/data") },
+  { page: "lead", file: "lead/data", name: "LEAD_READERS", load: () => import("../../src/app/(app)/lead/data") },
+  { page: "kampanye", file: "kampanye/data", name: "PAGE_ROLES", load: () => import("../../src/app/(app)/kampanye/data") },
+  { page: "otomasi", file: "otomasi/data", name: "PAGE_ROLES", load: () => import("../../src/app/(app)/otomasi/data") },
+  { page: "hari-ini", file: "hari-ini/data", name: "BOARD", load: () => import("../../src/app/(app)/hari-ini/data") },
+  { page: "daftar-reservasi", file: "jadwal/daftar/data", name: "CALENDAR_READERS", load: () => import("../../src/app/(app)/jadwal/daftar/data") },
+  { page: "pajak", file: "keuangan/pajak/data", name: "READERS", load: () => import("../../src/app/(app)/keuangan/pajak/data") },
+  { page: "buku-besar", file: "keuangan/buku-besar/data", name: "READERS", load: () => import("../../src/app/(app)/keuangan/buku-besar/data") },
+  { page: "rekonsiliasi", file: "keuangan/rekon/load", name: "READERS", load: () => import("../../src/app/(app)/keuangan/rekon/load") },
+  { page: "kewajiban", file: "keuangan/kewajiban/data", name: "READERS", load: () => import("../../src/app/(app)/keuangan/kewajiban/data") },
+  { page: "biaya", file: "keuangan/biaya/data", name: "READERS", load: () => import("../../src/app/(app)/keuangan/biaya/data") },
+];
+const SEG = "segment bar of the page's group";
+// page → role → why the role reaches the page without its menu row. Owner questions: B-04 (cashier, stock, purchasing,
+// finance, commission readers), C-17 (front-office / CRM guards), D-16 (clinical guards). Remove an entry when the menu
+// row gains the role.
+const ENTRY_ROLES: Record<string, Record<string, string>> = {
+  // therapist, owner, auditor: 07 Complaint tasks is "–" for them, so they stay off the menu row until the owner decides (D-16).
+  insiden: {
+    therapist: "D-16: reporter without an entry (OWNER)", owner: "D-16: reader without an entry (OWNER)", auditor: "D-16: reader without an entry (OWNER)",
+  },
+  // facility_head: 07 gives "–" for both capabilities behind Logbook (D-16, OWNER).
+  logbook: { facility_head: "D-16: reader without an entry (OWNER)" },
+  "permintaan-klinis": {
+    bc: "D-16: proposes from Pendampingan (17:122)",
+    records_officer: "D-16: reads requests without an entry (OWNER)",
+  },
+  "paket-saldo": { finance: SEG + " (Kasir)", auditor: "B-04: no entry (OWNER)" },
+  "kartu-stok": {
+    owner: "B-04: Stok segment bar from Master Item (no menu entry: OWNER, F1-15)", admin_pusat: SEG + " (Stok, from Master Item)",
+    finance: "B-04: no entry (OWNER)", manager: SEG + " (Stok, from Hitung Stok)",
+  },
+  po: {
+    owner: "B-04: no entry (OWNER)", admin_pusat: "B-04: no entry (OWNER)", finance: SEG + " (Pembelian, from Utang Pemasok)",
+    auditor: "B-04: no entry (OWNER)", manager: "B-04: Ringkasan Cabang drill-down",
+  },
+  "rekap-komisi": { auditor: "B-04: no entry (OWNER)" },
+  "aturan-komisi": { auditor: "B-04: no entry (OWNER)" },
+  // lead owner/auditor, kampanye auditor: 07 WhatsApp inbox gives the auditor "–" and Templates & reminder rules the auditor "–";
+  // the owner's Lead entry waits for F1-15 (OWNER).
+  lead: { owner: "C-17 / F1-15: no entry (OWNER)", auditor: "C-17: no entry (OWNER)" },
+  kampanye: { auditor: "C-17: no entry (OWNER)" },
+  "hari-ini": { owner: "C-17: Ringkasan Shift drill-down", admin_pusat: "C-17: Ringkasan Shift drill-down" },
+  "daftar-reservasi": { bc: SEG + " (Jadwal)", doctor: SEG + " (Jadwal)", nurse: SEG + " (Jadwal)", therapist: SEG + " (Jadwal)" },
+  pajak: { owner: "B-04: no entry (OWNER)", auditor: "B-04: no entry (OWNER)" },
+  "buku-besar": { owner: "B-04: no entry (OWNER)", auditor: "B-04: no entry (OWNER)" },
+  rekonsiliasi: { owner: "B-04: no entry (OWNER)", auditor: "B-04: no entry (OWNER)" },
+  kewajiban: { auditor: "B-04: no entry (OWNER)" },
+  biaya: { owner: "B-04: no entry (OWNER)", auditor: "B-04: no entry (OWNER)" },
 };
 
 // The 16 tenant roles in 07 column order.
@@ -192,6 +303,55 @@ async function structural() {
       expect(p.map((x) => x.href)).toEqual(GROUPS.map((g) => `/pengaturan/${g.slug}`));
       expect(p.map((x) => x.label)).toEqual(GROUPS.map((g) => g.label));
     });
+    // B-07 (3) / H-02 / B-01 / B-02: the menu row of a settings group lists exactly the roles the page admits (its gate is the
+    // registry: a role that changes or drafts a row of the group). A role in the menu but not the registry meets a refusal;
+    // a role in the registry but not the menu cannot find a page it may change.
+    it("§2.17 Pengaturan: for every role and group, the menu holds /pengaturan/<slug> ⇔ the page gate (groupsFor) admits it", async () => {
+      const { vi } = await import("vitest");
+      vi.doMock("server-only", () => ({}));
+      const { groupsFor } = await import("../../src/app/(app)/pengaturan/data");
+      const diff: string[] = [];
+      for (const role of ROLES16) {
+        const menu = new Set(nav.menuFor(role).flatMap((g) => g.pages).map((p) => p.href));
+        const gate = new Set(groupsFor(role).map((g) => `/pengaturan/${g.slug}`));
+        for (const g of GROUPS) {
+          const href = `/pengaturan/${g.slug}`;
+          if (menu.has(href) !== gate.has(href)) diff.push(`${role} ${g.slug}: menu ${menu.has(href)}, page ${gate.has(href)}`);
+        }
+      }
+      expect(diff).toEqual([]);
+    });
+  });
+
+  describe("guards ↔ menu, both directions (B-07: H-01, H-02, B-01..B-04, C-17, D-16)", async () => {
+    const { vi } = await import("vitest");
+    vi.doMock("server-only", () => ({}));
+    const guards = await Promise.all(
+      GUARDS.map(async (g) => ({ ...g, roles: new Set((await g.load())[g.name] as Iterable<string>) })),
+    );
+    it("every guard module exports its role set and backs a nav page", () => {
+      for (const g of guards) {
+        expect(g.roles.size, `${g.file} ${g.name}`).toBeGreaterThan(0);
+        expect(byId.get(g.page), g.page).toBeDefined();
+      }
+    });
+    it("no menu role meets a refusal: every role on a guarded nav page passes its guard (H-01: therapist and Keluhan)", () => {
+      const refused = guards.flatMap((g) => byId.get(g.page)!.roles.filter((r) => !g.roles.has(r)).map((r) => `${g.page} → ${r} (${g.file} ${g.name})`));
+      expect(refused).toEqual([]);
+    });
+    it("every guard role outside the menu row is reasoned in ENTRY_ROLES (no page reachable only by URL), and no entry is stale", () => {
+      const unreasoned: string[] = [];
+      const stale: string[] = [];
+      for (const g of guards) {
+        const menu = new Set<string>(byId.get(g.page)!.roles);
+        const entry = ENTRY_ROLES[g.page] ?? {};
+        for (const r of g.roles) if (!menu.has(r) && !entry[r]) unreasoned.push(`${g.page} → ${r}`);
+        for (const r of Object.keys(entry)) if (menu.has(r) || !g.roles.has(r)) stale.push(`${g.page} → ${r}`);
+      }
+      expect(unreasoned).toEqual([]);
+      expect(stale).toEqual([]);
+      expect(Object.keys(ENTRY_ROLES).filter((p) => !guards.some((g) => g.page === p))).toEqual([]);
+    });
   });
 
   describe("role filtering (PR-86: pages a role cannot use are absent, never disabled)", () => {
@@ -207,7 +367,8 @@ async function structural() {
         const want = nav.NAV.flatMap((g) => g.pages).filter((p) => p.roles.includes(role)).map((p) => p.id);
         expect(menu.flatMap((g) => g.pages).map((p) => p.id)).toEqual(want);
         for (const g of menu) expect(g.pages.length).toBeGreaterThan(0);
-        for (const p of [...menu.flatMap((g) => g.pages), ...nav.sayaFor(role)]) expect(Object.keys(p).sort()).toEqual(["href", "id", "label", "roles"]);
+        // `match` (optional) only names other locations of the same page (B-10); there is no disabled flag.
+        for (const p of [...menu.flatMap((g) => g.pages), ...nav.sayaFor(role)]) expect(Object.keys(p).filter((k) => k !== "match").sort()).toEqual(["href", "id", "label", "roles"]);
         const absent = nav.NAV.flatMap((g) => g.pages).filter((p) => !p.roles.includes(role));
         for (const p of absent) expect(menu.flatMap((g) => g.pages).some((x) => x.id === p.id), `${role} must not see ${p.id}`).toBe(false);
       });
@@ -259,7 +420,7 @@ async function structural() {
     const landing19 = new Map([...table.matchAll(/^\| ([^|]+?) \| [^|]+ \| ([^|]+?) \|$/gm)].map((m) => [m[1].trim(), m[2].trim()]));
     const ROW: Record<string, string> = {
       owner: "Owner", admin_pusat: "Admin Pusat", manager: "Manager", facility_head: "Facility head", records_officer: "Records officer",
-      fo_cashier: "FO/cashier", central_cs: "Central CS", bc: "BC", doctor: "Doctor", nurse: "Nurse / Therapist", therapist: "Nurse / Therapist",
+      fo_cashier: "FO/cashier", central_cs: "Central CS", bc: "BC", doctor: "Doctor", nurse: "Nurse", therapist: "Therapist",
       pharmacist: "Pharmacist", finance: "Finance", marketing: "Marketing", purchasing: "Purchasing", auditor: "Internal auditor",
     };
     for (const role of ROLES16) {
@@ -277,6 +438,35 @@ async function structural() {
         expect(land.id === wantId || want.startsWith(land.label) || land.label.startsWith(want.split(" (")[0]), `${role}: nav ${land.label} vs 19 ${want}`).toBe(true);
       });
     }
+    // B-10 / UI-11: a tab whose route redirects or opens a segment stays the current page where it lands.
+    const LANDS: Record<string, string> = {
+      "tindak-lanjut": "/lead?segmen=tindak-lanjut", undangan: "/staf?segmen=undangan", "koreksi-rm": "/persetujuan?jenis=record_late_correction",
+    };
+    const ROUTED: Partial<Record<(typeof ROLES16)[number], Record<string, string>>> = {
+      owner: { "ringkasan-cabang": "/ringkasan/owner/cabang" }, admin_pusat: { "ringkasan-cabang": "/pengaturan/cabang" },
+    };
+    it("tapping each phone tab of every role leaves that tab current where the route lands (B-10)", () => {
+      const off: string[] = [];
+      for (const role of ROLES16) {
+        const pages = [...nav.menuFor(role).flatMap((g) => g.pages), ...nav.sayaFor(role)];
+        for (const t of nav.tabsFor(role)) {
+          const [path, q] = (ROUTED[role]?.[t.id] ?? LANDS[t.id] ?? t.href).split("?");
+          const got = nav.currentPageId(path, pages, new URLSearchParams(q ?? ""));
+          if (got !== t.id) off.push(`${role} ${t.id} at ${path}${q ? `?${q}` : ""}: current ${got}`);
+        }
+      }
+      expect(off).toEqual([]);
+      // The segment is the current page only when the location carries it.
+      const cs = [...nav.menuFor("central_cs").flatMap((g) => g.pages), ...nav.sayaFor("central_cs")];
+      expect(nav.currentPageId("/lead", cs, new URLSearchParams())).toBe("lead");
+      expect(nav.currentPageId("/lead", cs, new URLSearchParams("segmen=tindak-lanjut"))).toBe("tindak-lanjut");
+    });
+    it("the redirect targets above are the ones the routes use", async () => {
+      expect(readFileSync(join(APP, "lead/tindak-lanjut/target.ts"), "utf8")).toContain(`"${LANDS["tindak-lanjut"]}"`);
+      expect(readFileSync(join(APP, "persetujuan/koreksi/target.ts"), "utf8")).toContain(`"${LANDS["koreksi-rm"]}"`);
+      const load = readFileSync(join(APP, "ringkasan/cabang/load.ts"), "utf8");
+      for (const [role, to] of Object.entries(ROUTED)) expect(load).toContain(`${role}: "${to!["ringkasan-cabang"]}"`);
+    });
   });
 
   describe("route audit: built / owned by a pending task / orphan (base 5cfa0f52)", () => {

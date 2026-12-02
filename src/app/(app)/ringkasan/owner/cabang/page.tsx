@@ -22,7 +22,13 @@ async function Body({ searchParams }: { searchParams: Promise<SP> }) {
   const view = { label: r.kind === "ok" ? r.periods.label : "", basis: r.kind === "ok" ? r.periods.basis : "", previousLabel: "" };
   if (r.kind !== "ok") return <BranchLeague as="section" scope={{ label: "Semua Cabang", filtered: false }} period={view} sort="k1" sortHrefs={sortHrefs("minggu")} state={{ kind: "permission", object: "cabang" }} />;
   const sort: LeagueKey = LEAGUE_KEYS.find((k) => k === one(sp.urut)) ?? "k1";
-  return <BranchLeague as="section" scope={{ label: "Semua Cabang", filtered: false }} period={view} sort={sort} sortHrefs={sortHrefs(r.periods.kind)} state={{ kind: "ready", data: r.rows }} />;
+  // F1-22: the league's own period switch (as on Ringkasan Owner), keeping the sort
+  const bulan = r.periods.kind === "bulan";
+  const filters = [
+    { label: "Minggu ini", href: `/ringkasan/owner/cabang?urut=${sort}&periode=minggu`, active: !bulan },
+    { label: "Bulan ini", href: `/ringkasan/owner/cabang?urut=${sort}&periode=bulan`, active: bulan },
+  ];
+  return <BranchLeague as="section" scope={{ label: "Semua Cabang", filtered: false }} period={view} sort={sort} sortHrefs={sortHrefs(r.periods.kind)} filters={filters} state={{ kind: "ready", data: r.rows }} />;
 }
 
 export default function CabangPage({ searchParams }: { searchParams: Promise<SP> }) {

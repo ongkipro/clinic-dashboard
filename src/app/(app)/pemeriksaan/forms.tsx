@@ -13,12 +13,13 @@ import {
 } from "./actions";
 import type { CatalogOption } from "./data";
 import {
-  formatDose, ICD10, LAYER_COLOR, LAYER_LABEL, MAP_LABEL, rupiah, SECTION_LABEL, TEMPLATE_FIELDS, TEMPLATE_LABEL, UNIT_LABEL, VITALS,
+  formatDose, formatVital, ICD10, LAYER_LABEL, MAP_LABEL, rupiah, SECTION_LABEL, TEMPLATE_FIELDS, TEMPLATE_LABEL, UNIT_LABEL, VITALS,
 } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
+import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
 
 const input = FIELD_INPUT;
 const hintCls = "m-0 text-xs text-muted-foreground";
@@ -45,7 +46,7 @@ export function OpenExam({ ctx, visit, label }: { ctx: RenderedContext; visit: s
   return (
     <form action={act} key={`o${s.n ?? 0}`} aria-label={`Mulai pemeriksaan ${label}`} className="grid gap-1">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} />
-      <Button type="submit" size="lg" aria-disabled={pending}>{pending ? "Membuka…" : "Mulai Pemeriksaan"}</Button>
+      <Button type="submit" size="lg" aria-disabled={pending} className="w-auto justify-self-start max-md:w-full">{pending ? "Membuka…" : "Mulai Pemeriksaan"}</Button>
       <Notice s={s} />
     </form>
   );
@@ -125,7 +126,10 @@ export function SoapForm({ ids, exam }: { ids: Ids; exam: Exam }) {
         {VITALS.map((v) => (
           <div key={v.key} className="grid min-w-0 content-start gap-1">
             <label htmlFor={`${id}-${v.key}`}>{v.label} <span className={hintCls}>({v.unit})</span></label>
-            <FormInput id={`${id}-${v.key}`} lock="digits" maxLength={4} name={`vital_${v.key}`} pattern="\d{1,4}" defaultValue={exam.vitals[v.key] ?? ""} placeholder={`Isi ${v.label.toLowerCase()}`} />
+            {/* Temperature is typed in °C with one decimal ("36,5"); stored as tenths (suhu_c10). */}
+            {v.key === "suhu_c10"
+              ? <FormInput id={`${id}-${v.key}`} lock="decimal" maxLength={4} name={`vital_${v.key}`} inputMode="decimal" defaultValue={exam.vitals[v.key] != null ? formatVital(v.key, exam.vitals[v.key]) : ""} placeholder="Contoh: 36,5" />
+              : <FormInput id={`${id}-${v.key}`} lock="digits" maxLength={4} name={`vital_${v.key}`} pattern="\d{1,4}" defaultValue={exam.vitals[v.key] ?? ""} placeholder={`Isi ${v.label.toLowerCase()}`} />}
           </div>
         ))}
       </fieldset>
@@ -156,13 +160,25 @@ const OUTLINE: Record<string, string> = {
   body: "M500 40 a70 70 0 1 0 0.1 0 Z M420 190 h160 l60 300 h-50 l-30 -180 v280 l30 360 h-70 l-40 -330 l-40 330 h-70 l30 -360 v-280 l-30 180 h-50 Z",
 };
 
+// Layer marks per DESIGN.md "Face map" (complaint #B04F00 dashed · finding #0B4A5C · action = --tint numbered; no
+// token exists for the first two): complaint a dashed ring, finding a solid ring, action a filled disc, all numbered,
+// so the layers differ by shape as well as colour (UI-3) and match the table.
+const LAYER_MARK: Record<string, { stroke: string; fill: string; text: string; dash?: string }> = {
+  keluhan: { stroke: "#B04F00", fill: "var(--surface)", text: "#B04F00", dash: "10 8" },
+  pemeriksaan: { stroke: "#0B4A5C", fill: "var(--surface)", text: "#0B4A5C" },
+  tindakan: { stroke: "var(--tint)", fill: "var(--tint)", text: "var(--on-tint)" },
+};
+
 export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Mark[]; catalog: { versionId: string; name: string; kind: string }[]; editable: boolean }) {
   const [s, act, pending] = useActionState<ExamState, FormData>(markAction, {});
   const [tpl, setTpl] = useState<string>("face_front");
   const [layer, setLayer] = useState<string>("keluhan");
+  // The layer switch on the drawing (17:129, 10:73): one layer, or all of them together.
+  const [view, setView] = useState<string>("semua");
   const [pt, setPt] = useState<{ x: number; y: number } | null>(null);
   const id = useId();
-  const shown = marks.filter((m) => m.template === tpl);
+  const numbered = marks.filter((m) => m.template === tpl).map((m, i) => ({ ...m, n: i + 1 }));
+  const shown = view === "semua" ? numbered : numbered.filter((m) => m.layer === view);
   const place = (e: React.MouseEvent<SVGSVGElement>) => {
     if (!editable) return;
     const r = e.currentTarget.getBoundingClientRect();
@@ -170,22 +186,27 @@ export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Ma
   };
   return (
     <div className="grid min-w-0 gap-3">
-      <div role="tablist" aria-label="Templat peta" className="inline-flex min-w-0 flex-wrap justify-self-start gap-1 rounded-lg border border-border bg-muted/75 p-1">
-        {Object.entries(MAP_LABEL).map(([k, v]) => (
-          <button key={k} type="button" role="tab" aria-selected={tpl === k} onClick={() => { setTpl(k); setPt(null); }}
-            className={`min-h-8 cursor-pointer rounded-md px-3 text-sm font-medium transition-colors ${tpl === k ? "bg-background font-semibold text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}>{v}</button>
-        ))}
-      </div>
+      <div className="grid min-w-0 content-start gap-1"><span id={`${id}-tp`} className="text-sm font-medium text-foreground">Templat peta</span>
+        <FormSegmented value={tpl} onValueChange={(v) => { setTpl(v); setPt(null); }} aria-labelledby={`${id}-tp`}
+          options={Object.entries(MAP_LABEL).map(([k, v]) => ({ value: k, label: v }))} /></div>
+      {/* Option values are prefixed so they never collide with the add-point form's layer values on the page. */}
+      <div className="grid min-w-0 content-start gap-1"><span id={`${id}-vw`} className="text-sm font-medium text-foreground">Tampilkan lapisan</span>
+        <FormSegmented value={view === "semua" ? "semua" : `lihat-${view}`} aria-labelledby={`${id}-vw`}
+          onValueChange={(v) => { const next = v.replace(/^lihat-/, ""); setView(next); if (next !== "semua") setLayer(next); }}
+          options={[{ value: "semua", label: "Semua" }, ...Object.entries(LAYER_LABEL).map(([k, v]) => ({ value: `lihat-${k}`, label: v }))]} /></div>
       <div className="grid min-w-0 gap-4">
-        <svg viewBox="0 0 1000 1000" role="img" aria-label={`Peta ${MAP_LABEL[tpl]}: ${shown.length} titik`} onClick={place}
+        <svg viewBox="0 0 1000 1000" role="img" aria-label={`Peta ${MAP_LABEL[tpl]}: ${numbered.length} titik${view === "semua" ? "" : `, ${shown.length} pada lapisan ${LAYER_LABEL[view].toLowerCase()}`}`} onClick={place}
           className={`aspect-square w-full max-w-[320px] rounded-[var(--radius-group)] border border-border bg-muted/40 ${editable ? "cursor-crosshair" : ""}`}>
           <path d={OUTLINE[tpl]} fill="none" stroke="var(--label-3)" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" />
-          {shown.map((m, i) => (
-            <g key={m.id}>
-              <circle cx={m.x} cy={m.y} r="26" fill={LAYER_COLOR[m.layer]} />
-              <text x={m.x} y={m.y + 11} textAnchor="middle" fontSize="32" fontWeight="700" fill="white">{i + 1}</text>
-            </g>
-          ))}
+          {shown.map((m) => {
+            const k = LAYER_MARK[m.layer] ?? LAYER_MARK.tindakan;
+            return (
+              <g key={m.id}>
+                <circle cx={m.x} cy={m.y} r="26" fill={k.fill} stroke={k.stroke} strokeWidth="6" strokeDasharray={k.dash} />
+                <text x={m.x} y={m.y + 11} textAnchor="middle" fontSize="32" fontWeight="700" fill={k.text}>{m.n}</text>
+              </g>
+            );
+          })}
           {pt && <circle cx={pt.x} cy={pt.y} r="26" fill="none" stroke="var(--tint)" strokeWidth="8" />}
         </svg>
         <div className="grid min-w-0 content-start gap-3">
@@ -195,19 +216,19 @@ export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Ma
                 <caption className="sr-only">Titik pada {MAP_LABEL[tpl]}</caption>
                 <thead><tr className="h-10 border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground"><th className="px-3 py-2 font-semibold">No</th><th className="px-3 py-2 font-semibold">Lapisan</th><th className="px-3 py-2 font-semibold">Keterangan</th><th className="px-3 py-2 font-semibold">Dosis</th>{editable && <th className="px-3 py-2"><span className="sr-only">Aksi</span></th>}</tr></thead>
                 <tbody>
-                  {shown.map((m, i) => (
+                  {shown.map((m) => (
                     <tr key={m.id} className="border-b border-border align-middle transition-colors hover:bg-muted/35 last:border-b-0">
-                      <td className="px-3 py-2 tabular-nums">{i + 1}</td>
+                      <td className="px-3 py-2 tabular-nums">{m.n}</td>
                       <td className="px-3 py-2">{LAYER_LABEL[m.layer]}</td>
                       <td className="px-3 py-2 [overflow-wrap:anywhere]">{m.label}{m.catalog_version_id ? ` · ${catalog.find((c) => c.versionId === m.catalog_version_id)?.name ?? "Produk"}` : ""}</td>
                       <td className="px-3 py-2 whitespace-nowrap tabular-nums">{m.dose_micro != null ? `${formatDose(m.dose_micro)} ${UNIT_LABEL[m.dose_unit!]}` : "—"}</td>
-                      {editable && <td className="px-3 py-2"><RemoveMark ids={ids} mark={m.id} n={i + 1} /></td>}
+                      {editable && <td className="px-3 py-2"><RemoveMark ids={ids} mark={m.id} n={m.n} /></td>}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          ) : <p className={hintCls}>Belum ada titik pada {MAP_LABEL[tpl].toLowerCase()}.</p>}
+          ) : <p className={hintCls}>{view === "semua" ? `Belum ada titik pada ${MAP_LABEL[tpl].toLowerCase()}.` : `Belum ada titik lapisan ${LAYER_LABEL[view].toLowerCase()} pada ${MAP_LABEL[tpl].toLowerCase()}.`}</p>}
           {editable && (
             <form action={act} key={`m${s.n ?? 0}`} aria-label="Tambah titik" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-3 shadow-xs"
               onSubmit={() => setPt(null)}>
@@ -223,7 +244,8 @@ export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Ma
                 <FormSegmented
                   name="layer"
                   value={layer}
-                  onValueChange={setLayer}
+                  // A new point stays visible: a filtered drawing follows the layer being added.
+                  onValueChange={(v) => { setLayer(v); if (view !== "semua") setView(v); }}
                   aria-labelledby={`${id}-l`}
                   options={Object.entries(LAYER_LABEL).map(([k, v]) => ({ value: k, label: v }))}
                 /></div>
@@ -283,14 +305,17 @@ export function NewPlan({ ids }: { ids: Ids }) {
   );
 }
 
-export function PlanCard({ ids, plan, catalog, editable }: { ids: Ids; plan: Plan; catalog: CatalogOption[]; editable: boolean }) {
+export function PlanCard({ ids, plan, catalog, editable, consent }: {
+  ids: Ids; plan: Plan; catalog: CatalogOption[]; editable: boolean; consent?: { tone: StatusTone; label: string };
+}) {
   const total = plan.items.reduce((a, i) => a + (i.line_total ?? 0), 0);
   const stages = [...new Set(plan.items.map((i) => i.stage))].sort((a, b) => a - b);
   return (
     <section aria-label={plan.title} className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       <div className="grid min-w-0 gap-0.5">
-        <h3 className="m-0 text-[1.06rem] font-semibold [overflow-wrap:anywhere]">{plan.title}</h3>
+        <h3 className="m-0 text-base font-semibold [overflow-wrap:anywhere]">{plan.title}</h3>
         {plan.condition && <p className={hintCls}>Kondisi: {plan.condition}</p>}
+        {consent && <StatusBadge tone={consent.tone} className="max-w-full items-start justify-self-start whitespace-normal text-left">{`Persetujuan tindakan: ${consent.label}`}</StatusBadge>}
       </div>
       {plan.items.length === 0 ? <p className={hintCls}>Belum ada item.</p> : stages.map((st) => (
         <div key={st} className="grid min-w-0 content-start gap-1">

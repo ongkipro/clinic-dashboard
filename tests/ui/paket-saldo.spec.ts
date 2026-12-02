@@ -141,8 +141,8 @@ try {
   await fo.p.getByRole("link", { name: /Dewi Lestari/ }).first().click();
   await fo.p.getByRole("heading", { name: /Dewi Lestari/, level: 1 }).waitFor();
   const d0 = await main(fo.p);
-  flow.push(["the 5x package: Dibayar Rp1.200.000 / Rp3.000.000, Terpakai 0, Dipesan 0; the balance Rp250.000 with its top-up entry",
-    /Paket 5x Facial Brightening[\s\S]*Rp1\.200\.000 \/ Rp3\.000\.000/.test(d0) && /Rp250\.000/.test(d0) && /Isi saldo/.test(d0)]);
+  flow.push(["the 5x package: Dibayar Rp1.200.000 dari Rp3.000.000, Terpakai · Dipesan 0 · 0; the balance Rp250.000 with its top-up entry",
+    /Paket 5x Facial Brightening[\s\S]*Rp1\.200\.000 dari Rp3\.000\.000/.test(d0) && /Rp250\.000/.test(d0) && /Isi saldo/.test(d0)]);
   await layouts(fo.p, page, "pasien");
   // Pesan Sesi twice on today's visit (Rp1.200.000 unlocks two sessions of Rp600.000), then the third is blocked.
   const card5 = fo.p.locator("article").filter({ hasText: "Paket 5x Facial Brightening" });
@@ -175,8 +175,8 @@ try {
   // The Isi Saldo receipt opens (no tagihan link: a top-up has none).
   await fo.p.getByRole("link", { name: "Lihat Struk" }).click();
   await fo.p.getByRole("heading", { name: /^Struk KW-KMG-/, level: 1 }).waitFor();
-  flow.push(["the Isi Saldo struk names the top-up and has no Ke tagihan link", /Isi Saldo pasien RM-0000000076001/.test(await main(fo.p))
-    && (await fo.p.getByRole("link", { name: "Ke tagihan" }).count()) === 0]);
+  flow.push(["the Isi Saldo struk names the top-up and has no Lihat Tagihan link", /Isi Saldo pasien RM-0000000076001/.test(await main(fo.p))
+    && (await fo.p.getByRole("link", { name: "Lihat Tagihan" }).count()) === 0]);
   await fo.p.goto(`${BASE}${page}`);
   await fo.p.getByText("Rp350.000", { exact: true }).first().waitFor();
   flow.push(["Isi Saldo: the balance is Rp350.000", /Rp350\.000/.test(await main(fo.p))]);

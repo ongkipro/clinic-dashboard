@@ -8,6 +8,7 @@ import { Suspense } from "react";
 import { ListPage, Row, RowList } from "../../../components/templates/templates";
 import { LoadingList, PermissionState } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
+import { READERS as SERVICE_READERS } from "../layanan/data";
 import { loadCatalog } from "./data";
 import { KIND_LABEL, rupiah, STATE_LABEL, TAX_LABEL } from "./labels";
 
@@ -19,19 +20,29 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   if (p.kind === "redirect") redirect(p.to);
   if (p.kind === "forbidden") return <PermissionState object="katalog" />;
   const kind = typeof q.jenis === "string" && KIND_LABEL[q.jenis] ? q.jenis : null;
-  const rows = kind ? p.rows.filter((r) => r.kind === kind) : p.rows;
-  const unpublished = kind ? p.unpublished.filter((r) => r.kind === kind) : p.unpublished;
+  // NAV-4 search (audit E2-14): name or code, case-insensitive, server-side; the type filter is kept.
+  const cari = typeof q.cari === "string" ? q.cari.trim() : "";
+  const hit = (r: { name: string; code: string }) => !cari || `${r.name} ${r.code}`.toLocaleLowerCase("id").includes(cari.toLocaleLowerCase("id"));
+  const rows = p.rows.filter((r) => (!kind || r.kind === kind) && hit(r));
+  const unpublished = p.unpublished.filter((r) => (!kind || r.kind === kind) && hit(r));
+  // Audit E2-06: a service opens in Master Layanan (one detail and edit path) for the roles that open it.
+  const opensServices = (SERVICE_READERS as readonly string[]).includes(p.role);
+  const href = (r: { kind: string; itemId: string }) => (r.kind === "service" && opensServices ? `/layanan/${r.itemId}` : `/katalog/${r.itemId}`);
+  const clear = kind ? `/katalog?jenis=${kind}` : "/katalog";
   const filters = [{ label: "Semua", href: "/katalog", active: !kind }, ...Object.entries(KIND_LABEL).map(([k, l]) => ({ label: l, href: `/katalog?jenis=${k}`, active: kind === k }))];
   return (
     <ListPage
       title="Katalog & Harga"
       primaryAction={p.canEdit ? { label: "Tambah Item", href: "/katalog/baru" } : undefined}
       filters={filters}
+      search={{ name: "cari", label: "Cari nama atau kode", value: cari || undefined, action: "/katalog", keep: kind ? { jenis: kind } : undefined }}
       state={
         p.rows.length === 0 && p.unpublished.length === 0
           ? { kind: "empty", message: p.canEdit ? "Belum ada item di katalog. Tambahkan layanan atau produk pertama." : "Belum ada item di katalog." }
           : rows.length === 0 && unpublished.length === 0
-            ? { kind: "filtered-empty", message: `Tidak ada item jenis ${KIND_LABEL[kind!]}.`, clearHref: "/katalog" }
+            ? cari
+              ? { kind: "filtered-empty", message: `Tidak ada item yang cocok dengan "${cari}".`, clearHref: clear }
+              : { kind: "filtered-empty", message: `Tidak ada item jenis ${KIND_LABEL[kind!]}.`, clearHref: "/katalog" }
             : { kind: "rows" }
       }
     >
@@ -40,7 +51,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       {unpublished.length > 0 && (
         <RowList label="Belum aktif">
           {unpublished.map((r) => (
-            <Row key={r.itemId} href={`/katalog/${r.itemId}`} title={r.name} subtitle={`${KIND_LABEL[r.kind]} · ${r.code} · belum bisa dijual`}>
+            <Row key={r.itemId} href={href(r)} title={r.name} subtitle={`${KIND_LABEL[r.kind]} · ${r.code} · belum bisa dijual`}>
               <StatusBadge tone={r.state === "pending_review" ? "warning" : "neutral"}>{STATE_LABEL[r.state] ?? r.state}</StatusBadge>
             </Row>
           ))}
@@ -50,7 +61,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         {rows.map((r) => (
           <Row
             key={r.itemId}
-            href={`/katalog/${r.itemId}`}
+            href={href(r)}
             title={r.name}
             subtitle={`${KIND_LABEL[r.kind]} · ${r.code} · ${TAX_LABEL[r.taxCategory]}`}
             trailing={<span className="font-semibold tabular-nums">{rupiah(r.normalPrice)}</span>}

@@ -4,7 +4,10 @@ Surface: admin
 Picked-by: owner 2026-11-28 (Hybrid shadcn Admin: volum-default desktop precision + touch-friendly mobile/iPad)
 
 <!-- dotuiux format. Contract and rules: 10-DESIGN-SYSTEM-WHITELABEL.md (UI-*), design/admin-contract.json. Screens: 17-UX-FLOWS-SCREEN-CONTRACTS.md (UX-*).
-Direction decided 2026-11-02 (DECISION-REGISTER D-14/D-15 light only, D-16 tenant accent) and updated 2026-11-28 to Hybrid shadcn/ui Admin Dashboard. -->
+Direction decided 2026-11-02 (DECISION-REGISTER D-14/D-15 light only, D-16 tenant accent) and updated 2026-11-28 to Hybrid shadcn/ui Admin Dashboard (owner pick; recorded as DECISIONS.md DEC-136, which supersedes D-14 and D-18 for type scale and control sizes; "shadcn/ui × Apple System" in DEC-135 names the form-primitive layer of this same direction).
+Open (audit 2026-12-01 A-07, owner): touch tablets at 820 px are above the 768 px breakpoint and get 36 px controls, while the Picked-by line promises touch-friendly iPad targets; NFR-4 and UI-4 still say 44 px. -->
+
+<!-- Audit 2026-12-01: two contrast values stated in the table below differ from the computed ratio (`tests/ui/tokens.spec.ts` pins the computed values): label on grouped is 18.82, not 18.9; label-2 on tint-soft is 5.05 (as the tint-soft row says), not 5.18. -->
 
 ## Direction
 
@@ -14,7 +17,7 @@ Direction decided 2026-11-02 (DECISION-REGISTER D-14/D-15 light only, D-16 tenan
 - Appearance: **light only** in Release 1.
 - Photo style: tenant's real clinic photos on the public site and booking only; clinical photos never public without publication consent.
 - Public site (UI-16): same tokens and system font; one template per tenant; clinical clarity — real place photos, facts per treatment (who performs it, duration, downtime, price basis), no carousel, no pastel blobs, no model-face hero by default; compact sticky bar "Buat Janji" + "WhatsApp" with text labels.
-- Vendor console (UI-17): desktop-first `shadcn/ui` Admin Console sharing the exact same `Sidebar`, `Card`, `Table`, `Badge` (with icons), and form components; strict CSP (zero inline `style` attributes); support-session banner in `--warning`.
+- Vendor console (UI-17): desktop-first admin console with its own CSS-module shell on the shared tokens (strict CSP: zero inline `style` attributes), sharing `StatusBadge` (with icons), `NativeSelect` and `LinkTabs` with the clinic app; support-session banner in `--warning`.
 - Motion profile: **subtle** — sheet and navigation transitions only; nothing animates or loops on dashboards.
 - Won't do: dark mode (Release 1); glass or blur on content, cards, lists or the visit track; decorative icon tiles, gradients, or heavy card drop shadows; more than one prominent tinted button per view; colour-only status; hidden or disabled tabs; Apple fonts or SF Symbols bundled into the web app; WhatsApp-green floating buttons.
 
@@ -120,7 +123,7 @@ Blur is capped at 10 px (house gate `dotuiux` D4: > 10 px fails); the 92% fill k
 
 ## Icons
 
-Lucide (via shadcn), 1.75 px stroke beside 17 px text, filled-style variant for the selected tab; every icon-only control has an accessible name.
+Lucide (via shadcn), 1.75 px stroke beside body text (14 px from 768 px, DEC-136; this line said 17 px until 2026-12-01), filled-style variant for the selected tab; every icon-only control has an accessible name.
 
 ## Allow
 

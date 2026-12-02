@@ -9,6 +9,8 @@ import {
   createRuleAction, decideReceivableAction, decideVersionAction, type KomisiState, markPaidAction, newVersionAction, openBatchAction, simulateAction, submitBatchAction,
 } from "./actions";
 import { ROLE, rp, TYPE } from "./labels";
+import { CATEGORY_LABEL } from "../../../modules/catalog/service/labels";
+import { CATEGORIES } from "../../../modules/catalog/service/floor";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
@@ -32,9 +34,12 @@ function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
 }
-function Sheet({ label, prominent, open: initial, children }: { label: string; prominent?: boolean; open?: boolean; children: React.ReactNode }) {
+function Sheet({ label, button, buttonLabel, prominent, open: initial, children }: {
+  label: string; button?: string; buttonLabel?: string; prominent?: boolean; open?: boolean; children: React.ReactNode;
+}) {
   const [open, setOpen] = useState(!!initial);
-  if (!open) return <Button type="button" variant={prominent ? "default" : "secondary"} onClick={() => setOpen(true)} className="justify-self-start">{label}</Button>;
+  // button: a shorter visible text than the sheet title (the full name stays in the accessible name, buttonLabel).
+  if (!open) return <Button type="button" variant={prominent ? "default" : "secondary"} aria-label={buttonLabel} onClick={() => setOpen(true)} className="justify-self-start">{button ?? label}</Button>;
   return (
     <section aria-label={label} className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
@@ -59,15 +64,16 @@ function F({ id, label, children, help }: { id: string; label: string; children:
 export function OpenBatchForm({ ctx, period, max }: { ctx: RenderedContext; period: string; max: string }) {
   const [s, act, pending] = useActionState<KomisiState, FormData>(openBatchAction, {});
   const id = useId();
+  // "Buat Batch": the command creates the month's batch (openBatch → a new batch id); "Buka" elsewhere means "open/view".
   return (
-    <Sheet label="Buka Batch" prominent open={!!s.error}>
-      <form action={act} key={`o${s.n ?? 0}`} aria-label="Buka batch komisi" className="grid min-w-0 gap-3">
+    <Sheet label="Buat Batch" prominent open={!!s.error}>
+      <form action={act} key={`o${s.n ?? 0}`} aria-label="Buat batch komisi" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key />
-        <F id={`${id}-p`} label="Bulan" help="Batch berisi komisi sampai tanggal tutup bulan itu (Pengaturan › Komisi).">
+        <F id={`${id}-p`} label="Bulan" help="Batch berisi komisi sampai tanggal tutup bulan itu (Pengaturan › Komisi). Batch yang sudah ada untuk bulan itu dibuka kembali.">
           <FormMonthPicker id={`${id}-p`} name="period" defaultValue={s.values?.period ?? period} max={max} required aria-describedby={`${id}-p-h`}  />
         </F>
         <Notice s={s} />
-        <Button type="submit" aria-disabled={pending} className="justify-self-start">Buka Batch</Button>
+        <Button type="submit" aria-disabled={pending} className="justify-self-start">Buat Batch</Button>
       </form>
     </Sheet>
   );
@@ -137,7 +143,7 @@ function ValueFields({ v, id }: { v: Record<string, string>; id: string }) {
       <div className={grid2}>
         {kind === "percent"
           ? <F id={`${id}-pc`} label="Persen"><FormInput id={`${id}-pc`} lock="decimal" name="percent" defaultValue={v.percent ?? ""} placeholder="Contoh: 5" required /></F>
-          : <F id={`${id}-am`} label="Nominal (Rp)"><FormInput id={`${id}-am`} lock="digits" name="amount" defaultValue={v.amount ?? ""} placeholder="Contoh: 50000" required /></F>}
+          : <F id={`${id}-am`} label="Nominal (Rp)"><FormInput id={`${id}-am`} lock="rupiah" name="amount" defaultValue={v.amount ?? ""} placeholder="Contoh: 50.000" required className="tabular-nums" /></F>}
         <F id={`${id}-ef`} label="Berlaku mulai (opsional)" help="Kosong: sejak diberlakukan. Penjualan sebelumnya tetap memakai versi lama.">
           <FormDatePicker id={`${id}-ef`} name="effective_from" defaultValue={v.effective_from ?? ""} aria-describedby={`${id}-ef-h`}  />
         </F>
@@ -149,12 +155,14 @@ export function CreateRuleForm({ ctx, staff, items, open }: { ctx: RenderedConte
   const [s, act, pending] = useActionState<KomisiState, FormData>(createRuleAction, {});
   const v = s.values ?? {};
   const id = useId();
+  // A rule scopes one item or one category (never both: the SQL check); choosing an item disables the category.
+  const [item, setItem] = useState(v.item ?? "");
   return (
     <Sheet label="Siapkan Aturan" prominent open={open || !!s.error}>
       <form action={act} key={`c${s.n ?? 0}`} aria-label="Siapkan aturan komisi" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key />
         <div className={grid2}>
-          <F id={`${id}-n`} label="Nama aturan"><input id={`${id}-n`} name="name" maxLength={80} defaultValue={v.name ?? ""} placeholder="Contoh: Komisi BC Closing 5%" required className={input} /></F>
+          <F id={`${id}-n`} label="Nama aturan"><FormInput id={`${id}-n`} name="name" maxLength={80} defaultValue={v.name ?? ""} placeholder="Contoh: Komisi BC Closing 5%" required /></F>
           <F id={`${id}-t`} label="Jenis kontribusi">
             <FormSelect id={`${id}-t`} name="contribution_type" defaultValue={v.contribution_type ?? "closing_bc"}>
               {Object.entries(TYPE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -173,12 +181,20 @@ export function CreateRuleForm({ ctx, staff, items, open }: { ctx: RenderedConte
             </FormCombobox>
           </F>
           <F id={`${id}-i`} label="Khusus item (opsional)">
-            <FormCombobox id={`${id}-i`} name="item" defaultValue={v.item ?? ""} searchPlaceholder="Cari item…">
+            <FormCombobox id={`${id}-i`} name="item" value={item} onChange={(e) => setItem(e.target.value)} searchPlaceholder="Cari item…">
               <option value="">Semua item</option>
               {items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </FormCombobox>
           </F>
-          <F id={`${id}-p`} label="Prioritas (opsional)"><FormInput id={`${id}-p`} lock="digits" name="priority" defaultValue={v.priority ?? ""} placeholder="Contoh: 10" /></F>
+          <F id={`${id}-k`} label="Khusus kategori (opsional)" help={item ? "Aturan item lebih kuat dari aturan kategori; kosongkan item untuk memilih kategori." : "Aturan item lebih kuat dari aturan kategori."}>
+            <FormSelect id={`${id}-k`} name="category" defaultValue={v.category ?? ""} disabled={!!item} aria-describedby={`${id}-k-h`}>
+              <option value="">Semua kategori</option>
+              {CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c] ?? c}</option>)}
+            </FormSelect>
+          </F>
+          <F id={`${id}-p`} label="Prioritas (opsional)" help="−100 sampai 100; makin besar makin didahulukan.">
+            <FormInput id={`${id}-p`} lock="signedDigits" name="priority" maxLength={4} defaultValue={v.priority ?? ""} placeholder="Contoh: 10" aria-describedby={`${id}-p-h`} />
+          </F>
         </div>
         <ValueFields v={v} id={id} />
         <Notice s={s} />
@@ -191,7 +207,7 @@ export function NewVersionForm({ ctx, rule, name }: { ctx: RenderedContext; rule
   const [s, act, pending] = useActionState<KomisiState, FormData>(newVersionAction, {});
   const id = useId();
   return (
-    <Sheet label={`Versi Baru · ${name}`} open={!!s.error}>
+    <Sheet label={`Versi Baru · ${name}`} button="Versi Baru" buttonLabel={`Versi baru ${name}`} open={!!s.error}>
       <form action={act} key={`v${s.n ?? 0}`} aria-label={`Versi baru ${name}`} className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key /><input type="hidden" name="rule" value={rule} />
         <ValueFields v={s.values ?? {}} id={id} />
@@ -237,10 +253,10 @@ export function SimulatorForm({ ctx, items, staff }: { ctx: RenderedContext; ite
               {items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </FormCombobox>
           </F>
-          <F id={`${id}-pr`} label="Harga (Rp)"><FormInput id={`${id}-pr`} lock="digits" name="price" defaultValue={v.price ?? ""} placeholder="Contoh: 500000" required /></F>
+          <F id={`${id}-pr`} label="Harga (Rp)"><FormInput id={`${id}-pr`} lock="rupiah" name="price" defaultValue={v.price ?? ""} placeholder="Contoh: 500.000" required className="tabular-nums" /></F>
           <F id={`${id}-at`} label="Tanggal penjualan (opsional)"><FormDatePicker id={`${id}-at`} name="at" defaultValue={v.at ?? ""}  /></F>
-          {staff.length > 0 && pick("closing", "BC closing")}
-          {staff.length > 0 && pick("guiding", "BC pendamping")}
+          {staff.length > 0 && pick("closing", "BC Closing")}
+          {staff.length > 0 && pick("guiding", "BC Pembimbing")}
           {staff.length > 0 && pick("registrar", "Pendaftar pasien baru")}
           {staff.length > 0 && pick("performer", "Pelaksana")}
         </div>

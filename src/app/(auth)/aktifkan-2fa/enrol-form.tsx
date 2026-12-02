@@ -4,6 +4,7 @@ import { Check, Copy } from "lucide-react";
 import { callAuth } from "../client";
 import { qrToSvgPath, type QrSvg } from "./qr";
 import { FormInput } from "../../../components/ui/form-input";
+import { PasswordInput } from "../password-input";
 import s from "../auth.module.css";
 
 type Setup = { uri: string; secret: string; backupCodes: string[]; qr?: QrSvg };
@@ -121,13 +122,13 @@ export function EnrolForm({ base, home = "/" }: { base?: string; home?: string }
   if (!setup) {
     return (
       <form className={s.group} onSubmit={start}>
+        <p className={s.step}>Langkah 1 dari 2 · Konfirmasi kata sandi</p>
         {alert}
         <div className={s.field}>
           <label className={s.label} htmlFor="password">
             Kata sandi
           </label>
-          <input className={s.input} id="password" name="password" type="password" autoComplete="current-password" placeholder="Masukkan kata sandi" required />
-          <p className={s.help}>Masukkan ulang kata sandi untuk memulai.</p>
+          <PasswordInput id="password" name="password" autoComplete="current-password" placeholder="Masukkan kata sandi" required />
         </div>
         <button className={s.primary} type="submit" aria-disabled={busy}>
           {busy ? "Memeriksa…" : "Lanjut"}
@@ -138,6 +139,7 @@ export function EnrolForm({ base, home = "/" }: { base?: string; home?: string }
 
   return (
     <form className={s.group} onSubmit={confirm}>
+      <p className={s.step}>Langkah 2 dari 2 · Pasang autentikator</p>
       {alert}
       <div className={s.field}>
         <span className={s.label}>1. Pindai kode QR atau masukkan kunci manual</span>
@@ -199,7 +201,7 @@ export function EnrolForm({ base, home = "/" }: { base?: string; home?: string }
         <label className={s.label} htmlFor="code">
           3. Masukkan kode 6 digit
         </label>
-        <FormInput unstyled lock="digits" maxLength={6} className={`${s.input} ${s.code}`} id="code" name="code" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" placeholder="000000" required />
+        <FormInput unstyled lock="digits" maxLength={6} className={`${s.input} ${s.code}`} id="code" name="code" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" placeholder="6 digit" required />
       </div>
       <span className={s.srOnly} role="status" aria-live="polite">
         {copyNote ?? ""}

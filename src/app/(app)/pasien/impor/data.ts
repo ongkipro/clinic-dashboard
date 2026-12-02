@@ -6,7 +6,7 @@ import { CommandError } from "../../../../lib/command";
 import { listImportBatches, type BatchSummaryDto } from "../../../../modules/import";
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
-import { OBLIGATION_LABEL, realPatientGateStatus, type Obligation } from "../../../../modules/platform/residency";
+import { KIND_LABEL, OBLIGATION_LABEL, realPatientGateStatus, type Obligation, type StorageKind } from "../../../../modules/platform/residency";
 
 const BLOCKER_COPY: Record<string, string> = {
   residency_opinion_missing: "Opini hukum residensi data belum dicatat oleh pemilik platform.",
@@ -18,10 +18,27 @@ const BLOCKER_COPY: Record<string, string> = {
   vendor_profile_placeholder: "Profil badan hukum vendor masih mengandung placeholder.",
 };
 
-function labelForGateBlocker(code: string): string {
+// real_patient_gate (0133) answers prefixed codes: "obligation:<name>", "residency:<code>", "vendor:<code>[:<kind>]". Each becomes the
+// plain sentence the owner can act on; an unknown code still says what kind of prerequisite it is (never a raw code).
+const GATE_COPY: Record<string, string> = {
+  "residency:unattested": "Lokasi penyimpanan data produksi belum terverifikasi untuk rilis yang berjalan (diurus tim KlinikMu).",
+  "residency:opinion_unapproved": "Pendapat hukum lokasi data belum disetujui di Kepatuhan & Pendapat Ahli.",
+  "vendor:profile_missing": "Profil badan hukum vendor belum lengkap (diurus tim KlinikMu).",
+  "vendor:residency_opinion_required": "Pendapat hukum lokasi data belum ada, padahal sebagian data disimpan di luar Indonesia (diurus tim KlinikMu).",
+  "vendor:residency_opinion_negative": "Pendapat hukum lokasi data negatif untuk penyimpanan di luar Indonesia (diurus tim KlinikMu).",
+  "vendor:residency_opinion_inconclusive": "Pendapat hukum lokasi data belum tegas (diurus tim KlinikMu).",
+};
+export function labelForGateBlocker(code: string): string {
   if (code in BLOCKER_COPY) return BLOCKER_COPY[code];
-  if (code in OBLIGATION_LABEL) return `Bukti kepatuhan belum disetujui: ${OBLIGATION_LABEL[code as Obligation]}`;
-  return `Prasyarat kepatuhan belum terpenuhi (${code}).`;
+  if (code in GATE_COPY) return GATE_COPY[code];
+  const [scope, name, kind] = code.split(":");
+  if (scope === "obligation" && name in OBLIGATION_LABEL) return `${OBLIGATION_LABEL[name as Obligation]} belum disetujui di Kepatuhan & Pendapat Ahli.`;
+  if (scope === "vendor" && (name === "storage_undeclared" || name === "storage_ambiguous")) {
+    const what = KIND_LABEL[kind as StorageKind] ?? "penyimpanan";
+    return `${name === "storage_undeclared" ? "Lokasi" : "Lebih dari satu lokasi"} ${what} ${name === "storage_undeclared" ? "belum dinyatakan" : "dinyatakan"} di Profil Vendor (diurus tim KlinikMu).`;
+  }
+  if (scope === "obligation") return "Satu bukti kepatuhan klinik belum disetujui di Kepatuhan & Pendapat Ahli.";
+  return "Satu prasyarat residensi data belum terpenuhi (diurus tim KlinikMu).";
 }
 
 export type ImportWorkspaceData =

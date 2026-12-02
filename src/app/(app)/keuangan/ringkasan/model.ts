@@ -36,7 +36,8 @@ export type FinanceSummaryData = {
 
 export type ScreenState<D> = Exclude<ListState, { kind: "rows" }> | { kind: "ready"; data: D };
 export type Scope = { branches: { id: string; name: string }[]; branch: string | null; from: string; to: string; action: string; period: string };
-export type FinanceSummaryProps = { scope: Scope; ledgerHref: string; state: ScreenState<FinanceSummaryData>; as?: "main" | "section" };
+// lockHref: "Kunci Periode" on Buku Besar (finance writes it; 19:46 Finance action), absent for the read-only roles
+export type FinanceSummaryProps = { scope: Scope; ledgerHref: string; lockHref?: string; state: ScreenState<FinanceSummaryData>; as?: "main" | "section" };
 
 export const UNAVAILABLE = "Belum tersedia";
 export const BATCH: Record<BatchState, string> = { draft: "Draf", pending_approval: "Menunggu persetujuan", approved: "Disetujui", paid: "Dibayar" };

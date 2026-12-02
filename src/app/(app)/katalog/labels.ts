@@ -15,3 +15,8 @@ export const STATE_LABEL: Record<string, string> = {
   cancelled: "Ditarik",
 };
 export const rupiah = (n: number) => `Rp${new Intl.NumberFormat("id-ID").format(n)}`;
+// The consent field is printed verbatim into the consent the patient signs (consent_text_of, drizzle/0073_consent.sql);
+// an empty field falls back to the standard paragraph below (copied from there; keep both in step).
+export const CONSENT_LABEL = "Penjelasan tindakan untuk lembar persetujuan pasien";
+export const CONSENT_HINT = "Dicetak apa adanya di lembar persetujuan yang ditandatangani pasien. Kosongkan untuk memakai teks standar.";
+export const CONSENT_STANDARD = "Saya telah mendapat penjelasan tentang tujuan, cara, manfaat, dan kemungkinan efek samping tindakan ini, serta pilihan lain yang tersedia.";

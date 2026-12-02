@@ -64,7 +64,7 @@ export default async function DoctorDetailPage({
   };
 
   return (
-    <PublicShell site={dto} active="dokter">
+    <PublicShell site={dto} active="dokter" cta={{ page: "dokter", doctor: doc.slug, branch: preferredBranch, whatsapp: waPhone }}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
       <article className="grid gap-8">
         <nav aria-label="Breadcrumb" className="text-[0.875rem] text-[var(--label-2)]">
@@ -147,6 +147,7 @@ export default async function DoctorDetailPage({
           {wa && (
             <a
               href={wa.href}
+              target="_blank"
               rel="noopener noreferrer"
               className="inline-flex min-h-[var(--target)] items-center justify-center rounded-full border border-[var(--separator)] px-5 text-[0.9375rem] font-medium text-[var(--label)] no-underline hover:bg-[var(--surface-2)]"
             >

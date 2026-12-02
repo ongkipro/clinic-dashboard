@@ -40,7 +40,7 @@ export async function cabangIn(db: pg.ClientBase, role: Role, activeBranchId: st
       await db.query("release savepoint ringkasan_cabang_page");
       return { kind: "ok", filter, state: resolveView({ viewer, filter, read: { ok: false } }) };
     }
-    const raw = await readBranchSummary(db, activeBranchId);
+    const raw = await readBranchSummary(db, activeBranchId, role);
     await db.query("release savepoint ringkasan_cabang_page");
     return { kind: "ok", filter, state: resolveView({ viewer, filter, read: { ok: true, raw } }) };
   } catch (e) {

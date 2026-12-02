@@ -50,10 +50,12 @@ export function DecideForm({ id, ctx }: { id: string; ctx: RenderedContext }) {
             <Button type="submit" name="decision" value="approve" disabled={pending}>
               {pending ? "Menyimpan…" : "Setujui"}
             </Button>
-            <Button type="button" variant="destructive" onClick={() => setRejecting(true)}>Tolak</Button>
+            {/* One filled action per decision: Setujui. Tolak opens the reason field first. */}
+            <Button type="button" variant="outline" onClick={() => setRejecting(true)}>Tolak</Button>
           </>
         )}
       </div>
+      {!rejecting && <p className="m-0 text-xs text-muted-foreground">Tolak meminta alasan penolakan.</p>}
     </form>
   );
 }

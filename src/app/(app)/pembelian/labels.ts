@@ -21,7 +21,11 @@ export const SEGMENTS = (role: string, active: Seg, q = "") =>
 export const HOME = (role: string) => (role === "finance" ? "/pembelian/utang" : "/pembelian/po");
 
 const idr = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
-export const rp = (n: number | null | undefined) => (n == null ? "—" : idr.format(Number(n)));
+// House format "Rp1.600.000": Intl puts a no-break space after "Rp" (audit V3).
+export const rp = (n: number | null | undefined) => (n == null ? "—" : idr.format(Number(n)).replace(/\s/g, ""));
+// NAV-4 list search (audit E2-14): case-insensitive match of the query against a row's fields.
+export const matches = (cari: string, ...fields: (string | null | undefined)[]) =>
+  !cari || fields.filter(Boolean).join(" ").toLocaleLowerCase("id").includes(cari.toLocaleLowerCase("id"));
 export const qty = (n: number | string) => new Intl.NumberFormat("id-ID", { maximumFractionDigits: 4 }).format(Number(n));
 export const date = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(iso.length === 10 ? `${iso}T00:00:00+07:00` : iso));
 

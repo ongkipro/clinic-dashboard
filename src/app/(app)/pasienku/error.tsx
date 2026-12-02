@@ -1,5 +1,5 @@
 "use client";
-// Error state of Pasienku (10 State Copy Patterns: message + "Coba Lagi"); nothing changed. PARKED with page.tsx (target: src/app/(app)/pasienku/error.tsx).
+// Error state of Pasienku (10 State Copy Patterns: message + "Coba Lagi"); nothing changed.
 import { ErrorState } from "../../../components/ui/states";
 
 export default function PasienkuError({ retry }: { error: unknown; retry: () => void }) {

@@ -50,7 +50,8 @@ export type SettingDef = {
   note?: string; // a short rule shown under the row (fixed parts, where the per-item value lives)
 } & (
   | { kind: "value"; spec: Spec; default: Value; source: Source }
-  | { kind: "ref"; defaultText: string; boundsText: string; href: string; owner: string }
+  // `href`: the page that changes the row; absent while no page can (the row then says so instead of linking; B-08 / D-32).
+  | { kind: "ref"; defaultText: string; boundsText: string; href?: string; owner: string }
 );
 
 const I = (min: number, max: number, unit: string): Spec => ({ t: "int", min, max, unit });
@@ -222,7 +223,7 @@ export const SETTINGS: SettingDef[] = [
     default: { k: "month_end" }, source: { kind: "decision", ref: "BILL-15" }, note: "Basis, akrual dan siklus bulanan tetap (BILL-15).",
   },
 
-  { key: "SET-26", group: "stok", label: "Stok minimum/target per item per cabang", scope: "branch", changers: ["pharmacist", "purchasing"], drafts: [], kind: "ref", defaultText: "Kosong sampai diisi", boundsText: "≥ 0", href: "/stok", owner: "Stok" },
+  { key: "SET-26", group: "stok", label: "Stok minimum/target per item per cabang", scope: "branch", changers: ["pharmacist", "purchasing"], drafts: [], kind: "ref", defaultText: "Kosong sampai diisi", boundsText: "≥ 0", href: "/stok/item", owner: "Master Item" },
   {
     key: "SET-27", group: "stok", label: "Jadwal hitung stok; peringatan hampir kedaluwarsa", scope: "branch", changers: ["manager", "pharmacist"], drafts: [],
     kind: "value",
@@ -234,7 +235,7 @@ export const SETTINGS: SettingDef[] = [
     default: { nilai_tinggi: "mingguan", lainnya: "bulanan", kedaluwarsa: 30 }, source: { kind: "decision", ref: "CD-22, K18" }, note: "Vial terbuka dan toksin selalu dihitung harian (CD-22).",
   },
 
-  { key: "SET-28", group: "klinis", label: "Templat catatan per perawatan", scope: "tenant", changers: ["facility_head"], drafts: [], kind: "ref", defaultText: "Templat riset §5.2, ditinjau penanggung jawab klinik", boundsText: "Berversi; kolom RME wajib tidak bisa dihapus", href: "/templat-catatan", owner: "Templat Catatan" },
+  { key: "SET-28", group: "klinis", label: "Templat catatan per perawatan", scope: "tenant", changers: ["facility_head"], drafts: [], kind: "ref", defaultText: "Templat riset §5.2, ditinjau penanggung jawab klinik", boundsText: "Berversi; kolom RME wajib tidak bisa dihapus", owner: "Templat bawaan platform" },
   {
     key: "SET-29", group: "klinis", label: "Protokol foto (sudut)", scope: "tenant", changers: ["facility_head"], drafts: [],
     kind: "value",
@@ -259,7 +260,7 @@ export const SETTINGS: SettingDef[] = [
   },
 
   { key: "SET-32", group: "dokumen", label: "Templat struk, persetujuan, surat, halaman legal; ukuran kertas struk", scope: "tenant", changers: ["admin_pusat", "facility_head"], drafts: [], kind: "ref", defaultText: "Templat vendor (UX-54); 80 mm", boundsText: "Berversi; kolom legal dan klinis wajib tidak bisa dihapus; 58/80 mm/A4", href: "/templat/dokumen", owner: "Templat Dokumen" },
-  { key: "SET-33", group: "dokumen", label: "Format nomor RM, invoice, PO", scope: "tenant", changers: ["admin_pusat"], drafts: [], kind: "ref", defaultText: "Prefiks cabang + tahun + urut", boundsText: "Prefiks dan pemisah saja; urutan tanpa celah dan tidak dipakai ulang", href: "/templat/dokumen", owner: "Templat Dokumen" },
+  { key: "SET-33", group: "dokumen", label: "Format nomor RM, invoice, PO", scope: "tenant", changers: ["admin_pusat"], drafts: [], kind: "ref", defaultText: "Prefiks cabang + tahun + urut", boundsText: "Prefiks dan pemisah saja; urutan tanpa celah dan tidak dipakai ulang", owner: "Format bawaan" },
 
   { key: "SET-34", group: "akses", label: "Peran per staf, cabang", scope: "tenant", changers: ["owner", "admin_pusat"], drafts: [], kind: "ref", defaultText: "Undangan", boundsText: "Matriks 07; peran Level 2 perlu persetujuan owner; tidak ada yang mengubah perannya sendiri", href: "/staf", owner: "Staf & Undangan" },
   {

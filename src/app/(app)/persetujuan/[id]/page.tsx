@@ -5,7 +5,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ROLE_LABEL } from "../../../../components/shell/nav";
-import { DetailPage } from "../../../../components/templates/templates";
+import { DetailPage, PageTitle } from "../../../../components/templates/templates";
 import { BlockedState, LoadingList, PermissionState } from "../../../../components/ui/states";
 import type { StatusTone } from "../../../../components/ui/status-badge";
 import { rupiah } from "../../../../modules/approvals/inbox";
@@ -16,7 +16,8 @@ import { DecideForm } from "../decide-form";
 
 export const metadata: Metadata = { title: "Detail Persetujuan — Clinic Dashboard" };
 
-const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
+const fmtAt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
+const fmt = { format: (d: Date) => `${fmtAt.format(d)} WIB` };
 const STATE: Record<string, { tone: StatusTone; label: string }> = {
   pending: { tone: "warning", label: "Menunggu" },
   approved: { tone: "success", label: "Disetujui" },
@@ -24,11 +25,11 @@ const STATE: Record<string, { tone: StatusTone; label: string }> = {
   cancelled: { tone: "neutral", label: "Dibatalkan" },
 };
 
-function Fact({ label, value }: { label: string; value: string }) {
+function Fact({ label, value, num }: { label: string; value: string; num?: boolean }) {
   return (
     <div className="grid min-w-0 gap-0.5">
-      <dt className="text-[0.88rem] text-[var(--label-2)]">{label}</dt>
-      <dd className="m-0 [overflow-wrap:anywhere]">{value}</dd>
+      <dt className="text-xs text-[var(--label-2)]">{label}</dt>
+      <dd className={`m-0 [overflow-wrap:anywhere]${num ? " tabular-nums" : ""}`}>{value}</dd>
     </div>
   );
 }
@@ -37,7 +38,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const p = await loadDetail(id);
   if (p.kind === "redirect") redirect(p.to);
-  if (p.kind === "forbidden") return <PermissionState object="persetujuan" />;
+  if (p.kind === "forbidden") return <><PageTitle title="Persetujuan" /><PermissionState object="persetujuan" /></>;
   if (p.kind === "not-found") notFound();
   const d = p.detail;
   const role = (r: string | null) => (r ? (ROLE_LABEL[r as keyof typeof ROLE_LABEL] ?? r) : "");
@@ -79,8 +80,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
           label: "Dampak",
           content: (
             <dl className="m-0 grid gap-3">
-              <Fact label="Nilai" value={d.amountRupiah !== null ? rupiah(d.amountRupiah) : "Tanpa nilai uang"} />
-              <Fact label="Berlaku setelah disetujui" value="Perubahan baru dijalankan setelah keputusan ini." />
+              <Fact label="Nilai" value={d.amountRupiah !== null ? rupiah(d.amountRupiah) : "Tanpa nilai uang"} num={d.amountRupiah !== null} />
             </dl>
           ),
         },

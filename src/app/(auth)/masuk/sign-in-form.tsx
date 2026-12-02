@@ -1,14 +1,13 @@
 "use client";
-import { Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
 import { callAuth } from "../client";
+import { PasswordInput } from "../password-input";
 import s from "../auth.module.css";
 
 // Destinations and API base are props so the vendor console (SEC-21) reuses the form.
 export function SignInForm({ base, home = "/", verify = "/verifikasi" }: { base?: string; home?: string; verify?: string }) {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -54,27 +53,10 @@ export function SignInForm({ base, home = "/", verify = "/verifikasi" }: { base?
         <label className={s.label} htmlFor="password">
           Kata sandi
         </label>
-        <div className={s.inputWrap}>
-          <input
-            className={`${s.input} ${s.inputWithAction}`}
-            id="password"
-            name="password"
-            type={showPassword ? "text" : "password"}
-            autoComplete="current-password"
-            placeholder="Masukkan kata sandi"
-            minLength={15}
-            required
-          />
-          <button
-            type="button"
-            className={s.eyeBtn}
-            onClick={() => setShowPassword((v) => !v)}
-            aria-label={showPassword ? "Sembunyikan karakter" : "Tampilkan karakter"}
-            aria-pressed={showPassword}
-          >
-            {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
-          </button>
-        </div>
+        {/* No minLength here: a short password must reach the one uniform server answer
+            ("Email atau kata sandi salah."), not the browser's own untranslated bubble.
+            The length rule stays on the create-password forms. */}
+        <PasswordInput id="password" name="password" autoComplete="current-password" placeholder="Masukkan kata sandi" required />
       </div>
       <button className={s.primary} type="submit" aria-disabled={busy}>
         {busy ? "Memeriksa…" : "Masuk"}

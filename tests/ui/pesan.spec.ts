@@ -162,15 +162,15 @@ try {
   await fo.p.getByRole("list", { name: "Percakapan" }).waitFor();
   flow.push(["Milikku now lists the taken conversation", /Sari Sintetis/.test(await main(fo.p))]);
   await fo.p.goto(`${BASE}/pesan/${C.closedWindow}`);
-  await fo.p.getByText("Jendela 24 jam habis — pilih template.").waitFor();
+  await fo.p.getByText("Jendela 24 jam habis — pilih templat.").waitFor();
   flow.push(["26 h after the last patient message: no free-form reply, only approved templates (PR-28)",
-    (await fo.p.getByRole("form", { name: "Balas pesan" }).count()) === 0 && (await fo.p.getByLabel("Pilih Template").locator("option").count()) === 4
-      && !/sapaan_baru/.test(await fo.p.getByLabel("Pilih Template").innerText())]);
+    (await fo.p.getByRole("form", { name: "Balas pesan" }).count()) === 0 && (await fo.p.getByLabel("Pilih Templat").locator("option").count()) === 4
+      && !/sapaan_baru/.test(await fo.p.getByLabel("Pilih Templat").innerText())]);
   await layouts(fo.p, `/pesan/${C.closedWindow}`, "thread-closed");
-  await pickOption(fo.p.getByLabel("Pilih Template"), { label: "konfirmasi_booking · Utilitas" });
+  await pickOption(fo.p.getByLabel("Pilih Templat"), { label: "konfirmasi_booking · Utilitas" });
   await fo.p.getByLabel("Isian {{1}}").fill("Senin 10.00");
-  await fo.p.getByRole("form", { name: "Kirim template" }).getByRole("button", { name: "Kirim Template" }).click();
-  await fo.p.getByText("Template terkirim.").first().waitFor();
+  await fo.p.getByRole("form", { name: "Kirim templat" }).getByRole("button", { name: "Kirim Templat" }).click();
+  await fo.p.getByText("Templat terkirim.").first().waitFor();
   flow.push(["an approved template goes out after the window closed", true]);
   await fo.c.close();
 
@@ -203,18 +203,21 @@ try {
   // Marketing: templates; no threads.
   const mk = await open("mk", "203.0.113.255");
   await mk.p.goto(`${BASE}/pesan/templat`);
-  await mk.p.getByRole("form", { name: "Draf template" }).waitFor();
+  await mk.p.locator("summary", { hasText: "Buat Draf Templat" }).waitFor();
   await layouts(mk.p, "/pesan/templat", "templat");
-  const df = mk.p.getByRole("form", { name: "Draf template" });
+  // The draft form sits behind the "Buat Draf Templat" disclosure; an error keeps it open.
+  await mk.p.locator("summary", { hasText: "Buat Draf Templat" }).click();
+  await mk.p.getByRole("form", { name: "Draf templat" }).waitFor();
+  const df = mk.p.getByRole("form", { name: "Draf templat" });
   await df.getByLabel("Nama").fill("hasil_klinis");
   await df.getByLabel("Isi").fill("Hasil diagnosis Anda sudah siap.");
   await df.getByRole("button", { name: "Simpan Draf" }).click();
-  await mk.p.getByRole("alert").filter({ hasText: "Template tidak boleh berisi diagnosis" }).first().waitFor();
-  const df2 = mk.p.getByRole("form", { name: "Draf template" });
+  await mk.p.getByRole("alert").filter({ hasText: "Templat tidak boleh berisi diagnosis" }).first().waitFor();
+  const df2 = mk.p.getByRole("form", { name: "Draf templat" });
   await df2.getByLabel("Nama").fill("salam_pagi");
   await df2.getByLabel("Isi").fill("Selamat pagi dari klinik kami.");
   await df2.getByRole("button", { name: "Simpan Draf" }).click();
-  await mk.p.getByText("Draf template disimpan.").first().waitFor();
+  await mk.p.getByText("Draf templat disimpan.").first().waitFor();
   await mk.p.reload();
   await mk.p.getByRole("list", { name: "Templat" }).waitFor();
   flow.push(["marketing: a clinical draft is refused (W-05), a neutral one saved as Draf", /salam_pagi · id[\s\S]*Draf/.test(await main(mk.p))]);

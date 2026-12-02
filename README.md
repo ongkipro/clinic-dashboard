@@ -4,7 +4,7 @@ Multi-tenant SaaS for Indonesian beauty and aesthetic clinics. One platform runs
 
 - **First client:** Numa Klinik (P-20, P-23).
 - **Commercial model:** tenders plus a monthly server fee per clinic from go-live, billed through the vendor's AutoLaris account (P-14).
-- **Status:** M0–M9 complete (144 migrations, `DEC-117` hardened, Biznet Gio Jakarta synthetic staging live via Coolify v4 + Cloudflare, **shadcn/ui × Apple System** UI primitives `DEC-135`); production release remains gated (`RELEASE.md` `DRAFT`). See `STATUS.md`.
+- **Status:** M0–M9 built (144 migrations, `DEC-117` hardened, Biznet Gio Jakarta synthetic staging live via Coolify v4 + Cloudflare, Hybrid shadcn/ui Admin design `DEC-136` with its form primitives `DEC-135`); the M7 exit (T-102 SATUSEHAT sandbox) and the M9 exit stay open — owner walkthroughs J1–J11 and the NFR-1, NFR-2, NFR-4 and NFR-7 probes (`docs/evidence/m9/README.md`). Production release remains gated (`RELEASE.md` `DRAFT`). See `STATUS.md`.
 - **Domain:** a beauty clinic, not an online shop. There is no cart, checkout or shipping (P-13).
 
 ## Repository map
@@ -18,10 +18,10 @@ Multi-tenant SaaS for Indonesian beauty and aesthetic clinics. One platform runs
 | `docs/README.md` → [`ongkipro/clinic-dashboard-docs`](https://github.com/ongkipro/clinic-dashboard-docs) | Pointer hub to the private companion repository holding the full specification pack (`spec/`), task plans (`tasks/`), milestone evidence (`evidence/`), and research (`research/`) |
 | `tests/milestones/`, `tests/contracts/` | Executable milestone integration suites (`m1`–`m9`) and extracted machine-readable test contracts synced via `scripts/sync-contracts.mjs` |
 | `DECISIONS.md` | Decision index plus repository decisions (DEC-*) |
-| `DESIGN.md`, `design/brief.md` | Design tokens, **shadcn/ui × Apple System** primitives (selection, Indonesian date/24h GMT+7 time pickers, input locking), and brief (light only) |
+| `DESIGN.md`, `design/brief.md` | Hybrid shadcn/ui Admin design direction (owner 2026-11-28, `DEC-136`): tokens, the form primitives of `DEC-135` (selection, Indonesian date/24h GMT+7 time pickers, input locking), and brief (light only) |
 | `AGENTS.md` | Rules for AI coding agents |
 | `ARCHITECTURE.md` | What the code actually does today (System Map, modules, boundaries, data, ops). Target design is in [`clinic-dashboard-docs/spec/`](https://github.com/ongkipro/clinic-dashboard-docs/tree/main/spec) |
-| `scripts/` | `check-docs.mjs` & `check-traceability.py` (docs & contract check), `sync-contracts.mjs` (syncs `tests/contracts/` from sibling docs repo), `gen-tasks.py` |
+| `scripts/` | `check-docs.mjs` & `check-traceability.py` (docs & contract check), `sync-contracts.mjs` (syncs `tests/contracts/` from sibling docs repo), `demo/` (staging demo seed and reset, `deploy/staging/README.md`); `gen-tasks.py` generated the first `TASKS.md` (2026-11-02) and is retired: `TASKS.md` has been edited by hand since 2026-11-10 (hygiene tables, owner amendments), so running the generator would delete them — edit `TASKS.md` directly |
 | `RELEASE.md`, `OBSERVABILITY.md`, `BUILD-LOG.md`, `.delivery/` | Release boundary, post-deploy probes, durable notes, run ledger |
 
 ## Quickstart
@@ -42,7 +42,7 @@ docker build -t clinic-dashboard .     # standalone, non-root image (DEL-4)
 
 CI (`.github/workflows/ci.yml`) runs the same commands plus `pnpm audit --prod` on every push to `main` and every pull request.
 
-These are added by their tasks: `pnpm db:migrate` (T-002), `pnpm test` / `pnpm test:rls` / `pnpm test:isolation` (T-003, T-004) and `pnpm test:ui` (T-011).
+Database and test commands: `pnpm db:migrate` (T-002), `pnpm test` (needs the local PostgreSQL above) with the focused suites `pnpm test:rls`, `pnpm test:isolation` and the others in `package.json`, `pnpm test:ui` (browser checks, needs a running server and a seed). Staging demo: `pnpm demo:reset` and `pnpm demo:seed` (`deploy/staging/README.md`).
 
 ## Rules that never bend
 

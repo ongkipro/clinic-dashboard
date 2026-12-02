@@ -1,25 +1,37 @@
 // Server data for Pengaturan (19 §2.17, PR-38). Server only.
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import "server-only";
+import type pg from "pg";
 import type { Role } from "../../../auth/policy";
 import { withTenantContext } from "../../../db/rls/context";
+import { CommandError } from "../../../lib/command";
+import { listRules } from "../../../modules/commission/commission";
 import { appPool, requestContext } from "../../../modules/org/context/store";
+import { CONSENT_PURPOSES, currentText } from "../../../modules/patients/consents/consents";
+import { getSiteAdminView } from "../../../modules/public-site";
 import { GROUPS, type GroupSlug, groupOf, SETTINGS } from "../../../modules/settings/registry";
 import { accessFor, groupRows, type Row } from "../../../modules/settings/settings";
+import { getTaxProfile } from "../../../modules/tax/tax";
 
 // The groups the acting role has at least one row in (a group page without rows is absent).
 export function groupsFor(role: Role) {
   return GROUPS.filter((g) => SETTINGS.some((s) => s.group === g.slug && accessFor(s, role)));
 }
 
-export type IndexPage = { kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "ok"; groups: { slug: string; label: string; count: number }[] };
+export type IndexPage =
+  | { kind: "redirect"; to: string }
+  | { kind: "forbidden" }
+  | { kind: "ok"; groups: { slug: string; label: string; count: number; names: string[] }[] };
 
 export async function loadIndex(): Promise<IndexPage> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return rc;
   if (rc.kind === "blocked") return { kind: "forbidden" };
   const role = rc.active.context.actingRole;
-  const groups = groupsFor(role).map((g) => ({ ...g, count: SETTINGS.filter((s) => s.group === g.slug && accessFor(s, role)).length }));
+  const groups = groupsFor(role).map((g) => {
+    const rows = SETTINGS.filter((s) => s.group === g.slug && accessFor(s, role));
+    return { ...g, count: rows.length, names: rows.map((s) => s.label) };
+  });
   return groups.length ? { kind: "ok", groups } : { kind: "forbidden" };
 }
 
@@ -36,7 +48,72 @@ export type GroupPage =
       tenantWide: boolean;
       branches: { id: string; name: string }[];
       ctx: RenderedContext;
+      live: Record<string, string>; // ref rows: the state on the owning page, when its reader admits this role
+      clinic: string; // the PT name (SET-1's display-name fallback)
     };
+
+// R4 pattern: a ref row showed only its static default ("Belum ada sampai owner mengisi") as if it were the state.
+// Where the owning module has a reader this role may call, show the live state instead; each read runs under a
+// savepoint so a refusal (the reader's own role gate) only drops that line.
+async function part(db: pg.ClientBase, fn: () => Promise<string | null>): Promise<string | null> {
+  await db.query("savepoint pengaturan_live");
+  try {
+    const r = await fn();
+    await db.query("release savepoint pengaturan_live");
+    return r;
+  } catch (e) {
+    await db.query("rollback to savepoint pengaturan_live");
+    // A reader's refusal (mapped CommandError, or a raw "ERR_…" from a definer the module does not map) drops the line.
+    if (e instanceof CommandError || /^ERR_[A-Z_]+:/.test((e as { message?: string }).message ?? "")) return null;
+    throw e;
+  }
+}
+
+const day = (d: string) => new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${d.slice(0, 10)}T00:00:00Z`));
+
+async function liveState(db: pg.ClientBase, keys: Set<string>): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  if (keys.has("SET-24")) {
+    const s = await part(db, async () => {
+      const n = (await listRules(db)).rules.filter((r) => r.versions.some((v) => v.in_force)).length;
+      return n === 0 ? "Belum ada aturan komisi yang berlaku" : `${n} aturan komisi berlaku`;
+    });
+    if (s) out["SET-24"] = s;
+  }
+  if (keys.has("SET-39")) {
+    const s = await part(db, async () => {
+      const t = await getTaxProfile(db);
+      return t.is_pkp ? `PKP${t.pkp_effective_from ? ` sejak ${day(t.pkp_effective_from)}` : ""}${t.npwp ? ` · NPWP ${t.npwp}` : ""}` : `Bukan PKP${t.npwp ? ` · NPWP ${t.npwp}` : " · NPWP belum diisi"}`;
+    });
+    if (s) out["SET-39"] = s;
+  }
+  if (keys.has("SET-36")) {
+    const s = await part(db, async () => {
+      const v = await getSiteAdminView(db);
+      const site = v.site;
+      const state = !site ? "Situs belum dibuat" : site.state === "published" ? `Situs terbit (versi ${site.publishedVersion ?? 1})` : site.state === "unpublished" ? "Situs diturunkan" : "Situs belum terbit";
+      const sections = site ? [site.showTreatments && "Perawatan", site.showBranches && "Cabang", site.showDoctors && "Dokter"].filter(Boolean).join(", ") : "";
+      return `${state}${sections ? ` · bagian aktif: ${sections}` : ""}${site?.tariffListAllowed ? " · harga boleh tampil" : " · harga tidak tampil"}`;
+    });
+    if (s) out["SET-36"] = s;
+  }
+  if (keys.has("SET-33")) {
+    // The numbers in force are fixed per module (DEC-050 MRN, DEC-083 invoice/receipt, DEC-077 PO); no reader needed.
+    const ym = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" }).slice(0, 7).replace("-", "");
+    out["SET-33"] = `Rekam medis RM-000123 · tagihan INV-[kode cabang]-${ym}-0001 · pembelian PO-${ym}-0001`;
+  }
+  if (keys.has("SET-45")) {
+    // The purposes /privasi publishes texts for (privasi/actions.ts PURPOSES); the procedure text comes from Master Layanan.
+    const purposes = CONSENT_PURPOSES.filter((p) => p !== "procedure");
+    const s = await part(db, async () => {
+      const rows = await Promise.all(purposes.map((p) => currentText(db, p)));
+      const set = rows.filter((r) => r !== null);
+      return set.length === 0 ? "Belum ada teks persetujuan yang berlaku" : `${set.length} dari ${purposes.length} tujuan punya teks berlaku`;
+    });
+    if (s) out["SET-45"] = s;
+  }
+  return out;
+}
 
 // `cabang` selects the branch of branch-scoped rows for tenant-wide roles (empty = the
 // tenant value); branch roles always see their active branch.
@@ -52,6 +129,9 @@ export async function loadGroup(slug: string, cabang: string | undefined): Promi
   const branch = rc.active.tenantWide
     ? (branches.find((b) => b.id === cabang) ?? null)
     : (branches.find((b) => b.id === activeBranchId) ?? null);
-  const rows = await withTenantContext(await appPool(), rc.active.context, (db) => groupRows(db, role, g.slug, branch?.id ?? null));
-  return { kind: "ok", group: g, role, rows, branch, tenantWide: rc.active.tenantWide, branches, ctx: renderedContext(rc.active.context) };
+  const { rows, live } = await withTenantContext(await appPool(), rc.active.context, async (db) => {
+    const rows = await groupRows(db, role, g.slug, branch?.id ?? null);
+    return { rows, live: await liveState(db, new Set(rows.filter((r) => r.def.kind === "ref").map((r) => r.def.key))) };
+  });
+  return { kind: "ok", group: g, role, rows, branch, tenantWide: rc.active.tenantWide, branches, ctx: renderedContext(rc.active.context), live, clinic: rc.active.clinic.name };
 }

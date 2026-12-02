@@ -1,7 +1,8 @@
-// Jadwal (UX-5, PR-83, T-045): Hari Ini · Minggu for one branch, filtered by performer, room or device.
-// Compact widths read as a phone agenda (the week as stacked days); regular widths show the week as a
-// grid of day columns. Each appointment shows its state as a word (UI-3) and the branch zone; writers get
-// Konfirmasi, Ubah Jadwal, Batalkan and Tandai Tidak Datang, and Buat Janji (the one prominent action).
+// Jadwal (UX-5, PR-83, T-045): Hari · Minggu for one branch, filtered by performer, room or device, with the
+// section bar Kalender · Daftar · Online · Tunggu under the title (C-13). Compact widths read as a phone agenda
+// (the week as stacked days); regular widths show the week as a grid of day columns. Each appointment shows its
+// state as a word (UI-3) and the branch zone; writers get Konfirmasi, Ubah Jadwal (keeping the performer),
+// Batalkan (with the SET-10 DP rule) and Tandai Tidak Datang, and Buat Janji (the one prominent action).
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -12,9 +13,11 @@ import { LinkTabs } from "../../../components/ui/link-tabs";
 import { EmptyState, LoadingList, PermissionState } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import type { CalendarRow } from "../../../modules/scheduling/appointments/appointments";
+import { WAITLIST_READERS } from "./daftar/data";
+import { Segments } from "./daftar/view";
 import { loadJadwal } from "./data";
 import { NewAppointment, RowActions } from "./forms";
-import { dayLabel, localDate, STATE, time, ZONE } from "./labels";
+import { dayLabel, dayTitle, localDate, STATE, time, ZONE } from "./labels";
 
 export const metadata: Metadata = { title: "Jadwal — Clinic Dashboard" };
 type Q = { cabang?: string; tampilan?: string; tanggal?: string; pasien?: string; aksi?: string; dokter?: string; ruang?: string; alat?: string };
@@ -36,7 +39,7 @@ function Row({ p, a, now, compact }: { p: Ready; a: CalendarRow; now: number; co
   const st = STATE[a.state] ?? { label: a.state, tone: "neutral" as const };
   const label = `${a.patientName} ${time(a.startsAt, tz)}`;
   return (
-    <li className="@container grid min-w-0 gap-1 rounded-[var(--radius-field)] border border-[var(--separator)] bg-white p-3">
+    <li className="@container grid min-w-0 gap-1 rounded-[var(--radius-field)] border border-[var(--separator)] bg-card p-3">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span className="font-semibold tabular-nums">{time(a.startsAt, tz)}–{time(a.endsAt, tz)} {zone}</span>
         <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
@@ -44,10 +47,10 @@ function Row({ p, a, now, compact }: { p: Ready; a: CalendarRow; now: number; co
       <span className="min-w-0 [overflow-wrap:anywhere]"><strong>{a.patientName}</strong> <span className={muted}>· {a.patientMrn}</span></span>
       <span className={`${muted} [overflow-wrap:anywhere]`}>{a.serviceName} · {a.performerName}{a.rooms.length ? ` · ${a.rooms.map((r) => r.name).join(", ")}` : ""}{a.devices.length ? ` · ${a.devices.map((d) => d.name).join(", ")}` : ""}</span>
       {compact && p.write && ["booked", "confirmed"].includes(a.state) && (
-        <a className="inline-flex min-h-[var(--target)] items-center text-[var(--primary)]" href={`/jadwal?cabang=${p.branch.id}&tampilan=hari&tanggal=${localDate(a.startsAt, tz)}`}>Kelola</a>
+        <Link className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]" href={`/jadwal?cabang=${p.branch.id}&tampilan=hari&tanggal=${localDate(a.startsAt, tz)}`}>Kelola</Link>
       )}
       {!compact && p.write && (
-        <RowActions ctx={p.ctx} branch={p.branch.id} tz={tz} id={a.id} versionId={a.versionId} state={a.state} label={label}
+        <RowActions ctx={p.ctx} branch={p.branch.id} tz={tz} id={a.id} versionId={a.versionId} performerId={a.performerId} performers={p.cal.performers} dp={p.dp} state={a.state} label={label}
           noShowReady={now >= a.noShowFrom.getTime()} noShowLabel={`${time(a.noShowFrom, tz)} ${zone}`} date={localDate(a.startsAt, tz)} />
       )}
     </li>
@@ -57,7 +60,7 @@ function Row({ p, a, now, compact }: { p: Ready; a: CalendarRow; now: number; co
 function Day({ p, d, rows, now, compact }: { p: Ready; d: string; rows: CalendarRow[]; now: number; compact?: boolean }) {
   return (
     <section aria-label={dayLabel(d)} className="grid min-w-0 content-start gap-2">
-      <h3 className="m-0 text-[1.05rem] font-semibold">{dayLabel(d)}{d === p.today ? " · Hari ini" : ""}</h3>
+      <h3 className="m-0 text-base font-semibold">{compact ? dayLabel(d) : dayTitle(d)}{d === p.today ? " · Hari ini" : ""}</h3>
       {rows.length === 0 ? <p className={muted}>Tidak ada janji.</p> : <ul className="m-0 grid min-w-0 list-none gap-2 p-0">{rows.map((a) => <Row key={a.id} p={p} a={a} now={now} compact={compact} />)}</ul>}
     </section>
   );
@@ -94,6 +97,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   return (
     <Shell>
       <PageTitle title="Jadwal" action={p.write && !p.openNew ? { label: "Buat Janji", href: href({ aksi: "baru" }) } : undefined} />
+      <Segments active="kalender" cabang={p.branch.id} waitlist={WAITLIST_READERS.includes(p.role)} />
       <nav aria-label="Cabang, tampilan dan tanggal" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-3.5 shadow-xs">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -110,7 +114,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
             <LinkTabs
               label="Tampilan"
               items={[
-                { label: "Hari Ini", href: href({ tampilan: "hari" }), active: p.view === "hari" },
+                { label: "Hari", href: href({ tampilan: "hari" }), active: p.view === "hari" },
                 { label: "Minggu", href: href({ tampilan: "minggu" }), active: p.view === "minggu" },
               ]}
             />
@@ -145,7 +149,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
         </section>
       </nav>
       {p.openNew && (
-        <NewAppointment ctx={p.ctx} branch={p.branch.id} tz={tz} date={p.day} services={p.services} search={p.search}
+        <NewAppointment ctx={p.ctx} branch={p.branch.id} tz={tz} date={p.day} services={p.services} performers={p.cal.performers} search={p.search}
           patient={p.patient && { id: p.patient.id, mrn: p.patient.mrn, fullName: p.patient.fullName, birthYear: p.patient.birthYear, maskedPhone: p.patient.maskedPhone }} />
       )}
       {p.cal.appointments.length === 0
@@ -167,7 +171,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
 
 export default function Page({ searchParams }: { searchParams: Promise<Q> }) {
   return (
-    <Suspense fallback={<LoadingList label="Memuat jadwal" />}>
+    <Suspense fallback={<Shell><PageTitle title="Jadwal" /><LoadingList label="Memuat jadwal" /></Shell>}>
       <Body searchParams={searchParams} />
     </Suspense>
   );

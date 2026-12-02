@@ -9,6 +9,7 @@ import { loadSummary } from "./data";
 import { OwnerSummary } from "./view";
 
 export const metadata: Metadata = { title: "Ringkasan Owner — Clinic Dashboard" };
+const TITLE = "Ringkasan Owner"; // the menu label and 19:32 page name (F1-24)
 type SP = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
 
@@ -18,12 +19,17 @@ async function Body({ searchParams }: { searchParams: Promise<SP> }) {
   const r = await loadSummary(q);
   if (r.kind === "redirect") redirect(r.to);
   if (r.kind === "not-found") notFound();
-  if (r.kind !== "ok") return <ListPage as="section" title="Ringkasan" state={{ kind: "permission", object: "ringkasan owner" }} />;
+  if (r.kind !== "ok") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "ringkasan owner" }} />;
   const bulan = r.periods.kind === "bulan";
   const keep = r.scope.filtered && q.cabang ? `&cabang=${q.cabang}` : "";
+  // F1-14 (actions part, 19:46): Setujui → Persetujuan; Kirim Ringkasan → Kirim Laporan Terjadwal; both in the owner's menu. "Ekspor" waits for
+  // a report export (F1-01, OWNER: who may export): until then the sales report for the same window is offered under its own name.
+  const sales = `/laporan/penjualan?${new URLSearchParams({ dari: r.periods.cur.from, sampai: r.periods.cur.to, ...(r.scope.filtered && q.cabang ? { cabang: q.cabang } : {}) })}`;
   return (
     <OwnerSummary
       as="section"
+      title={TITLE}
+      actions={[{ label: "Setujui", href: "/persetujuan" }, { label: "Laporan Penjualan", href: sales }, { label: "Kirim Ringkasan", href: "/laporan/terjadwal" }]}
       scope={r.scope}
       period={{ label: r.periods.label, basis: r.periods.basis, previousLabel: r.periods.previousLabel }}
       leagueHref={leagueHref(r.periods.kind)}

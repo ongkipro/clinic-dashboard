@@ -3,7 +3,7 @@ export const MUTASI_TITLE = "Mutasi Pembayaran";
 
 // Exact unavailable copy required when gateway settlement facts do not exist (never Rp0, never "Rp").
 export const SETTLEMENT_UNAVAILABLE =
-  "Belum tersedia — data settlement dari penyedia pembayaran belum dicatat";
+  "Belum tersedia — data pencairan dari penyedia pembayaran belum dicatat";
 
 export const EMPTY_MUTASI = "Belum ada mutasi pada periode ini.";
 

@@ -19,45 +19,45 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import pg from "pg";
-import { ROLES, TOTP_ROLES, type Role } from "../../src/auth/policy";
-import { createAuth, VENDOR_AUTH_BASE_PATH, type Auth, type StepUp } from "../../src/auth/server";
+import { ROLES, TOTP_ROLES, type Role } from "../../src/auth/policy.ts";
+import { createAuth, VENDOR_AUTH_BASE_PATH, type Auth, type StepUp } from "../../src/auth/server.ts";
 import {
   APP_GROUP_ROLE,
   AUTH_GROUP_ROLE,
   VENDOR_GROUP_ROLE,
   withTenantContext,
   type SessionBinding,
-} from "../../src/db/rls/context";
-import { openAppPool } from "../../src/db/rls/pool";
-import { LEDGER_CONSUMER, ledgerPostingConsumer } from "../../src/modules/accounting/ledger/posting";
-import { decideApproval } from "../../src/modules/approvals/approvals";
-import { releaseAddition } from "../../src/modules/cashier/additions/additions";
-import { receiveDeposit } from "../../src/modules/cashier/deposits/deposits";
-import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../src/modules/cashier/kasir/kasir";
-import { collectReceivable, convertToReceivable } from "../../src/modules/cashier/receivables/receivables";
-import { publish } from "../../src/modules/catalog/catalog";
-import { captureConsent, consentText } from "../../src/modules/clinical/consent/consent";
-import { flagComplaint } from "../../src/modules/clinical/complaints/complaints";
-import { addPlanItem, createPlan, openExam } from "../../src/modules/clinical/exam/exam";
-import { openIntake, saveIntake, sendIntake } from "../../src/modules/clinical/intake/intake";
-import { signRecord } from "../../src/modules/clinical/records/records";
-import { createRequest, decideRequest } from "../../src/modules/clinical/requests/requests";
+} from "../../src/db/rls/context.ts";
+import { openAppPool } from "../../src/db/rls/pool.ts";
+import { LEDGER_CONSUMER, ledgerPostingConsumer } from "../../src/modules/accounting/ledger/posting.ts";
+import { decideApproval } from "../../src/modules/approvals/approvals.ts";
+import { releaseAddition } from "../../src/modules/cashier/additions/additions.ts";
+import { receiveDeposit } from "../../src/modules/cashier/deposits/deposits.ts";
+import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../src/modules/cashier/kasir/kasir.ts";
+import { collectReceivable, convertToReceivable } from "../../src/modules/cashier/receivables/receivables.ts";
+import { publish } from "../../src/modules/catalog/catalog.ts";
+import { captureConsent, consentText } from "../../src/modules/clinical/consent/consent.ts";
+import { flagComplaint } from "../../src/modules/clinical/complaints/complaints.ts";
+import { addPlanItem, createPlan, openExam } from "../../src/modules/clinical/exam/exam.ts";
+import { openIntake, saveIntake, sendIntake } from "../../src/modules/clinical/intake/intake.ts";
+import { signRecord } from "../../src/modules/clinical/records/records.ts";
+import { createRequest, decideRequest } from "../../src/modules/clinical/requests/requests.ts";
 import {
   assignGuidingBc,
   attributeSale,
   createRule,
   decideRuleVersion,
   openBatch,
-} from "../../src/modules/commission/commission";
-import { setStaffTarget } from "../../src/modules/commission/targets/targets";
-import { decideEvidence, uploadEvidence } from "../../src/modules/compliance/compliance";
-import { runFollowupScan } from "../../src/modules/crm/followups/scan";
-import { createLead, setLeadStage } from "../../src/modules/crm/leads/leads";
-import { recordSurvey } from "../../src/modules/crm/surveys/surveys";
-import { recordExpense, saveExpenseCategory } from "../../src/modules/expenses/expenses";
-import { receiveCosted } from "../../src/modules/inventory/costing/costing";
-import { createDepot, listDepots, transferBetweenDepots } from "../../src/modules/inventory/depots/depots";
-import { recordCount, saveItem, setLevel, startCount, submitCount } from "../../src/modules/inventory/stock";
+} from "../../src/modules/commission/commission.ts";
+import { setStaffTarget } from "../../src/modules/commission/targets/targets.ts";
+import { decideEvidence, uploadEvidence } from "../../src/modules/compliance/compliance.ts";
+import { runFollowupScan } from "../../src/modules/crm/followups/scan.ts";
+import { createLead, setLeadStage } from "../../src/modules/crm/leads/leads.ts";
+import { recordSurvey } from "../../src/modules/crm/surveys/surveys.ts";
+import { recordExpense, saveExpenseCategory } from "../../src/modules/expenses/expenses.ts";
+import { receiveCosted } from "../../src/modules/inventory/costing/costing.ts";
+import { createDepot, listDepots, transferBetweenDepots } from "../../src/modules/inventory/depots/depots.ts";
+import { recordCount, saveItem, setLevel, startCount, submitCount } from "../../src/modules/inventory/stock.ts";
 import {
   createBranch,
   setHours,
@@ -65,31 +65,31 @@ import {
   updateProfile as updateBranchProfile,
   upsertDevice,
   upsertRoom,
-} from "../../src/modules/org/branches/branches";
-import { assignBranch, assignRole, createMembership, resolveContext, roleSource } from "../../src/modules/org/identity";
-import { decideCredential, recordCredential } from "../../src/modules/org/licences/licences";
-import { acceptOwnerWithNewAccount } from "../../src/modules/org/staff/staff";
-import { reserveSession, setPackageContents, topUpBalance } from "../../src/modules/packages/packages";
-import { grantConsent, publishConsentText } from "../../src/modules/patients/consents/consents";
-import { registerPatient, sealIdentity, type RegistrationFields } from "../../src/modules/patients/patients";
-import { CHECKS, confirmSelection, handOver, prepareDispensing } from "../../src/modules/pharmacy/pharmacy";
-import { createPromoCode } from "../../src/modules/promo/promo";
-import { receiveGoods, recordInvoice, savePurchaseOrder, sendPurchaseOrder } from "../../src/modules/purchasing/payables/payables";
-import { saveSupplier } from "../../src/modules/purchasing/suppliers/suppliers";
-import { recordEntry, reportIncident } from "../../src/modules/safety/safety";
-import { cancelAppointment, confirmAttendance, reschedule } from "../../src/modules/scheduling/appointments/appointments";
-import { book, slots } from "../../src/modules/scheduling/booking/booking";
-import { setWeek, type ShiftRow } from "../../src/modules/scheduling/rosters/rosters";
-import { addToWaitlist } from "../../src/modules/scheduling/waitlist/waitlist";
-import { changeSetting } from "../../src/modules/settings/settings";
-import { finishTreatment, startTreatment } from "../../src/modules/treatment/treatment";
-import { checklist, OPTIONAL_ITEMS, setChecklistItem } from "../../src/modules/vendor/checklist/checklist";
-import { updateProfile as updateVendorProfile } from "../../src/modules/vendor/profile/profile";
-import { bootstrapVendor, createVendorStaff } from "../../src/modules/vendor/staff/staff";
-import { advanceTenant, approveOwnerInvite, createTenant } from "../../src/modules/vendor/tenants/tenants";
-import { walkIn } from "../../src/modules/visits/queue/queue";
-import { closeVisit } from "../../src/modules/visits/visits";
-import { runOutboxBatch } from "../../src/workers/outbox";
+} from "../../src/modules/org/branches/branches.ts";
+import { assignBranch, assignRole, createMembership, resolveContext, roleSource } from "../../src/modules/org/identity.ts";
+import { decideCredential, recordCredential } from "../../src/modules/org/licences/licences.ts";
+import { acceptOwnerWithNewAccount } from "../../src/modules/org/staff/staff.ts";
+import { reserveSession, setPackageContents, topUpBalance } from "../../src/modules/packages/packages.ts";
+import { grantConsent, publishConsentText } from "../../src/modules/patients/consents/consents.ts";
+import { registerPatient, sealIdentity, type RegistrationFields } from "../../src/modules/patients/patients.ts";
+import { CHECKS, confirmSelection, handOver, prepareDispensing } from "../../src/modules/pharmacy/pharmacy.ts";
+import { createPromoCode } from "../../src/modules/promo/promo.ts";
+import { receiveGoods, recordInvoice, savePurchaseOrder, sendPurchaseOrder } from "../../src/modules/purchasing/payables/payables.ts";
+import { saveSupplier } from "../../src/modules/purchasing/suppliers/suppliers.ts";
+import { recordEntry, reportIncident } from "../../src/modules/safety/safety.ts";
+import { cancelAppointment, confirmAttendance, reschedule } from "../../src/modules/scheduling/appointments/appointments.ts";
+import { book, slots } from "../../src/modules/scheduling/booking/booking.ts";
+import { setWeek, type ShiftRow } from "../../src/modules/scheduling/rosters/rosters.ts";
+import { addToWaitlist } from "../../src/modules/scheduling/waitlist/waitlist.ts";
+import { changeSetting } from "../../src/modules/settings/settings.ts";
+import { finishTreatment, startTreatment } from "../../src/modules/treatment/treatment.ts";
+import { checklist, OPTIONAL_ITEMS, setChecklistItem } from "../../src/modules/vendor/checklist/checklist.ts";
+import { updateProfile as updateVendorProfile } from "../../src/modules/vendor/profile/profile.ts";
+import { bootstrapVendor, createVendorStaff } from "../../src/modules/vendor/staff/staff.ts";
+import { advanceTenant, approveOwnerInvite, createTenant } from "../../src/modules/vendor/tenants/tenants.ts";
+import { walkIn } from "../../src/modules/visits/queue/queue.ts";
+import { closeVisit } from "../../src/modules/visits/visits.ts";
+import { runOutboxBatch } from "../../src/workers/outbox.ts";
 import {
   assertNotSeeded,
   assertOutsideRepo,
@@ -104,7 +104,7 @@ import {
   SEED_LOCK_KEY,
   writeCredentialsFile,
   type DemoEnv,
-} from "./guard";
+} from "./guard.ts";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
@@ -322,14 +322,19 @@ export function demoPdf(title: string): Buffer {
   return Buffer.concat(chunks);
 }
 
+// Fields are declared, not TypeScript parameter properties: plain Node type stripping rejects those.
 export class AuthSessionClient {
   cookies = new Map<string, string>();
-  constructor(
-    private readonly auth: Auth,
-    private readonly baseUrl: string,
-    private readonly basePath: string,
-    readonly ip: string,
-  ) {}
+  private readonly auth: Auth;
+  private readonly baseUrl: string;
+  private readonly basePath: string;
+  readonly ip: string;
+  constructor(auth: Auth, baseUrl: string, basePath: string, ip: string) {
+    this.auth = auth;
+    this.baseUrl = baseUrl;
+    this.basePath = basePath;
+    this.ip = ip;
+  }
 
   headers(): Headers {
     const h = new Headers({ origin: this.baseUrl, "x-real-ip": this.ip });
@@ -2189,6 +2194,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const vendorUrl = process.env.VENDOR_URL;
   const authSecret = process.env.BETTER_AUTH_SECRET;
   const vendorAllowlistCidr = process.env.DEMO_VENDOR_ALLOWLIST_CIDR;
+  // KEK_FILE is read by src/lib/keys/runtime.ts when the first patient identity is sealed (step 8); checking it
+  // here stops a run before it writes anything instead of halfway, which would need a reset.
   if (
     !ownerDatabaseUrl ||
     !appDatabaseUrl ||
@@ -2198,10 +2205,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     !appUrl ||
     !vendorUrl ||
     !authSecret ||
-    !vendorAllowlistCidr
+    !vendorAllowlistCidr ||
+    !process.env.KEK_FILE
   ) {
     console.error(
-      "DATABASE_URL, APP_DATABASE_URL, AUTH_DATABASE_URL, VENDOR_DATABASE_URL, DEMO_CREDENTIALS_FILE, APP_URL, VENDOR_URL, BETTER_AUTH_SECRET, and DEMO_VENDOR_ALLOWLIST_CIDR are required",
+      "DATABASE_URL, APP_DATABASE_URL, AUTH_DATABASE_URL, VENDOR_DATABASE_URL, DEMO_CREDENTIALS_FILE, APP_URL, VENDOR_URL, BETTER_AUTH_SECRET, DEMO_VENDOR_ALLOWLIST_CIDR, and KEK_FILE are required",
     );
     process.exit(1);
   }

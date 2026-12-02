@@ -30,18 +30,19 @@ function Branch({ branch }: { branch: string | null }) {
   return branch ? <input type="hidden" name="branch" value={branch} /> : null;
 }
 
-// Pasien Datang tanpa janji: search an existing patient, then open a walk-in visit with the next number.
-export function WalkIn({ ctx, branch }: { ctx: RenderedContext; branch: string | null }) {
+// Pasien Datang tanpa janji: search an existing patient, then open a walk-in visit with the next number. `focus`: the quick action
+// (/antrean?aksi=datang) lands with the search field focused.
+export function WalkIn({ ctx, branch, focus = false }: { ctx: RenderedContext; branch: string | null; focus?: boolean }) {
   const [f, find, finding] = useActionState<FindState, FormData>(findPatientAction, {});
   const [s, act, pending] = useActionState<QueueState, FormData>(walkInAction, {});
   const id = useId();
   return (
     <div className="grid min-w-0 gap-3">
-      <form action={find} aria-label="Cari pasien" className="grid min-w-0 gap-2">
+      <form action={find} aria-label="Cari pasien" className="grid w-full max-w-3xl min-w-0 gap-2">
         <ContextFields ctx={ctx} />
         <label htmlFor={id} className="font-semibold">Cari pasien (nama, No. RM atau nomor HP)</label>
         <div className="flex min-w-0 flex-wrap gap-2">
-          <input id={id} name="q" className={`${input} flex-1 basis-56`} defaultValue={f.q ?? ""} placeholder="Cari nama, No. RM, atau nomor HP" autoComplete="off" />
+          <input id={id} name="q" className={`${input} flex-1 basis-56`} defaultValue={f.q ?? ""} placeholder="Nama, No. RM, atau HP" autoComplete="off" autoFocus={focus} />
           <Button type="submit" variant="secondary" aria-disabled={finding}>Cari</Button>
         </div>
         <Notice s={f} />
@@ -60,13 +61,13 @@ export function WalkIn({ ctx, branch }: { ctx: RenderedContext; branch: string |
                 <span className="min-w-0 [overflow-wrap:anywhere]"><strong>{m.fullName}</strong> <span className={hintCls}>· {m.mrn} · lahir {m.birthYear}{m.maskedPhone ? ` · ${m.maskedPhone}` : ""}</span></span>
                 <form action={act} key={`w${s.n ?? 0}-${m.id}`} aria-label={`Daftarkan kunjungan ${m.fullName}`}>
                   <ContextFields ctx={ctx} /><Key /><Branch branch={branch} /><input type="hidden" name="patient" value={m.id} />
-                  <Button type="submit" aria-disabled={pending}>Daftarkan Kunjungan</Button>
+                  <Button type="submit" variant="secondary" aria-disabled={pending}>Daftarkan Kunjungan</Button>
                 </form>
               </li>
             ))}
           </ul>
         ))}
-      {s.number && <p role="status" className="m-0 text-[1.5rem] font-bold text-[var(--success)]">Nomor antrean {s.number}</p>}
+      {s.number && <p role="status" className="m-0 text-2xl font-bold text-[var(--success)]">Nomor antrean {s.number}</p>}
       {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
     </div>
   );
@@ -79,7 +80,7 @@ export function TicketActions({ ctx, ticket, label, rooms, state }: { ctx: Rende
   if (state === "done") return null;
   return (
     <div className="grid min-w-0 gap-2">
-      <div className="flex min-w-0 flex-wrap items-end gap-2">
+      <div className="flex min-w-0 flex-wrap items-end gap-x-3 gap-y-2">
         {rooms.length > 0 ? (
           <form action={call} key={`c${c.n ?? 0}`} aria-label={`Panggil ${label}`} className="flex min-w-0 flex-wrap items-end gap-2">
             <ContextFields ctx={ctx} /><Key /><input type="hidden" name="ticket" value={ticket} />
@@ -93,7 +94,7 @@ export function TicketActions({ ctx, ticket, label, rooms, state }: { ctx: Rende
         {state !== "skipped" && (
           <form action={skip} key={`s${k.n ?? 0}`} aria-label={`Lewati ${label}`}>
             <ContextFields ctx={ctx} /><Key /><input type="hidden" name="ticket" value={ticket} />
-            <Button type="submit" variant="plain" aria-disabled={pk}>Lewati</Button>
+            <Button type="submit" variant="plain" className="px-0" aria-disabled={pk}>Lewati</Button>
           </form>
         )}
       </div>
@@ -107,7 +108,7 @@ export function PairDisplay({ ctx, branch }: { ctx: RenderedContext; branch: str
   const id = useId();
   return (
     <div className="grid min-w-0 gap-2">
-      <form action={act} key={`p${s.n ?? 0}`} aria-label="Pasangkan layar TV" className="flex min-w-0 flex-wrap items-end gap-2">
+      <form action={act} key={`p${s.n ?? 0}`} aria-label="Pasangkan layar TV" className="flex w-full max-w-3xl min-w-0 flex-wrap items-end gap-2">
         <ContextFields ctx={ctx} /><Key /><Branch branch={branch} />
         <div className="grid min-w-0 flex-1 basis-56 gap-1">
           <label htmlFor={id} className="font-semibold">Nama layar</label>
@@ -116,7 +117,7 @@ export function PairDisplay({ ctx, branch }: { ctx: RenderedContext; branch: str
         <Button type="submit" variant="secondary" aria-disabled={pending}>Pasangkan Layar TV</Button>
       </form>
       <Notice s={s} />
-      {s.link && <p className="m-0 break-all rounded-[var(--radius-field)] bg-[var(--surface-2)] p-3 font-mono text-[0.88rem]">{s.link}</p>}
+      {s.link && <p className="m-0 break-all rounded-[var(--radius-field)] bg-[var(--surface-2)] p-3 font-mono text-sm">{s.link}</p>}
     </div>
   );
 }

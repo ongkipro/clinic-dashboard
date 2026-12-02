@@ -88,7 +88,7 @@ async function run() {
     flow.push(["after Ganti Klinik", await activeLine()]);
     await page.goto(`${BASE}/saya/peran`);
     await page.locator("main [data-slot=active-context]").waitFor();
-    flow.push(["single role in the new clinic", await page.getByText("Anda hanya punya satu peran.").isVisible()]);
+    flow.push(["single role in the new clinic", await page.getByText("Anda hanya memiliki satu peran.").isVisible()]);
     // A forged selection cookie is replaced by a valid context, never trusted.
     await ctx.addCookies([{ name: "clinic_context", value: JSON.stringify({ t: "00000000-0000-7000-8000-000000000000", r: "owner", b: null }), url: BASE }]);
     await page.goto(`${BASE}/saya/cabang`);

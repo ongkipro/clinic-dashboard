@@ -1,12 +1,27 @@
 // Public treatment detail page (/{slug}/perawatan/{treatment}; PR-64, PR-65, UX-51; T-123).
 // Finding #1 & #4: HTML, <meta>, and JSON-LD derive strictly from PublicTreatmentDto via single-DTO serializers.
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { toTreatmentJsonLd, toTreatmentMeta } from "../../../../../modules/public-site";
+import { appPool } from "../../../../../modules/org/context/store";
+import {
+  type PublicSiteDto,
+  type PublicTreatmentDto,
+  resolvePublicDoctorsBySlug,
+  toTreatmentJsonLd,
+  toTreatmentMeta,
+} from "../../../../../modules/public-site";
 import { loadPublicSite, NEUTRAL_NOT_FOUND_META, PublicShell, safeJsonLd } from "../../_shared";
 import { bookingHref, whatsappLink } from "../../booking/model";
+
+// UX-51 <title> "{Perawatan} — {Klinik} {Kota}": the city only when every branch offering the treatment shares one. The
+// snapshot falls back to the branch name when the address has no city part (0136 public_site), so such a value is no city.
+function cityOf(dto: PublicSiteDto, item: PublicTreatmentDto): string | null {
+  const offering = dto.branches.filter((b) => item.branchSlugs.includes(b.slug));
+  if (offering.length === 0 || offering.some((b) => !b.city || b.city === b.name)) return null;
+  const cities = new Set(offering.map((b) => b.city));
+  return cities.size === 1 ? [...cities][0] : null;
+}
 
 // Blocking dynamic route so unknown/unpublished/revoked tenants return a real HTTP 404 (not streamed 200).
 export const instant = false;
@@ -23,8 +38,9 @@ export async function generateMetadata({
   const item = resolved.dto.treatments.find((t) => t.slug === treatment);
   if (!item) return NEUTRAL_NOT_FOUND_META;
   const meta = toTreatmentMeta(item, resolved.dto.brand);
+  const city = cityOf(resolved.dto, item);
   return {
-    title: meta.title,
+    title: city ? `${meta.title} ${city}` : meta.title,
     description: meta.description,
     referrer: "no-referrer",
   };
@@ -47,16 +63,25 @@ export default async function TreatmentDetailPage({
   const base = `/${dto.slug}`;
   const branchNameBySlug = new Map(dto.branches.map((b) => [b.slug, b.name]));
   const defaultBranchSlug = item.branchSlugs.length === 1 ? item.branchSlugs[0] : null;
-  const treatmentWa = whatsappLink(
+  const waNumber =
     dto.branches.find((b) => item.branchSlugs.includes(b.slug) && b.whatsapp)?.whatsapp ??
-      dto.branches.find((b) => b.whatsapp)?.whatsapp ??
-      null,
-    { brand: dto.brand, page: "perawatan" },
-  );
+    dto.branches.find((b) => b.whatsapp)?.whatsapp ??
+    null;
+  const treatmentWa = whatsappLink(waNumber, { brand: dto.brand, page: "perawatan" });
   const ld = toTreatmentJsonLd(item, dto.brand, `${base}/perawatan/${item.slug}`);
+  // UX-51 "doctors (with consent)": doctors who practise at a branch offering this treatment (the DTO has no
+  // doctor-per-treatment link, so the copy says where they practise, not that they perform it).
+  const doctors = dto.sections.doctors
+    ? (await resolvePublicDoctorsBySlug(dto.slug, await appPool())).filter((d) => d.branchSlugs.some((bs) => item.branchSlugs.includes(bs)))
+    : [];
 
   return (
-    <PublicShell site={dto} active="perawatan">
+    <PublicShell
+      site={dto}
+      active="perawatan"
+      // PR-67: booking is offered on every page; a treatment that is not bookable online opens the booking without it.
+      cta={{ page: "perawatan", treatment: item.bookable ? item.slug : null, branch: defaultBranchSlug, whatsapp: waNumber }}
+    >
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLd(ld) }}
@@ -64,9 +89,9 @@ export default async function TreatmentDetailPage({
 
       <article className="grid max-w-[760px] gap-6">
         <nav aria-label="Breadcrumb" className="text-[0.875rem] text-[var(--label-2)]">
-          <Link href={`${base}/perawatan`} className="text-[var(--tint)] no-underline hover:underline">
+          <a href={`${base}/perawatan`} className="text-[var(--tint)] no-underline hover:underline">
             Perawatan
-          </Link>
+          </a>
           <span aria-hidden="true"> / </span>
           <span>{item.name}</span>
         </nav>
@@ -107,7 +132,7 @@ export default async function TreatmentDetailPage({
               <img
                 src={item.heroPhoto}
                 alt={item.heroAlt ?? item.name}
-                className="aspect-[16/10] w-full object-cover"
+                className="aspect-[3/2] w-full object-cover"
               />
             </div>
             {item.caption && (
@@ -116,6 +141,7 @@ export default async function TreatmentDetailPage({
           </figure>
         )}
 
+        {/* UX-51 order: who performs it, duration, downtime, sessions and interval, contraindications, then the tariff. */}
         <section className="grid gap-3 rounded-[var(--radius-group)] bg-[var(--bg-grouped)] p-5">
           <h2 className="m-0 text-[1.125rem] font-semibold">Ringkasan Tindakan</h2>
           <dl className="m-0 grid gap-3 text-[0.9375rem] min-[700px]:grid-cols-2">
@@ -123,33 +149,22 @@ export default async function TreatmentDetailPage({
               <dt className="text-[0.8125rem] text-[var(--label-2)]">Dilakukan oleh</dt>
               <dd className="m-0 font-medium">{item.performedBy}</dd>
             </div>
-            <div>
-              <dt className="text-[0.8125rem] text-[var(--label-2)]">Tarif</dt>
-              <dd className="m-0 font-medium">
-                {item.tariff.text}
-                {item.tariff.kind === "amount" && item.tariff.note && (
-                  <span className="block text-[0.8125rem] font-normal text-[var(--label-2)]">
-                    {item.tariff.note}
-                  </span>
-                )}
-              </dd>
-            </div>
             {item.duration && (
               <div>
                 <dt className="text-[0.8125rem] text-[var(--label-2)]">Estimasi durasi</dt>
                 <dd className="m-0 font-medium">{item.duration}</dd>
               </div>
             )}
+            {item.downtime && (
+              <div>
+                <dt className="text-[0.8125rem] text-[var(--label-2)]">Masa pemulihan</dt>
+                <dd className="m-0 font-medium">{item.downtime}</dd>
+              </div>
+            )}
             {item.sessions && (
               <div>
                 <dt className="text-[0.8125rem] text-[var(--label-2)]">Rangkaian sesi</dt>
                 <dd className="m-0 font-medium">{item.sessions}</dd>
-              </div>
-            )}
-            {item.downtime && (
-              <div className="min-[700px]:col-span-2">
-                <dt className="text-[0.8125rem] text-[var(--label-2)]">Masa pemulihan</dt>
-                <dd className="m-0 font-medium">{item.downtime}</dd>
               </div>
             )}
           </dl>
@@ -162,6 +177,14 @@ export default async function TreatmentDetailPage({
           </section>
         )}
 
+        <section className="grid gap-1 rounded-[var(--radius-group)] bg-[var(--bg-grouped)] p-5 text-[0.9375rem]">
+          <h2 className="m-0 text-[1.125rem] font-semibold">Tarif</h2>
+          <p className="m-0 font-medium">{item.tariff.text}</p>
+          {item.tariff.kind === "amount" && item.tariff.note && (
+            <p className="m-0 text-[0.8125rem] text-[var(--label-2)]">{item.tariff.note}</p>
+          )}
+        </section>
+
         {item.branchTariffs.length > 0 && (
           <section className="grid gap-3">
             <h2 className="m-0 text-[1.125rem] font-semibold">Tersedia di Cabang</h2>
@@ -171,12 +194,12 @@ export default async function TreatmentDetailPage({
                   key={bt.branchSlug}
                   className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-group)] border border-[var(--separator)] bg-[var(--surface)] px-4 py-3 text-[0.9375rem]"
                 >
-                  <Link
+                  <a
                     href={`${base}/cabang/${bt.branchSlug}`}
                     className="font-semibold text-[var(--tint)] no-underline hover:underline"
                   >
                     {branchNameBySlug.get(bt.branchSlug) ?? bt.branchSlug}
-                  </Link>
+                  </a>
                   <div className="flex flex-wrap items-center gap-3">
                     <span className="text-[var(--label-2)]">{bt.tariff.text}</span>
                     {item.bookable && (
@@ -192,6 +215,26 @@ export default async function TreatmentDetailPage({
                       </a>
                     )}
                   </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {doctors.length > 0 && (
+          <section className="grid gap-3">
+            <h2 className="m-0 text-[1.125rem] font-semibold">Dokter</h2>
+            <p className="m-0 text-[0.9375rem] text-[var(--label-2)]">Praktik di cabang yang menyediakan perawatan ini.</p>
+            <ul className="m-0 grid list-none gap-2.5 p-0">
+              {doctors.map((d) => (
+                <li
+                  key={d.slug}
+                  className="grid gap-0.5 rounded-[var(--radius-group)] border border-[var(--separator)] bg-[var(--surface)] px-4 py-3 text-[0.9375rem]"
+                >
+                  <a href={`${base}/dokter/${d.slug}`} className="font-semibold text-[var(--tint)] no-underline hover:underline">
+                    {d.name}
+                  </a>
+                  {d.title && <span className="text-[0.875rem] text-[var(--label-2)]">{d.title}</span>}
                 </li>
               ))}
             </ul>

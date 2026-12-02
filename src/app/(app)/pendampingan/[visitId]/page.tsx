@@ -8,6 +8,7 @@ import { Check, Info } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
+import { FocusMode } from "../../../../components/shell/shell";
 import { PageTitle } from "../../../../components/templates/templates";
 import { BlockedState, LoadingList, PermissionState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
@@ -18,8 +19,17 @@ import { CHIP_LABEL, FACT_LABEL, FACT_ORDER, STEP_STATE } from "../labels";
 
 export const metadata: Metadata = { title: "Pendampingan — Clinic Dashboard" };
 
+// lazy: history dates are calendar days in Jakarta (a WITA/WIT day boundary may differ by one near midnight); no time is shown.
 const date = (d: Date) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(d);
 const muted = "m-0 text-sm text-muted-foreground";
+function whereNow(v: { closed: boolean; doctor: string; selection: string; payment: string }): string {
+  if (v.closed) return "Kunjungan sudah selesai.";
+  if (v.doctor === "not_started") return "Sekarang: menunggu pemeriksaan dokter.";
+  if (v.doctor === "in_progress") return "Sekarang: sedang diperiksa dokter.";
+  if (v.selection !== "done" && v.selection !== "not_needed") return "Sekarang: dokter selesai; pasien belum memilih rencana perawatan.";
+  if (v.payment !== "done" && v.payment !== "not_needed") return "Sekarang: pilihan pasien diteruskan ke Kasir; menunggu pembayaran.";
+  return "Sekarang: pembayaran selesai.";
+}
 
 function History({ facts, visits }: { facts: Fact[]; visits: { visitId: string; sentAt: Date; complaint: string | null }[] }) {
   if (facts.length === 0 && visits.length === 0) return <p className={muted}>Belum ada kunjungan sebelumnya.</p>;
@@ -51,7 +61,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   const { visitId } = await params;
   const d = await loadVisit(visitId);
   if (d.kind === "redirect") redirect(d.to);
-  if (d.kind === "forbidden") return <PermissionState object="pendampingan" />;
+  if (d.kind === "forbidden") return <><PageTitle title="Pendampingan" /><PermissionState object="pendampingan" /></>;
   if (d.kind === "not-found") notFound();
   const { visit, patient, intake, history, visitsBefore } = d.page;
   const steps: { label: string; state: string; done: boolean }[] = [
@@ -65,7 +75,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   const history_ = <History facts={history} visits={visitsBefore} />;
   return (
     <>
-      <PageTitle title={patient.name} subtitle={`${patient.mrn}${intake ? ` · BC Pembimbing: ${intake.authorName}` : ""}`} />
+      <PageTitle title={patient.name} subtitle={`${patient.mrn}${intake ? ` · BC Pembimbing: ${intake.authorId === d.staffId ? "Anda" : intake.authorName}` : ""}`} />
       <ol aria-label="Langkah pendampingan" className="m-0 grid min-w-0 list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2 lg:grid-cols-4">
         {steps.map((st, i) => {
           const isCurrent = !st.done && i === activeIdx;
@@ -90,22 +100,20 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
           );
         })}
       </ol>
-      <p role="note" className="m-0 flex items-start gap-2 rounded-lg border border-border bg-muted/50 px-3.5 py-2.5 text-xs text-muted-foreground">
-        <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-primary" />
-        <span>Intake awal oleh BC — belum diverifikasi dokter. Bukan diagnosis.</span>
-      </p>
-      <div className="grid min-w-0 gap-5 min-[1180px]:grid-cols-[minmax(0,1fr)_320px]">
+      {/* After the intake: where the patient is now, in one line (the steps above give each state; this says what comes next). */}
+      {visit.intake === "done" && <p role="status" className="m-0 text-sm text-foreground">{whereNow(visit)}</p>}
+      {/* Two panes when the content column (not the viewport) leaves the intake ≥ 480 px: 480 + 20 gap + 320 = 820 px; the container
+          query's em is the body's 14 px, so 59em = 826 px (H-23, NAV-7; the same rule as the examination workspace). */}
+      <div className="grid min-w-0 gap-5 @min-[59em]:grid-cols-[minmax(0,1fr)_320px]">
         <div className="grid min-w-0 gap-5">
-          <details className="min-w-0 rounded-[var(--radius-group)] border border-border bg-card p-3 min-[1180px]:hidden shadow-xs">
-            <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold">Riwayat Singkat</summary>
+          <details className="min-w-0 rounded-[var(--radius-group)] border border-border bg-card p-3 @min-[59em]:hidden shadow-xs">
+            <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold">{`Riwayat Singkat (${visitsBefore.length} kunjungan)`}</summary>
             <div className="pt-2">{history_}</div>
           </details>
-          <section aria-labelledby="foto-h" className="grid min-w-0 gap-2">
-            <h2 id="foto-h" className="m-0 text-base font-semibold text-foreground">Foto</h2>
-            <BlockedState reason="Foto klinis belum tersedia" unblock="Pengambilan dan perbandingan foto aktif bersama penyimpanan foto klinis yang aman" />
-          </section>
           <section aria-labelledby="intake-h" className="grid min-w-0 gap-3">
-            <h2 id="intake-h" className="m-0 text-base font-semibold text-foreground">Intake</h2>
+            <h2 id="intake-h" className="m-0 flex flex-wrap items-center gap-2 text-base font-semibold text-foreground">Intake
+              <span className="flex items-center gap-1 text-xs font-normal text-muted-foreground"><Info aria-hidden="true" className="size-3.5 shrink-0 text-primary" />Intake awal oleh BC — belum diverifikasi dokter. Bukan diagnosis.</span>
+            </h2>
             {visit.closed && !intake && <p className={muted}>Kunjungan sudah selesai.</p>}
             {!visit.closed && !intake && <OpenIntake ctx={d.ctx} visit={visit.id} label={patient.name} />}
             {intake && intake.state === "draft" && mine && !visit.closed && (
@@ -115,7 +123,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
             {intake && intake.state === "draft" && !mine && <p className={muted}>Intake ini sedang diisi {intake.authorName}. Hanya BC pembimbingnya yang mengubah.</p>}
             {intake && intake.state === "sent" && (
               <div className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-                <StatusBadge tone="locked">Terkirim ke dokter · terkunci</StatusBadge>
+                <StatusBadge tone="success" className="justify-self-start">Terkirim ke dokter · terkunci</StatusBadge>
                 <p className="m-0 [overflow-wrap:anywhere]"><strong>Keluhan:</strong> {intake.complaint}</p>
                 {intake.facts.length > 0 && (
                   <ul className="m-0 grid list-none gap-1 p-0" aria-label="Fakta baru atau berubah">
@@ -127,10 +135,14 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
               </div>
             )}
           </section>
+          <section aria-labelledby="foto-h" className="grid min-w-0 gap-2">
+            <h2 id="foto-h" className="m-0 text-base font-semibold text-foreground">Foto</h2>
+            <BlockedState reason="Foto klinis belum tersedia" unblock="Pengambilan dan perbandingan foto aktif bersama penyimpanan foto klinis yang aman" />
+          </section>
           <Link href="/pendampingan" className="inline-flex min-h-[44px] items-center text-[var(--tint)]">Kembali ke daftar pasien</Link>
         </div>
-        <aside aria-labelledby="riwayat-h" className="hidden min-w-0 content-start gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 min-[1180px]:grid shadow-xs">
-          <h2 id="riwayat-h" className="m-0 text-base font-semibold text-foreground">Riwayat</h2>
+        <aside aria-labelledby="riwayat-h" className="hidden min-w-0 content-start gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 @min-[59em]:grid shadow-xs">
+          <h2 id="riwayat-h" className="m-0 text-base font-semibold text-foreground">{`Riwayat (${visitsBefore.length} kunjungan)`}</h2>
           {history_}
         </aside>
       </div>
@@ -140,8 +152,10 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
 
 export default function PendampinganVisitPage({ params }: { params: Promise<{ visitId: string }> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <Suspense fallback={<LoadingList rows={4} />}>
+    <main className="@container mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      {/* H-23 / NAV-7: the sidebar starts as the 48 px rail below 1440 px on the accompaniment workspace. */}
+      <FocusMode />
+      <Suspense fallback={<><PageTitle title="Pendampingan" /><LoadingList rows={4} /></>}>
         <Body params={params} />
       </Suspense>
     </main>

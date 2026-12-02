@@ -5,6 +5,8 @@ import type { Metadata } from "next";
 import type { CSSProperties, ReactNode } from "react";
 import { appPool } from "../../../modules/org/context/store";
 import { resolvePublicSiteBySlug, type PublicSiteDto, type ResolvedPublicSite } from "../../../modules/public-site";
+import { pressedOf, softOf } from "../../../styles/tokens";
+import { bookingHref, type Page, whatsappLink } from "./booking/model";
 
 export const NEUTRAL_NOT_FOUND_META: Metadata = {
   title: "Halaman Tidak Ditemukan",
@@ -26,21 +28,40 @@ export function weekdayLabel(w: number): string {
   return WEEKDAYS[w] ?? "";
 }
 
+// What the sticky "Buat Janji" + "WhatsApp" bar (UI-16, UX-51, PR-67) prefills for this page. null on the booking page.
+export type ShellCta = {
+  page: Page | null;
+  treatment?: string | null;
+  branch?: string | null;
+  doctor?: string | null;
+  whatsapp?: string | null; // the page's own number; default: the first branch with one
+};
+
 export function PublicShell({
   site,
   active,
+  cta,
   children,
 }: {
   site: PublicSiteDto;
-  active: "home" | "perawatan" | "cabang" | "dokter" | "legal";
+  active: "home" | "perawatan" | "cabang" | "dokter" | "legal" | "booking";
+  cta: ShellCta | null;
   children: ReactNode;
 }) {
-  const accentStyle: CSSProperties | undefined =
-    site.accent && /^#[0-9A-Fa-f]{6}$/.test(site.accent)
-      ? ({ "--tint": site.accent } as CSSProperties)
-      : undefined;
+  // The tenant accent replaces --tint and the two tokens derived from it (D-16); --tint-pressed and --tint-soft are
+  // computed on :root from the default tint, so they must be overridden here too.
+  const accent = site.accent && /^#[0-9A-Fa-f]{6}$/.test(site.accent) ? site.accent : null;
+  const accentStyle: CSSProperties | undefined = accent
+    ? ({ "--tint": accent, "--tint-pressed": pressedOf(accent), "--tint-soft": softOf(accent) } as CSSProperties)
+    : undefined;
 
   const base = `/${site.slug}`;
+  const ctaBook = cta
+    ? bookingHref(site.slug, { page: cta.page, treatment: cta.treatment, branch: cta.branch, doctor: cta.doctor })
+    : null;
+  const ctaWa = cta
+    ? whatsappLink(cta.whatsapp ?? site.branches.find((b) => b.whatsapp)?.whatsapp ?? null, { brand: site.brand, page: cta.page })
+    : null;
   const nav = [
     { id: "home", label: "Beranda", href: base, show: true },
     { id: "perawatan", label: "Perawatan", href: `${base}/perawatan`, show: site.sections.treatments },
@@ -48,9 +69,15 @@ export function PublicShell({
     { id: "dokter", label: "Dokter", href: `${base}/dokter`, show: site.sections.doctors },
   ].filter((n) => n.show);
 
+  // Compact: room under the footer for the fixed bar (the sticky bar, or the booking form's own action bar). rem, so
+  // the room grows with a larger text size.
+  const bottomBar = cta !== null || active === "booking";
+
   return (
     <div
-      className="min-h-dvh bg-[var(--bg)] text-[var(--label)] antialiased"
+      className={`group/site min-h-dvh bg-[var(--bg)] text-[var(--label)] antialiased${
+        bottomBar ? " pb-[calc(env(safe-area-inset-bottom)+5rem)] min-[700px]:pb-0" : ""
+      }`}
       style={accentStyle}
     >
       <header className="sticky top-0 z-20 border-b border-[var(--separator)] bg-[var(--bg)]/92 backdrop-blur-[8px]">
@@ -101,6 +128,32 @@ export function PublicShell({
           </nav>
         </div>
       </footer>
+
+      {/* UI-16 / UX-51: compact-only sticky bar with two labelled actions; plain links, no JavaScript. Hidden while the
+          pixel consent banner (also fixed to the bottom) waits for a choice, so the bar never covers Tolak / Terima. */}
+      {ctaBook && (
+        <nav
+          aria-label="Buat janji atau hubungi klinik"
+          className="bar-glass fixed inset-x-0 bottom-0 z-20 flex gap-3 px-4 pb-[max(env(safe-area-inset-bottom),12px)] pt-3 group-has-[#persetujuan-pixel-judul]/site:hidden min-[700px]:hidden"
+        >
+          <a
+            href={ctaBook}
+            className="inline-flex min-h-[var(--target)] min-w-0 flex-1 items-center justify-center rounded-full bg-[var(--tint)] px-4 text-center text-[0.9375rem] font-semibold text-[var(--on-tint)] no-underline [overflow-wrap:anywhere] hover:bg-[var(--tint-pressed)]"
+          >
+            Buat Janji
+          </a>
+          {ctaWa && (
+            <a
+              href={ctaWa.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[var(--target)] min-w-0 flex-1 items-center justify-center rounded-full border border-[var(--separator)] bg-[var(--surface)] px-4 text-center text-[0.9375rem] font-semibold text-[var(--label)] no-underline [overflow-wrap:anywhere]"
+            >
+              WhatsApp
+            </a>
+          )}
+        </nav>
+      )}
     </div>
   );
 }

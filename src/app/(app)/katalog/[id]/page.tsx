@@ -35,7 +35,7 @@ function Clinical({ v }: { v: VersionRow }) {
     <Facts rows={[
       ["Indikasi", v.indications ?? "—"],
       ["Kontraindikasi", v.contraindications ?? "—"],
-      ["Persetujuan tindakan", v.consentTemplate ?? "—"],
+      ["Teks persetujuan (dicetak di lembar persetujuan)", v.consentTemplate ?? "Memakai teks standar"],
       ["Delegasi", v.delegation ?? "—"],
     ]} />
   );
@@ -67,9 +67,14 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
           ["Kode", p.item.code],
           ["Harga normal", rupiah(c.normalPrice)],
           ["Pajak", `${TAX_LABEL[c.taxCategory]} — ${c.taxBasis}`],
-          ["Kontrol gratis", c.controlCount ? `${c.controlCount} kali dalam ${c.controlValidityDays} hari` : "Tidak ada"],
-          ["DP booking", c.bookingDpEnabled ? rupiah(c.bookingDpAmount ?? 0) : "Tidak"],
-          ["Paket", [c.validityDays ? `berlaku ${c.validityDays} hari` : null, c.minDpPct !== null ? `DP minimal ${c.minDpPct}%` : null, c.installmentsAllowed ? "boleh dicicil" : null].filter(Boolean).join(", ") || "—"],
+          // Type-specific rows only (audit V2 P3): control and DP for services and packages, package terms for packages.
+          ...(p.item.kind === "service" || p.item.kind === "package" ? [
+            ["Kontrol gratis", c.controlCount ? `${c.controlCount} kali dalam ${c.controlValidityDays} hari` : "Tidak ada"],
+            ["DP booking", c.bookingDpEnabled ? rupiah(c.bookingDpAmount ?? 0) : "Tidak"],
+          ] as [string, string][] : []),
+          ...(p.item.kind === "package" ? [
+            ["Paket", [c.validityDays ? `berlaku ${c.validityDays} hari` : null, c.minDpPct !== null ? `DP minimal ${c.minDpPct}%` : null, c.installmentsAllowed ? "boleh dicicil" : null].filter(Boolean).join(", ") || "—"],
+          ] as [string, string][] : []),
           ["Komisi untuk", c.commissionScope.length ? c.commissionScope.map((s) => SCOPE_LABEL[s]).join(", ") : "—"],
           ["Versi aktif", `Versi ${c.version}`],
         ]} />
@@ -81,7 +86,10 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
     },
   ];
   if (p.prices) sections.push({ id: "harga-cabang", label: "Harga Cabang", content: <BranchPriceTab itemId={p.item.id} prices={p.prices} canEdit={p.role === "owner"} /> });
-  if (p.seesClinical && activeV) sections.push({ id: "klinis", label: "Data klinis", content: <Clinical v={activeV} /> });
+  // Audit V2 P2: consent and delegation are procedure attributes; a product or material shows Data klinis only when it has some.
+  const procedure = p.item.kind === "service" || p.item.kind === "package";
+  const hasClinical = (v: VersionRow) => !!(v.indications || v.contraindications || v.consentTemplate || v.delegation);
+  if (p.seesClinical && activeV && (procedure || hasClinical(activeV))) sections.push({ id: "klinis", label: "Data klinis", content: <Clinical v={activeV} /> });
   if (p.seesClinical && pending) {
     const mine = pending.createdBy === p.staffId;
     // T-034 (DEC-047 (2)): a pending version waits for the clinical review, the materials review, or both.
@@ -127,7 +135,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       title={title}
       subtitle={`${KIND_LABEL[p.item.kind]} · ${p.item.code}`}
       status={pending || c?.pendingReview ? { tone: "warning", label: reviewLabel(pending) } : c ? { tone: "success", label: "Aktif" } : undefined}
-      primaryAction={p.canEdit && !pending && !c?.pendingReview ? { label: "Ubah", href: `/katalog/${p.item.id}/ubah` } : undefined}
+      primaryAction={p.canEdit && !pending && !c?.pendingReview ? { label: "Ubah", href: p.item.kind === "service" ? `/layanan/${p.item.id}/ubah` : `/katalog/${p.item.id}/ubah` } : undefined}
       sections={sections}
     />
   );

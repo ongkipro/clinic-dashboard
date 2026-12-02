@@ -35,7 +35,7 @@ export default async function PrivacyPolicyPage({
 
   const page = resolved.dto.legalPages["kebijakan-privasi"];
   return (
-    <PublicShell site={resolved.dto} active="legal">
+    <PublicShell site={resolved.dto} active="legal" cta={{ page: null }}>
       <article className="grid max-w-[720px] gap-4">
         <h1 className="m-0 text-[2rem] font-bold tracking-tight">Kebijakan Privasi</h1>
         <div className="grid gap-3 whitespace-pre-line text-[0.9375rem] leading-relaxed text-[var(--label-2)]">

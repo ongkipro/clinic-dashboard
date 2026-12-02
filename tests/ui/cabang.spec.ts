@@ -118,7 +118,7 @@ try {
   o.on("console", onConsole);
   await signIn(o, seed.people.owner.email);
   await o.goto(`${BASE}/pengaturan/cabang`);
-  await o.getByRole("heading", { name: "Cabang", exact: true }).waitFor();
+  await o.getByRole("heading", { name: "Data Cabang", exact: true }).waitFor();
   const list = await main(o);
   flow.push(["the Owner's branch list shows both branches with the missing-licence badge and Tambah Cabang", list.includes("Cabang Kemang") && list.includes("Cabang Makassar") && list.includes("Data izin belum lengkap") && list.includes("Tambah cabang") && list.includes("WIB (Jakarta)") && list.includes("WITA (Makassar)") && !list.includes("undefined")]);
   await layouts(o, "/pengaturan/cabang", "list");
@@ -187,6 +187,8 @@ try {
   await o.setViewportSize({ width: 1440, height: 900 });
   // Add a branch.
   await o.goto(`${BASE}/pengaturan/cabang`);
+  // Once branches exist the form sits inside the closed "Tambah cabang" disclosure.
+  await o.locator("summary", { hasText: "Tambah cabang" }).click();
   await form(o, "Tambah cabang").getByLabel("Kode", { exact: true }).fill("BSD-1");
   await form(o, "Tambah cabang").getByLabel("Nama cabang", { exact: true }).fill("Cabang BSD");
   await form(o, "Tambah cabang").getByRole("button", { name: "Tambah Cabang" }).click();

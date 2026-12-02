@@ -12,7 +12,7 @@ import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { SETTING_BY_KEY } from "../../../../modules/settings/registry";
 import { settingValue } from "../../../../modules/settings/settings";
 import { formatValue, type Value } from "../../../../modules/settings/spec";
-import { FIXED_RULES, matrix } from "./model";
+import { FIXED_RULES, matrix, TYPE_FIELDS } from "./model";
 
 export const metadata: Metadata = { title: "Matriks Persetujuan — Clinic Dashboard" };
 const TITLE = "Matriks Persetujuan";
@@ -27,13 +27,30 @@ async function Body() {
   const keys = [...new Set(rows.map((r) => r.setting).filter((k): k is string => !!k))];
   const values = await withTenantContext(await appPool(), rc.active.context, async (db) =>
     Object.fromEntries(await Promise.all(keys.map(async (k) => [k, await settingValue<Value>(db, k)] as const))));
-  const shown = (k: string) => {
+  // The setting's own words, never its code: "Ambang selisih kas untuk eskalasi ke owner: Rp50.000"; for SET-43 only the
+  // sub-fields that tune the row.
+  const shown = (type: string, k: string) => {
     const def = SETTING_BY_KEY.get(k);
-    return def && def.kind === "value" ? `${k} · ${formatValue(def.spec, values[k] ?? null)}` : k;
+    if (!def || def.kind !== "value") return "";
+    const v = values[k] ?? null;
+    const only = TYPE_FIELDS[type];
+    if (only && def.spec.t === "obj" && v && typeof v === "object" && !Array.isArray(v)) {
+      return def.spec.f.filter((f) => only.includes(f.k)).map((f) => `${f.l}: ${formatValue(f.s, (v as Record<string, Value>)[f.k] ?? null)}`).join(" · ");
+    }
+    return `${def.label}: ${formatValue(def.spec, v)}`;
+  };
+  // Who decides follows the setting in force where the setting chooses it (SET-11 refund, SET-43 void), as piutang/data.ts does.
+  const approvers = (type: string, fallback: string) => {
+    if (type === "refund_exception") return values["SET-11"] === "owner_manager" ? "Owner, Manajer" : "Owner";
+    if (type === "invoice_void") {
+      const v = values["SET-43"] as Record<string, Value> | null;
+      return v?.void === "owner" ? "Owner" : "Owner, Manajer (hanya di hari yang sama)";
+    }
+    return fallback;
   };
   return (
     <ListPage as="section" title={TITLE} state={{ kind: "rows" }}>
-      <p className={muted}>Hanya lihat. Ambang dan pilihan diubah di <Link href="/pengaturan/uang" className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Pengaturan › Uang & Kasir</Link>.</p>
+      <p className={muted}>Hanya lihat. Ambang dan pilihan diubah di <Link href="/pengaturan/uang" className="font-semibold text-[var(--tint)]">Pengaturan › Uang & Kasir</Link>.</p>
       {/* WCAG 1.4.10: the table only when the container holds 40 em of its own text (≈ 640 px at 100 %); enlarged text or a narrow container
           gets the stacked list, never a two-dimensional scroll (Panel 2, 2026-11-19). em in a container query follows the container's font. */}
       <div className="@container min-w-0">
@@ -46,9 +63,9 @@ async function Body() {
           <tbody>
             {rows.map((r) => (
               <tr key={r.type} data-type={r.type} className="border-b border-border transition-colors hover:bg-muted/35 last:border-b-0">
-                <th scope="row" className="px-4 py-2.5 font-semibold">{r.label}</th>
-                <td className="px-4 py-2.5">{r.approvers}</td>
-                <td className="px-4 py-2.5 text-muted-foreground">{r.setting ? shown(r.setting) : "—"}</td>
+                <th scope="row" className="min-w-[12rem] px-4 py-2.5 font-semibold">{r.label}</th>
+                <td className="min-w-[14rem] px-4 py-2.5">{approvers(r.type, r.approvers)}</td>
+                <td className="px-4 py-2.5 text-muted-foreground">{r.setting ? shown(r.type, r.setting) : "—"}</td>
               </tr>
             ))}
           </tbody>
@@ -58,8 +75,8 @@ async function Body() {
         {rows.map((r) => (
           <li key={r.type} className="grid min-w-0 gap-0.5 border-b border-[var(--separator)] px-4 py-3 last:border-b-0 [border-bottom-width:0.5px]">
             <span className="font-semibold">{r.label}</span>
-            <span className="text-[0.94rem]">{r.approvers}</span>
-            {r.setting && <span className={muted}>{shown(r.setting)}</span>}
+            <span className="text-sm">{approvers(r.type, r.approvers)}</span>
+            {r.setting && <span className={muted}>{shown(r.type, r.setting)}</span>}
           </li>
         ))}
       </ul>

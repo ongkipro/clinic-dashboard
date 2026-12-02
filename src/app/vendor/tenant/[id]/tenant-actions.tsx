@@ -4,6 +4,7 @@
 // cancellation) and Mulai Onboarding once the Owner approved the processor agreement.
 // Buttons appear only for roles that may use them; the database decides again.
 import { useState } from "react";
+import { ConfirmButton } from "../../_lib/confirm-button";
 import { post } from "../../_lib/post";
 import s from "../../_lib/console.module.css";
 
@@ -73,9 +74,12 @@ export function TenantActions(p: { tenantId: string; state: string; hasOwner: bo
               </button>
             )}
             {maker && (
-              <button type="button" className={s.danger} aria-disabled={busy} onClick={() => run("owner-invite-cancel", { invitationId: i.id })}>
-                Batalkan Undangan
-              </button>
+              <ConfirmButton
+                label="Batalkan Undangan"
+                question={`Batalkan undangan Owner untuk ${i.name}? Tautan yang sudah dikirim tidak berlaku lagi.`}
+                busy={busy}
+                onConfirm={() => run("owner-invite-cancel", { invitationId: i.id })}
+              />
             )}
           </div>
         </div>

@@ -163,6 +163,13 @@ describe("filters, roles and states", () => {
     expect(visible(p.health, { provider: "satusehat", attention: false }).every((t) => t.providers.length === 1)).toBe(true);
     expect(visible(p.health, { provider: null, attention: true }).map((t) => t.id)).toEqual([A]); // B has no data
   });
+  it("G-02: the rendered table and cards follow the provider filter; the freshness line is shown", () => {
+    const x = html(raw(), { penyedia: "satusehat" });
+    expect(x).toMatch(/data-provider="satusehat"/);
+    // "WhatsApp keluar" still names a filter chip; no WhatsApp row is rendered.
+    expect(x).not.toMatch(/data-provider="(whatsapp|outbox|payment_webhook|meta_webhook)"/);
+    expect(x).toContain("Diperbarui 19 Nov 2026");
+  });
   it("permission, error, empty, filtered-empty, ok — one at a time", () => {
     const r = (s: Parameters<typeof HealthView>[0]["state"]) => renderToStaticMarkup(HealthView({ state: s }));
     expect(r(resolveView({ allowed: false, read: { ok: true, raw: raw() }, filter: parseFilter({}) }))).toContain("Anda tidak memiliki akses ke Kesehatan Platform.");

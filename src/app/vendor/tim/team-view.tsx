@@ -3,6 +3,7 @@
 // and the Undang form. Writes go to the console JSON route; the database decides again.
 import { useState } from "react";
 import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
+import { ConfirmButton } from "../_lib/confirm-button";
 import { post } from "../_lib/post";
 import { VENDOR_ROLE_LABEL } from "../_lib/shell";
 import type { VendorRole } from "../_lib/server";
@@ -18,6 +19,16 @@ const STATE: Record<Member["state"], { label: string; tone: StatusTone }> = {
   exited: { label: "Keluar", tone: "neutral" },
 };
 const roleList = (roles: VendorRole[]) => roles.map((r) => VENDOR_ROLE_LABEL[r]).join(", ");
+// What each role may do (IAM-10, 19 §3), one line under its checkbox.
+const ROLE_HELP: Record<VendorRole, string> = {
+  platform_owner: "Kendali penuh: Tim Vendor, Profil Vendor, templat, menyetujui undangan Owner dan pengajuan tagihan.",
+  onboarding: "Membuat tenant, mengisi ceklis onboarding dan sesi dukungan.",
+  support: "Integrasi, Kesehatan Platform dan sesi dukungan dengan persetujuan Owner klinik.",
+  vendor_finance: "Mengajukan perubahan biaya dan pembebasan tagihan server.",
+  vendor_auditor: "Membaca tagihan server dan audit vendor; tidak dapat mengubah apa pun.",
+};
+// UI-3: the authenticator state is a badge (a missing authenticator is a security gap, not plain text).
+const Totp = ({ on }: { on: boolean }) => (on ? <StatusBadge tone="success">Terpasang</StatusBadge> : <StatusBadge tone="warning">Belum dipasang</StatusBadge>);
 
 export function TeamView({ me, staff, invitations }: { me: string; staff: Member[]; invitations: Invitation[] }) {
   const [busy, setBusy] = useState(false);
@@ -37,9 +48,12 @@ export function TeamView({ me, staff, invitations }: { me: string; staff: Member
 
   const action = (m: Member) =>
     m.id === me || m.state === "exited" ? null : m.state === "active" ? (
-      <button type="button" className={s.danger} aria-disabled={busy} onClick={() => run("staff-state", { staffId: m.id, state: "suspended" })}>
-        Nonaktifkan
-      </button>
+      <ConfirmButton
+        label="Nonaktifkan"
+        question={`Nonaktifkan ${m.name}? ${m.name} tidak bisa masuk ke Konsol Vendor sampai diaktifkan kembali.`}
+        busy={busy}
+        onConfirm={() => run("staff-state", { staffId: m.id, state: "suspended" })}
+      />
     ) : (
       <button type="button" className={s.plain} aria-disabled={busy} onClick={() => run("staff-state", { staffId: m.id, state: "active" })}>
         Aktifkan Kembali
@@ -84,9 +98,7 @@ export function TeamView({ me, staff, invitations }: { me: string; staff: Member
                 <th scope="col">Peran</th>
                 <th scope="col">Autentikator</th>
                 <th scope="col">Status</th>
-                <th scope="col">
-                  <span className="sr-only">Tindakan</span>
-                </th>
+                <th scope="col">Tindakan</th>
               </tr>
             </thead>
             <tbody>
@@ -99,7 +111,7 @@ export function TeamView({ me, staff, invitations }: { me: string; staff: Member
                     <span className={s.help}>{m.email}</span>
                   </th>
                   <td>{roleList(m.roles)}</td>
-                  <td>{m.totp ? "Terpasang" : "Belum dipasang"}</td>
+                  <td><Totp on={m.totp} /></td>
                   <td>
                     <StatusBadge tone={STATE[m.state].tone}>{STATE[m.state].label}</StatusBadge>
                   </td>
@@ -117,19 +129,21 @@ export function TeamView({ me, staff, invitations }: { me: string; staff: Member
                 {m.id === me && " (Anda)"}
               </p>
               <p className={s.help}>{m.email}</p>
-              <dl className={s.cardMeta}>
-                <dt>Peran</dt>
-                <dd>{roleList(m.roles)}</dd>
-              </dl>
-              <dl className={s.cardMeta}>
-                <dt>Autentikator</dt>
-                <dd>{m.totp ? "Terpasang" : "Belum dipasang"}</dd>
-              </dl>
-              <dl className={s.cardMeta}>
-                <dt>Status</dt>
-                <dd>
-                  <StatusBadge tone={STATE[m.state].tone}>{STATE[m.state].label}</StatusBadge>
-                </dd>
+              <dl className={s.pairs}>
+                <div>
+                  <dt>Peran</dt>
+                  <dd>{roleList(m.roles)}</dd>
+                </div>
+                <div>
+                  <dt>Autentikator</dt>
+                  <dd><Totp on={m.totp} /></dd>
+                </div>
+                <div>
+                  <dt>Status</dt>
+                  <dd>
+                    <StatusBadge tone={STATE[m.state].tone}>{STATE[m.state].label}</StatusBadge>
+                  </dd>
+                </div>
               </dl>
               {action(m)}
             </li>
@@ -148,9 +162,12 @@ export function TeamView({ me, staff, invitations }: { me: string; staff: Member
                 <p className={s.help}>
                   {i.email} · {roleList(i.roles)} · oleh {i.invited_by} · berlaku sampai {i.expires}
                 </p>
-                <button type="button" className={s.danger} aria-disabled={busy} onClick={() => run("staff-invite-cancel", { invitationId: i.id })}>
-                  Batalkan Undangan
-                </button>
+                <ConfirmButton
+                  label="Batalkan Undangan"
+                  question={`Batalkan undangan untuk ${i.name}? Tautan yang sudah dikirim tidak berlaku lagi.`}
+                  busy={busy}
+                  onConfirm={() => run("staff-invite-cancel", { invitationId: i.id })}
+                />
               </li>
             ))}
           </ul>
@@ -187,11 +204,15 @@ export function TeamView({ me, staff, invitations }: { me: string; staff: Member
           <fieldset className={s.fieldset}>
             <legend className={s.label}>Peran</legend>
             {ROLES.map((r) => (
-              <label key={r} className={s.check}>
-                <input type="checkbox" name="roles" value={r} />
-                {VENDOR_ROLE_LABEL[r]}
-              </label>
+              <div key={r} className={s.field}>
+                <label className={s.check}>
+                  <input type="checkbox" name="roles" value={r} aria-describedby={`peran-${r}`} />
+                  {VENDOR_ROLE_LABEL[r]}
+                </label>
+                <p className={s.help} id={`peran-${r}`}>{ROLE_HELP[r]}</p>
+              </div>
             ))}
+            <p className={s.help}>Peran anggota belum dapat diubah dari konsol setelah undangan diterima.</p>
           </fieldset>
           <button type="submit" className={s.primary} aria-disabled={busy}>
             {busy ? "Membuat…" : "Buat Undangan"}

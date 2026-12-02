@@ -2,14 +2,15 @@
 // state and TOTP enrolment; open invitations; Undang; Nonaktifkan / Aktifkan Kembali.
 // Platform owner only (19 §3); other roles see a permission state. Names and emails are
 // rendered as React text only.
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { listTeam } from "../../../modules/vendor/team/team";
 import { consoleGate, vendorPool } from "../_lib/server";
-import { ConsoleShell, RefusedScreen } from "../_lib/shell";
+import { ConsoleShell, RefusedScreen, whenWib } from "../_lib/shell";
 import { TeamView } from "./team-view";
 import s from "../_lib/console.module.css";
 
-const when = new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeZone: "Asia/Jakarta" });
+export const metadata: Metadata = { title: "Tim Vendor" };
 
 export default async function TimVendorPage() {
   const gate = await consoleGate();
@@ -35,11 +36,14 @@ export default async function TimVendorPage() {
   return (
     <ConsoleShell user={gate.user} current="/vendor/tim">
       <div className={s.page}>
-        <h1 className={s.title}>Tim Vendor</h1>
+        <div className={s.head}>
+          <h1 className={s.title}>Tim Vendor</h1>
+          <p className={s.lead}>Staf vendor, peran, dan status autentikator. Undangan berlaku 7 hari.</p>
+        </div>
         <TeamView
           me={r.data.me}
           staff={r.data.staff}
-          invitations={r.data.invitations.map((i) => ({ ...i, expires: when.format(new Date(i.expires_at)) }))}
+          invitations={r.data.invitations.map((i) => ({ ...i, expires: whenWib(i.expires_at) }))}
         />
       </div>
     </ConsoleShell>

@@ -4,6 +4,10 @@
 import { useState } from "react";
 import s from "../_lib/console.module.css";
 
+// "1 Des 2026" for a chosen YYYY-MM-DD (a calendar date, so formatted in UTC to keep the same day).
+const DAY = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" });
+const showDay = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? DAY.format(new Date(`${d}T00:00:00Z`)) : d);
+
 const COPY: Record<string, string> = {
   totp_not_verified: "Verifikasi dua langkah Anda sudah lebih dari 10 menit. Keluar lalu masuk kembali untuk melanjutkan.",
   role_not_held: "Peran Anda tidak mengizinkan ekspor log audit.",
@@ -17,9 +21,9 @@ const COPY: Record<string, string> = {
   ERR_UNAUTHENTICATED: "Sesi Anda berakhir. Masuk kembali.",
 };
 
-export function AuditExportForm({ tenantId }: { tenantId: string | null }) {
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
+export function AuditExportForm({ tenantId, from = null, to = null }: { tenantId: string | null; from?: string | null; to?: string | null }) {
+  const [fromDate, setFromDate] = useState(from ?? "");
+  const [toDate, setToDate] = useState(to ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -71,6 +75,7 @@ export function AuditExportForm({ tenantId }: { tenantId: string | null }) {
 
   return (
     <form className={s.form} onSubmit={onSubmit} aria-label="Ekspor CSV audit vendor">
+      <h2 className={s.sectionTitle}>Ekspor CSV</h2>
       <div className={s.row2}>
         <div className={s.field}>
           <label className={s.label} htmlFor="audit-from">Dari tanggal (WIB)</label>
@@ -81,7 +86,11 @@ export function AuditExportForm({ tenantId }: { tenantId: string | null }) {
           <input id="audit-to" className={s.input} type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
         </div>
       </div>
-      <p className={s.help}>Memerlukan verifikasi dua langkah ≤ 10 menit · maks. 10.000 baris · maks. 5 ekspor per 5 menit.</p>
+      {/* The native date field shows the browser's own mask; the chosen period is echoed in the house format. */}
+      <p className={s.help} aria-live="polite">
+        Periode: {fromDate ? showDay(fromDate) : "awal"} – {toDate ? showDay(toDate) : "hari ini"}
+      </p>
+      <p className={s.help}>Perlu verifikasi dua langkah dalam 10 menit terakhir. Maksimal 10.000 baris dan 5 ekspor per 5 menit.</p>
       {error ? <p className={s.alert} role="alert">{error}</p> : null}
       {notice ? <p className={s.notice} role="status">{notice}</p> : null}
       <div className={s.actions}>

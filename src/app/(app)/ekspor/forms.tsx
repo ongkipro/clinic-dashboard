@@ -10,8 +10,8 @@ import { requestExportAction, type ExportActionState } from "./actions";
 import { downloadHref } from "./model";
 import { FormInput } from "../../../components/ui/form-input";
 
-const fieldCls =
-  "max-w-[16rem] rounded-[var(--radius-group)] border-[var(--separator)] bg-card py-2 text-[1rem] text-[var(--label)]";
+// F2-06 (c): the shared FIELD_INPUT style (FormInput default); only the width is narrowed for a 6-digit code.
+const codeCls = "max-w-48 tabular-nums";
 
 export function StartExportForm({ ctx }: { ctx: RenderedContext }) {
   const [state, action, pending] = useActionState<ExportActionState, FormData>(requestExportAction, {});
@@ -30,27 +30,27 @@ export function StartExportForm({ ctx }: { ctx: RenderedContext }) {
       {(state.error || state.ok) && (
         <p
           role={state.error ? "alert" : "status"}
-          className={`m-0 rounded-[var(--radius-field)] px-3 py-2 text-[0.94rem] ${
+          className={`m-0 rounded-[var(--radius-field)] px-3 py-2 text-sm ${
             state.error ? "bg-danger-soft text-destructive" : "bg-success-soft text-success"
           }`}
         >
           {state.error ?? state.ok}
         </p>
       )}
-      <label className="grid gap-1 text-[0.94rem] font-medium text-[var(--label)]">
-        <span>Kode autentikator 6 digit (TOTP)</span>
+      <label className="grid gap-1 text-sm font-medium text-foreground">
+        <span>Kode autentikator 6 digit</span>
         <FormInput
           name="totp_code"
           lock="digits"
           maxLength={6}
           autoComplete="one-time-code"
           pattern="[0-9]{6}"
-          placeholder="123456"
-          className={fieldCls}
+          className={codeCls}
         />
+        <span className="text-xs font-normal text-muted-foreground">Dari aplikasi autentikator di ponsel Anda.</span>
       </label>
       <div>
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending} className="w-full min-[700px]:w-auto">
           {pending ? "Meminta ekspor..." : "Mulai Ekspor"}
         </Button>
       </div>
@@ -102,22 +102,21 @@ export function DownloadExportForm({ ctx, exportId }: { ctx: RenderedContext; ex
   return (
     <form method="post" action={downloadHref(exportId)} onSubmit={onSubmit} className="grid gap-2 pt-1">
       {error && (
-        <p role="alert" className="m-0 rounded-[var(--radius-field)] bg-danger-soft px-3 py-2 text-[0.94rem] text-destructive">
+        <p role="alert" className="m-0 rounded-[var(--radius-field)] bg-danger-soft px-3 py-2 text-sm text-destructive">
           {error}
         </p>
       )}
       <div className="flex flex-wrap items-end gap-3">
         <ContextFields ctx={ctx} />
-        <label className="grid gap-1 text-[0.88rem] font-medium text-[var(--label)]">
-          <span>Kode TOTP untuk unduh (opsional jika masih baru)</span>
+        <label className="grid gap-1 text-sm font-medium text-foreground">
+          <span>Kode autentikator untuk unduh (boleh kosong bila baru saja diverifikasi)</span>
           <FormInput
             name="totp_code"
             lock="digits"
             maxLength={6}
             autoComplete="one-time-code"
             pattern="[0-9]{6}"
-            placeholder="123456"
-            className={fieldCls}
+            className={codeCls}
           />
         </label>
         <Button type="submit" variant="secondary" disabled={downloading}>

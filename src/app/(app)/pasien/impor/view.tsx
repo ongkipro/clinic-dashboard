@@ -2,6 +2,7 @@
 // UX-1 / UX-41 ▸ Impor Data Awal interactive view (PR-85, DATA-58, ARCH-10; T-128).
 // Apple light-only HIG surface: displays DPA/residency blockers explicitly, dry-run reconciliation
 // totals (tabular-nums BigInt Rupiah), zero-PII validation codes, and owner batch approval/rollback.
+import Link from "next/link";
 import { useActionState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
@@ -18,6 +19,9 @@ import {
 import { BATCH_STATE_LABEL, ENTITY_LABEL, ISSUE_LABEL, ROLLBACK_REASON_LABEL } from "./labels";
 import { FIELD_TEXTAREA } from "../../../../components/ui/form-styles";
 import { FormSelect } from "../../../../components/ui/form-select";
+
+// A calendar date as "31 Okt 2026" (the reader answers YYYY-MM-DD).
+const dateText = (d: string) => (/^\d{4}-\d{2}-\d{2}/.test(d) ? new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${d.slice(0, 10)}T00:00:00Z`)) : d);
 
 function formatRp(idrStr: string): string {
   try {
@@ -48,35 +52,36 @@ export function ImportWorkspaceView({
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
       {gateBlockers.length > 0 && (
         <section
-          role="alert"
-          className="min-w-0 rounded-[var(--radius-group)] border border-destructive/30 bg-danger-soft/60 p-5 [overflow-wrap:anywhere]"
+          role="status"
+          className="min-w-0 rounded-[var(--radius-group)] border border-warning/30 bg-warning-soft/55 p-5 [overflow-wrap:anywhere]"
         >
           <h2 className="m-0 text-base font-semibold text-foreground">
             Impor data pasien nyata belum dapat dijalankan
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Lengkapi prasyarat kepatuhan dan residensi data berikut sebelum mengimpor data pasien:
+            Lengkapi prasyarat kepatuhan dan residensi data berikut sebelum mengimpor data pasien. Uji coba tetap bisa dijalankan; hasilnya tidak disimpan.
           </p>
           <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-foreground">
             {gateBlockers.map((b) => (
               <li key={b.code}>{b.label}</li>
             ))}
           </ul>
+          <Link href="/kepatuhan" className="mt-3 inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Buka Kepatuhan & Pendapat Ahli</Link>
         </section>
       )}
 
       <section className="rounded-[var(--radius-group)] border border-border bg-card p-5 shadow-xs">
         <h2 className="m-0 text-base font-semibold text-foreground">
-          Uji Coba Impor (Dry-Run &amp; Rekonsiliasi)
+          Uji Coba Impor &amp; Rekonsiliasi
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Validasi berkas data awal tanpa menulis ke basis data. Seluruh total saldo, paket, DP janji, dan piutang dihitung dalam rupiah bulat.
+          Periksa data awal tanpa menyimpan apa pun. Total sisa paket, saldo pasien, DP booking, dan piutang dihitung dalam rupiah bulat.
         </p>
 
         <form action={dryAction} className="mt-4 grid max-w-3xl gap-4">
           <ContextFields ctx={ctx} />
           <label className="grid gap-1.5 text-sm font-medium text-foreground">
-            Data Awal (JSON Terstruktur)
+            Data awal (format JSON dari tim KlinikMu)
             <textarea
               name="payload_json"
               rows={7}
@@ -114,7 +119,7 @@ export function ImportWorkspaceView({
                   <tr key={`${iss.entity}-${iss.rowNo}-${iss.code}-${idx}`} className="transition-colors hover:bg-muted/35">
                     <td className="px-3 py-2 font-medium text-foreground">{ENTITY_LABEL[iss.entity] ?? iss.entity}</td>
                     <td className="px-3 py-2 tabular-nums">{iss.rowNo}</td>
-                    <td className="px-3 py-2 font-mono text-xs text-muted-foreground">{iss.code}</td>
+                    <td className="px-3 py-2 text-xs text-muted-foreground">{iss.code}</td>
                     <td className="px-3 py-2 text-foreground">{ISSUE_LABEL[iss.code] ?? iss.code}</td>
                   </tr>
                 ))}
@@ -127,11 +132,8 @@ export function ImportWorkspaceView({
           <div className="mt-5 grid gap-4 rounded-[var(--radius-group)] border border-success/30 bg-success-soft/50 p-5">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h3 className="m-0 text-sm font-semibold text-foreground">
-                Hasil Rekonsiliasi Dry-Run (Cutover {dryState.summary.cutoverDate})
+                Hasil uji coba (tanggal peralihan {dateText(dryState.summary.cutoverDate)})
               </h3>
-              <span className="font-mono text-xs text-muted-foreground">
-                Manifest: {dryState.summary.validatedManifestSha256.slice(0, 16)}…
-              </span>
             </div>
 
             <div className="grid grid-cols-2 gap-3 @min-[44em]:grid-cols-4">
@@ -148,7 +150,7 @@ export function ImportWorkspaceView({
                 </div>
               </div>
               <div className="rounded-lg border border-border bg-card p-3.5 shadow-xs">
-                <div className="text-xs text-muted-foreground">DP Janji</div>
+                <div className="text-xs text-muted-foreground">DP Booking</div>
                 <div className="mt-1 text-base font-semibold tabular-nums text-foreground">
                   {formatRp(dryState.summary.totalsIdr.bookingDps)}
                 </div>
@@ -189,7 +191,7 @@ export function ImportWorkspaceView({
               <thead>
                 <tr className="h-10 border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground">
                   <th className="px-3 py-2 font-semibold">Sumber</th>
-                  <th className="px-3 py-2 font-semibold">Cutover</th>
+                  <th className="px-3 py-2 font-semibold">Tanggal Peralihan</th>
                   <th className="px-3 py-2 font-semibold">Baris</th>
                   <th className="px-3 py-2 font-semibold">Status</th>
                   <th className="px-3 py-2 font-semibold">Aksi</th>
@@ -199,7 +201,7 @@ export function ImportWorkspaceView({
                 {batches.map((b) => (
                   <tr key={b.batchId} className="transition-colors hover:bg-muted/35">
                     <td className="px-3 py-2.5 font-medium text-foreground">{b.sourceSystem}</td>
-                    <td className="px-3 py-2.5 tabular-nums">{b.cutoverDate}</td>
+                    <td className="px-3 py-2.5 tabular-nums">{dateText(b.cutoverDate)}</td>
                     <td className="px-3 py-2.5 tabular-nums">{b.rowCount}</td>
                     <td className="px-3 py-2.5">{BATCH_STATE_LABEL[b.state] ?? b.state}</td>
                     <td className="px-3 py-2.5">
@@ -209,7 +211,7 @@ export function ImportWorkspaceView({
                           <input type="hidden" name="batch_id" value={b.batchId} />
                           <input type="hidden" name="validation_revision" value={String(b.validationRevision)} />
                           <input type="hidden" name="manifest_sha256" value={b.validatedManifestSha256} />
-                          <Button type="submit" size="sm" disabled={appPending}>
+                          <Button type="submit" variant="secondary" size="sm" disabled={appPending}>
                             Setujui Batch
                           </Button>
                         </form>

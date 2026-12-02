@@ -10,8 +10,9 @@ import { connection } from "next/server";
 
 export const instant = false;
 
+// Each page names itself ("Tenant — Konsol Vendor"); a page without a title keeps "Konsol Vendor".
 export const metadata: Metadata = {
-  title: "Konsol Vendor",
+  title: { template: "%s — Konsol Vendor", default: "Konsol Vendor" },
   robots: { index: false, follow: false },
   referrer: "no-referrer",
 };

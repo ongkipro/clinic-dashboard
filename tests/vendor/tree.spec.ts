@@ -82,10 +82,12 @@ import { POST as consolePost } from "../../src/app/vendor/api/console/[action]/r
 import AuditPage from "../../src/app/vendor/audit/page";
 import FlagPage from "../../src/app/vendor/flag/page";
 import IntegrasiPage from "../../src/app/vendor/integrasi/page";
+import OnboardingPage from "../../src/app/vendor/onboarding/page";
 import ProfilPage from "../../src/app/vendor/profil/page";
 import SesiPage from "../../src/app/vendor/sesi/page";
+import TagihanPage from "../../src/app/vendor/tagihan/page";
 import TemplatPage from "../../src/app/vendor/templat/page";
-import { ConsoleShell, mayOpen, navFor, tenantParam, VENDOR_NAV, VENDOR_ROLES } from "../../src/app/vendor/_lib/shell";
+import { ConsoleShell, mayOpen, navFor, tenantParam, VENDOR_NAV, VENDOR_ROLE_LABEL, VENDOR_ROLES } from "../../src/app/vendor/_lib/shell";
 
 const ROOT = join(import.meta.dirname, "../..");
 const VENDOR = join(ROOT, "src/app/vendor");
@@ -118,6 +120,13 @@ const PAGES: { href: string; title: string; page: Page; roles: Role[]; tenantPar
   { href: "/vendor/templat", title: "Templat Global", page: TemplatPage, roles: ["platform_owner"], tenantParam: true },
   { href: "/vendor/profil", title: "Profil Vendor", page: ProfilPage, roles: ["platform_owner"], tenantParam: true },
   { href: "/vendor/flag", title: "Feature Flag Platform", page: FlagPage, roles: ["platform_owner"], tenantParam: true },
+];
+// G-09 / G-10 (HYG-AUDIT-1): Onboarding and Tagihan Server judge the gate and the role the same way. They carry real controls and
+// client code, so they join only the gate and role-refusal checks, not the read-only page checks below.
+const GATED: { href: string; title: string; page: Page; roles: Role[] }[] = [
+  ...PAGES,
+  { href: "/vendor/onboarding", title: "Onboarding", page: OnboardingPage as Page, roles: ["onboarding", "platform_owner"] },
+  { href: "/vendor/tagihan", title: "Tagihan Server", page: TagihanPage as Page, roles: ["vendor_finance", "platform_owner", "vendor_auditor"] },
 ];
 
 beforeEach(() => {
@@ -270,8 +279,8 @@ describe("?tenant= is one well-formed tenant id or absent", () => {
   });
 });
 
-describe("the six pages: gate first, role next, then the request", () => {
-  for (const p of PAGES) {
+describe("the six pages (plus Onboarding and Tagihan Server for the gate and role): gate first, role next, then the request", () => {
+  for (const p of GATED) {
     it(`${p.href}: no session → sign-in; no TOTP → enrolment; a refused account sees no page`, async () => {
       await expect(open(p.page)).rejects.toMatchObject({ digest: expect.stringContaining("/vendor/masuk") });
       h.gate = { kind: "enrol-totp" };
@@ -289,10 +298,18 @@ describe("the six pages: gate first, role next, then the request", () => {
         // Even with a malformed ?tenant=: the role is judged before the request is read.
         const html = main(await open(p.page, { tenant: "x" }));
         expect(html, role).toContain(`Anda tidak memiliki akses ke ${p.title}.`);
-        expect(html.replace(/<[^>]+>/g, "").trim(), role).toBe(`${p.title}Anda tidak memiliki akses ke ${p.title}.`);
+        // The state names the roles the page is for and offers the way back to Tenant (visual /vendor/integrasi, /vendor/sesi).
+        const text = html.replace(/<[^>]+>/g, "").trim();
+        expect(text, role).toMatch(new RegExp(`^${p.title}Anda tidak memiliki akses ke ${p.title}\\.Halaman ini untuk peran .+\\.Buka Tenant$`));
+        for (const r of p.roles) expect(text, `${role}: names ${r}`).toContain(VENDOR_ROLE_LABEL[r]);
       }
       expect(h.tenantCalls + h.queries.length).toBe(0);
     });
+  }
+});
+
+describe("the six read-only pages: allowed roles, tenant parameter, server-only page", () => {
+  for (const p of PAGES) {
 
     it(`${p.href}: each allowed role opens it; no inline style or form action (read-only pages have no form controls)`, async () => {
       const wiredActions = p.href === "/vendor/audit" || p.href === "/vendor/templat";
@@ -417,7 +434,7 @@ describe("wired HYG-024 vendor console pages (0140 readers & actions)", () => {
     expect(html).toContain("PT Vendor Sintetis");
     expect(html).toContain("Lokasi Penyimpanan Data");
     expect(html).toContain("vultr · sgp (SG)");
-    expect(html).toContain("Terbuka");
+    expect(html).toContain("Terpenuhi");
     expect([...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual(["/vendor/onboarding"]);
     expect(mayOpen(["platform_owner"], "/vendor/onboarding")).toBe(true);
   });

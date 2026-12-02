@@ -11,6 +11,7 @@ import {
   cancelCount, holdBatch, openVial, receiveStock, recordCount, saveItem, setLevel, startCount, submitCount, type BatchState, type ReceiveReason,
   type Storage,
 } from "../../../modules/inventory/stock";
+import { startDepotCount } from "../../../modules/inventory/depots/depots";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
@@ -141,7 +142,10 @@ export async function levelAction(p: StockFormState, f: FormData): Promise<Stock
 
 export async function startCountAction(p: StockFormState, f: FormData): Promise<StockFormState> {
   const items = f.getAll("items").filter((x): x is string => typeof x === "string" && UUID.test(x));
-  const r = await run(p, f, "Hitungan dimulai.", (db, key) => startCount(db, key, f.get("blind") === "on", items), (x) => ({ id: x.countId }));
+  const depot = str(f, "depot");
+  if (depot && !UUID.test(depot)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  const blind = f.get("blind") === "on";
+  const r = await run(p, f, "Hitungan dimulai.", (db, key) => (depot ? startDepotCount(db, key, blind, items, depot) : startCount(db, key, blind, items)), (x) => ({ id: x.countId }));
   if (r.id) redirect(`/stok/opname/${r.id}`);
   return r;
 }

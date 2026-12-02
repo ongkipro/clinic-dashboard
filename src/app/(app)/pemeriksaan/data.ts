@@ -3,6 +3,7 @@
 import "server-only";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { consentPage } from "../../../modules/clinical/consent/consent";
 import { examQueue, examSheet, type Queue, type Sheet } from "../../../modules/clinical/exam/exam";
 import { commercialCatalog } from "../../../modules/catalog/catalog";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
@@ -28,11 +29,30 @@ export async function loadQueue(): Promise<QueueData> {
 }
 
 export type CatalogOption = { versionId: string; name: string; kind: string };
+// The consent state per active plan (19:87 "status persetujuan"), from the Persetujuan Tindakan reader (doctor or
+// nurse of the branch, audited). Null when the reader refuses or fails: the sheet then omits the line.
+export type PlanConsents = Record<string, string> | null;
 export type SheetData =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden" }
   | { kind: "not-found" }
-  | { kind: "ok"; ctx: RenderedContext; sheet: Sheet; staffId: string; isDoctor: boolean; catalog: CatalogOption[] };
+  | { kind: "ok"; ctx: RenderedContext; sheet: Sheet; staffId: string; isDoctor: boolean; catalog: CatalogOption[]; consents: PlanConsents };
+
+// Under a savepoint, as other optional page reads do (`modules/org/staff/staff.ts`): a refusal must not abort the
+// sheet's transaction.
+type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
+async function planConsents(db: Db, visitId: string): Promise<PlanConsents> {
+  await db.query("savepoint sheet_consents");
+  try {
+    const page = await consentPage(db, visitId);
+    await db.query("release savepoint sheet_consents");
+    return Object.fromEntries(page.plans.map((p) => [p.plan_id, p.consent]));
+  } catch (e) {
+    await db.query("rollback to savepoint sheet_consents");
+    if (e instanceof CommandError) return null;
+    throw e;
+  }
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function loadSheet(visitId: string): Promise<SheetData> {
@@ -49,7 +69,8 @@ export async function loadSheet(visitId: string): Promise<SheetData> {
       const catalog = isDoctor
         ? (await commercialCatalog(db)).map((r) => ({ versionId: r.versionId, name: r.name, kind: r.kind }))
         : [];
-      return { kind: "ok" as const, ctx: renderedContext(c), sheet, staffId: c.staffId, isDoctor, catalog };
+      const consents = isDoctor && sheet.plans.length > 0 ? await planConsents(db, visitId) : null;
+      return { kind: "ok" as const, ctx: renderedContext(c), sheet, staffId: c.staffId, isDoctor, catalog, consents };
     });
   } catch (e) {
     if (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN")) return { kind: "not-found" };

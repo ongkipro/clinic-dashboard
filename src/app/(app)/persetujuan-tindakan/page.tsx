@@ -17,7 +17,7 @@ const FILTERS = [
   { key: "perlu", label: "Perlu Persetujuan" },
   { key: "disetujui", label: "Disetujui" },
 ] as const;
-const time = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso));
+const time = (iso: string) => `${new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso))} WIB`;
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
@@ -33,14 +33,15 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     <ListPage
       as="section"
       title="Persetujuan Tindakan"
+      sortLabel="Status"
       sort={FILTERS.map((f) => ({ label: f.label, href: `/persetujuan-tindakan?status=${f.key}`, active: f.key === filter }))}
       state={
-        open.length === 0 ? { kind: "empty", message: `Belum ada rencana tindakan hari ini di ${d.queue.branch_name}.` }
+        open.length === 0 ? { kind: "empty", message: `Belum ada rencana tindakan hari ini di ${d.queue.branch_name}. Pasien tampil di sini setelah dokter membuat rencana tindakan.` }
         : shown.length === 0 ? { kind: "filtered-empty", message: "Tidak ada pasien dengan status ini.", clearHref: "/persetujuan-tindakan" }
         : { kind: "rows" }
       }
     >
-      <p className="m-0 text-[0.94rem] text-[var(--label-2)]">{d.queue.branch_name} · rencana tindakan pasien hari ini</p>
+      <p className="m-0 text-sm text-[var(--label-2)]">{d.queue.branch_name} · rencana tindakan pasien hari ini</p>
       <RowList label="Pasien hari ini">
         {shown.map((v) => {
           const worst = v.plans.find((p) => p.consent === "outdated") ?? v.plans.find((p) => p.consent === "none") ?? v.plans[0];
@@ -53,7 +54,6 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           );
         })}
       </RowList>
-      <p className="m-0 text-[0.88rem] text-[var(--label-2)]">Pasien tampil di sini setelah dokter membuat rencana tindakan.</p>
     </ListPage>
   );
 }

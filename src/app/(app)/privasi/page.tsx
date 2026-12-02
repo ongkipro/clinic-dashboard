@@ -8,13 +8,13 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PageTitle } from "../../../components/templates/templates";
-import { LinkTabs } from "../../../components/ui/link-tabs";
 import { EmptyState, LoadingList, PermissionState } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { minutesLeft } from "../../../modules/privacy/privacy";
 import { loadPrivasi } from "./data";
 import { AddNotice, BreachStep, ProcessorActive, ProcessorForm, PublishText, RecordBreach } from "./forms";
-import { at, BREACH_STATE, CHANNEL, PURPOSE, RECIPIENT, ROLE, type Section, SECTIONS, timeLeft } from "./labels";
+import { at, BREACH_STATE, CHANNEL, PURPOSE, RECIPIENT, ROLE, type Section, timeLeft } from "./labels";
+import { Segments } from "./permintaan/view";
 
 export const metadata: Metadata = { title: "Privasi & Persetujuan — Clinic Dashboard" };
 type Q = { bagian?: string };
@@ -40,19 +40,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   return (
     <Shell>
       <PageTitle title="Privasi & Persetujuan" />
-      <LinkTabs
-        as="nav"
-        label="Bagian"
-        ariaCurrent="page"
-        items={[
-          ...(Object.keys(SECTIONS) as Section[]).map((s) => ({
-            label: SECTIONS[s],
-            href: s === "persetujuan" ? "/privasi" : `/privasi?bagian=${s}`,
-            active: section === s,
-          })),
-          { label: "Permintaan", href: "/privasi/permintaan", active: false },
-        ]}
-      />
+      <Segments active={section} />
 
       {section === "persetujuan" && (
         <>
@@ -70,12 +58,12 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
                         <StatusBadge tone="neutral">{`Versi ${versions[0].version}`}</StatusBadge>
                       </div>
                       <p className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{versions[0].body}</p>
-                      <p className={muted}>Berlaku sejak {at(versions[0].effectiveFrom)} · {c ? `${c.active} aktif, ${c.withdrawn} ditarik` : "belum ada persetujuan"}</p>
+                      <p className={muted}>Berlaku sejak {at(versions[0].effectiveFrom)} WIB · {c ? `${c.active} pasien setuju · ${c.withdrawn} menarik persetujuan` : "belum ada persetujuan"}</p>
                       {versions.length > 1 && (
                         <details className="min-w-0">
                           <summary className="inline-flex min-h-[var(--target)] cursor-pointer items-center text-[var(--tint)]">Versi sebelumnya ({versions.length - 1})</summary>
                           <ul className="m-0 grid list-none gap-2 p-0">
-                            {versions.slice(1).map((v) => <li key={v.id} className="grid gap-1"><span className={muted}>Versi {v.version} · sejak {at(v.effectiveFrom)}</span><span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{v.body}</span></li>)}
+                            {versions.slice(1).map((v) => <li key={v.id} className="grid gap-1"><span className={muted}>Versi {v.version} · sejak {at(v.effectiveFrom)} WIB</span><span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{v.body}</span></li>)}
                           </ul>
                         </details>
                       )}
@@ -84,6 +72,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
                 })}
               </ul>
             )}
+            <h3 className="m-0 text-base font-semibold">Terbitkan versi baru</h3>
             <PublishText ctx={ctx} />
           </section>
           <section aria-labelledby="ledger" className="grid min-w-0 gap-2">
@@ -98,8 +87,8 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
                       {e.state === "active" ? <StatusBadge tone="success">Aktif</StatusBadge> : <StatusBadge tone="neutral">Ditarik</StatusBadge>}
                     </div>
                     <span className={muted}>
-                      {PURPOSE[e.purpose] ?? e.purpose} · teks versi {e.textVersion} · disetujui {at(e.grantedAt)} ({CHANNEL[e.grantChannel] ?? e.grantChannel})
-                      {e.withdrawnAt ? ` · ditarik ${at(e.withdrawnAt)} (${CHANNEL[e.withdrawChannel ?? ""] ?? e.withdrawChannel})` : ""}
+                      {PURPOSE[e.purpose] ?? e.purpose} · teks versi {e.textVersion} · disetujui {at(e.grantedAt)} WIB ({CHANNEL[e.grantChannel] ?? e.grantChannel})
+                      {e.withdrawnAt ? ` · ditarik ${at(e.withdrawnAt)} WIB (${CHANNEL[e.withdrawChannel ?? ""] ?? e.withdrawChannel})` : ""}
                     </span>
                   </li>
                 ))}
@@ -131,7 +120,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
               ))}
             </ul>
           )}
-          <h3 className="m-0 text-[1.05rem] font-semibold">Tambah pemroses</h3>
+          <h3 className="m-0 text-base font-semibold">Tambah pemroses</h3>
           <div className="@container min-w-0"><ProcessorForm ctx={ctx} /></div>
         </section>
       )}
@@ -158,7 +147,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
                     <p className={muted}>Data: {b.dataCategories}{b.affectedCount !== null ? ` · perkiraan terdampak ${b.affectedCount}` : ""}</p>
                     {b.notNotifiableReason && <p className={muted}>Tidak wajib diberitahukan: {b.notNotifiableReason}</p>}
                     <div className="grid min-w-0 content-start gap-1">
-                      <h3 className="m-0 text-[1rem] font-semibold">Bukti pemberitahuan ({b.notices.length})</h3>
+                      <h3 className="m-0 text-sm font-semibold">Bukti pemberitahuan ({b.notices.length})</h3>
                       {b.notices.length === 0 ? <p className={muted}>Belum ada pemberitahuan.</p> : (
                         <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
                           {b.notices.map((n) => (
@@ -183,7 +172,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
               })}
             </ul>
           )}
-          <h3 className="m-0 text-[1.05rem] font-semibold">Catat kebocoran baru</h3>
+          <h3 className="m-0 text-base font-semibold">Catat kebocoran baru</h3>
           <div className="@container min-w-0"><RecordBreach ctx={ctx} /></div>
         </section>
       )}

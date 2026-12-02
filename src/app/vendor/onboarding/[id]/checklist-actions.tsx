@@ -3,21 +3,23 @@
 // roles that may use them; the database decides again and names a go-live blocker when it refuses.
 import { useState } from "react";
 import { NativeSelect } from "../../../../components/ui/native-select";
+import { StatusBadge, type StatusTone } from "../../../../components/ui/status-badge";
 import type { ChecklistItem } from "../../../../modules/vendor/checklist/checklist";
 import { ITEM_LABEL } from "../../../../modules/vendor/checklist/labels";
 import { post } from "../../_lib/post";
 import s from "../../_lib/console.module.css";
 
-const STATUS: Record<ChecklistItem["status"], { label: string; tone: string }> = {
-  open: { label: "Belum selesai", tone: s.toneWarning },
-  done: { label: "Selesai", tone: s.toneSuccess },
-  not_applicable: { label: "Tidak dipakai", tone: s.toneNeutral },
+// UI-3: colour + symbol + word (StatusBadge), as on every other console page.
+const STATUS: Record<ChecklistItem["status"], { label: string; badgeTone: StatusTone }> = {
+  open: { label: "Belum selesai", badgeTone: "warning" },
+  done: { label: "Selesai", badgeTone: "success" },
+  not_applicable: { label: "Tidak dipakai", badgeTone: "neutral" },
 };
 const OPTIONAL = new Set(["payment_port", "waba", "satusehat"]);
 
 export function ChecklistEditor(p: { tenantId: string; items: ChecklistItem[]; staff: { id: string; name: string }[]; editable: boolean; label: string }) {
   return (
-    <ul className={`${s.cards} ${s.cardsAlways}`} aria-label={p.label}>
+    <ul className={`${s.cards} ${s.cardsAlways} ${s.cardsFill}`} aria-label={p.label}>
       {p.items.map((i) => (
         <Row key={`${i.branch_id ?? "t"}:${i.item}`} tenantId={p.tenantId} item={i} staff={p.staff} editable={p.editable} />
       ))}
@@ -36,11 +38,13 @@ function Row({ tenantId, item, staff, editable }: { tenantId: string; item: Chec
     <li className={s.card}>
       <div className={s.header}>
         <p className={s.cardTitle}>{title}</p>
-        <span className={`${s.badge} ${st.tone}`}>{st.label}</span>
+        <StatusBadge tone={st.badgeTone}>{st.label}</StatusBadge>
       </div>
-      <dl className={s.cardMeta}>
-        <dt>Penanggung jawab</dt>
-        <dd>{item.owner ?? "Belum ditentukan"}</dd>
+      <dl className={s.pairs}>
+        <div>
+          <dt>Penanggung jawab</dt>
+          <dd>{item.owner ?? (item.status === "open" ? "Belum ditentukan" : "Tidak dicatat")}</dd>
+        </div>
       </dl>
       {item.note && <p className={s.boxMuted}>{item.status === "open" ? "Kendala: " : "Catatan: "}{item.note}</p>}
       {error && (

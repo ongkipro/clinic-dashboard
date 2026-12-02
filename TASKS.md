@@ -61,6 +61,15 @@ Owner instructions 2026-11-04/05 (foundation review: "jika ada bugs dan kekurang
 | HYG-025 | R1 | Owner checkpoint of both panels and the integrated baseline (2026-11-23). Allowed: `TASKS.md` (this registration only), `STATUS.md`, `BUILD-LOG.md`, `ARCHITECTURE.md` | `pnpm docs:check`, Mermaid parse, map-to-tree invariants, and documentation-only boundary pass. No feature acceptance, activation or deployment. |
 | HYG-027 | R1 | Unified M8 checkpoint (owner 2026-11-24): ARCHITECTURE System Map (0132, HYG-NAV-1/2, T-117, HYG-026, T-119 evidence), BUILD-LOG, STATUS (open work and owner gates). Allowed: `TASKS.md` (this registration only), `STATUS.md`, `BUILD-LOG.md`, `ARCHITECTURE.md` | `pnpm docs:check`, Mermaid parse, map-to-tree invariants, documentation-only boundary; independent review. No feature acceptance, activation or deployment. |
 
+### System audit fixes (owner-authorised 2026-12-01: "review keseluruhan sistem. fungsikan, dan sempurnakan … ui ux halaman per halaman … pastikan presisi")
+
+The whole-system audit of 2026-12-01 (snapshot `0f4192f9`; 7 code lanes, 1 runtime lane, 13 visual lanes; 2,525 browser renders at 390/820/1180/1440 px and 200 % text) found 972 items. Evidence and the full finding list live outside the repository in the audit notes (`system-audit-20261201/`, `FINDINGS.tsv`). Work is split by risk: HYG-AUDIT-1 takes every item whose fix needs no money, auth, tenancy, migration or clinical-signing change; HYG-AUDIT-2 takes the R3 items after HYG-AUDIT-1 lands, each with an independent review; items that need an owner decision wait for it.
+
+| ID | Risk | Scope and Allowed Paths | Done when |
+|---|---|---|---|
+| HYG-AUDIT-1 | R1 | UI, copy, navigation, wiring of existing readers, states, accessibility, design-system precision and documentation drift found by the audit (classes FIX-SAFE and VISUAL). No migration, no change under `src/auth/**`, `drizzle/**`, `src/db/**`, no new dependency, no new setting. Allowed: `src/app/**`, `src/components/**`, `src/styles/**`, `src/lib/format*`, `src/modules/settings/registry.ts`, `tests/ui/**`, `tests/settings/**`, `scripts/demo/**`, `docs/spec/**`, `DESIGN.md`, `design/**`, `TASKS.md`, `STATUS.md`, `DECISIONS.md`, `ARCHITECTURE.md`, `BUILD-LOG.md`, `README.md`, `deploy/staging/README.md`, `package.json` (scripts only) | typecheck, lint, `pnpm docs:check`, full `pnpm test` on PostgreSQL, `pnpm run build`; browser re-capture of every page as every role at 390/820/1180/1440 and 200 % text with 0 page errors, 0 horizontal overflow, 0 dead internal links and no regression against the audit capture; independent review of the diff |
+| HYG-AUDIT-2 | R3 | The audit's FIX-R3 items (money, clinical signing, consent, tenancy, vendor console writers, public booking origin), one reviewed slice at a time after HYG-AUDIT-1. Paths named per slice | per slice: focused tests + `pnpm test:isolation`, browser evidence, independent R3 review |
+
 ### Navigation hygiene (owner-authorised 2026-11-23; orphan routes found by the T-130 audit)
 
 | ID | Risk | Scope and Allowed Paths | Done when |

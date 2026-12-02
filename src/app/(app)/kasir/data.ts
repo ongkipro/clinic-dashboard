@@ -36,11 +36,26 @@ const pick = (cabang: string | undefined) => (cabang && UUID.test(cabang) ? caba
 export const loadQueue = (cabang?: string) => frame(async (db) => ({ q: (await kasirQueue(db, pick(cabang))) as KasirQueue }));
 export async function loadInvoice(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
-  return frame(async (db) => ({ inv: (await kasirInvoice(db, id)) as KasirInvoice }));
+  return frame(async (db) => {
+    const inv = (await kasirInvoice(db, id)) as KasirInvoice;
+    // Who decides a void here (SET-43 "void"): a manager on the issue day then the owner, or always the owner (kasir_manager_may_void).
+    const v = (await db.query(`select setting_value_at('SET-43', null, clock_timestamp()) ->> 'void' as s`)).rows[0];
+    return { inv, voidOwnerOnly: v?.s === "owner" };
+  });
 }
 export async function loadVisit(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
-  return frame(async (db) => ({ v: (await kasirVisitLines(db, id)) as VisitLines }));
+  return frame(async (db) => {
+    const v = (await kasirVisitLines(db, id)) as VisitLines;
+    // The visit's issued tagihan, if any (the server refuses a second ordinary one: visit_already_invoiced), and its arrival time — read through
+    // the Kasir queue of the visit's branch (kasir_queue: open and recent lists), so no new reader.
+    // lazy: a paid tagihan issued more than 2 days ago is outside 'recent' and is not found here (the server still refuses on submit);
+    // a reader of the visit's invoices would close that gap.
+    const q = (await kasirQueue(db, v.branch_id)) as KasirQueue;
+    const issued = [...q.open, ...q.recent].find((x) => x.visit_id === v.visit_id && x.state === "issued") ?? null;
+    const arrived = q.ready.find((x) => x.visit_id === v.visit_id)?.checked_in_at ?? null;
+    return { v, issued, arrived };
+  });
 }
 export const loadCounter = (cabang: string | undefined, query: string | undefined) => frame(async (db) => {
   const q = (await kasirQueue(db, pick(cabang))) as KasirQueue;

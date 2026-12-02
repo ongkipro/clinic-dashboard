@@ -8,8 +8,10 @@ import type { Role } from "../../../../auth/policy";
 import { NAV } from "../../../../components/shell/nav";
 import { CommandError } from "../../../../lib/command";
 import { isCalendarDate } from "../../../../modules/accounting/ledger/ledger";
+import { kpi } from "../../../../modules/reporting/dashboards/dashboards";
 import { REPORTS, type ReportId } from "../../../../modules/reporting/reports/dictionary";
 import { loadReport } from "../../../../modules/reporting/reports/live";
+import { type Metric, money } from "../../../../modules/reporting/reports/metrics";
 import type { Chip, ReportProps, ReportState, ReportTableData } from "./report-view";
 import { reportState } from "./report-view";
 
@@ -48,6 +50,55 @@ const href = (path: string, p: Record<string, string | null | undefined>) => {
   return s.size ? `${path}?${s}` : path;
 };
 
+// F1-02 (FIX-SAFE part): the breakdowns the KPI answers already carry — dashboard_kpi's by_branch / by_dim, which the tile mapping drops.
+// Read again here through the same reader (same role and branch scope), only for a KPI the role could read above (a refused KPI has no
+// breakdown); a failure is the page's error state like any reader. Penjualan: per branch (K1, K2, K3) and K1 per payment method; Stok:
+// K18 per branch. Branch names come from the tenant's branch list; "-" (no branch) is labelled, never dropped.
+// lazy: three extra dashboard_kpi reads on Penjualan, one on Stok; upgrade path: let loadReport (src/modules/reporting/reports/live.ts) keep
+// by_branch / by_dim of the answers it already has.
+const nf = new Intl.NumberFormat("id-ID");
+const rpOf = (n: unknown) => (typeof n === "number" && Number.isSafeInteger(n) ? money(n) : typeof n === "string" && /^-?\d+$/.test(n) ? money(Number(n)) : money(0));
+const cnt = (n: unknown) => nf.format(typeof n === "number" ? n : Number(n ?? 0) || 0);
+const METHOD: Record<string, string> = { cash: "Tunai", transfer: "Transfer Bank", qris: "QRIS", edc: "EDC", va: "Virtual Account", payment_link: "Tautan bayar",
+  petty_cash: "Kas kecil", bank: "Bank", cash_refund: "Refund tunai", dp_refund: "Refund DP booking" };
+async function breakdowns(db: pg.ClientBase, report: ReportId, kpis: { id: string; metric: Metric }[], w: { from: string; to: string; branchId: string | null },
+  names: ReadonlyMap<string, string>): Promise<ReportTableData[]> {
+  const readable = (id: string) => kpis.some((k) => k.id === id && !(k.metric.kind === "unavailable" && k.metric.reason === "forbidden"));
+  const read = (k: "k1" | "k2" | "k3" | "k18") => (readable(k.toUpperCase()) ? kpi(db, { kpi: k, from: w.from, to: w.to, branchId: w.branchId }) : Promise.resolve(null));
+  const branch = (id: string) => (id === "-" ? "Tanpa cabang" : names.get(id) ?? "Cabang");
+  const sum = (d: Record<string, number> | undefined) => Object.values(d ?? {}).reduce((s, x) => s + Number(x), 0);
+  if (report === "penjualan") {
+    const [k1, k2, k3] = [await read("k1"), await read("k2"), await read("k3")];
+    const ids = [...new Set([k1, k2, k3].flatMap((x) => Object.keys(x?.by_branch ?? {})))].sort((a, b) => branch(a).localeCompare(branch(b), "id"));
+    const out: ReportTableData[] = [];
+    if (ids.length > 0) {
+      out.push({ caption: "Per cabang", columns: [{ id: "cabang", label: "Cabang" }, { id: "k3", label: "Penjualan", numeric: true },
+        { id: "k1", label: "Uang masuk", numeric: true }, { id: "k2", label: "Layanan selesai", numeric: true }],
+      rows: ids.map((id) => ({ cabang: branch(id), k3: k3 ? rpOf(sum(k3.by_branch[id])) : "—", k1: k1 ? rpOf(sum(k1.by_branch[id])) : "—", k2: k2 ? rpOf(sum(k2.by_branch[id])) : "—" })) });
+    }
+    const methods = Object.entries(k1?.by_dim ?? {}).filter(([, a]) => Number(a) !== 0).sort(([a], [b]) => a.localeCompare(b));
+    if (methods.length > 0) {
+      out.push({ caption: "Uang masuk per metode", columns: [{ id: "metode", label: "Metode" }, { id: "nilai", label: "Nilai", numeric: true }],
+        rows: methods.map(([m, a]) => ({ metode: METHOD[m] ?? m, nilai: rpOf(a) })) });
+    }
+    return out;
+  }
+  if (report === "stok") {
+    const k18 = await read("k18");
+    const ids = Object.keys(k18?.by_branch ?? {}).sort((a, b) => branch(a).localeCompare(branch(b), "id"));
+    if (!k18 || ids.length === 0) return [];
+    return [{ caption: "Per cabang", columns: [{ id: "cabang", label: "Cabang" }, { id: "below", label: "Di bawah minimum", numeric: true },
+      { id: "expiring", label: "Kedaluwarsa dekat", numeric: true }, { id: "variance", label: "Selisih hitung", numeric: true }],
+    rows: ids.map((id) => ({ cabang: branch(id), below: cnt(k18.by_branch[id]?.below_min), expiring: cnt(k18.by_branch[id]?.expiring), variance: cnt(k18.by_branch[id]?.variance) })) }];
+  }
+  return [];
+}
+// Drill-downs under a report to the pages that list what is counted (R2 068 P1): every Laporan Stok reader (PH PU AU) passes the Stok
+// page guard (stok/labels.ts READERS).
+const LINKS: Partial<Record<ReportId, { label: string; href: string }[]>> = {
+  stok: [{ label: "Lihat item di bawah minimum", href: "/stok/item?tampil=rendah" }, { label: "Lihat batch kedaluwarsa dekat", href: "/stok/batch" }],
+};
+
 export async function reportIn(db: pg.ClientBase, report: ReportId, role: Role, q: Query, now: Date = new Date()): Promise<Page> {
   const path = REPORTS[report].href;
   const f = filters(q, now);
@@ -56,8 +107,10 @@ export async function reportIn(db: pg.ClientBase, report: ReportId, role: Role, 
     { label: "Bulan ini", href: href(path, { cabang: f.branch }), active: f.preset === "bulan-ini" },
     { label: "Bulan lalu", href: href(path, { periode: "bulan-lalu", cabang: f.branch }), active: f.preset === "bulan-lalu" },
   ];
+  // F1-02: a free range control (FormDateRangePicker → ?dari=&sampai=) next to the chips; the branch rides along as a hidden field
+  const range = { action: path, from: f.from, to: f.to, max: today(now), keep: f.branch ? { cabang: f.branch } : undefined };
   // branch-independent props first, so a failure of ANY read below (the branch lookup included — R3 7ea04efd) still has an error page
-  const base: ReportProps = { title: REPORTS[report].title, period: { label: periodLabel(f), chips }, kpis: [], clearHref: path };
+  const base: ReportProps = { title: REPORTS[report].title, period: { label: periodLabel(f), chips, range }, kpis: [], clearHref: path };
   const retryHref = href(path, { ...keep, cabang: f.branch });
   await db.query("savepoint report_page");
   try {
@@ -67,11 +120,12 @@ export async function reportIn(db: pg.ClientBase, report: ReportId, role: Role, 
       ? [{ label: "Semua Cabang", href: href(path, keep), active: f.branch === null }, ...all.map((b) => ({ label: b.name, href: href(path, { ...keep, cabang: b.id }), active: f.branch === b.id }))]
       : undefined;
     const r = await loadReport(db, report, { from: f.from, to: f.to, branchId: f.branch });
+    const more = await breakdowns(db, report, r.kpis, { from: f.from, to: f.to, branchId: f.branch }, new Map(all.map((b) => [b.id, b.name])));
     await db.query("release savepoint report_page");
     const table: ReportTableData | undefined = r.tables[0] ? { caption: r.tables[0].caption, columns: r.tables[0].columns, rows: r.tables[0].rows } : undefined;
-    const props: ReportProps = { ...base, kpis: r.kpis, table, generatedAt: now.toISOString() };
-    const state = reportState({ allowed: !r.allForbidden, ok: true, filtered: f.branch !== null, kpis: r.kpis, rows: r.tables.reduce((s, t) => s + t.rows.length, 0),
-      retryHref, object: REPORTS[report].title.toLowerCase() });
+    const props: ReportProps = { ...base, kpis: r.kpis, table, more, links: LINKS[report], generatedAt: now.toISOString() };
+    const state = reportState({ allowed: !r.allForbidden, ok: true, filtered: f.branch !== null, kpis: r.kpis,
+      rows: r.tables.reduce((s, t) => s + t.rows.length, 0) + more.reduce((s, t) => s + t.rows.length, 0), retryHref, object: REPORTS[report].title.toLowerCase() });
     return { kind: "ok", props, state };
   } catch (e) {
     await db.query("rollback to savepoint report_page");

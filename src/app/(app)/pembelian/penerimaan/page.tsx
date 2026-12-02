@@ -1,10 +1,10 @@
 // Pembelian ▸ Penerimaan (UX-52, 19:143): the goods receipts at a branch; Terima Barang without a PO (cash purchase) for
 // pharmacist and purchasing. GRNI and unit cost for cost readers only.
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import { ListPage } from "../../../../components/templates/templates";
 import { LoadingList } from "../../../../components/ui/states";
-import { StatusBadge } from "../../../../components/ui/status-badge";
 import { loadReceipts } from "../data";
 import { ReceiveForm } from "../forms";
 import { BranchChips, Main, NotOkState, branchQ, wideRole } from "../frame";
@@ -26,12 +26,14 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
             <li key={r.id} className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
               <span className="flex min-w-0 flex-wrap items-center gap-2">
                 <span className="font-semibold [overflow-wrap:anywhere]">{r.supplier_name}</span>
-                <StatusBadge tone="neutral">{r.po_number ?? "Tanpa PO"}</StatusBadge>
+                {r.po_id && r.po_number
+                  ? <Link href={`/pembelian/po/${r.po_id}`} className="font-semibold text-[var(--tint)]">{`${r.po_number} ›`}</Link>
+                  : <span className="text-[0.88rem] text-[var(--label-2)]">Tanpa PO</span>}
               </span>
               <span className="text-[0.88rem] text-[var(--label-2)]">{[date(r.received_at), r.delivery_note && `surat jalan ${r.delivery_note}`].filter(Boolean).join(" · ")}</span>
               <ul className="m-0 grid gap-1 pl-5">
                 {r.lines.map((l) => (
-                  <li key={l.receipt_id} className="[overflow-wrap:anywhere]">{`${l.item} · batch ${l.batch_no} · ${qty(l.quantity)} ${l.unit}${l.grni != null ? ` · ${rp(l.grni)}` : ""}${l.invoiced ? " · sudah difakturkan" : ""}`}</li>
+                  <li key={l.receipt_id} className="[overflow-wrap:anywhere]">{`${l.item} · batch ${l.batch_no} · ${qty(l.quantity)} ${l.unit}${l.grni != null ? ` · nilai ${rp(l.grni)}` : ""}${l.invoiced ? " · sudah difakturkan" : ""}`}</li>
                 ))}
               </ul>
             </li>

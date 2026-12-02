@@ -10,10 +10,25 @@ import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/con
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { createPromoCode, setPromoCode } from "../../../../modules/promo/promo";
 
-export type PromoActionState = { error?: string; ok?: string };
+export type PromoActionState = { error?: string; ok?: string; n?: number; saved?: number };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+// The promo definers raise "ERR_CODE: reason" (0097); the UI shows Indonesian copy, never the code (UI-5).
+const REASON: Record<string, string> = {
+  promo_code_taken: "Kode promo ini sudah dipakai. Pilih kode lain.",
+  promo_terms: "Syarat kode promo belum valid. Periksa tanggal, potongan, layanan dan cabang.",
+  promo: "Kode promo harus 3–32 huruf kapital, angka atau tanda hubung, dengan kuota minimal 1.",
+};
+const CODE_COPY: Record<string, string> = {
+  ERR_FORBIDDEN: "Anda tidak memiliki akses untuk mengelola kode promo.",
+  ERR_NOT_FOUND: "Layanan atau cabang yang dipilih tidak ditemukan.",
+  ERR_TENANT_SUSPENDED: "Pengelolaan kode promo sedang tidak tersedia untuk klinik ini.",
+  ERR_IDEMPOTENCY_CONFLICT: "Permintaan yang sama sedang diproses. Muat ulang halaman lalu periksa daftar kode.",
+  ERR_INVALID_INPUT: "Isian kode promo belum valid.",
+  ERR_VERSION_CONFLICT: "Kode promo berubah sejak halaman dimuat. Muat ulang lalu coba lagi.",
+};
 
 async function runPromoAction(
   f: FormData,
@@ -26,7 +41,10 @@ async function runPromoAction(
   try {
     return await withTenantContext(await appPool(), rc.active.context, fn);
   } catch (e) {
-    if (e instanceof CommandError) return { error: e.message || "Gagal menyimpan kode promo." };
+    if (e instanceof CommandError) {
+      const reason = (e as { reason?: string }).reason ?? "";
+      return { error: REASON[reason] ?? CODE_COPY[e.code] ?? "Kode promo belum tersimpan. Periksa isian lalu coba lagi." };
+    }
     return { error: "Belum pasti tersimpan. Muat ulang halaman untuk memeriksa status." };
   }
 }
@@ -37,16 +55,26 @@ export async function createPromoAction(_prev: PromoActionState, f: FormData): P
   const validFrom = String(f.get("validFrom") ?? "").trim();
   const validTo = String(f.get("validTo") ?? "").trim();
   const discountKind = String(f.get("discountKind") ?? "percent");
-  const discountValue = Number.parseInt(String(f.get("discountValue") ?? ""), 10);
-  const itemId = String(f.get("itemId") ?? "").trim();
+  // Rupiah may arrive with thousand dots ("150.000"); whole numbers only.
+  const discountRaw = String(f.get("discountValue") ?? "").trim().replace(/\./g, "");
+  const discountValue = /^\d{1,13}$/.test(discountRaw) ? Number(discountRaw) : Number.NaN;
+  const itemIds = [...new Set(f.getAll("itemIds").map(String).filter(Boolean))];
+  const branchIds = [...new Set(f.getAll("branchIds").map(String).filter(Boolean))];
+  const limitRaw = String(f.get("perPatientLimit") ?? "").trim();
+  const perPatientLimit = limitRaw ? Number.parseInt(limitRaw, 10) : null;
   const key = String(f.get("idempotencyKey") ?? "").trim() || randomUUID();
 
-  if (!/^[A-Z0-9][A-Z0-9_-]{2,31}$/.test(code)) return { error: "Kode promo harus 3–32 huruf kapital/angka." };
+  if (!/^[A-Z0-9][A-Z0-9-]{2,31}$/.test(code)) return { error: "Kode promo harus 3–32 huruf kapital, angka atau tanda hubung." };
   if (!Number.isSafeInteger(quota) || quota < 1) return { error: "Kuota minimal 1." };
   if (!DATE.test(validFrom) || !DATE.test(validTo) || validTo < validFrom) return { error: "Rentang tanggal berlaku tidak valid." };
   if (discountKind !== "percent" && discountKind !== "rupiah") return { error: "Jenis potongan tidak valid." };
   if (!Number.isSafeInteger(discountValue) || discountValue < 1) return { error: "Nilai potongan harus lebih dari 0." };
-  if (!UUID.test(itemId)) return { error: "Pilih minimal satu layanan." };
+  if (discountKind === "percent" && discountValue > 100) return { error: "Potongan persen paling besar 100%." };
+  if (itemIds.length < 1 || itemIds.length > 200 || !itemIds.every((x) => UUID.test(x))) return { error: "Pilih minimal satu layanan." };
+  if (branchIds.length > 50 || !branchIds.every((x) => UUID.test(x))) return { error: "Pilihan cabang tidak valid." };
+  if (perPatientLimit !== null && (!Number.isSafeInteger(perPatientLimit) || perPatientLimit < 1 || perPatientLimit > 1000)) {
+    return { error: "Batas pemakaian per pasien harus 1–1.000, atau kosongkan bila tanpa batas." };
+  }
 
   const res = await runPromoAction(f, async (db) => {
     await createPromoCode(db, key, code, quota, {
@@ -54,7 +82,9 @@ export async function createPromoAction(_prev: PromoActionState, f: FormData): P
       validTo,
       discountKind,
       discountValue,
-      itemIds: [itemId],
+      itemIds,
+      branchIds,
+      perPatientLimit,
     });
     return { ok: `Kode promo ${code} tersimpan (khusus kasir & pesan langsung).` };
   });

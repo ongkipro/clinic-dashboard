@@ -5,6 +5,7 @@ import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
 import { patientBalance, type PatientBalance } from "../../../../modules/balance/balance";
 import { packageContents, patientPackages, searchPatients, type PackageContents, type PatientHit, type PatientPackages } from "../../../../modules/packages/packages";
+import { instalmentSchedules, type InstalmentSchedules } from "../../../../modules/packages/schedules/schedules";
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 
@@ -30,9 +31,24 @@ async function frame<T>(allowed: Set<string>, fn: (db: Db, role: string) => Prom
 }
 export const loadSearch = (q: string | undefined) =>
   frame(READERS, async (db) => ({ hits: (q && q.trim().length >= 2 ? await searchPatients(db, q.slice(0, 80)) : []) as PatientHit[] }));
+// A booking deposit of the patient (T-077, DP Booking): read under RLS booking_deposits_read (the Kasir readers of the receiving branch).
+export type DepositRow = { id: string; amount: number; state: "held" | "applied" | "moved_to_balance" | "forfeited" | "refunded"; received_at: string };
 export async function loadPatient(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
-  return frame(READERS, async (db) => ({ p: (await patientPackages(db, id)) as PatientPackages, b: (await patientBalance(db, id)) as PatientBalance }));
+  return frame(READERS, async (db) => {
+    const p = (await patientPackages(db, id)) as PatientPackages;
+    const b = (await patientBalance(db, id)) as PatientBalance;
+    // The reminder schedule of each active package that can take one (T-083; a package paid in full at sale takes none).
+    const schedules: Record<string, InstalmentSchedules> = {};
+    for (const x of p.packages.filter((k) => k.state === "active" && k.min_dp < k.price)) schedules[x.id] = (await instalmentSchedules(db, { packageId: x.id })) as InstalmentSchedules;
+    // The patient's deposits, newest first. Deposits table only (the auditor and finance read it, not appointments); the patient
+    // id as the reader resolved it (a merged duplicate's own deposits stay with its id — lazy: a merge-aware reader would add them).
+    const deposits = p.patient ? ((await db.query(
+      `select d.id, d.amount::bigint as amount, d.state, d.received_at from booking_deposits d
+        where d.patient_id = $1 order by d.received_at desc limit 20`, [p.patient.id])).rows.map((r) => ({ id: r.id as string, amount: Number(r.amount),
+        state: r.state as DepositRow["state"], received_at: new Date(r.received_at).toISOString() }))) : [];
+    return { p, b, schedules, deposits };
+  });
 }
 // The package items of the tenant with their active version (Isi Paket picks one) and the services to put in.
 export async function loadContents(version: string | undefined) {

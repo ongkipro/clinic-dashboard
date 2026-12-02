@@ -30,8 +30,8 @@ function Command({
 }
 
 function CommandDialog({
-  title = "Command Palette",
-  description = "Search for a command to run...",
+  title = "Cari",
+  description = "Cari halaman atau aksi",
   children,
   className,
   showCloseButton = false,

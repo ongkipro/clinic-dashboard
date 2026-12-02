@@ -186,7 +186,9 @@ describe("UX-37 Cabang league and detail", () => {
     expect(out).toMatch(/aria-current="true"[^>]*>Tidak datang \/ batal &lt; 24 jam \(K12\)/);
     // one card per branch at every width: ten KPI columns never fit a row (WCAG 1.4.10), so no table, no scroll region, and the columns follow the container's text size
     expect(out).not.toContain("<table");
-    expect(out).not.toContain("overflow-x-auto");
+    // the sort chips scroll as one row on phones (LinkTabs, audit H-06a); the league data itself never scrolls
+    const league = out.slice(out.indexOf('aria-label="Liga cabang'));
+    expect(league).not.toContain("overflow-x-auto");
     expect(out).toContain("@min-[40em]:grid-cols-2");
     expect(out).toContain('aria-label="Liga cabang, urut menurut Tidak datang / batal &lt; 24 jam (K12)"');
     // lower no-show rate ranks first

@@ -1,15 +1,19 @@
 "use server";
 // Lead actions (UX-18; T-092): Tambah Lead, Ubah Status (next step, Tandai Hilang, Buka Kembali), Penanganan (Ambil, Lepas, Arahkan, Pilih
-// Kampanye), Simpan Kampanye. Each refuses a form rendered in another context first (HYG-009 B2-1), carries the form's idempotency key where
-// the command is keyed (rotated after every answer: n) and lets the database decide authority and the facts behind each step (DEC-104).
+// Kampanye), Simpan Kampanye, Cocokkan Pasien (the search, POST only: PR-76) and Tindak Lanjut (Selesai, Tunda, Lewati, Ambil, Lepas; T-093).
+// Each refuses a form rendered in another context first (HYG-009 B2-1), carries the form's idempotency key where the command is keyed (rotated
+// after every answer: n) and lets the database decide authority and the facts behind each step (DEC-104, DEC-105).
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { type DoneOutcome, type FollowupUpdate, updateFollowup } from "../../../modules/crm/followups/followups";
 import { type CampaignChannel, createLead, type LeadSource, type LostReason, saveCampaign, setLeadStage, updateLead } from "../../../modules/crm/leads/leads";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
+import { searchPatients } from "../../../modules/patients/search/search";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
+import { DONE_OUTCOME, FU_VIEWS, SCOPE_FILTERS } from "./labels";
 
 export type LeadState = { error?: string; ok?: string; n?: number; values?: Record<string, string> };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -39,6 +43,13 @@ const REASON: Record<string, string> = {
   "patient not found": "Pasien tidak ditemukan.",
   "campaign not found": "Kampanye tidak ditemukan atau tidak aktif.",
   contact_name: "Nama kontak 2–120 karakter.",
+  // followup_update (0108)
+  "follow-up not found": "Tindak lanjut tidak ditemukan. Muat ulang halaman.",
+  followup_closed: "Tindak lanjut ini sudah ditutup. Muat ulang halaman.",
+  outcome: "Pilih hasil; untuk Lainnya tulis catatan (minimal 3 karakter).",
+  note: "Tulis alasan (minimal 3 karakter).",
+  due_on: "Pilih tanggal setelah jatuh tempo, paling lambat 90 hari dari hari ini.",
+  "staff not found": "Staf tidak ditemukan atau tidak melayani antrean ini.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: LeadState, s: LeadState): LeadState => ({ ...s, n: (p.n ?? 0) + 1 });
@@ -109,6 +120,59 @@ export async function leadUpdateAction(p: LeadState, f: FormData): Promise<LeadS
   if (!u) return next(p, { error: action === "route" ? "Pilih cabang." : COPY.ERR_INVALID_INPUT });
   return run(p, f, (db) => updateLead(db, lead, u), "", false, `/lead/${lead}`, () => `/lead/${lead}?ok=${u.action}`);
 }
+// Cocokkan Pasien: the query travels in the POST body only, never in a URL or a log (PR-76); patient_search decides roles and the rate limit.
+export type MatchRow = { id: string; mrn: string; fullName: string; birthYear: number; maskedPhone: string | null; branch: string };
+export type MatchFindState = { error?: string; rows?: MatchRow[]; q?: string; n?: number };
+export async function matchSearchAction(p: MatchFindState, f: FormData): Promise<MatchFindState> {
+  const n = (p.n ?? 0) + 1;
+  const rc = await requestContext();
+  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "blocked") return { error: COPY.ERR_FORBIDDEN, n };
+  if (staleContext(f, rc.active.context)) return { error: STALE_CONTEXT, n };
+  const q = str(f, "q");
+  if (q.length < 2 || q.length > 80) return { error: "Ketik 2–80 huruf nama, No. RM atau nomor HP.", q, n };
+  try {
+    const page = await withTenantContext(await appPool(), rc.active.context, (db) => searchPatients(db, q));
+    if (!page.ok) return { error: "Terlalu banyak pencarian. Coba lagi sebentar lagi.", q, n };
+    return { rows: page.rows.slice(0, 8).map((r) => ({ id: r.id, mrn: r.mrn, fullName: r.fullName, birthYear: r.birthYear, maskedPhone: r.maskedPhone, branch: r.registeredBranch })), q, n };
+  } catch (e) {
+    return { error: message(e), q, n };
+  }
+}
+
+// Tindak Lanjut (T-093): Selesai (an outcome), Tunda (a later date), Lewati (a reason), Ambil / Lepas. Keyed; the database decides who works
+// which queue (BC its own, manager its branch, central CS the tenant) and the dates (DEC-105). The list it returns to keeps its view and scope.
+const OUTCOMES = Object.keys(DONE_OUTCOME);
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+export async function followupAction(p: LeadState, f: FormData): Promise<LeadState> {
+  const id = str(f, "followup");
+  const action = str(f, "action");
+  const note = str(f, "note");
+  if (!UUID.test(id)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  let u: FollowupUpdate;
+  if (action === "done") {
+    const outcome = str(f, "outcome");
+    if (!OUTCOMES.includes(outcome) || (outcome === "lainnya" && note.length < 3)) return next(p, { error: REASON.outcome, values: keep(f) });
+    u = { action: "done", outcome: outcome as DoneOutcome, note: note || undefined };
+  } else if (action === "dismiss") {
+    if (note.length < 3) return next(p, { error: REASON.note, values: keep(f) });
+    u = { action: "dismiss", note };
+  } else if (action === "snooze") {
+    if (!DATE.test(str(f, "due_on"))) return next(p, { error: REASON.due_on, values: keep(f) });
+    u = { action: "snooze", dueOn: str(f, "due_on") };
+  } else if (action === "assign" && UUID.test(str(f, "target"))) {
+    u = { action: "assign", staffId: str(f, "target") };
+  } else if (action === "unassign") {
+    u = { action: "unassign" };
+  } else {
+    return next(p, { error: COPY.ERR_INVALID_INPUT });
+  }
+  const view = FU_VIEWS.some(([k]) => k === str(f, "tampilan")) ? str(f, "tampilan") : "terbuka";
+  const scope = SCOPE_FILTERS.some(([k]) => k === str(f, "lingkup")) ? str(f, "lingkup") : "all";
+  const back = `/lead?${new URLSearchParams({ segmen: "tindak-lanjut", tampilan: view, lingkup: scope, ok: `tl-${u.action}` })}`;
+  return run(p, f, (db, key) => updateFollowup(db, key, id, u), "", true, "/lead", () => back);
+}
+
 export async function campaignAction(p: LeadState, f: FormData): Promise<LeadState> {
   const name = str(f, "name");
   const code = str(f, "code").toLowerCase();

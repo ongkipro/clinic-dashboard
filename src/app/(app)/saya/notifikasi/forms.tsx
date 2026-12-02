@@ -12,7 +12,7 @@ export function AckForm({ ctx, id, label }: { ctx: RenderedContext; id: string; 
     <form action={act} key={`a${s.n ?? 0}`} className="grid gap-1">
       <ContextFields ctx={ctx} />
       <input type="hidden" name="id" value={id} />
-      <Button type="submit" variant="plain" disabled={pending} className="justify-self-start">Tandai Selesai<span className="sr-only">{`: ${label}`}</span></Button>
+      <Button type="submit" variant="plain" disabled={pending} className="justify-self-start px-0 hover:bg-transparent hover:underline">Tandai Selesai<span className="sr-only">{`: ${label}`}</span></Button>
       {s.error && <p role="alert" className="m-0 text-[0.88rem] text-[var(--danger)]">{s.error}</p>}
     </form>
   );

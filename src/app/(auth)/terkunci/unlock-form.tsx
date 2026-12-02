@@ -1,5 +1,6 @@
 "use client";
 import { useActionState } from "react";
+import { PasswordInput } from "../password-input";
 import { unlockAction, type UnlockState } from "./actions";
 import s from "../auth.module.css";
 
@@ -16,7 +17,7 @@ export function UnlockForm() {
         <label className={s.label} htmlFor="password">
           Kata sandi
         </label>
-        <input className={s.input} id="password" name="password" type="password" autoComplete="current-password" placeholder="Masukkan kata sandi" required autoFocus />
+        <PasswordInput id="password" name="password" autoComplete="current-password" placeholder="Masukkan kata sandi" required autoFocus />
       </div>
       <button className={s.primary} type="submit" aria-disabled={pending}>
         {pending ? "Memeriksa…" : "Buka Kunci"}

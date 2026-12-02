@@ -14,6 +14,8 @@
     "db:migrate:local": "DB_LOCAL=1 pnpm db:migrate",
     "db:generate": "drizzle-kit generate",
     "vendor:bootstrap": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/db/vendor-bootstrap.ts",
+    "demo:reset": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/demo/reset.ts",
+    "demo:seed": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/demo/register-ts.mjs scripts/demo/seed.ts",
     "test": "vitest run",
     "test:rls": "vitest run tests/rls",
     "test:isolation": "vitest run tests/isolation",

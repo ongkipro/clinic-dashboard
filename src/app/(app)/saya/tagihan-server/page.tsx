@@ -35,7 +35,7 @@ async function Content({ sp }: { sp: SP }) {
   const d = r.d;
   const done = typeof sp.ok === "string" && Object.hasOwn(DONE, sp.ok) ? DONE[sp.ok] : undefined;
   if (d.invoices.length === 0) {
-    return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Belum ada tagihan server. Tagihan pertama terbit pada hari klinik mulai beroperasi." }} />;
+    return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Belum ada tagihan biaya server dari vendor. Tagihan pertama terbit saat klinik mulai beroperasi, lalu setiap tanggal 1." }} />;
   }
   const payable = d.can_pay && d.portAvailable && d.payment_available;
   const port = payable ? billingPort() : null;
@@ -122,7 +122,7 @@ async function Content({ sp }: { sp: SP }) {
 export default async function Page({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full max-w-[760px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<ListPage as="section" title={TITLE} state={{ kind: "loading" }}><LoadingList /></ListPage>}>
         <Content sp={sp} />
       </Suspense>

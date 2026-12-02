@@ -134,17 +134,17 @@ try {
   await item(f, "Rudi Pasien").getByRole("button", { name: "Konfirmasi" }).click();
   await item(f, "Rudi Pasien").getByText("Dikonfirmasi", { exact: true }).waitFor();
   flow.push(["Konfirmasi turns an appointment into Dikonfirmasi", (await item(f, "Rudi Pasien").innerText()).includes("Dikonfirmasi")]);
-  // Batalkan: reason required, destructive, DP notice.
+  // Batalkan: reason required, destructive; the DP notice shows only when SET-10 dp_booking is on (default false here).
   await item(f, "Maya Pasien").getByRole("button", { name: "Batalkan", exact: true }).click();
   const sheet = form(f, "Batalkan Maya Pasien");
-  const dpNotice = (await sheet.innerText()).includes("Aturan DP");
+  const noDpNotice = !(await sheet.innerText()).includes("Aturan DP");
   await sheet.getByRole("button", { name: "Batalkan Janji" }).click();
   await sheet.locator("p[role=alert]").waitFor();
   const needReason = (await sheet.locator("p[role=alert]").innerText()).includes("alasan");
   await form(f, "Batalkan Maya Pasien").getByLabel("Alasan pembatalan", { exact: true }).fill("Pasien berhalangan");
   await form(f, "Batalkan Maya Pasien").getByRole("button", { name: "Batalkan Janji" }).click();
   await item(f, "Maya Pasien").getByText("Dibatalkan", { exact: true }).waitFor();
-  flow.push(["Batalkan shows the DP notice, needs a reason, then cancels", dpNotice && needReason && (await item(f, "Maya Pasien").innerText()).includes("Dibatalkan")]);
+  flow.push(["Batalkan (DP booking off: no DP notice) needs a reason, then cancels", noDpNotice && needReason && (await item(f, "Maya Pasien").innerText()).includes("Dibatalkan")]);
   // Ubah Jadwal: pick a slot tomorrow.
   const tomorrow = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(Date.now() + 86_400_000));
   await item(f, "Rudi Pasien").getByRole("button", { name: "Ubah Jadwal" }).click();

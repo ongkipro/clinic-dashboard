@@ -4,6 +4,8 @@ import "server-only";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { piutang, refundOptions, refundPicks, type Piutang, type RefundOptions, type RefundPick } from "../../../modules/cashier/receivables/receivables";
+import { kasirQueue, type KasirQueue } from "../../../modules/cashier/kasir/kasir";
+import { instalmentSchedules, type InstalmentSchedules } from "../../../modules/packages/schedules/schedules";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 
@@ -36,7 +38,15 @@ export async function loadReceivable(id: string) {
     const collections = (await db.query(`select c.amount::bigint amount, c.method, c.received_at, rc.number from receivable_collections c
                                           join receipts rc on rc.tenant_id = c.tenant_id and rc.id = c.receipt_id where c.receivable_id = $1 order by c.received_at`, [id])).rows
       .map((x) => ({ amount: Number(x.amount), method: x.method as string, at: new Date(x.received_at).toISOString(), number: x.number as string }));
-    return { r, lines: r.lines, collections };
+    // UX-14 "source visit": the visit's tagihan, through the Kasir queue of the receivable's branch (its issued tagihan stay in
+    // 'open' while a remainder is owed; recently settled ones in 'recent'). invoices RLS lets only owner/finance/auditor read rows.
+    // lazy: a tagihan settled more than 2 days ago is not listed; upgrade path: a receivable_source(id) reader (migration, R3 wave).
+    const q = (await kasirQueue(db, r.branch_id)) as KasirQueue;
+    const invoices = [...q.open, ...q.recent].filter((x) => x.visit_id === r.visit_id && x.state === "issued")
+      .map((x) => ({ id: x.id, number: x.number, issued_at: x.issued_at }));
+    // PR-96 reminder schedule (reminders only, never a debt).
+    const schedule = (await instalmentSchedules(db, { receivableId: id })) as InstalmentSchedules;
+    return { r, lines: r.lines, collections, invoices, schedule };
   });
 }
 export async function loadRefund(id: string) {

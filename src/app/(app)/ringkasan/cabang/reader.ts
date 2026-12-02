@@ -15,20 +15,26 @@
 // gives is left out, so the view shows "Belum tersedia", never 0 / Rp0 (see MISSING). A reader that refuses this role for one widget
 // leaves that widget unavailable; the others still read (savepoint per reader).
 import type pg from "pg";
+import type { Role } from "../../../../auth/policy";
 import { CommandError } from "../../../../lib/command";
+import { listInbox } from "../../../../modules/approvals/inbox";
 import { kpi } from "../../../../modules/reporting/dashboards/dashboards";
 import { listTargets } from "../../../../modules/commission/targets/targets";
 import { listItems } from "../../../../modules/inventory/stock";
 import { listPurchaseOrders } from "../../../../modules/purchasing/payables/payables";
 import { listComplaints } from "../../../../modules/clinical/complaints/complaints";
 import { calendar } from "../../../../modules/scheduling/appointments/appointments";
-import { today as visitsToday, unpaid } from "../../../../modules/visits/visits";
+import { settingValue } from "../../../../modules/settings/settings";
+import { localDate } from "../../../../modules/tax/policy";
+import { STEP_COLUMNS, today as visitsToday, unpaid, type Visit } from "../../../../modules/visits/visits";
 
 // Fields with no existing reader for one branch today (the exact next scope; left absent → "Belum tersedia").
+// HYG-AUDIT-1 (F1-07 wiring): today_counts.in_treatment, today_counts.visits, wait_minutes and chase.waiting_long now come from the board
+// and SET-38 this reader already has, chase.approvals from the role's inbox; the others stay here.
 export const MISSING = [
-  "chase.unpaid_bills", "chase.unpaid_additions", "chase.receivables_due", "chase.no_shows_to_rebook", "chase.waiting_long", "chase.approvals",
-  "today_counts.in_treatment", "today_counts.rooms_in_use", "today_counts.devices_in_use", "today_counts.staff_on_duty",
-  "tomorrow.leave_conflicts", "wait_minutes", "staff[].k17_rupiah",
+  "chase.unpaid_bills", "chase.unpaid_additions", "chase.receivables_due", "chase.no_shows_to_rebook",
+  "today_counts.rooms_in_use", "today_counts.devices_in_use", "today_counts.staff_on_duty",
+  "tomorrow.leave_conflicts", "staff[].k17_rupiah",
 ] as const;
 
 type Raw = Record<string, unknown>;
@@ -51,7 +57,8 @@ async function part<T>(db: pg.ClientBase, fn: () => Promise<T>): Promise<T | und
 
 const addDay = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-export async function readBranchSummary(db: pg.ClientBase, branchId: string): Promise<Raw> {
+// `role`: the acting role, for readers that need it (the approvals inbox decides by role); omitted → that widget stays "Belum tersedia".
+export async function readBranchSummary(db: pg.ClientBase, branchId: string, role?: Role): Promise<Raw> {
   // the branch's local day (branches is readable to every tenant member; an id of another tenant reads nothing → not found)
   const b = (await db.query<{ tz: string; today: string }>(
     `select timezone tz, to_char((clock_timestamp() at time zone timezone)::date, 'YYYY-MM-DD') today from branches where id = $1`, [branchId])).rows[0];
@@ -71,6 +78,10 @@ export async function readBranchSummary(db: pg.ClientBase, branchId: string): Pr
   const out: Raw = { branch_id: branchId, today };
   const chase: Raw = {};
   if (complaints) chase.complaints = complaints.tasks.filter((t) => t.state !== "resolved").length;
+  // F1-07 (4): the role's waiting approvals — the population /persetujuan lists (RLS limits a manager to its allowed branches); a full page
+  // (≥ the inbox cap) is not a true count, so it stays unavailable
+  const inbox = role ? await part(db, () => listInbox(db, role)) : undefined;
+  if (inbox && !inbox.more) chase.approvals = inbox.rows.length;
   out.chase = chase;
 
   const todayCounts: Raw = {};
@@ -92,8 +103,25 @@ export async function readBranchSummary(db: pg.ClientBase, branchId: string): Pr
     tm.appointments = win.appointments.filter((a) => (a.state === "booked" || a.state === "confirmed") && day(a.startsAt) === tomorrow).length;
   }
   // a refused / failed board read leaves the tile out (Belum tersedia); a successful read with none waiting is a real 0
-  if (board) todayCounts.waiting_payment = board.visits.filter(unpaid).length;
+  if (board) {
+    todayCounts.waiting_payment = board.visits.filter(unpaid).length;
+    // "Sudah datang" counted only booked appointments in state arrived and missed walk-ins (H-rendered/R4): the board lists every visit
+    // checked in TODAY (booked or walk-in) plus older ones still open — today's are those whose check-in is on the branch's local day
+    todayCounts.visits = board.visits.filter((v) => localDate(v.checkedInAt, board.timezone) === board.today).length;
+    // F1-07 (1): a visit whose treatment step is running now
+    todayCounts.in_treatment = board.visits.filter((v) => v.closedAt === null && v.treatment === "in_progress").length;
+  }
   out.today_counts = todayCounts;
+  // F1-07 (2, 3): SET-38 "peringatan pasien menunggu" for this branch (setting_value_at: every tenant member reads active versions), and
+  // the open visits checked in longer ago than that — the Hari Ini "Menunggu" view (open visits), past the threshold
+  const wait = await part(db, () => settingValue<number>(db, "SET-38", branchId));
+  if (typeof wait === "number" && Number.isSafeInteger(wait) && wait > 0) {
+    out.wait_minutes = wait;
+    // waiting = nobody is serving the patient now: no step except payment is in progress (an open bill still means waiting at the desk);
+    // review F-8: a patient in the room or with the doctor is not "waiting"
+    const served = (v: Visit) => STEP_COLUMNS.some((c) => c !== "payment" && v[c] === "in_progress");
+    if (board) chase.waiting_long = board.visits.filter((v) => v.closedAt === null && !served(v) && board.now.getTime() - v.checkedInAt.getTime() > wait * 60_000).length;
+  }
 
   if (k15) {
     const per = new Map<string, { booked: number; rostered: number }>();

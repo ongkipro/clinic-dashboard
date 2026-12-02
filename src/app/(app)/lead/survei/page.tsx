@@ -1,7 +1,7 @@
 // Survei Kepuasan & Ulasan (19:166, UX-18 ▸ Survei, PR-78; HYG-NAV-1): K26 (average and % ≤ 2) per visit branch and the latest surveys,
 // through survey_summary / survey_list. The readers admit owner, central CS, manager, marketing and auditor (DEC-110, for dashboards and
 // reports); this page is Manager and Marketing only (19:169, nav M MK), checked before any read (review r1 P1).
-// A score only — no free text, no clinical content. Low scores open the branch manager's follow-up (Tindak Lanjut).
+// A score only — no free text, no clinical content. Low scores open the branch manager's follow-up (Tindak Lanjut, linked from the low-score tile).
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -49,11 +49,12 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   if (t.total === 0) return <ListPage as="section" title={TITLE} filters={filters} state={{ kind: "empty", message: "Belum ada survei pada periode ini." }} />;
   return (
     <ListPage as="section" title={TITLE} filters={filters} state={{ kind: "rows" }}>
-      <p className={muted}>{`${fmtDay(from)} – ${fmtDay(to)} · per cabang kunjungan`}</p>
+      <p className={muted}>{`${fmtDay(from)} – ${fmtDay(to)} · dihitung menurut cabang tempat kunjungan`}</p>
       <KpiRow items={[
-        { label: "Rata-rata skor (K26)", value: avgText(t), basis: `${t.total} survei` },
-        { label: "Skor 2 atau kurang", value: lowText(t), basis: "Membuka tindak lanjut manajer cabang" },
+        { label: "Rata-rata skor", value: avgText(t), basis: `${t.total} survei · KPI K26` },
+        { label: "Skor 2 atau kurang", value: lowText(t), basis: "Skor ≤ 2 otomatis membuat tindak lanjut untuk manajer cabang" },
       ]} />
+      {t.low > 0 && <p className="m-0"><Link href="/lead?segmen=tindak-lanjut" className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Lihat tindak lanjut skor rendah</Link></p>}
       {sum.length > 1 && (
         <ul aria-label="Per cabang" className="m-0 grid list-none gap-0 rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
           {sum.map((b) => (
@@ -70,15 +71,14 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           {list.rows.slice(0, 50).map((r) => (
             <li key={r.id} className="grid min-w-0 gap-0.5 border-b border-[var(--separator)] px-4 py-3 last:border-b-0 [border-bottom-width:0.5px]">
               <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold tabular-nums">{`Skor ${r.score}`}</span>
+                <span className="min-w-0 font-semibold tabular-nums [overflow-wrap:anywhere]">{`${r.consent_masked ? who(r) : r.patient_name ?? "Pasien"} · Skor ${r.score}`}</span>
                 {r.score <= 2 ? <StatusBadge tone="danger">Rendah</StatusBadge> : r.review_eligible ? <StatusBadge tone="success">Layak minta ulasan</StatusBadge> : null}
               </div>
-              <span className={muted}>{[fmtDay(r.day), r.branch_name, who(r), r.followup_state ? FOLLOWUP[r.followup_state] : null].filter(Boolean).join(" · ")}</span>
+              <span className={muted}>{[fmtDay(r.day), r.branch_name, r.consent_masked ? null : r.patient_mrn, r.followup_state ? FOLLOWUP[r.followup_state] : null].filter(Boolean).join(" · ")}</span>
             </li>
           ))}
         </ul>
       </section>
-      <p className="m-0"><Link href="/lead?segmen=tindak-lanjut" className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Buka Tindak Lanjut</Link></p>
     </ListPage>
   );
 }

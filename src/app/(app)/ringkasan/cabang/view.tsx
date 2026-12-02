@@ -18,7 +18,8 @@ import {
 const TITLE = "Ringkasan Cabang";
 const linkCls = "inline-flex min-h-[32px] max-md:min-h-[44px] items-center self-start text-sm font-medium text-primary no-underline hover:underline";
 const muted = "m-0 text-xs text-muted-foreground";
-const dateFmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "full", timeZone: "UTC" });
+// "Selasa, 1 Desember 2026" (dateStyle "full" zero-pads the day in id-ID: "01 Desember")
+const dateFmt = new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const dayLabel = (d: string) => dateFmt.format(new Date(`${d}T00:00:00Z`));
 
 function Root({ children }: { children: React.ReactNode }) {
@@ -174,15 +175,16 @@ function Summary({ s, filter }: { s: BranchSummary; filter: Filter }) {
             <ListUnavailable rows={s.gaps}>
               {(r) => (
                 <ReportTable
-                  caption="Celah jadwal besok per tenaga (K15)"
+                  caption="Celah jadwal besok per tenaga"
                   empty="Tidak ada celah jadwal besok."
-                  columns={[{ id: "nama", label: "Tenaga" }, { id: "util", label: "Utilisasi (K15)", numeric: true }, { id: "open", label: "Belum terisi", numeric: true }]}
-                  rows={r.map((g) => ({ nama: g.name, ...gapCells(g) }))}
+                  columns={[{ id: "nama", label: "Tenaga" }, { id: "util", label: "Utilisasi", numeric: true }, { id: "open", label: "Belum terisi", numeric: true },
+                    { id: "cap", label: "Jadwal besok", numeric: true }]}
+                  rows={r.map((g) => ({ nama: g.name, ...gapCells(g), cap: `${quantity(g.rosteredMin)} menit` }))}
                 />
               )}
             </ListUnavailable>
           </Section>
-          <Section id="stok" title="Risiko Stok (K18)" action={<Link className={linkCls} href={d.reorder}>Buat PO</Link>}>
+          <Section id="stok" title="Risiko Stok" action={<Link className={linkCls} href={d.expiring}>Buka Stok</Link>}>
             <Tiles label="Risiko stok" items={s.stockTiles} />
             <ListUnavailable rows={s.below}>
               {(r) =>
@@ -204,7 +206,7 @@ function Summary({ s, filter }: { s: BranchSummary; filter: Filter }) {
               }
             </ListUnavailable>
           </Section>
-          <Section id="staf" title="Staf" action={d.staff ? <Link className={linkCls} href={d.staff}>Target & Scorecard</Link> : undefined}>
+          <Section id="staf" title="Staf bulan ini" action={d.staff ? <Link className={linkCls} href={d.staff}>Target & Scorecard</Link> : undefined}>
             <ListUnavailable rows={s.staff}>
               {(r) => (
                 <StaffTable

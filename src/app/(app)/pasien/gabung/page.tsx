@@ -17,7 +17,9 @@ type Q = { a?: string; b?: string; ok?: string };
 // inherited key such as __proto__ (review r1 P2); anything else, including a repeated parameter, shows nothing.
 const OK: Record<"merged" | "unmerged", string> = { merged: "Data pasien digabung. Penggabungan dapat dibatalkan dari riwayat di bawah.", unmerged: "Penggabungan dibatalkan." };
 const muted = "m-0 text-sm text-muted-foreground";
-const at = (d: Date) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(d));
+// lazy: merges carry no branch zone; Jakarta clock labelled WIB.
+const at = (d: Date) => `${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(d))} WIB`;
+const day = (d: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${d.slice(0, 10)}T00:00:00Z`));
 const Main = ({ children }: { children: React.ReactNode }) => <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{children}</main>;
 
 function Card({ title, side }: { title: string; side: Side | null }) {
@@ -29,7 +31,7 @@ function Card({ title, side }: { title: string; side: Side | null }) {
         <dl className="m-0 grid grid-cols-[minmax(0,1fr)] gap-x-3 gap-y-1 @min-[22em]:grid-cols-[8em_minmax(0,1fr)]">
           <dt className={muted}>No. RM</dt><dd className="m-0">{side.mrn}</dd>
           <dt className={muted}>Nama</dt><dd className="m-0 [overflow-wrap:anywhere]">{side.fullName}</dd>
-          <dt className={muted}>Tanggal lahir</dt><dd className="m-0">{side.birthDate}</dd>
+          <dt className={muted}>Tanggal lahir</dt><dd className="m-0">{day(side.birthDate)}</dd>
           <dt className={muted}>HP</dt><dd className="m-0">{side.phone ?? "—"}</dd>
         </dl>
       )}
@@ -50,7 +52,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
     <Main>
       <PageTitle title="Gabung Data Ganda" />
       {(q.ok === "merged" || q.ok === "unmerged") && <SuccessNotice message={OK[q.ok]} />}
-      <p className={muted}>Data yang digabung diarahkan ke data yang dipertahankan; tidak ada riwayat yang dipindah atau dihapus, dan penggabungan dapat dibatalkan.</p>
+      <p className={muted}>Cari dua data milik orang yang sama, bandingkan, lalu pilih data yang dipertahankan. Riwayat tidak dipindah atau dihapus, dan penggabungan dapat dibatalkan.</p>
       <div className="grid min-w-0 gap-4 min-[820px]:grid-cols-2 items-start">
         <div className="grid min-w-0 content-start gap-2"><Card title="Pasien A" side={p.a} /><Find ctx={p.ctx} side="a" other={p.b?.id ?? null} /></div>
         <div className="grid min-w-0 content-start gap-2"><Card title="Pasien B" side={p.b} /><Find ctx={p.ctx} side="b" other={p.a?.id ?? null} /></div>
@@ -83,5 +85,5 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
 }
 
 export default function GabungPage({ searchParams }: { searchParams: Promise<Q> }) {
-  return <Suspense fallback={<Main><LoadingList rows={3} label="Memuat" /></Main>}><Body searchParams={searchParams} /></Suspense>;
+  return <Suspense fallback={<Main><PageTitle title="Gabung Data Ganda" /><LoadingList rows={3} label="Memuat" /></Main>}><Body searchParams={searchParams} /></Suspense>;
 }

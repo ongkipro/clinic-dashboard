@@ -17,7 +17,7 @@ export function BranchPriceTab({ itemId, prices, canEdit }: { itemId: string; pr
             <div key={b.id} className="contents">
               <dt className="text-[var(--label-2)]">{b.name}</dt>
               <dd className="m-0 min-w-0 [overflow-wrap:anywhere]">
-                {rupiah(s.now)}{s.overridden ? " (harga khusus)" : ""}
+                {rupiah(s.now)}{s.overridden ? " (harga khusus)" : " (ikut harga normal)"}
                 {s.next ? ` · mulai ${day(s.next.effectiveFrom, b.timezone)}: ${s.next.price === null ? "harga normal" : rupiah(s.next.price)}` : ""}
               </dd>
             </div>

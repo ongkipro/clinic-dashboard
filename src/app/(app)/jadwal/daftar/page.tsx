@@ -9,6 +9,7 @@ import { BlockedState, LoadingList, PermissionState } from "../../../../componen
 import { WRITERS } from "../data";
 import { addDays, loadAppointments, WAITLIST_READERS } from "./data";
 import { countByStatus, filterReservations, listState, parseStatus, STATUS_FILTERS } from "./model";
+import { dateText } from "../labels";
 import { AppointmentRow, Chips, Empty, Main, muted, Segments } from "./view";
 
 export const metadata: Metadata = { title: "Daftar Reservasi — Clinic Dashboard" };
@@ -37,7 +38,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
         { label: "‹ Sebelumnya", href: href({ dari: addDays(p.from, -p.days) }) },
         { label: "Berikutnya ›", href: href({ dari: addDays(p.from, p.days) }) },
       ]} />
-      <p className={muted}>{p.branch.name} · {p.from} s.d. {p.to}</p>
+      <p className={muted}>{`${p.branch.name} · ${dateText(p.from)} – ${dateText(p.to)}`}</p>
       <Chips label="Status" items={STATUS_FILTERS.map((f) => ({ label: `${f.label} (${counts[f.id]})`, href: href({ status: f.id === "semua" ? undefined : f.id }), active: f.id === status }))} />
       {state === "empty" && <Empty message="Belum ada reservasi pada rentang ini." action={write ? { label: "Buat Janji", href: `/jadwal?cabang=${p.branch.id}&aksi=baru` } : undefined} />}
       {state === "filtered-empty" && <Empty message="Tidak ada reservasi untuk filter ini." action={{ label: "Hapus Filter", href: href({ status: undefined }) }} />}
@@ -47,5 +48,5 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
 }
 
 export default function DaftarReservasiPage({ searchParams }: { searchParams: Promise<Q> }) {
-  return <Suspense fallback={<Main><LoadingList rows={5} label="Memuat daftar reservasi" /></Main>}><Body searchParams={searchParams} /></Suspense>;
+  return <Suspense fallback={<Main><PageTitle title="Daftar Reservasi" /><LoadingList rows={5} label="Memuat daftar reservasi" /></Main>}><Body searchParams={searchParams} /></Suspense>;
 }

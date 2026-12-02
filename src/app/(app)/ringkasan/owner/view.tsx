@@ -305,12 +305,19 @@ function Context({ scope, period }: { scope: string; period: Period }) {
   return <p className={muted}>{`${scope} · ${period.label} · ${period.basis}`}</p>;
 }
 
-// UX-20: consolidated or one-branch owner summary.
-export function OwnerSummary(p: OwnerSummaryProps & { filters?: { label: string; href: string; active?: boolean }[] }) {
+// UX-20: consolidated or one-branch owner summary. `actions`: the owner's page actions of 19:46 (Setujui, Ekspor, Kirim Ringkasan), one
+// prominent (the first), the others plain links (DESIGN: one tinted action per view).
+export function OwnerSummary(p: OwnerSummaryProps & { filters?: { label: string; href: string; active?: boolean }[]; actions?: { label: string; href: string }[] }) {
   const title = p.title ?? "Ringkasan";
   if (p.state.kind !== "ready") return <ListPage as={p.as} title={title} state={p.state} />;
+  const [primary, ...rest] = p.actions ?? [];
   return (
-    <ListPage as={p.as} title={title} filters={p.filters} state={{ kind: "rows" }}>
+    <ListPage as={p.as} title={title} primaryAction={primary} filters={p.filters} state={{ kind: "rows" }}>
+      {rest.length > 0 && (
+        <ul aria-label="Tindakan" className="m-0 flex min-w-0 list-none flex-wrap gap-x-5 gap-y-1 p-0">
+          {rest.map((a) => <li key={a.href}><Link href={a.href} className={link}>{a.label}<ChevronRight aria-hidden="true" className="size-4" /></Link></li>)}
+        </ul>
+      )}
       <Context scope={p.scope.label} period={p.period} />
       <SummaryBody d={p.state.data} period={p.period} league={p.league} leagueHref={p.leagueHref} />
     </ListPage>
@@ -370,14 +377,15 @@ function K9Expansion({ d, branch }: { d: LeagueRow["k9Detail"]; branch: string }
   );
 }
 
-// UX-37 Cabang: league sortable by every PR-33a branch KPI; sort links are supplied by the caller (server-side sort state).
-export function BranchLeague(p: LeagueProps) {
+// UX-37 Cabang: league sortable by every PR-33a branch KPI; sort links are supplied by the caller (server-side sort state). F1-22: the
+// period chips (Minggu ini / Bulan ini) are the caller's too, and keep the sort.
+export function BranchLeague(p: LeagueProps & { filters?: { label: string; href: string; active?: boolean }[] }) {
   const title = "Cabang";
   if (p.state.kind !== "ready") return <ListPage as={p.as} title={title} state={p.state} />;
   const rows = sortLeague(p.state.data, p.sort);
   const sort = LEAGUE_KEYS.map((k) => ({ label: LEAGUE_LABEL[k], href: p.sortHrefs[k], active: k === p.sort }));
   return (
-    <ListPage as={p.as} title={title} sort={sort} state={rows.length === 0 ? { kind: "empty", message: "Belum ada cabang aktif." } : { kind: "rows" }}>
+    <ListPage as={p.as} title={title} filters={p.filters} sort={sort} state={rows.length === 0 ? { kind: "empty", message: "Belum ada cabang aktif." } : { kind: "rows" }}>
       <Context scope={p.scope.label} period={p.period} />
       {/* Ten KPI columns never fit one row (≈ 1470 px at 100 %, wider with enlarged text; the last column was cut off at 1440): one card per branch at every width, the sorted KPI first
           and the rest listed, so nothing needs a horizontal scroll (WCAG 1.4.10; Panel 2, 2026-11-19). The columns follow the container's own text size, not the viewport. */}
@@ -412,12 +420,13 @@ export function BranchLeague(p: LeagueProps) {
   );
 }
 
-// UX-37 branch detail: the same cards as UX-20, for one branch (no league).
-export function BranchDetail(p: BranchDetailProps) {
+// UX-37 branch detail: the same cards as UX-20, for one branch (no league). `filters`: the period chips of the home page (R4 147 P2); the
+// way back reads as one ("‹ Semua cabang") and comes before the content.
+export function BranchDetail(p: BranchDetailProps & { filters?: { label: string; href: string; active?: boolean }[] }) {
   if (p.state.kind !== "ready") return <ListPage as={p.as} title={p.branch} state={p.state} />;
   return (
-    <ListPage as={p.as} title={p.branch} state={{ kind: "rows" }}>
-      <Link href={p.backHref} className={link}>Semua cabang</Link>
+    <ListPage as={p.as} title={p.branch} filters={p.filters} state={{ kind: "rows" }}>
+      <Link href={p.backHref} className={link}><span aria-hidden="true">‹</span> Semua cabang</Link>
       <Context scope={p.branch} period={p.period} />
       <SummaryBody d={p.state.data} period={p.period} />
     </ListPage>

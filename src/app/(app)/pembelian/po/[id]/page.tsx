@@ -26,14 +26,15 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       <PageTitle title={po.number} />
       <p className="m-0 flex min-w-0 flex-wrap items-center gap-2">
         <StatusBadge tone={PO_STATE[po.state].tone}>{PO_STATE[po.state].label}</StatusBadge>
-        <span className={muted}>{[po.supplier_name, `dibuat ${date(po.created_at)}`, po.expected_date && `tiba ${date(po.expected_date)}`, po.total != null && `total ${rp(po.total)}`].filter(Boolean).join(" · ")}</span>
+        <Link href={`/pembelian/pemasok/${po.supplier_id}`} className="text-sm font-semibold text-[var(--tint)] [overflow-wrap:anywhere]">{po.supplier_name}</Link>
+        <span className={muted}>{[`dibuat ${date(po.created_at)}`, receivable && po.expected_date && `perkiraan tiba ${date(po.expected_date)}`, po.total != null && `total ${rp(po.total)}`].filter(Boolean).join(" · ")}</span>
       </p>
       {po.state === "cancelled" && <BlockedState reason={`PO dibatalkan: ${po.cancel_reason}`} unblock="Buat PO baru bila masih perlu" />}
       <section aria-label="Item PO" className={card}>
         <h2 className="m-0 text-base font-semibold text-foreground">Item</h2>
         <ul className="m-0 grid gap-1 pl-5">
           {po.lines.filter((l) => l.active).map((l) => (
-            <li key={l.id} className="[overflow-wrap:anywhere]">{`${l.name}: dipesan ${qty(l.ordered)} ${l.unit}, diterima ${qty(l.received)}${l.unit_price != null ? ` · ${rp(l.unit_price)}/${l.unit}` : ""}`}</li>
+            <li key={l.id} className="[overflow-wrap:anywhere]">{`${l.name}: dipesan ${qty(l.ordered)} ${l.unit}, diterima ${qty(l.received)} ${l.unit}${l.unit_price != null ? ` · ${rp(l.unit_price)}/${l.unit}` : ""}`}</li>
           ))}
         </ul>
       </section>

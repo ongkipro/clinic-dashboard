@@ -20,7 +20,7 @@ async function Body() {
 
 export default function Page() {
   return (
-    <main className="w-full min-w-0">
+    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
       <Suspense fallback={<LoadingList label="Memuat status backup" />}>
         <Body />
       </Suspense>

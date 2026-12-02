@@ -12,6 +12,7 @@ import {
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
+import { rp } from "../kasir/labels";
 
 export type PiutangState = { error?: string; ok?: string; n?: number; go?: string }; // go: a server redirect, never returned
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -45,7 +46,6 @@ const REASON: Record<string, string> = {
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const money = (s: string) => Number(s.replace(/[.\s]/g, "").replace(/^Rp/i, ""));
 const okMoney = (n: number) => Number.isInteger(n) && n >= 1 && n <= 1_000_000_000_000;
-const rp = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n).replace(/\s/g, "");
 const next = (p: PiutangState, s: PiutangState): PiutangState => ({ ...s, n: (p.n ?? 0) + 1 });
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";

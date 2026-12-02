@@ -27,3 +27,8 @@ export const BLOCKER_LABEL: Record<string, string> = {
   consent_mismatch: "Persetujuan tindakan tidak sesuai rencana",
 };
 export const STATE_LABEL = { started: "Berjalan", paused: "Dijeda", finished: "Selesai" } as const;
+// Blockers the room staff can work on from another clinical page (the consent is captured by doctor or nurse).
+export const CLINICAL_LINK: Record<string, true> = { consent_missing: true, consent_mismatch: true };
+// Every button and link of the room keeps the 52 px clinical target (DESIGN.md "clinical-room controls … 52 px",
+// UI-4) at every width; the shared Button sizes stop at 36–40 px from 768 px up.
+export const CLINICAL_CONTROL = "min-h-[var(--target-clinical)] max-md:min-h-[var(--target-clinical)]";

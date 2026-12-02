@@ -27,10 +27,10 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
           <ul aria-label="Batch dihitung" className="m-0 grid min-w-0 list-none gap-3 p-0">
             {c.lines.map((l) => (
               <li key={l.id} className="grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--surface-2)] p-3">
-                <span className="font-semibold [overflow-wrap:anywhere]">{`${l.name} · Batch ${l.batch_no}`}</span>
+                <span className="font-semibold [overflow-wrap:anywhere]">{`${l.name} · Batch ${l.batch_no}${d.depots[l.id] ? ` · ${d.depots[l.id]}` : ""}`}</span>
                 <span className="text-[0.94rem] tabular-nums">
-                  {`ED ${date(l.expiry)}${l.system_qty !== null ? ` · sistem ${qty(l.system_qty, l.unit)}` : ""}${l.counted_qty !== null ? ` · terhitung ${qty(l.counted_qty, l.unit)}` : ""}`}
-                  {l.difference !== null && l.difference !== 0 && <> · <StatusBadge tone="warning">{`Selisih ${l.difference > 0 ? "+" : ""}${qty(l.difference)}`}</StatusBadge></>}
+                  {`Kedaluwarsa ${date(l.expiry)}${l.system_qty !== null ? ` · sistem ${qty(l.system_qty, l.unit)}` : ""}${l.counted_qty !== null ? ` · terhitung ${qty(l.counted_qty, l.unit)}` : ""}`}
+                  {l.difference !== null && l.difference !== 0 && <> · <StatusBadge tone="warning">{`Selisih ${l.difference > 0 ? "+" : ""}${qty(l.difference, l.unit)}`}</StatusBadge></>}
                 </span>
                 {c.can_count && <CountLineForm ctx={d.ctx} count={c.id} line={l.id} counted={l.counted_qty} unit={l.unit} label={`${l.name} batch ${l.batch_no}`} />}
               </li>
@@ -39,7 +39,16 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         ) },
         ...(d.stock.can_count && d.stock.active_branch_id === c.branch_id
           ? [{ id: "ajukan", label: "Ajukan", content: <SubmitCountForm ctx={d.ctx} count={c.id} open={c.can_count} /> }] : []),
-        ...(c.reason ? [{ id: "ket", label: "Keterangan", content: <p className="m-0 [overflow-wrap:anywhere]">{`${c.reason}${c.threshold_pct !== null ? ` · ambang ${qty(c.threshold_pct)} %` : ""}`}</p> }] : []),
+        ...(c.reason ? [{ id: "ket", label: "Keterangan", content: (
+          <div className="grid min-w-0 gap-1">
+            <p className="m-0 [overflow-wrap:anywhere]">{c.reason}</p>
+            {c.threshold_pct !== null && (
+              <p className="m-0 text-sm text-muted-foreground">
+                {c.exceeds ? `Selisih melebihi ambang ${qty(c.threshold_pct)} %, perlu persetujuan Owner atau Manajer.` : `Selisih dalam ambang ${qty(c.threshold_pct)} %.`}
+              </p>
+            )}
+          </div>
+        ) }] : []),
         ...(c.can_cancel ? [{ id: "batal", label: "Batalkan", content: <CancelCountForm ctx={d.ctx} count={c.id} /> }] : []),
       ]}
     >

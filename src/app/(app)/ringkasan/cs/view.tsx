@@ -39,11 +39,12 @@ function Attention({ d }: { d: CsSummaryData }) {
     { key: "keluhan", c: d.complaints.count, label: "keluhan layanan terbuka", href: d.complaints.href },
     { key: "survei", c: d.lowSurveys.count, label: "survei bernilai rendah", href: d.lowSurveys.href },
   ];
+  // an unavailable count is a plain row (no link, no chevron): it must not look like a live task (R4 144 P2)
   const items = [
     ...(d.waitingUnavailable ? [{ key: "lewat", title: `Lead lewat ${count(d.slaMinutes)} menit: ${UNAVAILABLE} — ${d.waitingUnavailable}`, href: d.inboxHref.overdue }]
       : overdue.length > 0 ? [{ key: "lewat", title: `${count(overdue.length)} lead lewat ${count(d.slaMinutes)} menit`, href: d.inboxHref.overdue }] : []),
     ...(unassigned.state === "unavailable" || unassigned.n > 0 ? [{ key: "belum", title: `${qty(unassigned)} lead belum ditugaskan`, href: d.inboxHref.unassigned }] : []),
-    ...extra.filter((x) => x.c.state === "unavailable" || x.c.n > 0).map((x) => ({ key: x.key, title: `${qty(x.c)} ${x.label}`, href: x.href })),
+    ...extra.filter((x) => x.c.state === "unavailable" || x.c.n > 0).map((x) => ({ key: x.key, title: `${qty(x.c)} ${x.label}`, href: x.c.state === "unavailable" ? undefined : x.href })),
   ];
   if (items.length === 0) return null;
   return (
@@ -79,7 +80,7 @@ function K14({ d }: { d: CsSummaryData }) {
   }
   const known = k.trend.filter((w) => w.within.state === "value" && w.within.den > 0);
   const meeting = known.filter((w) => w.within.state === "value" && w.within.num * 100 >= 90 * w.within.den).length; // PRD target ≥ 90%
-  const finding = known.length === 0 ? "Tren respons belum tersedia" : `Target 90% tercapai di ${meeting} dari ${known.length} minggu`;
+  const finding = known.length === 0 ? "Belum ada lead pada jam buka dalam 8 minggu terakhir" : `Target 90% tercapai di ${meeting} dari ${known.length} minggu`;
   return (
     <section aria-labelledby="kpi-k14" className={panel}>
       <h2 id="kpi-k14" className={h2}>Respons lead (K14)</h2>
@@ -89,7 +90,8 @@ function K14({ d }: { d: CsSummaryData }) {
       <p className={muted}>{`Dibalas ≤ 15 menit: ${rate(k.within15)}`}</p>
       <p className={muted}>{k.median === null ? `Median respons: ${UNAVAILABLE}` : `Median respons: ${minutes(k.median)}`}</p>
       <h3 className="m-0 text-[1rem] font-semibold">{finding}</h3>
-      <details>
+      {/* the weekly table only when there is a week to show (R4 144 P2: "Tabel data" of a KPI with no data) */}
+      {k.trend.length > 0 && <details>
         <summary className="inline-flex min-h-[var(--target)] cursor-pointer items-center font-semibold text-[var(--tint)]">Tabel data</summary>
         <table className="w-full border-collapse text-left">
           <caption className="sr-only">Persentase lead dibalas sesuai SLA saat masuk, per minggu</caption>
@@ -106,7 +108,7 @@ function K14({ d }: { d: CsSummaryData }) {
             ))}
           </tbody>
         </table>
-      </details>
+      </details>}
       <Link href={k.href} className={link}>Lihat lead<ChevronRight aria-hidden="true" className="size-4" /></Link>
     </section>
   );
@@ -161,12 +163,14 @@ function K13({ d }: { d: CsSummaryData }) {
   );
 }
 
-export function CsSummary(p: CsSummaryProps) {
+// `scopeChips`: the branch picker, rendered under the title (it was under the content it filters, R4 144 P1)
+export function CsSummary(p: CsSummaryProps & { scopeChips?: React.ReactNode }) {
   const title = "Ringkasan CS";
   if (p.state.kind !== "ready") return <ListPage as={p.as} title={title} state={p.state} />;
   const d = p.state.data;
   return (
     <ListPage as={p.as} title={title} state={{ kind: "rows" }}>
+      {p.scopeChips}
       <p className={muted}>{`${p.scope} · Lead baru hari ini: ${qty(d.newToday)}`}</p>
       <Attention d={d} />
       <div className="@container grid min-w-0 gap-3"><div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[64em]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-start">

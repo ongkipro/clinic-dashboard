@@ -12,5 +12,5 @@ export async function loadFinancePage(q: Query, now?: Date): Promise<{ kind: "re
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
   if (rc.kind === "blocked" || !readers().includes(rc.active.context.actingRole as Role)) return { kind: "forbidden" };
   const c = rc.active.context;
-  return withTenantContext(await appPool(), c, (db) => financeIn(db, q, now));
+  return withTenantContext(await appPool(), c, (db) => financeIn(db, q, now, c.actingRole as Role));
 }

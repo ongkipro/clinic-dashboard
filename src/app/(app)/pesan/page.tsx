@@ -4,11 +4,12 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { ListPage, Row, RowList } from "../../../components/templates/templates";
+import { ListPage, PageTitle, Row, RowList } from "../../../components/templates/templates";
 import { LinkTabs } from "../../../components/ui/link-tabs";
 import { LoadingList } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { loadInbox } from "./data";
+import { Empty } from "../jadwal/daftar/view";
 import { FILTERS, phone, SEGMENTS, when } from "./labels";
 
 export const metadata: Metadata = { title: "Pesan — Clinic Dashboard" };
@@ -31,16 +32,18 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const chips = [...FILTERS.map(([k, label]) => ({ label, href: k === "all" ? "/pesan" : `/pesan?filter=${k}`, active: filter === k })),
     ...(filter.startsWith("label:") ? [{ label: `Label ${filter.slice(6)}`, href: `/pesan?filter=${filter}`, active: true }] : [])];
   const rows = l.conversations;
-  const state = rows.length > 0 ? { kind: "rows" as const }
-    : filter !== "all" ? { kind: "filtered-empty" as const, message: "Tidak ada percakapan untuk filter ini.", clearHref: "/pesan" }
-    : { kind: "empty" as const, message: "Belum ada percakapan. Pesan WhatsApp yang masuk muncul di sini." };
-  // the segment bar stays visible in the empty and filtered-empty states (review r1 P2-1)
+  // The section bar sits under the title in every state (C-13; review r1 P2-1); the filters follow it as their own chip row.
   const nav = segs.length > 1 && <LinkTabs as="nav" label="Bagian Pesan" ariaCurrent="page" items={segs} />;
   return (
-    <div className="grid min-w-0 gap-4">
-    <ListPage as="section" title={TITLE} filters={chips} state={state}>
+    <ListPage as="section" title={TITLE} state={{ kind: "rows" }}>
+      {nav}
+      <LinkTabs as="nav" label="Saring percakapan" variant="pills" ariaCurrent="true" items={chips} />
       {!l.can_write && <p className={muted}>Mode baca: Owner melihat percakapan tanpa membalas.</p>}
-      <RowList label="Percakapan">
+      {rows.length === 0 && (filter !== "all"
+        ? <Empty message="Tidak ada percakapan untuk filter ini." action={{ label: "Hapus Filter", href: "/pesan" }} />
+        : <Empty message="Belum ada percakapan. Pesan WhatsApp yang masuk muncul di sini; bila belum ada nomor WhatsApp yang aktif, lihat Pesan › Nomor."
+            action={segs.some((x) => x.href === "/pesan/nomor") ? { label: "Lihat Nomor WhatsApp", href: "/pesan/nomor" } : undefined} />)}
+      {rows.length > 0 && <RowList label="Percakapan">
         {rows.map((c) => (
           <Row key={c.id} href={`/pesan/${c.id}`} title={c.patient_name ?? c.contact_name ?? phone(c.contact_wa_id)}
             subtitle={[c.branch_name ?? "Belum diarahkan ke cabang", c.assignee_name ? `Ditangani ${c.assignee_name}` : "Belum ditugaskan",
@@ -52,18 +55,16 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
             </div>
           </Row>
         ))}
-      </RowList>
+      </RowList>}
       <p className={muted}>{`Target respons pertama ${l.sla_minutes} menit (Pengaturan › Komunikasi).`}</p>
     </ListPage>
-    {nav}
-    </div>
   );
 }
 
 export default function PesanPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
     <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <Suspense fallback={<LoadingList rows={5} label="Memuat percakapan" />}>
+      <Suspense fallback={<><PageTitle title={TITLE} /><LoadingList rows={5} label="Memuat percakapan" /></>}>
         <Body searchParams={searchParams} />
       </Suspense>
     </main>

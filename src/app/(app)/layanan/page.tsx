@@ -20,7 +20,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   if (p.kind === "forbidden") return <PermissionState object="Master Layanan" />;
   const used = [...new Set(p.rows.map((r) => r.category ?? "none"))];
   const cat = typeof q.kategori === "string" && used.includes(q.kategori) ? q.kategori : null;
-  const rows = cat ? p.rows.filter((r) => (r.category ?? "none") === cat) : p.rows;
+  // NAV-4 search (audit E2-14): name or code, case-insensitive, server-side; the category filter is kept.
+  const cari = typeof q.cari === "string" ? q.cari.trim() : "";
+  const hit = (r: { name: string; code: string }) => !cari || `${r.name} ${r.code}`.toLocaleLowerCase("id").includes(cari.toLocaleLowerCase("id"));
+  const rows = p.rows.filter((r) => (!cat || (r.category ?? "none") === cat) && hit(r));
+  const unpublished = p.unpublished.filter(hit);
   const filters = [
     { label: "Semua", href: "/layanan", active: !cat },
     ...used.map((c) => ({ label: c === "none" ? "Tanpa kategori" : CATEGORY_LABEL[c] ?? c, href: `/layanan?kategori=${c}`, active: cat === c })),
@@ -30,15 +34,18 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       title="Master Layanan"
       primaryAction={p.canEdit ? { label: "Tambah Layanan", href: "/layanan/baru" } : undefined}
       filters={used.length > 1 ? filters : undefined}
+      search={{ name: "cari", label: "Cari nama atau kode", value: cari || undefined, action: "/layanan", keep: cat ? { kategori: cat } : undefined }}
       state={
         p.rows.length === 0 && p.unpublished.length === 0
           ? { kind: "empty", message: p.canEdit ? "Belum ada layanan. Tambahkan layanan pertama." : "Belum ada layanan." }
-          : { kind: "rows" }
+          : cari && rows.length === 0 && (cat || unpublished.length === 0)
+            ? { kind: "filtered-empty", message: `Tidak ada layanan yang cocok dengan "${cari}".`, clearHref: cat ? `/layanan?kategori=${cat}` : "/layanan" }
+            : { kind: "rows" }
       }
     >
-      {!cat && p.unpublished.length > 0 && (
+      {!cat && unpublished.length > 0 && (
         <RowList label="Belum aktif">
-          {p.unpublished.map((r) => (
+          {unpublished.map((r) => (
             <Row key={r.itemId} href={`/layanan/${r.itemId}`} title={r.name} subtitle={`${r.code} · belum bisa dibooking atau dijual`}>
               <StatusBadge tone={r.state === "pending_review" ? "warning" : "neutral"}>{r.state === "pending_review" ? "Menunggu review" : STATE_LABEL[r.state] ?? r.state}</StatusBadge>
             </Row>

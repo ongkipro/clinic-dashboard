@@ -103,7 +103,7 @@ export async function stepAction(p: IncidentFormState, f: FormData): Promise<Inc
       s = { step, reportRequired: true, recipient: str(f, "recipient"), dueOn: str(f, "due_on") };
     } else return next(p, { error: "Pilih apakah insiden perlu dilaporkan." });
   } else if (step === "submit") {
-    if (!str(f, "reference")) return next(p, { error: "Tulis nomor atau bukti pengiriman laporan." });
+    if (!str(f, "reference")) return next(p, { error: "Tulis nomor atau bukti kirim laporan." });
     s = { step, reference: str(f, "reference") };
   } else if (step === "close") {
     if (str(f, "corrective_action").length < 3) return next(p, { error: "Tulis tindakan korektif." });

@@ -47,7 +47,7 @@ export default async function DoctorsListPage({
   });
 
   return (
-    <PublicShell site={dto} active="dokter">
+    <PublicShell site={dto} active="dokter" cta={{ page: "dokter" }}>
       <div className="grid gap-8">
         <header className="grid gap-2">
           <h1 className="m-0 text-[2rem] font-bold tracking-tight">Dokter</h1>
@@ -151,6 +151,7 @@ export default async function DoctorsListPage({
           <div>
             <a
               href={wa.href}
+              target="_blank"
               rel="noopener noreferrer"
               className="inline-flex min-h-[var(--target)] items-center justify-center rounded-full border border-[var(--separator)] px-5 text-[0.9375rem] font-medium text-[var(--label)] no-underline hover:bg-[var(--surface-2)]"
             >

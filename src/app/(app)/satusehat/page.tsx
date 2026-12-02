@@ -4,6 +4,7 @@
 // credentials (the secret is never shown). The database projects per role: owner, manager, facility head, records officer see the monitor;
 // Admin Pusat sees counts and credentials; a doctor sees only his own signed visits. A rejected item opens the record for the facility head
 // only (the clinical role here). States: loading, empty, error, success (?ok=), blocked ("Kredensial cabang belum aktif"), permission.
+import { TriangleAlert } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -81,6 +82,9 @@ async function Content({ sp }: { sp: SP }) {
   const canResend = ["owner", "manager", "facility_head", "records_officer"].includes(p.role);
   const canResolve = p.role === "facility_head" || p.role === "records_officer";
   const canMap = p.role === "owner" || p.role === "facility_head";
+  // Visits held only because the branch has no active credentials (the warning names them when the role can see them).
+  const heldN = p.held_items?.filter((h) => h.reason === "credentials_missing").length ?? 0;
+  const heldNow = heldN > 0 ? ` Saat ini ${heldN} kunjungan ditahan.` : "";
   return (
     <ListPage as="section" title={TITLE} state={{ kind: "rows" }}>
       {done && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{done}</p>}
@@ -92,12 +96,19 @@ async function Content({ sp }: { sp: SP }) {
           items={d.branches.map((b) => ({ label: b.name, href: `/satusehat?cabang=${b.id}`, active: b.id === d.branchId }))}
         />
       )}
-      <p className={muted}>{`Lingkungan: ${p.environment === "production" ? "produksi" : "sandbox"}. Koneksi ke SATUSEHAT belum diuji; pengiriman memakai adapter uji.`}</p>
+      {/* The fact that matters first: nothing reaches SATUSEHAT yet (adapter uji in every environment today). */}
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <StatusBadge tone="neutral">Mode uji</StatusBadge>
+        <p className={muted}>{`Lingkungan ${p.environment === "production" ? "produksi" : "sandbox"}. Koneksi ke SATUSEHAT belum diuji; data dikirim lewat adapter uji dan belum sampai ke SATUSEHAT.`}</p>
+      </div>
       {!p.credential_active && (
-        <div id="belum-aktif" role="status" className="grid min-w-0 gap-1 rounded-[var(--radius-field)] bg-[var(--warning-soft)] p-3 text-[var(--warning)]">
-          <p className="m-0 font-semibold">Kredensial cabang belum aktif.</p>
-          <p className="m-0 [overflow-wrap:anywhere]">{canCredentials ? "Isi kredensial di bawah. Data yang sudah ditandatangani ditahan; setelah kredensial disimpan, pilih Kirim Ulang pada kunjungan yang ditahan."
-            : "Data yang sudah ditandatangani ditahan. Minta Owner atau Admin Pusat mengisi kredensial cabang, lalu pilih Kirim Ulang pada kunjungan yang ditahan."}</p>
+        <div id="belum-aktif" role="status" className="flex min-w-0 items-start gap-2 rounded-[var(--radius-field)] bg-[var(--warning-soft)] p-3 text-[var(--warning)]">
+          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <div className="grid min-w-0 gap-1">
+            <p className="m-0 font-semibold">Kredensial cabang belum aktif.</p>
+            <p className="m-0 [overflow-wrap:anywhere]">{canCredentials ? `Isi kredensial di bawah. Data yang sudah ditandatangani ditahan sampai kredensial aktif.${heldNow} Setelah kredensial disimpan, pilih Kirim Ulang pada kunjungan yang ditahan.`
+              : `Data yang sudah ditandatangani ditahan sampai kredensial aktif.${heldNow} Minta Owner atau Admin Pusat mengisi kredensial cabang, lalu pilih Kirim Ulang pada kunjungan yang ditahan.`}</p>
+          </div>
         </div>
       )}
 
@@ -214,7 +225,9 @@ async function Content({ sp }: { sp: SP }) {
       {p.practitioners && (
         <section aria-labelledby="nakes" className={panel}>
           <h2 id="nakes" className={h2}>Nomor IHS Tenaga Kesehatan</h2>
-          <p className={muted}>Isi nomor IHS dari portal SATUSEHAT, atau cari sekali lewat NIK tenaga kesehatan. NIK hanya dipakai untuk satu pencarian (paling lama 15 menit), lalu dihapus.</p>
+          <p className={muted}>{d.page.credential_active
+            ? "Isi nomor IHS dari portal SATUSEHAT, atau cari sekali lewat NIK tenaga kesehatan. NIK hanya dipakai untuk satu pencarian (paling lama 15 menit), lalu dihapus."
+            : "Isi nomor IHS dari portal SATUSEHAT. Pencarian lewat NIK tersedia setelah kredensial cabang aktif."}</p>
           {p.practitioners.length === 0 ? <p className="m-0">Belum ada tenaga kesehatan di cabang ini.</p> : (
             <ul className="m-0 grid list-none gap-2 p-0" aria-label="Tenaga kesehatan">
               {p.practitioners.map((s) => (
@@ -250,7 +263,8 @@ async function Content({ sp }: { sp: SP }) {
               {p.services.map((s) => (
                 <li key={s.item_id} className={card}>
                   <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold [overflow-wrap:anywhere]">{s.name ? `${s.name} · ${s.code}` : s.code}</span>
+                    {/* The service code never breaks at its hyphen; it wraps as a whole after the name. */}
+                    <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{s.name ? <>{s.name} · <span className="whitespace-nowrap">{s.code}</span></> : <span className="whitespace-nowrap">{s.code}</span>}</span>
                     <StatusBadge tone={s.map ? (s.map.validated ? "success" : "neutral") : "warning"}>{s.map ? (s.map.validated ? s.map.code : `${s.map.code} · belum divalidasi`) : "Belum dipetakan"}</StatusBadge>
                   </div>
                   {canMap && (

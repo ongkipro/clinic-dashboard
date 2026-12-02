@@ -5,6 +5,7 @@
 // (PR-60): `projectRows` (model.ts) names the only fields that leave the reader's answer. Opening, extending and ending a session are
 // not on this page.
 // Tenant names are tenant-controlled: rendered as React text (escaped, SEC-21).
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
@@ -14,6 +15,8 @@ import { ConsoleShell, mayOpen, PermissionState, RefusedScreen, tenantParam } fr
 import type { TenantRow } from "../tenant/tenant-list";
 import { projectRows, type Row } from "./model";
 import s from "../_lib/console.module.css";
+
+export const metadata: Metadata = { title: "Sesi Dukungan" };
 
 const HREF = "/vendor/sesi";
 const TITLE = "Sesi Dukungan";
@@ -56,10 +59,10 @@ const NO_NAME = "Belum ada nama badan usaha";
 
 function Head() {
   return (
-    <>
+    <div className={s.head}>
       <h1 className={s.title}>{TITLE}</h1>
       <p className={s.lead}>{LEAD}</p>
-    </>
+    </div>
   );
 }
 
@@ -106,13 +109,10 @@ function Sessions({ rows, names }: { rows: Row[]; names: Map<string, string | nu
           <li key={r.id} className={s.card} data-session={r.id} data-state={r.state}>
             <p className={s.cardTitle}>{clinic(r)}</p>
             <p className={s.boxText}>{badge(r)}</p>
-            <dl className={s.cardMeta}>
-              <dt>Lingkup</dt>
-              <dd>{kinds(r.kinds)}</dd>
-              <dt>Diajukan</dt>
-              <dd>{when(r.requestedAt)}</dd>
-              <dt>Batas waktu</dt>
-              <dd>{deadline(r)}</dd>
+            <dl className={s.pairs}>
+              <div><dt>Lingkup</dt><dd>{kinds(r.kinds)}</dd></div>
+              <div><dt>Diajukan</dt><dd>{when(r.requestedAt)}</dd></div>
+              <div><dt>Batas waktu</dt><dd>{deadline(r)}</dd></div>
             </dl>
             <p className={s.help}>ID sesi {r.id}</p>
           </li>
@@ -128,13 +128,13 @@ export default async function SesiPage({ searchParams }: { searchParams: Promise
   if (gate.kind === "enrol-totp") redirect("/vendor/aktifkan-2fa");
   if (gate.kind === "refused") return <RefusedScreen reason={gate.reason} />;
   const shell = (body: React.ReactNode) => <ConsoleShell user={gate.user} current={HREF}>{body}</ConsoleShell>;
-  if (!mayOpen(gate.user.roles, HREF)) return shell(<PermissionState title={TITLE} />);
+  if (!mayOpen(gate.user.roles, HREF)) return shell(<PermissionState title={TITLE} href={HREF} />);
   const tenant = tenantParam((await searchParams).tenant);
   if (tenant.kind === "invalid") notFound();
   const tenantId = tenant.kind === "tenant" ? tenant.id : null;
   const r = await read(gate.caller, tenantId);
   if (r.kind === "not-found") notFound();
-  if (r.kind === "permission") return shell(<PermissionState title={TITLE} />);
+  if (r.kind === "permission") return shell(<PermissionState title={TITLE} href={HREF} />);
   if (r.kind === "error") {
     return shell(
       <div className={s.page}>
@@ -156,6 +156,9 @@ export default async function SesiPage({ searchParams }: { searchParams: Promise
           <p className={s.boxMuted}>Klinik: {r.names.get(tenantId) ?? NO_NAME}</p>
           <Link prefetch={false} href={HREF} className={s.plain}>
             Semua klinik
+          </Link>
+          <Link prefetch={false} href={`/vendor/tenant/${tenantId}`} className={s.plain}>
+            ‹ Detail tenant
           </Link>
         </div>
       )}

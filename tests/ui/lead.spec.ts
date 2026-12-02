@@ -143,7 +143,7 @@ try {
   await bc.p.getByText("Lead ditandai dihubungi.").first().waitFor();
   const r1 = await main(bc.p);
   flow.push(["contacted without a patient: the banner asks to match one first", /Dihubungi/.test(r1) && /Cocokkan lead dengan pasien lebih dulu/.test(r1)]);
-  await bc.p.getByLabel("Cari nama, No. RM atau telepon").fill("Rina Pasien");
+  await bc.p.getByLabel("Cari pasien", { exact: true }).fill("Rina Pasien");
   await bc.p.getByRole("button", { name: "Cari", exact: true }).click();
   await bc.p.getByRole("list", { name: "Hasil pencarian pasien" }).waitFor();
   await layouts(bc.p, bc.p.url().slice(BASE.length), "detail-match");
@@ -173,6 +173,8 @@ try {
   flow.push(["a paid invoice converts the lead (Bayar, final: no stage forms)", /Bayar/.test(d1) && (await stageForm(bc.p).count()) === 0 && (await bc.p.getByRole("form", { name: "Tandai hilang" }).count()) === 0]);
   await layouts(bc.p, `/lead/${L.dewi}`, "detail-converted");
   await bc.p.goto(`${BASE}/lead/${L.eka}`);
+  // The negative outcome sits behind its own "Tandai Hilang…" disclosure (one tinted action per view).
+  await bc.p.locator("summary", { hasText: "Tandai Hilang…" }).click();
   const lf = bc.p.getByRole("form", { name: "Tandai hilang" });
   await pickOption(lf.getByLabel("Alasan hilang"), "lainnya");
   flow.push(["Lainnya asks for a note", (await lf.getByLabel("Catatan").count()) === 1]);
@@ -199,7 +201,9 @@ try {
   const f1 = await main(bc.p);
   flow.push(["Tambah Lead: the new lead opens, assigned to the BC who added it", /Fajar Sintetis/.test(f1) && /TikTok/.test(f1) && /Ditangani Anda/.test(f1) && /\+6281300000199/.test(f1)]);
   await layouts(bc.p, "/lead?segmen=tindak-lanjut", "tindak-lanjut");
-  flow.push(["Tindak Lanjut: an honest blocked state until T-093", /Tugas tindak lanjut otomatis belum tersedia/.test(await main(bc.p))]);
+  const fu = await main(bc.p);
+  flow.push(["Tindak Lanjut: the real T-093 list (or its honest empty state), no blocked placeholder", !/belum tersedia/i.test(fu)
+    && (/Belum ada tindak lanjut terbuka/.test(fu) || (await bc.p.getByRole("list", { name: "Tindak lanjut" }).count()) === 1)]);
   await bc.c.close();
 
   // Bintaro manager: none of Kemang's leads.

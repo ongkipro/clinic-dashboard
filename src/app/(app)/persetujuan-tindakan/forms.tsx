@@ -41,7 +41,8 @@ function SignaturePad({ onChange }: { onChange: (dataUrl: string) => void }) {
     c.height = 320;
     ctx.lineWidth = 4;
     ctx.lineCap = "round";
-    ctx.strokeStyle = "#1d1d1f";
+    // The ink is the label colour token (DESIGN.md `--label`); black when the token is missing.
+    ctx.strokeStyle = getComputedStyle(c).getPropertyValue("--label").trim() || "#000000";
   }, []);
   const at = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -60,7 +61,7 @@ function SignaturePad({ onChange }: { onChange: (dataUrl: string) => void }) {
         ref={ref}
         aria-label="Kotak tanda tangan pasien atau wali"
         role="img"
-        className="h-[160px] w-full min-w-[320px] max-w-[640px] touch-none rounded-[var(--radius-field)] border-2 border-dashed border-[var(--control-border)] bg-white"
+        className="h-[160px] w-full min-w-[320px] max-w-[640px] touch-none rounded-[var(--radius-field)] border-2 border-dashed border-[var(--control-border)] bg-[var(--surface)]"
         onPointerDown={(e) => { drawing.current = true; e.currentTarget.setPointerCapture(e.pointerId); const ctx = e.currentTarget.getContext("2d")!; const [x, y] = at(e); ctx.beginPath(); ctx.moveTo(x, y); }}
         onPointerMove={(e) => { if (!drawing.current) return; const ctx = e.currentTarget.getContext("2d")!; const [x, y] = at(e); ctx.lineTo(x, y); ctx.stroke(); stroked.current = true; setEmpty(false); }}
         onPointerUp={(e) => { drawing.current = false; if (stroked.current) onChange(e.currentTarget.toDataURL("image/png")); }}
@@ -77,14 +78,8 @@ export function CaptureForm({ ctx, visit, plan, hash, guardianRequired, consente
   ctx: RenderedContext; visit: string; plan: string; hash: string; guardianRequired: boolean; consented: boolean;
 }) {
   const [s, act, pending] = useActionState<ConsentFormState, FormData>(captureAction, {});
-  if (consented) {
-    return (
-      <div className="grid min-w-0 gap-2">
-        <Notice s={{ ok: s.ok }} />
-        <p className={hint}>Persetujuan sudah sesuai rencana. Persetujuan baru hanya perlu bila rencana berubah.</p>
-      </div>
-    );
-  }
+  // The "consent matches the plan" line is shown under the plan's badge on the page.
+  if (consented) return <Notice s={{ ok: s.ok }} />;
   return <CaptureFields s={s} act={act} pending={pending} ctx={ctx} visit={visit} plan={plan} hash={hash} guardianRequired={guardianRequired} />;
 }
 

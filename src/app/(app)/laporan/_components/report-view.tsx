@@ -4,10 +4,11 @@
 // reader cannot give renders "Belum tersedia" / "Belum ada data", never 0 or Rp0. Server component; rows hold codes, counts, money and
 // staff or item names only — never patient names or clinical text (pseudonymous patient keys only where a report ranks patients).
 import { cn } from "cn";
-import { BookOpen, Download } from "lucide-react";
+import { BookOpen, ChevronRight, Download } from "lucide-react";
 import Link from "next/link";
 import { PageTitle } from "../../../../components/templates/templates";
 import { buttonVariants } from "../../../../components/ui/button";
+import { FormDateRangePicker } from "../../../../components/ui/form-date";
 import { LinkTabs } from "../../../../components/ui/link-tabs";
 import { BlockedState, LoadingList, PermissionState } from "../../../../components/ui/states";
 import { Table as UiTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../../components/ui/table";
@@ -20,12 +21,15 @@ export type Cell = string | Metric;
 export type ReportTableData = { caption: string; columns: { id: string; label: string; numeric?: boolean }[]; rows: Record<string, Cell>[] };
 export type ReportProps = {
   title: string;
-  period: { label: string; chips: Chip[] };
+  // range: the free period control (FormDateRangePicker → ?dari=&sampai=, F1-02); `keep` carries the branch through the GET form
+  period: { label: string; chips: Chip[]; range?: { action: string; from: string; to: string; max: string; keep?: Record<string, string> } };
   branches?: Chip[]; // tenant-wide roles; a branch role sees its branch only
   generatedAt?: string; // ISO; "Terakhir dibuat"
   exportHref?: string; // role-gated by the page
   kpis: ReportKpi[];
   table?: ReportTableData;
+  more?: ReportTableData[]; // breakdowns of the KPI answers (per branch / per method), under the main table
+  links?: { label: string; href: string }[]; // drill-downs to the pages that list what is counted
   clearHref: string;
 };
 export type ReportState =
@@ -48,7 +52,9 @@ function Chips({ label, items }: { label: string; items: Chip[] }) {
 // KPI header: value, basis, and "Definisi" → Kamus KPI anchor (Scenario PR-95: the definition of churn opens its dictionary entry).
 export function KpiHeader({ items }: { items: ReportKpi[] }) {
   return (
-    <ul aria-label="Angka utama" className="m-0 grid min-w-0 list-none grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3 p-0">
+    // auto-fill (not auto-fit): a report with one or two KPIs keeps tile-sized cards instead of one card across the whole width (R2 066);
+    // 12 rem lets five tiles share one row at 1440 (R2 062)
+    <ul aria-label="Angka utama" className="m-0 grid min-w-0 list-none grid-cols-[repeat(auto-fill,minmax(min(100%,12rem),1fr))] gap-3 p-0">
       {items.map((k) => {
         const name = k.label ?? BY_ID.get(k.id)!.label;
         const u = k.metric.kind === "unavailable";
@@ -64,8 +70,10 @@ export function KpiHeader({ items }: { items: ReportKpi[] }) {
               <span className={cn("[overflow-wrap:anywhere]", u ? "text-sm font-medium text-muted-foreground" : "tabular text-2xl font-bold leading-tight tracking-tight text-foreground")}>{show(k.metric)}</span>
               <span className="text-xs text-muted-foreground">{k.basis}</span>
             </div>
+            {/* H-09 (WCAG 2.5.3): the accessible name starts with the visible word "Definisi"; the KPI name and code follow for screen readers.
+                The code stays out of the visible text (codes live in the Kamus KPI entry). */}
             <Link href={definitionHref(k.id)} className="inline-flex min-h-[var(--target)] items-center gap-1.5 self-start text-xs font-semibold text-primary no-underline hover:underline" aria-label={`Definisi ${name} (${k.id})`}>
-              <BookOpen aria-hidden="true" className="size-3.5" /> Definisi {k.id}
+              <BookOpen aria-hidden="true" className="size-3.5" /> Definisi
             </Link>
           </li>
         );
@@ -139,6 +147,16 @@ export function ReportView({ props: p, state }: { props: ReportProps; state: Rep
         <Chips label="Periode" items={p.period.chips} />
         {p.branches && p.branches.length > 0 && <Chips label="Cabang" items={p.branches} />}
       </div>
+      {p.period.range && (
+        <form method="get" action={p.period.range.action} aria-label="Pilih rentang periode" className="flex min-w-0 flex-wrap items-end gap-2">
+          {Object.entries(p.period.range.keep ?? {}).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+          <label className="grid w-full min-w-0 max-w-[22rem] content-start gap-1.5 text-sm font-medium">
+            Rentang tanggal
+            <FormDateRangePicker defaultFrom={p.period.range.from} defaultTo={p.period.range.to} max={p.period.range.max} />
+          </label>
+          <button type="submit" className={buttonVariants({ variant: "secondary", size: "default" })}>Terapkan</button>
+        </form>
+      )}
       {state.kind === "loading" && <LoadingList rows={4} label={`Memuat ${p.title}`} />}
       {state.kind === "blocked" && <BlockedState reason={state.reason} unblock={state.unblock} />}
       {state.kind === "error" && (
@@ -160,6 +178,19 @@ export function ReportView({ props: p, state }: { props: ReportProps; state: Rep
         <>
           <KpiHeader items={p.kpis} />
           {p.table && <Table t={p.table} />}
+          {p.more?.map((t) => (
+            <section key={t.caption} aria-label={t.caption} className="grid min-w-0 gap-2">
+              <h2 className="m-0 text-base font-semibold text-foreground">{t.caption}</h2>
+              <Table t={t} />
+            </section>
+          ))}
+          {p.links && p.links.length > 0 && (
+            <ul aria-label="Rincian" className="m-0 flex min-w-0 list-none flex-wrap gap-x-5 gap-y-1 p-0">
+              {p.links.map((l) => (
+                <li key={l.href}><Link href={l.href} className="inline-flex min-h-[var(--target)] items-center gap-1 text-sm font-semibold text-primary no-underline hover:underline">{l.label}<ChevronRight aria-hidden="true" className="size-4" /></Link></li>
+              ))}
+            </ul>
+          )}
         </>
       )}
     </main>

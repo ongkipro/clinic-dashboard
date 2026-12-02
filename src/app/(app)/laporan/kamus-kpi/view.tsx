@@ -12,6 +12,9 @@ import { anchor, DICTIONARY, DICTIONARY_ROUTE, type KpiEntry, REPORTS, type Repo
 export type KamusState = { kind: "loading" } | { kind: "permission" } | { kind: "ok"; report?: ReportId };
 export const parseReport = (v: unknown): ReportId | undefined => (typeof v === "string" && Object.hasOwn(REPORTS, v) ? (v as ReportId) : undefined);
 export const MARKER_LABEL = { draf: "Draf definisi", estimasi: "Estimasi" } as const;
+// The draft notes in the dictionary carry the open question for the decision makers ("(perlu keputusan)", "(menunggu persetujuan owner)");
+// staff read one neutral line instead (V3 P2). The full note stays in the dictionary (src/modules/reporting/reports/dictionary.ts).
+const DRAFT_NOTE = "Definisi sementara, dapat berubah setelah disetujui.";
 
 function Entry({ k }: { k: KpiEntry }) {
   const used = reportsOf(k.id);
@@ -28,7 +31,7 @@ function Entry({ k }: { k: KpiEntry }) {
           {k.markers.map((m) => (
             <li key={m.kind + m.note} className="grid justify-items-start gap-1">
               <StatusBadge tone={m.kind === "draf" ? "warning" : "neutral"}>{MARKER_LABEL[m.kind]}</StatusBadge>
-              <span className="text-[0.88rem] text-[var(--label-2)]">{m.note}</span>
+              <span className="text-[0.88rem] text-[var(--label-2)]">{m.kind === "draf" ? DRAFT_NOTE : m.note}</span>
             </li>
           ))}
         </ul>
@@ -69,10 +72,12 @@ export function KamusKpiView({ state }: { state: KamusState }) {
   return (
     <main className={root}>
       <PageTitle title="Kamus KPI" />
-      <p className="m-0 text-[var(--label-2)]">Definisi setiap angka di Ringkasan dan Laporan. Uang dalam rupiah bulat; periode mengikuti hari lokal tiap cabang; angka gabungan = jumlah hari cabang.</p>
+      <p className="m-0 text-[var(--label-2)]">Definisi setiap angka di Ringkasan dan Laporan. Uang dalam rupiah bulat; periode mengikuti hari lokal tiap cabang; angka semua cabang adalah jumlah angka tiap cabang.</p>
+      {/* eight choices: pills that wrap as separate chips (a segmented track wrapped to three rows at 390 px, V3 P2) */}
       <LinkTabs
         label="Filter laporan"
         ariaCurrent="true"
+        variant="pills"
         items={[undefined, ...(Object.keys(REPORTS) as ReportId[])].map((r) => ({
           label: r ? REPORTS[r].title.replace(/^Laporan /, "") : "Semua",
           href: r ? `${DICTIONARY_ROUTE}?laporan=${r}` : DICTIONARY_ROUTE,

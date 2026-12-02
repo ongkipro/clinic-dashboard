@@ -1,9 +1,11 @@
 // Lead copy (UX-18, 17:171, 19:164; T-092): stages, sources, lost reasons, segments, in Bahasa Indonesia.
 import type { StatusTone } from "../../../components/ui/status-badge";
 
+// Stage tones: open stages are pending (warning, clock), a paying lead succeeded, a lost one ended (danger); never the pencil (draft) or
+// the purple lock (signed record) tokens.
 export const STAGE: Record<string, [string, StatusTone]> = {
-  new: ["Baru", "neutral"], contacted: ["Dihubungi", "neutral"], booked: ["Booking", "warning"], arrived: ["Datang", "warning"],
-  converted: ["Bayar", "success"], lost: ["Hilang", "locked"],
+  new: ["Baru", "warning"], contacted: ["Dihubungi", "warning"], booked: ["Booking", "warning"], arrived: ["Datang", "warning"],
+  converted: ["Bayar", "success"], lost: ["Hilang", "danger"],
 };
 export const NEXT: Record<string, { to: string; label: string } | undefined> = {
   new: { to: "contacted", label: "Tandai Dihubungi" }, contacted: { to: "booked", label: "Tandai Booking" },
@@ -23,10 +25,29 @@ export const CHANNEL: Record<string, string> = {
 export const STAGE_FILTERS = [["open", "Terbuka"], ["new", "Baru"], ["contacted", "Dihubungi"], ["booked", "Booking"], ["arrived", "Datang"],
   ["converted", "Bayar"], ["lost", "Hilang"], ["all", "Semua"]] as const;
 export const SCOPE_FILTERS = [["all", "Semua"], ["mine", "Milikku"], ["unassigned", "Belum Ditugaskan"]] as const;
+// Tindak Lanjut (PR-30; T-093): the view chips map to followup_list filters; the done outcomes are FOLLOWUP_DONE_OUTCOMES.
+export const FU_VIEWS = [["terbuka", "Semua terbuka", "open"], ["hari-ini", "Jatuh tempo hari ini", "due_today"], ["terlambat", "Terlambat", "overdue"]] as const;
+export const DONE_OUTCOME: Record<string, string> = {
+  dihubungi: "Sudah dihubungi", jadwal_dibuat: "Janji dibuat", sudah_bayar: "Sudah bayar", tidak_tertarik: "Tidak tertarik",
+  tidak_merespons: "Tidak merespons", lainnya: "Lainnya",
+};
+export const FU_DONE: Record<string, string> = {
+  "tl-done": "Tindak lanjut ditandai selesai.", "tl-dismiss": "Tindak lanjut dilewati.", "tl-snooze": "Tindak lanjut ditunda.",
+  "tl-assign": "Tindak lanjut diambil.", "tl-unassign": "Tindak lanjut dilepas.",
+};
 export const SEGMENTS = (segment: string) => [
   { label: "Lead", href: "/lead", active: segment === "lead" },
   { label: "Tindak Lanjut", href: "/lead?segmen=tindak-lanjut", active: segment === "tindak-lanjut" },
   { label: "Kampanye", href: "/lead?segmen=kampanye", active: segment === "kampanye" },
 ];
 const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
-export const when = (iso: string | null) => (iso ? fmt.format(new Date(iso)) : "—");
+// lazy: lead rows carry no branch zone; times are Jakarta clock labelled WIB (upgrade: the branch timezone in lead_list).
+export const when = (iso: string | null) => (iso ? `${fmt.format(new Date(iso))} WIB` : "—");
+const dayFmt = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+// A calendar date (YYYY-MM-DD) as "1 Des 2026".
+export const dayText = (d: string) => (/^\d{4}-\d{2}-\d{2}/.test(d) ? dayFmt.format(new Date(`${d.slice(0, 10)}T00:00:00Z`)) : d);
+export const addDays = (d: string, n: number) => {
+  const x = new Date(`${d.slice(0, 10)}T12:00:00Z`);
+  x.setUTCDate(x.getUTCDate() + n);
+  return x.toISOString().slice(0, 10);
+};

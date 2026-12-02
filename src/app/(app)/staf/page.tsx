@@ -121,12 +121,25 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     );
   }
 
+  // NAV-4 search (audit E2-14): name or role label, case-insensitive, server-side.
+  const cari = typeof q.cari === "string" ? q.cari.trim() : "";
+  const needle = cari.toLocaleLowerCase("id");
+  // Audit V-R5 P2: a clinical staff row carries its credential warning (the Kredensial segment's badge) unless verified.
+  const clinicalIds = new Set(page.clinical.map((c) => c.staffId));
+  const credWarning = (id: string) => {
+    if (!clinicalIds.has(id)) return null;
+    const st = credentialStatus(page.credentials.filter((c) => c.staffId === id), page.today);
+    return st.kind === "verified" ? null : statusBadge(st);
+  };
+  const staff = page.staff.filter((s) => !cari || [s.name, ...s.roles.map((r) => ROLE_LABEL[r.role] ?? r.role)].join(" ").toLocaleLowerCase("id").includes(needle));
   return (
     <ListPage
       as="section"
-      title="Staf"
+      title="Data Staf"
       filters={segments}
-      state={page.staff.length === 0 ? { kind: "empty", message: "Belum ada staf." } : { kind: "rows" }}
+      search={{ name: "cari", label: "Cari nama atau peran", value: cari || undefined, action: "/staf" }}
+      state={page.staff.length === 0 ? { kind: "empty", message: "Belum ada staf." }
+        : staff.length === 0 ? { kind: "filtered-empty", message: `Tidak ada staf yang cocok dengan "${cari}".`, clearHref: "/staf" } : { kind: "rows" }}
     >
       {page.canManage && (
         <div className="flex flex-wrap gap-2">
@@ -134,7 +147,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         </div>
       )}
       <RowList label="Daftar staf">
-        {page.staff.map((s) => (
+        {staff.map((s) => (
           <Row
             key={s.staffId}
             href={`/staf/${s.staffId}`}
@@ -145,7 +158,9 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                 .join(" · ") || "Tanpa peran"
             }
             trailing={s.active ? undefined : <StatusBadge tone="neutral">Berakhir</StatusBadge>}
-          />
+          >
+            {s.active && (() => { const b = credWarning(s.staffId); return b ? <StatusBadge tone={b.tone}>{b.label}</StatusBadge> : null; })()}
+          </Row>
         ))}
       </RowList>
     </ListPage>

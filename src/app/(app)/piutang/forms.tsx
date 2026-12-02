@@ -12,11 +12,11 @@ import {
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
+import { rp, thousands } from "../kasir/labels";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 const field = "grid min-w-0 content-start gap-1";
-const rp = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n).replace(/\s/g, "");
 
 function Notice({ s }: { s: PiutangState }) {
   return (
@@ -51,7 +51,7 @@ export function RefundForm({ ctx, lines, cashApprover }: { ctx: RenderedContext;
         </FormCombobox>
       </label>
       <label htmlFor={`${id}-a`} className={field}><span>Jumlah</span>
-        <FormInput id={`${id}-a`} lock="digits" name="amount" defaultValue={sel ? String(sel.room) : ""} placeholder="Masukkan nominal refund" key={line} />
+        <FormInput id={`${id}-a`} lock="rupiah" name="amount" defaultValue={sel ? thousands(sel.room) : ""} placeholder="Masukkan nominal refund" key={line} className="tabular-nums" />
       </label>
       <fieldset className="grid min-w-0 gap-2 border-0 p-0">
         <legend className="mb-1">Tujuan</legend>
@@ -89,7 +89,7 @@ export function PayRefundForm({ ctx, refund }: { ctx: RenderedContext; refund: s
       {method === "transfer" && (
         <>
           <label htmlFor={`${id}-b`} className={field}><span>Bank</span><FormInput id={`${id}-b`} lock="letters" name="bank" maxLength={60} placeholder="Contoh: BCA" /></label>
-          <label htmlFor={`${id}-f`} className={field}><span>No. referensi</span><input id={`${id}-f`} name="reference" maxLength={60} placeholder="Masukkan nomor referensi transfer" className={input} /></label>
+          <label htmlFor={`${id}-f`} className={field}><span>No. referensi</span><FormInput id={`${id}-f`} name="reference" maxLength={60} placeholder="Masukkan nomor referensi transfer" /></label>
         </>
       )}
       <Notice s={s} />
@@ -122,9 +122,9 @@ export function CollectForm({ ctx, receivable, open }: { ctx: RenderedContext; r
         </FormSelect>
       </label>
       <label htmlFor={`${id}-a`} className={field}><span>{`Jumlah (sisa ${rp(open)})`}</span>
-        <FormInput id={`${id}-a`} lock="digits" name="amount" defaultValue={String(open)} placeholder="Masukkan jumlah pembayaran" />
+        <FormInput id={`${id}-a`} lock="rupiah" name="amount" defaultValue={thousands(open)} placeholder="Masukkan jumlah pembayaran" className="tabular-nums" />
       </label>
-      {method === "cash" && <label htmlFor={`${id}-u`} className={field}><span>Uang diterima</span><FormInput id={`${id}-u`} lock="digits" name="tendered" placeholder="Kosongkan jika uang pas" /></label>}
+      {method === "cash" && <label htmlFor={`${id}-u`} className={field}><span>Uang diterima</span><FormInput id={`${id}-u`} lock="rupiah" name="tendered" placeholder="Kosongkan jika uang pas" className="tabular-nums" /></label>}
       <Notice s={s} />
       <Button type="submit" aria-disabled={pending} className="justify-self-start">Terima Pembayaran</Button>
     </form>
@@ -141,7 +141,8 @@ export function WriteOffForm({ ctx, receivable, open, owner }: { ctx: RenderedCo
         <textarea id={`${id}-r`} name="reason" rows={2} maxLength={500} placeholder="Tulis alasan hapus buku" className={`${input} py-2`} />
       </label>
       <Notice s={s} />
-      <Button type="submit" variant={owner ? "destructive" : undefined} aria-disabled={pending} className="justify-self-start">
+      {/* H-12: Terima Pembayaran is the page's one tinted action; the request to write off is a section action (outline). */}
+      <Button type="submit" variant={owner ? "destructive" : "outline"} aria-disabled={pending} className="justify-self-start">
         {owner ? `Hapus Buku ${rp(open)}` : "Ajukan Hapus Buku"}
       </Button>
     </form>

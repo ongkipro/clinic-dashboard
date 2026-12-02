@@ -35,10 +35,5 @@ export async function csBody(searchParams: Promise<SearchParams>) {
   if (r.kind === "redirect") redirect(r.to);
   if (r.kind === "not-found") notFound(); // another tenant's branch id (TEN-1)
   if (r.kind === "forbidden") return <ListPage as="section" title="Ringkasan CS" state={{ kind: "permission", object: "ringkasan CS" }} />;
-  return (
-    <>
-      <CsSummary as="section" {...r.props} />
-      <ScopeChips branches={r.branches} active={r.branchId} />
-    </>
-  );
+  return <CsSummary as="section" {...r.props} scopeChips={<ScopeChips branches={r.branches} active={r.branchId} />} />;
 }

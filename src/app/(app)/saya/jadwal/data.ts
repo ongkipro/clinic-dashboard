@@ -11,7 +11,7 @@ import { type MyDay, mySchedule } from "./model";
 import { myLeave, myShifts } from "./queries";
 
 const PERFORMERS = ["doctor", "nurse", "therapist"];
-export type JadwalSaya = { kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "ok"; from: string; to: string; days: MyDay[]; appointmentsShown: boolean };
+export type JadwalSaya = { kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "ok"; from: string; to: string; days: MyDay[]; appointmentsShown: boolean; activeBranch: string | null };
 
 const jakartaDay = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
 const plus = (day: string, n: number) => {
@@ -41,6 +41,7 @@ export async function loadJadwalSaya(): Promise<JadwalSaya> {
         if (!(e instanceof CommandError)) throw e;
       }
     }
-    return { kind: "ok" as const, from, to, appointmentsShown: showAppts, days: mySchedule({ from, to, shifts, leave, appointments }) };
+    const activeBranch = rc.active.branches.find((b) => b.id === c.activeBranchId)?.name ?? null;
+    return { kind: "ok" as const, from, to, appointmentsShown: showAppts, activeBranch, days: mySchedule({ from, to, shifts, leave, appointments }) };
   });
 }

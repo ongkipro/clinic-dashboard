@@ -12,7 +12,7 @@ import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { DOC_KINDS, type CoretaxStatus } from "../../../../modules/accounting/coretax/coretax";
 import { loadPajak, period, thisMonth } from "./data";
-import { DOC, masa, REFUSED, rp, when } from "./labels";
+import { dayLabel, DOC, masa, REFUSED, rp, when } from "./labels";
 import { FormMonthPicker } from "../../../../components/ui/form-date";
 
 export const metadata: Metadata = { title: "Pajak — Clinic Dashboard" };
@@ -21,7 +21,7 @@ const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 const row = "flex min-w-0 flex-wrap justify-between gap-x-3";
 
-function Blocked({ s }: { s: CoretaxStatus }) {
+function Blocked({ s, owner }: { s: CoretaxStatus; owner: boolean }) {
   if (!s.block) return null;
   return (
     <section aria-label="Ekspor Coretax terkunci" className={`${panel} border border-[var(--warning)]`}>
@@ -33,7 +33,11 @@ function Blocked({ s }: { s: CoretaxStatus }) {
           <Link href="/kepatuhan" className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Buka Kepatuhan &amp; Pendapat Ahli</Link>
         </>
       )}
-      {s.block === "npwp_missing" && <p className={muted}>Pemilik mengisi NPWP klinik di Pengaturan ▸ Pajak.</p>}
+      {s.block === "npwp_missing" && (
+        <p className={muted}>
+          {owner ? <>Isi NPWP klinik di <Link href="/pengaturan/pajak" className="font-semibold text-[var(--tint)]">Pengaturan › Pajak</Link>.</> : "Minta Owner mengisi NPWP klinik di Pengaturan › Pajak."}
+        </p>
+      )}
       {s.block === "not_pkp" && <p className={muted}>Tidak ada tagihan yang terbit sebagai PKP pada masa ini, dan klinik tidak berstatus PKP.</p>}
     </section>
   );
@@ -79,28 +83,46 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   if (x.kind === "redirect") redirect(x.to);
   if (x.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "pajak" }} />;
   if (x.kind !== "ok") return <ListPage as="section" title={TITLE} state={{ kind: "filtered-empty", message: "Masa pajak tidak dapat dipakai.", clearHref: "/keuangan/pajak" }} />;
-  const { s } = x;
+  const { s, profile } = x;
   const canExport = x.role === "owner" || x.role === "finance";
+  const owner = x.role === "owner";
   return (
     <ListPage as="section" title={TITLE} state={{ kind: "rows" }}>
-      <KpiRow items={[
-        { label: "Status PKP", value: s.is_pkp ? "PKP" : "Bukan PKP", basis: s.is_pkp && s.pkp_effective_from ? `Sejak ${s.pkp_effective_from}` : "Profil pajak klinik" },
-        { label: "Ekspor Coretax", value: s.gate_open ? "Terbuka" : "Terkunci", basis: s.gate_open ? "Saran pajak disetujui" : "Menunggu bukti saran pajak" },
-        // r3 (review b26b1ff0): beyond the supported ceiling the status carries no totals — never show them as Rp0
-        s.docs.retail.bounds_exceeded
-          ? { label: "PPN keluaran masa ini", value: "Melebihi batas", basis: `${masa(s.period)} · total tidak ditampilkan (di atas batas yang didukung)` }
-          : { label: "PPN keluaran masa ini", value: rp(s.docs.retail.vat), basis: `${masa(s.period)} · digunggung` },
-      ]} />
+      {/* filter first, as on the other Keuangan pages; one apply label ("Terapkan") */}
       <form method="get" action="/keuangan/pajak" aria-label="Pilih masa pajak" className="grid w-full max-w-md min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs min-[700px]:grid-cols-[minmax(0,1fr)_auto] min-[700px]:items-end">
         <label className="grid min-w-0 content-start gap-1.5 text-sm font-medium">Masa pajak<FormMonthPicker name="masa" defaultValue={s.period} max={thisMonth()} /></label>
-        <button type="submit" className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg border border-border bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs hover:bg-secondary-pressed">Tampilkan</button>
+        <button type="submit" className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg border border-border bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs hover:bg-secondary-pressed">Terapkan</button>
       </form>
-      <Blocked s={s} />
+      <KpiRow items={[
+        { label: "Status PKP", value: s.is_pkp ? "PKP" : "Bukan PKP", basis: s.is_pkp && s.pkp_effective_from ? `Sejak ${dayLabel(s.pkp_effective_from)}` : "Profil pajak klinik" },
+        // F1-16 (PR-24): the 12-month turnover a non-PKP clinic watches against the Rp4,8 miliar PKP threshold
+        ...(profile ? [{ label: "Omzet 12 bulan", value: rp(profile.turnover_12m), basis: `Per ${dayLabel(profile.as_of)}` }] : []),
+        { label: "Ekspor Coretax", value: s.gate_open ? "Terbuka" : "Terkunci", basis: s.gate_open ? "Saran pajak disetujui" : "Lihat syarat di bawah" },
+        // r3 (review b26b1ff0): beyond the supported ceiling the status carries no totals — never show them as Rp0
+        ...(!s.is_pkp && s.docs.retail.n === 0 ? [] : [s.docs.retail.bounds_exceeded
+          ? { label: "PPN keluaran masa ini", value: "Melebihi batas", basis: `${masa(s.period)} · total tidak ditampilkan (di atas batas yang didukung)` }
+          : { label: "PPN keluaran masa ini", value: rp(s.docs.retail.vat), basis: `${masa(s.period)} · digunggung` }]),
+      ]} />
+      {profile && profile.warning !== "none" && (
+        <p role="status" className="m-0 flex flex-wrap items-center gap-2">
+          <StatusBadge tone={profile.warning === "over" ? "danger" : "warning"}>{profile.warning === "over" ? "Melewati batas PKP" : "Mendekati batas PKP"}</StatusBadge>
+          <span className="text-sm [overflow-wrap:anywhere]">
+            {profile.warning === "over"
+              ? "Omzet 12 bulan sudah melewati Rp4,8 miliar. Klinik wajib dikukuhkan sebagai PKP; bicarakan dengan konsultan pajak."
+              : "Omzet 12 bulan sudah di atas Rp4 miliar, mendekati batas PKP Rp4,8 miliar."}
+          </span>
+        </p>
+      )}
+      <Blocked s={s} owner={owner} />
 
       <h2 className="m-0 text-base font-semibold text-foreground">{`Dokumen Coretax — ${masa(s.period)}`}</h2>
+      <p className={muted}>Dokumen dibangun dari data pajak tagihan saat terbit (DPP dan PPN yang dibekukan), bukan dari harga atau pengaturan hari ini. Nomor faktur (NSFP) diberikan DJP setelah unggah; ekspor tidak mengubah tagihan.</p>
       <Docs s={s} canExport={canExport} />
-      <p className={muted}>Dokumen dibangun dari snapshot pajak tagihan saat terbit (DPP dan PPN beku), bukan dari harga atau pengaturan hari ini. Nomor faktur (NSFP) diberikan DJP setelah unggah; ekspor tidak mengubah tagihan.</p>
       {!canExport && <p className={muted}>Mode baca: auditor melihat status dan riwayat ekspor tanpa mengunduh.</p>}
+      {/* 19:181 "Kategori PPN per item": the category is set per catalogue item, where it is edited */}
+      <p className={muted}>
+        Kategori PPN tiap layanan, produk dan paket diatur di katalog{(owner || x.role === "admin_pusat") ? <> (<Link href="/katalog" className="font-semibold text-[var(--tint)]">Katalog & Harga</Link>)</> : ""}.
+      </p>
 
       <h2 className="m-0 text-base font-semibold text-foreground">Riwayat ekspor</h2>
       {s.history.length === 0 ? (

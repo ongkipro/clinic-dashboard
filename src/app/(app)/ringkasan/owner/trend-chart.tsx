@@ -15,12 +15,14 @@ const chartConfig = {
   k2: { label: "Layanan selesai (K2)", color: "var(--chart-2)" },
 } satisfies ChartConfig;
 
+// Axis labels in Indonesian number style: decimal comma ("Rp10,5 jt"), as the page writes Rp13.245.000 (H-21).
+const one = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 });
 function compactRp(v: number): string {
   const abs = Math.abs(v);
   const sign = v < 0 ? "-" : "";
-  if (abs >= 1_000_000_000) return `${sign}Rp${(abs / 1_000_000_000).toFixed(1).replace(/\.0$/, "")} M`;
-  if (abs >= 1_000_000) return `${sign}Rp${(abs / 1_000_000).toFixed(1).replace(/\.0$/, "")} jt`;
-  if (abs >= 1_000) return `${sign}Rp${Math.round(abs / 1_000)} rb`;
+  if (abs >= 1_000_000_000) return `${sign}Rp${one.format(abs / 1_000_000_000)} M`;
+  if (abs >= 1_000_000) return `${sign}Rp${one.format(abs / 1_000_000)} jt`;
+  if (abs >= 1_000) return `${sign}Rp${one.format(Math.round(abs / 1_000))} rb`;
   return `${sign}Rp${abs}`;
 }
 

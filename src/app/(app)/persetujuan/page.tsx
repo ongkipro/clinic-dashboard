@@ -12,23 +12,28 @@ import { loadInbox } from "./data";
 export const metadata: Metadata = { title: "Persetujuan — Clinic Dashboard" };
 
 const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
+const when = (d: Date) => `${fmt.format(d)} WIB`;
+// Koreksi Rekam Medis (menu entry of the records officer and facility head) opens this inbox filtered to late record
+// corrections; the page then carries that menu label as its title (D-26).
+const CORRECTION = "record_late_correction";
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
   const p = await loadInbox(typeof q.jenis === "string" ? q.jenis : undefined);
   if (p.kind === "redirect") redirect(p.to);
   if (p.kind === "forbidden") return <ListPage as="section" title="Persetujuan" state={{ kind: "permission", object: "persetujuan" }} />;
+  const title = p.type === CORRECTION ? "Koreksi Rekam Medis" : "Persetujuan";
   const filters = p.types.length < 2 ? [] : [
     { label: "Semua", href: "/persetujuan", active: p.type === null },
     ...p.types.map((t) => ({ label: t.label, href: `/persetujuan?jenis=${t.key}`, active: p.type === t.key })),
   ];
   const state =
     p.rows.length > 0 ? { kind: "rows" as const }
-    : p.type ? { kind: "filtered-empty" as const, message: "Tidak ada permintaan jenis ini yang menunggu.", clearHref: "/persetujuan" }
+    : p.type ? { kind: "filtered-empty" as const, message: p.type === CORRECTION ? "Tidak ada koreksi rekam medis yang menunggu." : "Tidak ada permintaan jenis ini yang menunggu.", clearHref: "/persetujuan" }
     : { kind: "empty" as const, message: "Tidak ada permintaan yang menunggu persetujuan." };
   return (
-    <ListPage as="section" title="Persetujuan" filters={filters} state={state}>
-      {p.more && <p role="status" className="m-0 text-[0.94rem] text-[var(--label-2)]">{`Menampilkan ${INBOX_LIMIT} permintaan yang paling lama menunggu.`}</p>}
+    <ListPage as="section" title={title} filters={filters} state={state}>
+      {p.more && <p role="status" className="m-0 text-sm text-[var(--label-2)]">{`Menampilkan ${INBOX_LIMIT} permintaan yang paling lama menunggu.`}</p>}
       <RowList label="Permintaan menunggu">
         {p.rows.map((r) => (
           <Row
@@ -39,10 +44,10 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
               `${r.requesterName ?? "Staf"} · ${ROLE_LABEL[r.requestedAs] ?? r.requestedAs}`,
               r.branchName,
               r.amountRupiah !== null ? rupiah(r.amountRupiah) : null,
-              fmt.format(r.requestedAt),
+              when(r.requestedAt),
             ].filter(Boolean).join(" · ")}
           >
-            {r.reason && <p className="m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]">{r.reason}</p>}
+            {r.reason && <p className="m-0 text-xs text-[var(--label-2)] [overflow-wrap:anywhere]">{r.reason}</p>}
           </Row>
         ))}
       </RowList>

@@ -1,8 +1,62 @@
 # Status — clinic-dashboard
 
+Checked: 2026-12-02 against `main` `11c7a4df` (+ uncommitted `HYG-AUDIT-1`). Read this block first; everything below "Earlier status lines" is history
+kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). The ledger fields (`State`, `Review-Risk`,
+`Independent-Review*`) stay below, unchanged, because `delivery-ledger` and `production-gate` read them.
+
+## Now
+
+- `main` = `11c7a4df` (2026-12-01; CI run `46484774851` green). Built: M0–M9, 131 tasks `T-001`–`T-131`, 144 migrations
+  (`0000`–`0143`), consolidated `DEC-117` hardening, platform readiness `f4b27f82` (health probes, nonce CSP, worker
+  scheduler), the Hybrid shadcn/ui Admin UI (`594b2f95`, owner pick 2026-11-28, `DEC-136`) and its form primitives
+  (`06c1f04c`, `4a2cce46`, `0f4192f9`, `DEC-135`).
+- Staging: synthetic data only (`MIG-2`), live on Biznet Gio Jakarta (`klinikmu-indo`, Coolify v4 + Cloudflare, `DEC-134`
+  `OD-I10` / `OD-I9`). The last staging deploy recorded in the repository is the dropdown wave (`4a2cce46`,
+  `BUILD-LOG.md`); whether `0f4192f9` and `11c7a4df` are deployed is not recorded. Demo data: `HYG-DEMO-1`
+  (`scripts/demo/`, `pnpm demo:reset` / `pnpm demo:seed` from `HYG-AUDIT-1`); no seed run against staging is recorded.
+- Production: nothing deployed; no real patient data. `RELEASE.md` `Status: DRAFT`, `Release-ID: UNSET`.
+- Done, uncommitted (worktree `audit-fixes`, base `11c7a4df`): `HYG-AUDIT-1` fix wave of the 2026-12-01 system audit (972 findings,
+  evidence outside the repository). Ledger `RUN-20261201T053825Z-af61b7e2` PASS: nine lanes integrated; executed typecheck, lint,
+  `docs:check`, nav sweep, build and full `pnpm test` (PostgreSQL) PASS on the final tree; browser re-capture of every page as
+  every role at 390/820/1180/1440 and 200 % text (2,745 renders: 0 page errors, 0 CSP, 0 dead links); independent review APPROVE.
+  Not on `main`: commit, push and deploy wait for the owner.
+
+## Next
+
+1. Owner: review `HYG-AUDIT-1` and instruct commit / push / staging deploy (nothing is committed).
+2. Then the R3 wave `HYG-AUDIT-2` (money, clinical signing, consent, tenancy, vendor console writers, public booking origin),
+   one reviewed slice at a time with an independent R3 review.
+3. Owner decisions from the audit (26 items, collected outside the repository): no item is decided by an agent.
+
+## Blockers (open before production; none is claimed passed)
+
+- Manual owner walkthroughs `J1–J8`, `J10` (`M8-AMEND-4-WALKTHROUGH-STAGING`, `DEC-034`) and `J9`, `J11` (M9): sign-off blank.
+- NFR probes without a result file in `docs/evidence/m9/nfr/`: `NFR-1` (availability), `NFR-2` (p95 latency, load probe),
+  `NFR-4` (full axe + 200 % text on the current UI: the 2026-11-27 checks predate the 36 px / 14 px change of `594b2f95`),
+  `NFR-7` (provider migration rehearsal; what it must prove after `DEC-134` is an owner question, audit A-05).
+- `T-102` TD-31 / TD-34 SATUSEHAT sandbox fixtures (`M8-AMEND-3-TD31-SATUSEHAT`; M7 exit open).
+- Live adapters still mock: OTP sender, payments (`T-103` gates Q-13, D2, Q-16, BILL-33), WhatsApp (`DEC-082`), and the
+  email provider for the owner digest (`DEC-124`, email only) and Pengaturan › Integrasi (`/pengaturan/cabang/integrasi`
+  option S vs H).
+- Books gates G-ACT, G-RETRO, G-PENDING, G-EXPORT, G-SETTLE; draft KPIs K4/K12/K14/K15/K17 (`M8-AMEND-1-DRAFT-KPI`).
+- Cloudflare-IP origin lock for production (`TSK-083`); `RELEASE.md` `production-gate`.
+- Evidence trail: no delivery-ledger run after `RUN-20261125T212908Z-1d720eb8` (T-128) for the 20 commits up to `11c7a4df`,
+  and `Independent-Review-Head: UNSET` (audit A-13). Whether to backfill or to change the rule is an owner decision.
+- Decided but never queued: `HYG-012` (vendor allowlist switch, `DEC-042`); `HYG-019` (proposal).
+
+## Standing rules
+
+- Synthetic data only outside production (`MIG-2`); no live provider call from tests or local runs; no commit, push or
+  deploy without an explicit owner instruction; deployment also needs `RELEASE.md` and `production-gate`.
+- R3/R4 work (money, auth, tenancy, migrations, vendor access, clinical signing) needs an independent review before
+  integration; UI work needs browser evidence at 390/820/1180/1440 and 200 % text.
+- Current review mode: owner 2026-11-18 Fast-Track Careful Delivery (see "Working rules" at the end of this file).
+
+## Earlier status lines (kept as written)
+
 Updated: 2026-12-02 (Two-repository documentation separation [`DEC-151`, zero migration]: full development documentation pack [`spec/`, `tasks/`, `evidence/` reports, `research/`] moved into private companion repository [`ongkipro/clinic-dashboard-docs`](https://github.com/ongkipro/clinic-dashboard-docs) [`../clinic-dashboard-docs/`, CI-free private docs hub validated locally via `pnpm docs:check`]; executable milestone test suites relocated from `docs/evidence/` to `tests/milestones/m1..m9/`; minimal machine-readable test contract excerpts extracted to `tests/contracts/` via `scripts/sync-contracts.mjs` so public CI stays 100% self-contained; bidirectional links wired in `docs/README.md`, `README.md`, `PRD.md`, `AGENTS.md`, `ARCHITECTURE.md`, and `DECISIONS.md`; live staging on Biznet Gio Jakarta `klinikmu-indo` healthy on `11c7a4df` [CI `46484774851` GREEN, `DEC-135` UI/UX live]; still OPEN before production: manual owner walkthroughs `J1–J11` [`DEC-034`], `T-102 TD-31/TD-34` SATUSEHAT sandbox, live OTP/payment/WhatsApp adapters, `NFR-1`/`NFR-7` production-grade probes, Cloudflare-IP origin lock [`TSK-083`], `/pengaturan/cabang/integrasi` option S vs H, and `RELEASE.md` `production-gate`; `RELEASE.md` stays `Status: DRAFT`; zero production deploy or real patient data)
 
-Previous Updated (kept as written): 2026-11-30 (UI/UX **shadcn/ui × Apple System** overhaul [`DEC-135`, zero migration]: `06c1f04c` UI/UX precision + `4a2cce46` 165/165 `(app)` dropdowns [`FormSelect`/`FormCombobox`/`FormSegmented`, CI `46410863709` GREEN] + full temporal & input-lock wave on `main`: all 61 native temporal inputs + 8 plain-text time inputs upgraded to deterministic Indonesian `<FormDatePicker>`/`<FormDateRangePicker>`/`<FormMonthPicker>`/`<FormDateTimePicker>`/`<FormTimePicker>` [24-hour `00–23` + `00–59` minute dropdown labeled `WIB · GMT+7`, optional `24:00` midnight end, mobile Apple iOS Bottom Sheet], plus global `<FormInput>` input-locking screened across all 240 `(app)` inputs and 4 `(auth)`/`(public)/aftercare` OTP/TOTP inputs [0 `<input type="number">` and 0 native date/month/time/datetime-local remaining in `(app)`]; `/vendor` strict CSP and `/(public)/[slug]/booking` HTML-first zero-JS boundaries preserved; staging live on Biznet Gio Jakarta `klinikmu-indo` via Coolify v4 + Cloudflare; still OPEN before production: manual owner walkthroughs `J1–J11` [`DEC-034`], `T-102 TD-31/TD-34` SATUSEHAT sandbox, live OTP/payment/WhatsApp adapters, `NFR-1`/`NFR-7` production-grade probes, Cloudflare-IP origin lock [`TSK-083`], `/pengaturan/cabang/integrasi` option S vs H, and `RELEASE.md` `production-gate`; `RELEASE.md` stays `Status: DRAFT`; zero production deploy or real patient data)
+Updated: 2026-11-30 (UI/UX **shadcn/ui × Apple System** overhaul [`DEC-135`, zero migration]: `06c1f04c` UI/UX precision + `4a2cce46` 165/165 `(app)` dropdowns [`FormSelect`/`FormCombobox`/`FormSegmented`, CI `46410863709` GREEN] + full temporal & input-lock wave on `main`: all 61 native temporal inputs + 8 plain-text time inputs upgraded to deterministic Indonesian `<FormDatePicker>`/`<FormDateRangePicker>`/`<FormMonthPicker>`/`<FormDateTimePicker>`/`<FormTimePicker>` [24-hour `00–23` + `00–59` minute dropdown labeled `WIB · GMT+7`, optional `24:00` midnight end, mobile Apple iOS Bottom Sheet], plus global `<FormInput>` input-locking screened across all 240 `(app)` inputs and 4 `(auth)`/`(public)/aftercare` OTP/TOTP inputs [0 `<input type="number">` and 0 native date/month/time/datetime-local remaining in `(app)`]; `/vendor` strict CSP and `/(public)/[slug]/booking` HTML-first zero-JS boundaries preserved; staging live on Biznet Gio Jakarta `klinikmu-indo` via Coolify v4 + Cloudflare; still OPEN before production: manual owner walkthroughs `J1–J11` [`DEC-034`], `T-102 TD-31/TD-34` SATUSEHAT sandbox, live OTP/payment/WhatsApp adapters, `NFR-1`/`NFR-7` production-grade probes, Cloudflare-IP origin lock [`TSK-083`], `/pengaturan/cabang/integrasi` option S vs H, and `RELEASE.md` `production-gate`; `RELEASE.md` stays `Status: DRAFT`; zero production deploy or real patient data)
 
 Previous Updated (kept as written): 2026-11-27 (Platform readiness `f4b27f82` [OBS-3 `/api/health` + `/api/health/db`, SEC-4 `APP_HOST` strict nonce CSP + sandboxed upload preservation, DEL-4 single-image worker scheduler closing `T-122` export/purge and `T-126` booking PII purge scheduling; R3 `cx/gpt-6.2-sol` r7 APPROVE; exact-SHA CI `45893965797` GREEN] deployed live to Indonesia synthetic staging `klinikmu-indo` Coolify `7dmcneoctusnc5wsm0x209az` on branch `main` — `postgres`, `migrate`, `app`, and `worker` all `running:healthy`; `HYG-DEMO-1` resettable double-guarded staging demo seed/reset + `DEC-134` + 4 targeted `NFR-4` UI fixes added on branch; still OPEN before production: live deployed `NFR-4` rendered re-verification at 320/390/820/1180/1440 & 200% zoom after deploy, manual owner walkthroughs `J1–J11` [`DEC-034`], `T-102 TD-31/TD-34` SATUSEHAT sandbox, live OTP/payment/WhatsApp adapters, `NFR-1`/`NFR-7` production-grade probes, Cloudflare-IP origin lock [`TSK-083`], `/pengaturan/cabang/integrasi` option S vs H, and `RELEASE.md` `production-gate`; `RELEASE.md` stays `Status: DRAFT`; zero production deploy or real patient data)
 

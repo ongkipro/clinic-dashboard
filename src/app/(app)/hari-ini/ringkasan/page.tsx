@@ -1,7 +1,6 @@
-// Ringkasan Shift (UX-6 shift summary, PR-33c; T-111): the page, PARKED until the DEL-2 case below is approved (a new page.tsx is a route surface
-// the isolation gate counts). Target path: src/app/(app)/hari-ini/ringkasan/page.tsx. Everything the page needs is already in the focus:
-// data.ts (role gate before the tenant transaction), load.ts (the core the isolation case runs), view.tsx (presentational). The shell and the branch
-// chips are the Kasir's own (read-only import): the owner picks a branch with ?cabang=, also when the branch has no open shift (the empty state).
+// Ringkasan Shift (UX-6 shift summary, PR-33c; T-111): the page. data.ts (role gate before the tenant transaction), load.ts (the core the
+// isolation case runs), view.tsx (presentational). The shell and the branch chips are the Kasir's own (read-only import): the owner picks a
+// branch with ?cabang=, also when the branch has no open shift (the empty state).
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";

@@ -15,11 +15,13 @@ export const EVENT: Record<string, string> = {
   SupplierCreditReversed: "Nota kredit dibatalkan", ManualJournalPosted: "Jurnal manual", GatewaySettlementReceived: "Settlement gateway",
 };
 export const eventLabel = (e: string) => EVENT[e] ?? e;
-// The books' status line (Panel 2 G4 / E1–E2): never "official" in T-105.
-export function statusText(s: LedgerStatus): { title: string; detail: string } {
-  if (s.state === "active") return { title: "Buku aktif", detail: `Peta posting ${s.map_version}` };
-  const why = s.map_signed ? "Peta posting sudah disetujui akuntan; aktivasi buku belum diputuskan." : "Peta posting belum ditandatangani akuntan.";
-  return { title: "Pratinjau — bukan buku resmi", detail: `${why} Jurnal otomatis memakai peta posting draf ${s.map_version}.` };
+// The books' status line (Panel 2 G4 / E1–E2): never "official" in T-105. The map version id is for support, not the sentence (F1-17).
+export function statusText(s: LedgerStatus): { title: string; detail: string; version: string } {
+  if (s.state === "active") return { title: "Buku aktif", detail: "Jurnal otomatis memakai pemetaan akun yang sudah disetujui.", version: s.map_version };
+  const why = s.map_signed ? "Pemetaan akun sudah disetujui akuntan; aktivasi buku belum diputuskan." : "Pemetaan akun belum disetujui akuntan.";
+  return { title: "Pratinjau — bukan buku resmi", detail: `${why} Jurnal otomatis memakai pemetaan akun versi draf.`, version: s.map_version };
 }
+// "2026-12" → "Des 2026" (a period code next to a formatted date reads as a code)
+export const month = (ym: string) => new Intl.DateTimeFormat("id-ID", { month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${ym.slice(0, 7)}-01T00:00:00Z`));
 export const rp = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n).replace(/\s/g, "");
 export const day = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${iso.slice(0, 10)}T00:00:00Z`));

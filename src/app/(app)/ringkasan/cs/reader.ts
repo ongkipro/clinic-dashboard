@@ -20,6 +20,7 @@ import { CommandError } from "../../../../lib/command";
 import { kpi, type K14Extra } from "../../../../modules/reporting/dashboards/dashboards";
 import { leadList, type LeadRow } from "../../../../modules/crm/leads/leads";
 import { surveySummary } from "../../../../modules/crm/surveys/surveys";
+import { periods, weekLabel } from "../owner/period";
 import type { Count, CsSummaryData, FunnelRow, LeadSource, Ratio } from "./model";
 
 export const SEAMS = {
@@ -49,17 +50,33 @@ async function part<T>(db: pg.ClientBase, fn: () => Promise<T>): Promise<T | "fo
 
 export type CsWindow = { from: string; to: string; today: string; label: string; branchId?: string | null; href?: (source: LeadSource) => string };
 
-// K14 extra → the view's K14 (pure): the SLA share keeps its at-entry thresholds; no leads = no rate and no median.
-export function k14From(x: K14Extra | null, href: string): CsSummaryData["k14"] {
+// K14 extra → the view's K14 (pure): the SLA share keeps its at-entry thresholds; no leads = no rate and no median. `trend`: the weekly
+// shares (F1-21), oldest first; a week the reader refused or failed is unavailable (never 0 %).
+export function k14From(x: K14Extra | null, href: string, trend: { label: string; within: Ratio }[] = []): CsSummaryData["k14"] {
   if (!x) return { state: "unavailable", reason: FORBIDDEN, href };
   return {
     median: x.median_minutes === null ? null : Math.round(x.median_minutes),
     within: ratio(num(x.within_sla), num(x.leads)),
     within15: ratio(num(x.within_15m), num(x.leads)),
     slaMix: (x.sla_mix ?? []).map((m) => ({ minutes: num(m.minutes), leads: num(m.leads), within: num(m.within) })),
-    trend: [], // lazy: a weekly trend needs one dashboard_kpi call per week; the window total is shown until the page asks for weeks
+    trend,
     href,
   };
+}
+
+// F1-21: the K14 trend — one dashboard_kpi('k14') read per week of the owner page's 8-week window (this calendar week and the seven before
+// it, ringkasan/owner/period.ts), each under its own savepoint; the same bound the owner page accepted (2 reads per week there, 1 here).
+async function k14Weeks(db: pg.ClientBase, today: string, branchId: string | null): Promise<{ label: string; within: Ratio }[]> {
+  const out: { label: string; within: Ratio }[] = [];
+  for (const w of periods("minggu", today).weeks) {
+    const r = await part(db, () => kpi(db, { kpi: "k14", from: w.from, to: w.to, branchId })).catch((e: unknown) => {
+      if (e instanceof CommandError) return "forbidden" as const; // a refused or invalid week is a gap, not the page's error
+      throw e;
+    });
+    const x = r === "forbidden" ? null : (r.extra as K14Extra | null);
+    out.push({ label: weekLabel(w), within: x ? ratio(num(x.within_sla), num(x.leads)) : { state: "unavailable", reason: FORBIDDEN } });
+  }
+  return out;
 }
 
 // K13 by_grp1 (source → { lead, booked, arrived, paid }) → funnel rows (pure). An unknown source is dropped, never relabelled.
@@ -110,7 +127,7 @@ export async function readCsSummary(db: pg.ClientBase, w: CsWindow): Promise<CsS
     unconfirmed: { count: off(SEAMS.unconfirmed), href: "/jadwal" },
     complaints: { count: off(SEAMS.complaints), href: "/pesan" },
     lowSurveys: { count: surveys === "forbidden" ? off(FORBIDDEN) : value(surveys.reduce((s, g) => s + num(g.low_count), 0)) }, // no link: /lead/tindak-lanjut is not built
-    k14: k14From(k14 === "forbidden" ? null : (k14.extra as K14Extra | null), "/lead"),
+    k14: k14 === "forbidden" ? k14From(null, "/lead") : k14From(k14.extra as K14Extra | null, "/lead", await k14Weeks(db, w.today, branchId)),
     k13: k13 === "forbidden" ? { state: "unavailable", reason: FORBIDDEN } : { period: w.label, rows: k13From(k13.by_grp1 as Record<string, Record<string, number>>, w.href) },
   };
 }

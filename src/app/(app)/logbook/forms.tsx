@@ -1,10 +1,12 @@
 "use client";
 // Logbook forms (UX-9 ▸ Logbook; T-068). Every write form posts its rendered context (HYG-009 B2-1), the branch it was
-// rendered for and a fresh idempotency key (remounted after every answer: n). Sheets open in place.
+// rendered for and a fresh idempotency key (remounted after every answer: n). Sheets open in place. `fix`: the same
+// form opened as "Koreksi" for one entry, prefilled, posting `corrects` (a new entry; the old one stays, D-24).
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
+import type { Entry } from "../../../modules/safety/safety";
 import { entryAction, type LogFormState, scheduleAction } from "./actions";
 import { METHOD, RESULT, WASTE } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
@@ -52,26 +54,30 @@ function F({ id, label, children, help }: { id: string; label: string; children:
   );
 }
 type Opt = { id: string; name: string };
-const Hidden = ({ ctx, branch }: { ctx: RenderedContext; branch: string }) => (<><ContextFields ctx={ctx} /><Key /><input type="hidden" name="branch" value={branch} /></>);
+const Hidden = ({ ctx, branch, fix }: { ctx: RenderedContext; branch: string; fix?: Entry }) => (
+  <><ContextFields ctx={ctx} /><Key /><input type="hidden" name="branch" value={branch} />{fix && <input type="hidden" name="corrects" value={fix.id} />}</>
+);
+const FIX_HINT = "Koreksi disimpan sebagai catatan baru; catatan lama tetap tersimpan dan ditandai Dikoreksi.";
 
-export function SterilizationForm({ ctx, branch, today, devices, rooms }: { ctx: RenderedContext; branch: string; today: string; devices: Opt[]; rooms: Opt[] }) {
+export function SterilizationForm({ ctx, branch, today, devices, rooms, fix }: { ctx: RenderedContext; branch: string; today: string; devices: Opt[]; rooms: Opt[]; fix?: Entry }) {
   const [s, act, pending] = useActionState<LogFormState, FormData>(entryAction, {});
   const id = useId();
   return (
-    <Sheet label="Catat Sterilisasi" prominent>
-      <form action={act} key={`st${s.n ?? 0}`} aria-label="Catat sterilisasi" className="grid min-w-0 gap-3">
-        <Hidden ctx={ctx} branch={branch} /><input type="hidden" name="kind" value="sterilization" />
+    <Sheet label={fix ? "Koreksi" : "Catat Sterilisasi"} prominent={!fix}>
+      <form action={act} key={`st${s.n ?? 0}`} aria-label={fix ? "Koreksi catatan sterilisasi" : "Catat sterilisasi"} className="grid min-w-0 gap-3">
+        <Hidden ctx={ctx} branch={branch} fix={fix} /><input type="hidden" name="kind" value="sterilization" />
+        {fix && <p className={hint}>{FIX_HINT}</p>}
         <div className={grid2}>
-          <F id={`${id}-d`} label="Tanggal"><FormDatePicker id={`${id}-d`} name="performed_on" defaultValue={today} max={today} required  /></F>
-          <F id={`${id}-c`} label="Nomor siklus (opsional)"><FormInput id={`${id}-c`} lock="uppercaseCode" name="cycle_no" maxLength={40} placeholder="Contoh: S-01" /></F>
+          <F id={`${id}-d`} label="Tanggal"><FormDatePicker id={`${id}-d`} name="performed_on" defaultValue={fix?.performed_on.slice(0, 10) ?? today} max={today} required  /></F>
+          <F id={`${id}-c`} label="Nomor siklus (opsional)"><FormInput id={`${id}-c`} lock="uppercaseCode" name="cycle_no" maxLength={40} defaultValue={fix?.cycle_no ?? ""} placeholder="Contoh: S-01" /></F>
           <F id={`${id}-m`} label="Metode">
-            <FormSelect id={`${id}-m`} name="method" required defaultValue="">
+            <FormSelect id={`${id}-m`} name="method" required defaultValue={fix?.method ?? ""}>
               <option value="" disabled>Pilih metode</option>
               {Object.entries(METHOD).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </FormSelect>
           </F>
           <F id={`${id}-p`} label="Hasil indikator">
-            <FormSelect id={`${id}-p`} name="passed" required defaultValue="">
+            <FormSelect id={`${id}-p`} name="passed" required defaultValue={fix?.passed === undefined ? "" : fix.passed ? "yes" : "no"}>
               <option value="" disabled>Pilih hasil</option>
               <option value="yes">Lulus</option>
               <option value="no">Gagal</option>
@@ -79,7 +85,7 @@ export function SterilizationForm({ ctx, branch, today, devices, rooms }: { ctx:
           </F>
           {devices.length > 0 && (
             <F id={`${id}-v`} label="Alat sterilisator (opsional)">
-              <FormCombobox id={`${id}-v`} name="device" defaultValue="" searchPlaceholder="Cari alat…">
+              <FormCombobox id={`${id}-v`} name="device" defaultValue={fix?.device_id ?? ""} searchPlaceholder="Cari alat…">
                 <option value="">Tanpa alat</option>
                 {devices.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
               </FormCombobox>
@@ -87,32 +93,34 @@ export function SterilizationForm({ ctx, branch, today, devices, rooms }: { ctx:
           )}
           {rooms.length > 0 && (
             <F id={`${id}-r`} label="Ruang (opsional)">
-              <FormSelect id={`${id}-r`} name="room" defaultValue="">
+              <FormSelect id={`${id}-r`} name="room" defaultValue={rooms.find((r) => r.name === fix?.room_name)?.id ?? ""}>
                 <option value="">Tanpa ruang</option>
                 {rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
               </FormSelect>
             </F>
           )}
         </div>
-        <F id={`${id}-i`} label="Alat atau set yang disterilkan"><input id={`${id}-i`} name="items" required minLength={2} maxLength={500} placeholder="Contoh: Set ekstraksi komedo, pinset steril" className={input} /></F>
-        <F id={`${id}-n`} label="Catatan (opsional)"><input id={`${id}-n`} name="note" maxLength={500} placeholder="Tambahkan catatan (opsional)" className={input} /></F>
+        <F id={`${id}-i`} label="Alat atau set yang disterilkan"><input id={`${id}-i`} name="items" required minLength={2} maxLength={500} defaultValue={fix?.items ?? ""} placeholder="Contoh: Set ekstraksi komedo, pinset steril" className={input} /></F>
+        <F id={`${id}-n`} label={fix ? "Alasan koreksi" : "Catatan (opsional)"}><input id={`${id}-n`} name="note" required={!!fix} minLength={fix ? 3 : undefined} maxLength={500} placeholder={fix ? "Contoh: Nomor siklus salah ketik" : "Tambahkan catatan (opsional)"} className={input} /></F>
         <Notice s={s} />
-        <Button type="submit" disabled={pending} className="justify-self-start">Simpan</Button>
+        <Button type="submit" disabled={pending} className="justify-self-start">{fix ? "Simpan Koreksi" : "Simpan"}</Button>
       </form>
     </Sheet>
   );
 }
 
-export function DeviceEntryForm({ ctx, branch, today, devices, device }: { ctx: RenderedContext; branch: string; today: string; devices: Opt[]; device?: string }) {
+export function DeviceEntryForm({ ctx, branch, today, devices, device, fix }: { ctx: RenderedContext; branch: string; today: string; devices: Opt[]; device?: string; fix?: Entry }) {
   const [s, act, pending] = useActionState<LogFormState, FormData>(entryAction, {});
   const id = useId();
   const one = devices.find((d) => d.id === device);
   return (
-    <Sheet label={one ? `Catat untuk ${one.name}` : "Catat Kalibrasi atau Perawatan"} prominent={!one}>
-      <form action={act} key={`dv${s.n ?? 0}`} aria-label={one ? `Catat kalibrasi atau perawatan ${one.name}` : "Catat kalibrasi atau perawatan"} className="grid min-w-0 gap-3">
-        <Hidden ctx={ctx} branch={branch} />
+    <Sheet label={fix ? "Koreksi" : one ? `Catat untuk ${one.name}` : "Catat Kalibrasi atau Perawatan"} prominent={!one && !fix}>
+      <form action={act} key={`dv${s.n ?? 0}`} aria-label={fix ? `Koreksi catatan ${fix.device_label ?? "alat"}` : one ? `Catat kalibrasi atau perawatan ${one.name}` : "Catat kalibrasi atau perawatan"} className="grid min-w-0 gap-3">
+        <Hidden ctx={ctx} branch={branch} fix={fix} />
+        {fix && <p className={hint}>{FIX_HINT}</p>}
         <div className={grid2}>
-          <div className="grid min-w-0 content-start gap-1">
+          {/* A correction keeps the kind and the device of the entry it corrects (the database requires the same kind). */}
+          {fix ? <><input type="hidden" name="kind" value={fix.kind} /><input type="hidden" name="device" value={fix.device_id ?? ""} /></> : <div className="grid min-w-0 content-start gap-1">
             <span id={`${id}-k`}>Jenis</span>
             <FormSegmented
               name="kind"
@@ -124,9 +132,9 @@ export function DeviceEntryForm({ ctx, branch, today, devices, device }: { ctx: 
                 { value: "maintenance", label: "Perawatan" },
               ]}
             />
-          </div>
-          <F id={`${id}-d`} label="Tanggal"><FormDatePicker id={`${id}-d`} name="performed_on" defaultValue={today} max={today} required  /></F>
-          {one ? <input type="hidden" name="device" value={one.id} /> : (
+          </div>}
+          <F id={`${id}-d`} label="Tanggal"><FormDatePicker id={`${id}-d`} name="performed_on" defaultValue={fix?.performed_on.slice(0, 10) ?? today} max={today} required  /></F>
+          {fix ? null : one ? <input type="hidden" name="device" value={one.id} /> : (
             <F id={`${id}-v`} label="Alat">
               <FormCombobox id={`${id}-v`} name="device" required defaultValue="" searchPlaceholder="Cari alat…">
                 <option value="" disabled>Pilih alat</option>
@@ -135,44 +143,45 @@ export function DeviceEntryForm({ ctx, branch, today, devices, device }: { ctx: 
             </F>
           )}
           <F id={`${id}-r`} label="Hasil">
-            <FormSelect id={`${id}-r`} name="result" required defaultValue="">
+            <FormSelect id={`${id}-r`} name="result" required defaultValue={fix?.result ?? ""}>
               <option value="" disabled>Pilih hasil</option>
               {Object.entries(RESULT).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
             </FormSelect>
           </F>
-          <F id={`${id}-p`} label="Teknisi atau vendor"><input id={`${id}-p`} name="performer_name" required minLength={2} maxLength={120} placeholder="Masukkan nama teknisi atau vendor" className={input} /></F>
-          <F id={`${id}-c`} label="Nomor sertifikat (opsional)"><input id={`${id}-c`} name="certificate_no" maxLength={80} placeholder="Contoh: KAL-2026-001" className={input} /></F>
+          <F id={`${id}-p`} label="Teknisi atau vendor"><input id={`${id}-p`} name="performer_name" required minLength={2} maxLength={120} defaultValue={fix?.performer_name ?? ""} placeholder="Masukkan nama teknisi atau vendor" className={input} /></F>
+          <F id={`${id}-c`} label="Nomor sertifikat (opsional)"><input id={`${id}-c`} name="certificate_no" maxLength={80} defaultValue={fix?.certificate_no ?? ""} placeholder="Contoh: KAL-2026-001" className={input} /></F>
         </div>
-        <F id={`${id}-n`} label="Catatan (opsional)"><input id={`${id}-n`} name="note" maxLength={500} placeholder="Tambahkan catatan (opsional)" className={input} /></F>
+        <F id={`${id}-n`} label={fix ? "Alasan koreksi" : "Catatan (opsional)"}><input id={`${id}-n`} name="note" required={!!fix} minLength={fix ? 3 : undefined} maxLength={500} placeholder={fix ? "Contoh: Hasil salah dipilih" : "Tambahkan catatan (opsional)"} className={input} /></F>
         <Notice s={s} />
-        <Button type="submit" disabled={pending} className="justify-self-start">Simpan</Button>
+        <Button type="submit" disabled={pending} className="justify-self-start">{fix ? "Simpan Koreksi" : "Simpan"}</Button>
       </form>
     </Sheet>
   );
 }
 
-export function WasteForm({ ctx, branch, today }: { ctx: RenderedContext; branch: string; today: string }) {
+export function WasteForm({ ctx, branch, today, fix }: { ctx: RenderedContext; branch: string; today: string; fix?: Entry }) {
   const [s, act, pending] = useActionState<LogFormState, FormData>(entryAction, {});
   const id = useId();
   return (
-    <Sheet label="Catat Serah Limbah B3" prominent>
-      <form action={act} key={`w${s.n ?? 0}`} aria-label="Catat serah limbah B3" className="grid min-w-0 gap-3">
-        <Hidden ctx={ctx} branch={branch} /><input type="hidden" name="kind" value="b3_waste" />
+    <Sheet label={fix ? "Koreksi" : "Catat Serah Limbah B3"} prominent={!fix}>
+      <form action={act} key={`w${s.n ?? 0}`} aria-label={fix ? "Koreksi catatan serah limbah B3" : "Catat serah limbah B3"} className="grid min-w-0 gap-3">
+        <Hidden ctx={ctx} branch={branch} fix={fix} /><input type="hidden" name="kind" value="b3_waste" />
+        {fix && <p className={hint}>{FIX_HINT}</p>}
         <div className={grid2}>
-          <F id={`${id}-d`} label="Tanggal serah"><FormDatePicker id={`${id}-d`} name="performed_on" defaultValue={today} max={today} required  /></F>
+          <F id={`${id}-d`} label="Tanggal serah"><FormDatePicker id={`${id}-d`} name="performed_on" defaultValue={fix?.performed_on.slice(0, 10) ?? today} max={today} required  /></F>
           <F id={`${id}-c`} label="Kategori">
-            <FormSelect id={`${id}-c`} name="waste_category" required defaultValue="">
+            <FormSelect id={`${id}-c`} name="waste_category" required defaultValue={fix?.waste_category ?? ""}>
               <option value="" disabled>Pilih kategori</option>
               {Object.entries(WASTE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </FormSelect>
           </F>
-          <F id={`${id}-q`} label="Jumlah (gram)"><FormInput id={`${id}-q`} lock="digits" name="quantity_grams" required placeholder="Contoh: 1500" /></F>
-          <F id={`${id}-h`} label="Pengangkut berizin"><input id={`${id}-h`} name="handler_name" required minLength={2} maxLength={120} placeholder="Contoh: PT Pengelola Limbah Medis" className={input} /></F>
-          <F id={`${id}-r`} label="Nomor bukti serah (manifes)"><input id={`${id}-r`} name="handover_ref" required maxLength={80} placeholder="Contoh: MNF-2026-001" className={input} /></F>
+          <F id={`${id}-q`} label="Jumlah (gram)"><FormInput id={`${id}-q`} lock="digits" name="quantity_grams" required defaultValue={fix?.quantity_grams ?? undefined} placeholder="Contoh: 1500" /></F>
+          <F id={`${id}-h`} label="Pengangkut berizin"><input id={`${id}-h`} name="handler_name" required minLength={2} maxLength={120} defaultValue={fix?.handler_name ?? ""} placeholder="Contoh: PT Pengelola Limbah Medis" className={input} /></F>
+          <F id={`${id}-r`} label="Nomor bukti serah (manifes)"><input id={`${id}-r`} name="handover_ref" required maxLength={80} defaultValue={fix?.handover_ref ?? ""} placeholder="Contoh: MNF-2026-001" className={input} /></F>
         </div>
-        <F id={`${id}-n`} label="Catatan (opsional)"><input id={`${id}-n`} name="note" maxLength={500} placeholder="Tambahkan catatan (opsional)" className={input} /></F>
+        <F id={`${id}-n`} label={fix ? "Alasan koreksi" : "Catatan (opsional)"}><input id={`${id}-n`} name="note" required={!!fix} minLength={fix ? 3 : undefined} maxLength={500} placeholder={fix ? "Contoh: Berat salah ketik" : "Tambahkan catatan (opsional)"} className={input} /></F>
         <Notice s={s} />
-        <Button type="submit" disabled={pending} className="justify-self-start">Simpan</Button>
+        <Button type="submit" disabled={pending} className="justify-self-start">{fix ? "Simpan Koreksi" : "Simpan"}</Button>
       </form>
     </Sheet>
   );

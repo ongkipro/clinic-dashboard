@@ -55,8 +55,13 @@ async function Body() {
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <h3 className="m-0 text-[1.06rem] font-semibold [overflow-wrap:anywhere]">{`${t.name}${Number(t.quantity) !== 1 ? ` × ${Number(t.quantity)}` : ""}`}</h3>
                   {t.request ? <StatusBadge tone="warning">Menunggu dikeluarkan</StatusBadge>
+                    : t.blocker === "no_recipe" ? <StatusBadge tone="neutral">Tanpa bahan</StatusBadge>
                     : t.blocker ? <StatusBadge tone="blocked">Belum dapat disiapkan</StatusBadge> : <StatusBadge tone="neutral">Siap disiapkan</StatusBadge>}
                 </div>
+                {/* Audit V-R1 P2: the reason sits under the badge; a treatment without a recipe has nothing to prepare. */}
+                {t.blocker && <p className={muted}>{t.blocker === "no_recipe"
+                  ? "Tindakan ini tanpa resep bahan, jadi tidak ada yang perlu disiapkan. Bila perlu bahan, minta Admin Pusat menambah resep di Master Layanan."
+                  : BLOCKER_LABEL[t.blocker]}</p>}
                 {t.lines.length > 0 && (
                   <ul className="m-0 grid min-w-0 gap-1 pl-5">
                     {t.lines.map((x) => (
@@ -67,7 +72,6 @@ async function Body() {
                   </ul>
                 )}
                 {t.room_depot && <p className={muted}>{`Ke ${t.room_depot.name}`}</p>}
-                {t.blocker && <p className={muted}>{BLOCKER_LABEL[t.blocker]}</p>}
                 {!t.request && t.blocker === "recipe_unmapped" && t.lines.filter((x) => !x.item).map((x) => (
                   <MapForm key={x.row_index} ctx={d.ctx} version={t.catalog_version_id} row={x.row_index} material={x.material} items={l.stock_items} />
                 ))}

@@ -68,7 +68,7 @@ describe("Scenario PR-33d own figures only (view level)", () => {
     expect(mine).not.toContain("Rp400.000");
     expect(section(hers, "kpi-k19")).toContain("Rp12.000.000");
     expect(hers).not.toContain("Rp30.000.000");
-    expect(text(mine)).toContain("BC Satu");
+    // C-11 (HYG-AUDIT-1): the staff · branch meta line was dropped (the shell already names them), so neither name is printed.
     expect(text(mine)).not.toContain("BC Dua");
   });
   it("the props have no slot for other staff (type-level guard)", () => {
@@ -121,9 +121,9 @@ describe("UX-35 sections, order and drill-down", () => {
   });
   it("rows show reason words and counts, not clinical text", () => {
     const t = text(out);
-    expect(t).toContain("Jadwal kontrol · jatuh tempo 2026-11-17");
-    expect(t).toContain("1 dari 4 item dipilih · Rp2.500.000 · tindak lanjut 2026-11-13 · terlambat 6 hari");
-    expect(t).toContain("Sisa 1 sesi · berlaku sampai 2027-01-10 · pengingat 2026-11-20");
+    expect(t).toContain("Jadwal kontrol · jatuh tempo 17 Nov 2026");
+    expect(t).toContain("1 dari 4 item dipilih · Rp2.500.000 · tindak lanjut 13 Nov 2026 · terlambat 6 hari");
+    expect(t).toContain("Sisa 1 sesi · berlaku sampai 10 Jan 2027 · pengingat 20 Nov 2026");
   });
   it("every row and figure links to the caller's drill-down target", () => {
     for (const href of ["/pasien/c1", "/pendampingan/v1", "/pasien/p1", "/pasien/f", "/saya/target", "/saya/komisi", "/saya/target#k9", "/pasien"]) {
@@ -344,7 +344,7 @@ describe("loader: 'Perlu Dihubungi', 'Belum Memilih', 'Paket Hampir Habis' are t
     const { d } = await okOf(run(fake({ followups: [task("package_expiry", { due_on: "2026-11-20", original_due_on: "2026-11-20", overdue: false, due_today: false })] })));
     expect(rowsOf(d.packages)[0]).toMatchObject({ sessionsLeft: null, validUntil: null, dueOn: "2026-11-20" });
     const t = text(html({ staff: "x", branch: "y", state: { kind: "ready", data: d } }));
-    expect(t).toContain("pengingat 2026-11-20");
+    expect(t).toContain("pengingat 20 Nov 2026");
     expect(t).not.toMatch(/Sisa \d+ sesi/);
     expect(t).not.toContain("berlaku sampai");
     expect(t).toContain(REASONS.notePackage);
@@ -417,14 +417,12 @@ describe("loader: what no reader a BC may call carries is unavailable with its r
     expect(d.k9).toEqual({ state: "unavailable", reason: REASONS.k9, href: null });
     expect(d.dormant).toEqual({ state: "unavailable", reason: REASONS.dormant, href: null });
     const out = html(props);
-    expect(section(out, "kpi-k9")).toContain("Belum tersedia");
-    expect(section(out, "kpi-k9")).toContain(REASONS.k9);
-    expect(section(out, "kpi-k9")).not.toMatch(/\d%/);
-    expect(section(out, "kpi-dormant")).toContain(REASONS.dormant);
-    // the visible words only: the slice starts inside the heading tag, so its class names ("text-[0.94rem]") are not part of what a person reads
-    const words = (id: string) => section(out, id).replace(/^[^>]*>/, "");
-    expect(words("kpi-dormant")).not.toMatch(/\d/);
-    expect(out.slice(out.indexOf('id="kpi-k9"'), out.indexOf("</section>", out.indexOf('id="kpi-k9"')))).not.toContain("href=");
+    // C-14 (HYG-AUDIT-1): an unavailable card is not rendered at all (no loud "Belum tersedia", no figure, no link); it appears once a
+    // reader exists. The loader still answers unavailable with the reason (above).
+    expect(out).not.toContain('id="kpi-k9"');
+    expect(out).not.toContain('id="kpi-dormant"');
+    expect(out).not.toContain(REASONS.k9);
+    expect(out).not.toContain(REASONS.dormant);
   });
   it("no reader the loader calls is dashboard_kpi or a CS-queue / marketing reader (a BC is refused there): the call log names only the BC's own readers", async () => {
     const db = fake({});
@@ -481,7 +479,7 @@ describe("loader: who and where — role, branch and identity come from the cont
   });
   it("targetOf is pure over the reader's answer (no reading): a closed shape in, the two cards out", () => {
     const { target, commission } = targetOf(myTargetRow() as never);
-    expect(target.href).toBeNull();
+    expect(target.href).toBe("/saya/target");
     expect(commission.href).toBe("/saya/komisi");
   });
 });
@@ -574,8 +572,9 @@ describe("T-112 Pasienku on the real readers (PostgreSQL)", () => {
     expect(ha).not.toContain("Rp25.000.000");
     expect(section(hb, "kpi-k19")).toContain("Rp25.000.000");
     expect(hb).not.toContain("Rp40.000.000");
-    expect(text(ha)).toContain(bc1.name);
+    // the own-name meta line was dropped as a duplicate of the shell (audit C-11); the other BC must still never appear
     expect(text(ha)).not.toContain(bc2.name);
+    expect(text(hb)).not.toContain(bc1.name);
   }, LONG);
 
   it("the commission K17 is the scorecard's own: a sale the BC closed earns 5 % — it shows in HER card and not in another BC's, from the same reading as her target", async () => {

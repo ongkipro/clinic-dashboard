@@ -39,6 +39,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
               key={item.itemId}
               href={`/katalog/harga-cabang/${item.itemId}`}
               title={item.name}
+              trailing={<span className="font-semibold tabular-nums">{rupiah(branch ? lines[0].now : item.normalPrice)}</span>}
               subtitle={`${KIND_LABEL[item.kind]} · ${item.code} · harga normal ${rupiah(item.normalPrice)}${branch
                 ? ` · ${branch.name}: ${rupiah(lines[0].now)}${lines[0].next ? ` · mulai ${day(lines[0].next.effectiveFrom, branch.timezone)}: ${lines[0].next.price === null ? "harga normal" : rupiah(lines[0].next.price)}` : ""}`
                 : ""}`}

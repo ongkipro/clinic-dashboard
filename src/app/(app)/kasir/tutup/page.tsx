@@ -45,9 +45,9 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         />
       )}
       {d.mine ? (
-        <section aria-label="Shift saya" className="grid min-w-0 gap-2.5 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+        <section aria-label="Shift saya" className="grid w-full max-w-3xl min-w-0 gap-2.5 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
           <h2 className="m-0 text-base font-semibold text-foreground">Shift saya</h2>
-          <p className="m-0 text-sm [overflow-wrap:anywhere]">{`Dibuka ${when(d.mine.opened_at)} · Modal awal ${rp(d.mine.opening_float)}${d.mine.auto_opened ? " (dibuka otomatis)" : ""}`}</p>
+          <p className="m-0 text-sm tabular-nums [overflow-wrap:anywhere]">{`Dibuka ${when(d.mine.opened_at)} · Modal awal ${rp(d.mine.opening_float)}${d.mine.auto_opened ? " (dibuka otomatis)" : ""}`}</p>
           <StatusBadge tone={SHIFT_STATE[d.mine.state].tone} className="justify-self-start">{SHIFT_STATE[d.mine.state].label}</StatusBadge>
           <Link href={`/kasir/tutup/${d.mine.id}`} className={cn(buttonVariants({ variant: "default" }), "justify-self-start no-underline")}>
             {d.mine.state === "open" ? "Tutup Kasir" : d.mine.state === "recount" ? "Hitung Ulang" : "Lihat Shift"}
@@ -58,6 +58,10 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       ) : (
         <p className={muted}>Mode baca: peran ini melihat shift tanpa membuka kasir.</p>
       )}
+      {!d.mine && l.can_open && ["owner", "manager", "finance"].includes(l.role) && (
+        <p className={muted}>Buka Kasir membuka laci Anda sendiri. Shift kasir lain tampil di riwayat di bawah.</p>
+      )}
+      <h2 className="m-0 text-base font-semibold text-foreground">Riwayat shift</h2>
       {l.rows.length === 0 ? (
         <div className={panel} role="status">
           <p className="m-0 text-[var(--label-2)]">{d.state ? "Tidak ada shift untuk filter ini." : "Belum ada shift kasir."}</p>
@@ -66,13 +70,14 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       ) : (
         <RowList label="Shift kasir">
           {l.rows.map((r) => (
-            <Row key={r.id} href={`/kasir/tutup/${r.id}`} title={`${r.cashier.name} · ${when(r.opened_at)}`}
-              subtitle={[wide && r.branch.name, `Modal awal ${rp(r.opening_float)}`, r.auto_opened && "dibuka otomatis", r.closed_at && `ditutup ${when(r.closed_at)}`].filter(Boolean).join(" · ")}>
-              <span className="flex min-w-0 flex-wrap gap-1">
-                <StatusBadge tone={SHIFT_STATE[r.state].tone}>{SHIFT_STATE[r.state].label}</StatusBadge>
-                {r.state === "pending_approval" && r.escalated && <StatusBadge tone="warning">Ke Owner</StatusBadge>}
-              </span>
-            </Row>
+            <Row key={r.id} href={`/kasir/tutup/${r.id}`} title={r.cashier.name}
+              subtitle={[`Dibuka ${when(r.opened_at)}`, wide && r.branch.name, `Modal awal ${rp(r.opening_float)}`, r.auto_opened && "dibuka otomatis", r.closed_at && `ditutup ${when(r.closed_at)}`].filter(Boolean).join(" · ")}
+              trailing={
+                <span className="flex shrink-0 flex-wrap justify-end gap-1">
+                  <StatusBadge tone={SHIFT_STATE[r.state].tone}>{SHIFT_STATE[r.state].label}</StatusBadge>
+                  {r.state === "pending_approval" && r.escalated && <StatusBadge tone="warning">Ke Owner</StatusBadge>}
+                </span>
+              } />
           ))}
         </RowList>
       )}

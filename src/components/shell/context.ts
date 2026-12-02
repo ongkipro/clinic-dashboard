@@ -19,6 +19,7 @@ export type ShellContext = {
   tenantWide: boolean;
   canSwitchRole: boolean; // Saya › Ganti Peran only with more than one role (17)
   canSwitchClinic: boolean; // Saya › Ganti Klinik only with more than one membership (17)
+  counts?: { notifications: number }; // NAV-3 header count (data.ts loadShell), when read
 };
 
 export type ShellData =

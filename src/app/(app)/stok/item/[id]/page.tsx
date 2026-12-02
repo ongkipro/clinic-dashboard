@@ -1,30 +1,34 @@
 // Stok ▸ Item detail (UX-11): batches in FEFO order with fitness (CLIN-019), the open vial and its use-by, the next
 // batch FEFO takes, the level, the recent card, and the sheets Terima Stok (prominent), Atur Min/Target, batch
 // Karantina / Tarik / Lepas and Buka Vial for the roles that may.
-import type { Metadata } from "next";
 import Link from "next/link";
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { DetailPage } from "../../../../../components/templates/templates";
 import { LoadingList } from "../../../../../components/ui/states";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
 import { loadItem } from "../../data";
-import { NotOkState } from "../../frame";
+import { NotOkState, RecallRecipients } from "../../frame";
 import { BatchActions, ItemForm, LevelForm, ReceiveForm } from "../../forms";
-import { BATCH_STATE, date, KIND_LABEL, MOVE_LABEL, qty, STORAGE_LABEL, UNFIT_LABEL, when } from "../../labels";
+import { BATCH_STATE, CLASS_LABEL, date, KIND_LABEL, MOVE_LABEL, qty, STORAGE_LABEL, UNFIT_LABEL, when } from "../../labels";
 
 export const metadata: Metadata = { title: "Item — Stok — Clinic Dashboard" };
 
 async function Body({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { id } = await params;
   const q = await searchParams;
-  const d = await loadItem(id, typeof q.cabang === "string" ? q.cabang : undefined);
+  const d = await loadItem(id, typeof q.cabang === "string" ? q.cabang : undefined, typeof q.lacak === "string" ? q.lacak : undefined);
   if (d.kind !== "ok") return <NotOkState d={d} title="Item" />;
   const i = d.item;
   const wide = !["manager", "pharmacist"].includes(d.stock.role);
   const back = `${wide ? `?cabang=${d.branch.id}` : ""}`;
+  // Audit V5: the item's total on hand in the header (the batch rows are per batch).
+  const fit = i.batches.reduce((n, b) => n + b.fit_quantity, 0);
+  const low = i.level !== null && fit < i.level.min_qty;
   return (
-    <DetailPage as="section" title={i.name} subtitle={`${KIND_LABEL[i.kind]} · ${i.code} · ${d.branch.name}`}
-      status={i.active ? undefined : { tone: "locked", label: "Nonaktif" }}
+    <DetailPage as="section" title={i.name}
+      subtitle={`${KIND_LABEL[i.kind]} · ${i.code} · ${d.branch.name} · ${qty(fit, i.unit)} layak pakai${i.level ? ` · min ${qty(i.level.min_qty, i.unit)}` : ""}`}
+      status={!i.active ? { tone: "locked", label: "Nonaktif" } : fit === 0 ? { tone: "danger", label: "Habis" } : low ? { tone: "warning", label: "Rendah" } : undefined}
       related={[{ label: "Kartu Stok", href: `/stok/kartu?item=${i.id}${wide ? `&cabang=${d.branch.id}` : ""}` }, { label: "Semua item", href: `/stok/item${back}` }]}
       sections={[
         { id: "batch", label: "Batch (FEFO)", content: (
@@ -37,9 +41,9 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
                     <span className="flex min-w-0 flex-wrap items-center gap-2">
                       <span className="font-semibold [overflow-wrap:anywhere]">{`Batch ${b.batch_no}`}</span>
                       {b.unfit ? <StatusBadge tone="danger">{UNFIT_LABEL[b.unfit]}</StatusBadge> : <StatusBadge tone={BATCH_STATE[b.state].tone}>{BATCH_STATE[b.state].label}</StatusBadge>}
-                      {b.id === i.next_batch_id && <StatusBadge tone="success">Dipakai berikutnya</StatusBadge>}
+                      {b.id === i.next_batch_id && <StatusBadge tone="neutral">Dipakai berikutnya</StatusBadge>}
                     </span>
-                    <span className="text-[0.94rem] tabular-nums">{`ED ${date(b.expiry)} · ${qty(b.quantity, i.unit)} · layak ${qty(b.fit_quantity, i.unit)}`}</span>
+                    <span className="text-[0.94rem] tabular-nums">{`Kedaluwarsa ${date(b.expiry)} · ${qty(b.quantity, i.unit)} · layak ${qty(b.fit_quantity, i.unit)}`}</span>
                     {b.hold_reason && <span className="text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]">{b.hold_reason}</span>}
                     {b.vial && (
                       <span className="text-[0.88rem] [overflow-wrap:anywhere]">
@@ -47,6 +51,11 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
                         {b.vial.lapsed && <> · <StatusBadge tone="danger">Lewat batas pakai</StatusBadge></>}
                       </span>
                     )}
+                    {d.recalls[b.id] ? <RecallRecipients trace={d.recalls[b.id]} linkDispensing />
+                      : b.state === "recalled" && d.stock.role === "pharmacist" && (
+                        <Link href={`/stok/item/${id}?${new URLSearchParams({ ...(typeof q.cabang === "string" ? { cabang: q.cabang } : {}), lacak: b.id })}`}
+                          className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Lacak penerima</Link>
+                      )}
                     <BatchActions ctx={d.ctx} batch={b.id} state={b.state} vialItem={i.vial_size !== null} canHold={d.stock.can_hold && b.quantity > 0}
                       canOpen={d.stock.can_open_vial} vialOpenable={b.quantity > 0 && !b.unfit && (!b.vial || b.vial.lapsed)} label={b.batch_no} />
                   </li>
@@ -62,20 +71,20 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
           </div>
         ) },
         { id: "data", label: "Data Item", content: d.stock.can_edit_items ? (
-          <ItemForm ctx={d.ctx} value={{ id: i.id, unit: i.unit, vial_size: i.vial_size, opened_use_hours: i.opened_use_hours, storage: i.storage, registration_no: i.registration_no, high_value: i.high_value, active: i.active }} />
+          <ItemForm ctx={d.ctx} value={{ id: i.id, unit: i.unit, vial_size: i.vial_size, opened_use_hours: i.opened_use_hours, storage: i.storage, registration_no: i.registration_no, high_value: i.high_value, active: i.active, material_class: d.cls }}
+            unitLocked={i.batches.length > 0 || i.level !== null} />
         ) : (
           <dl className="m-0 grid min-w-0 gap-1">
             <dt className="text-[var(--label-2)]">Satuan</dt><dd className="m-0">{i.unit}</dd>
+            <dt className="text-[var(--label-2)]">Kelas bahan</dt><dd className="m-0">{CLASS_LABEL[d.cls] ?? d.cls}</dd>
             <dt className="text-[var(--label-2)]">Suhu simpan</dt><dd className="m-0">{STORAGE_LABEL[i.storage]}</dd>
             {i.vial_size !== null && <><dt className="text-[var(--label-2)]">Vial</dt><dd className="m-0">{`${qty(i.vial_size, i.unit)} · ${i.opened_use_hours} jam setelah dibuka`}</dd></>}
             {i.registration_no && <><dt className="text-[var(--label-2)]">Izin edar</dt><dd className="m-0">{i.registration_no}</dd></>}
           </dl>
         ) },
       ]}
-      timeline={d.card.map((m) => ({ at: m.created_at, label: `${MOVE_LABEL[m.kind]} ${m.quantity > 0 ? "+" : ""}${qty(m.quantity, i.unit)}`, detail: `Batch ${m.batch_no} · saldo ${qty(m.balance_after)}` }))}
-    >
-      <Link href={`/stok/item${back}`} className="inline-flex min-h-[44px] items-center text-[var(--tint)]">‹ Item</Link>
-    </DetailPage>
+      timeline={d.card.map((m) => ({ at: m.created_at, label: `${MOVE_LABEL[m.kind]} ${m.quantity > 0 ? "+" : ""}${qty(m.quantity, i.unit)}`, detail: `Batch ${m.batch_no} · saldo batch ${qty(m.balance_after, i.unit)}` }))}
+    />
   );
 }
 

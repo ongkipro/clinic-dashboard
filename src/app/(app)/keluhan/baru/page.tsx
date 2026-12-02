@@ -19,14 +19,15 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const q = await searchParams;
   const d = await loadFlag(typeof q.cabang === "string" ? q.cabang : null);
   if (d.kind === "redirect") redirect(d.to);
-  if (d.kind === "forbidden") return <PermissionState object="keluhan" />;
+  if (d.kind === "forbidden") return <><PageTitle title="Laporkan Keluhan" /><PermissionState object="keluhan" /></>;
   if (d.kind === "no-branch") return <><PageTitle title="Laporkan Keluhan" /><p role="status" className="m-0 text-[var(--label-2)]">Pilih cabang aktif di Saya › Ganti Cabang.</p></>;
   const kinds: ("klinis" | "layanan")[] = d.role === "manager" ? ["layanan"] : ["klinis", "layanan"];
   const visits = d.options.visits.map((v) => ({ ...v, time: time(v.checked_in_at) }));
   return (
     <>
+      <Link href="/keluhan" className="inline-flex min-h-[var(--target)] items-center justify-self-start text-[var(--tint)] no-underline">‹ Keluhan</Link>
       <PageTitle title="Laporkan Keluhan" />
-      <p className="m-0 text-[0.94rem] text-[var(--label-2)]">{d.options.branch_name} · pasien kunjungan hari ini</p>
+      <p className="m-0 text-sm text-[var(--label-2)]">{d.options.branch_name} · pasien kunjungan hari ini</p>
       {d.branches.length > 1 && (
         <LinkTabs
           label="Cabang"
@@ -41,9 +42,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       {visits.length === 0 && <p role="status" className="m-0 text-[var(--label-2)]">Belum ada kunjungan hari ini di cabang ini.</p>}
       <section aria-label="Formulir keluhan" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
         <FlagForm ctx={d.ctx} visits={visits} preset={typeof q.visit === "string" ? q.visit : null} kinds={kinds}
-          pharmacist={d.role === "pharmacist"} branch={d.branches.length ? d.options.branch_id : null} />
+          pharmacist={d.role === "pharmacist"} branch={d.branches.length ? d.options.branch_id : null} targets={d.targets} />
       </section>
-      <Link href="/keluhan" className="inline-flex min-h-[44px] items-center font-semibold text-[var(--tint)]">Kembali ke Keluhan</Link>
     </>
   );
 }

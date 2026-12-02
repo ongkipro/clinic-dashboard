@@ -138,7 +138,7 @@ export function SubmitForm({ ctx, incident }: { ctx: RenderedContext; incident: 
   const id = useId();
   return (
     <Step ctx={ctx} incident={incident} step="submit" label="Catat Bukti Kirim">
-      <F id={`${id}-r`} label="Nomor atau bukti pengiriman"><input id={`${id}-r`} name="reference" required maxLength={120} placeholder="Contoh: BUKTI-2026-001" className={input} /></F>
+      <F id={`${id}-r`} label="Nomor atau bukti kirim"><input id={`${id}-r`} name="reference" required maxLength={120} placeholder="Contoh: BUKTI-2026-001" className={input} /></F>
     </Step>
   );
 }

@@ -53,18 +53,18 @@ export function SegmentForm({ ctx, branches, segment }: { ctx: RenderedContext; 
             {MONTHS.map((m, i) => <option key={m} value={String(i + 1)}>{m}</option>)}
           </FormCombobox>
         </label>
-        <label className="grid gap-1">Kunjungan
+        <label className="grid gap-1">Kunjungan terakhir
           <FormSelect name="visit_mode" defaultValue={visit}>
             <option value="">Semua</option>
             <option value="within">Berkunjung dalam … hari terakhir</option>
             <option value="not_within">Tidak berkunjung dalam … hari terakhir</option>
           </FormSelect>
         </label>
-        <label className="grid gap-1">Jumlah hari
+        <label className="grid gap-1">Hari sejak kunjungan terakhir
           <FormInput lock="digits" name="visit_days" maxLength={3} defaultValue={String(r.visit_within_days ?? r.no_visit_within_days ?? "")} placeholder="Contoh: 30" />
         </label>
-        <label className="grid gap-1">Usia minimal<FormInput lock="digits" name="age_min" maxLength={3} defaultValue={r.age_min !== undefined ? String(r.age_min) : ""} placeholder="Contoh: 18" /></label>
-        <label className="grid gap-1">Usia maksimal<FormInput lock="digits" name="age_max" maxLength={3} defaultValue={r.age_max !== undefined ? String(r.age_max) : ""} placeholder="Contoh: 45" /></label>
+        <label className="grid gap-1">Usia minimal (tahun)<FormInput lock="digits" name="age_min" maxLength={3} defaultValue={r.age_min !== undefined ? String(r.age_min) : ""} placeholder="Contoh: 18" /></label>
+        <label className="grid gap-1">Usia maksimal (tahun)<FormInput lock="digits" name="age_max" maxLength={3} defaultValue={r.age_max !== undefined ? String(r.age_max) : ""} placeholder="Contoh: 45" /></label>
         <label className="grid gap-1">Jenis kelamin
           <FormSelect name="sex" defaultValue={r.sex ?? ""}>
             <option value="">Semua</option><option value="female">Perempuan</option><option value="male">Laki-laki</option>
@@ -73,7 +73,7 @@ export function SegmentForm({ ctx, branches, segment }: { ctx: RenderedContext; 
       </div>
       <p className={hint}>Hanya pasien dengan persetujuan promosi yang masuk segmen. Segmen tidak memakai riwayat tindakan.</p>
       <Notice s={s} />
-      <Button type="submit" aria-disabled={pending} className="justify-self-start">Simpan Segmen</Button>
+      <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">Simpan Segmen</Button>
     </form>
   );
 }
@@ -102,31 +102,55 @@ export function ScheduleForm({ ctx, campaign, segments, templates, value, min }:
       </div>
       {templates.length === 0 && <p className={hint}>Belum ada templat promosi yang disetujui. Ajukan di Templat WhatsApp.</p>}
       <Notice s={s} />
-      <Button type="submit" aria-disabled={pending} className="justify-self-start">Jadwalkan</Button>
+      <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">Jadwalkan</Button>
     </form>
   );
 }
 
-export function StateButtons({ ctx, campaign, state, locked }: { ctx: RenderedContext; campaign: string; state: string; locked: boolean }) {
+// Kirim and Batalkan reach a whole segment or end a campaign for good: each asks first ("Kirim kampanye ke {n} pasien?" / "Batalkan kampanye
+// …?") with Batal (10 State Copy Patterns, destructive confirm). Kembalikan ke Draf is reversible and posts at once.
+export function StateButtons({ ctx, campaign, name, members, state, locked }: { ctx: RenderedContext; campaign: string; name: string; members: number | null; state: string; locked: boolean }) {
   const [u, actU, pendingU] = useActionState<KampanyeState, FormData>(unscheduleAction, {});
   const [k, actK, pendingK] = useActionState<KampanyeState, FormData>(sendAction, {});
+  const [ask, setAsk] = useState<"" | "kirim" | "batal">("");
+  const who = members === null ? "segmen ini" : `${members} pasien`;
   return (
     <div className="grid min-w-0 gap-2">
-      <div className="flex min-w-0 flex-wrap gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {state === "scheduled" && ask !== "kirim" && (
+          <Button type="button" disabled={locked} aria-disabled={locked} aria-describedby={locked ? "terkunci" : undefined} aria-expanded={false}
+            onClick={() => setAsk("kirim")}>Kirim</Button>
+        )}
         {state === "scheduled" && (
-          <form action={actK} key={`k${campaign}${k.n ?? 0}`} aria-label="Kirim kampanye">
+          <form action={actU} key={`u${campaign}${u.n ?? 0}`} aria-label="Kembalikan kampanye ke draf">
             <ContextFields ctx={ctx} /><Key /><input type="hidden" name="campaign" value={campaign} />
-            <Button type="submit" aria-disabled={pendingK || locked} disabled={locked} aria-describedby={locked ? "terkunci" : undefined}>Kirim</Button>
+            <Button type="submit" name="to" value="draft" variant="plain" aria-disabled={pendingU}>Kembalikan ke Draf</Button>
           </form>
         )}
         {(state === "scheduled" || state === "draft") && (
-          <form action={actU} key={`u${campaign}${u.n ?? 0}`} aria-label="Ubah status kampanye" className="flex min-w-0 flex-wrap gap-2">
-            <ContextFields ctx={ctx} /><Key /><input type="hidden" name="campaign" value={campaign} />
-            {state === "scheduled" && <Button type="submit" name="to" value="draft" variant="plain" aria-disabled={pendingU}>Kembalikan ke Draf</Button>}
-            <Button type="submit" name="to" value="cancelled" variant="plain" aria-disabled={pendingU}>Batalkan</Button>
-          </form>
+          <Button type="button" variant="plain" className="text-[var(--danger)] hover:bg-danger-soft" aria-expanded={ask === "batal"} onClick={() => setAsk(ask === "batal" ? "" : "batal")}>Batalkan</Button>
         )}
       </div>
+      {ask === "kirim" && state === "scheduled" && !locked && (
+        <form action={actK} key={`k${campaign}${k.n ?? 0}`} aria-label="Kirim kampanye" className="grid w-full max-w-md min-w-0 gap-2 rounded-[var(--radius-field)] border border-[var(--separator)] bg-card p-3">
+          <ContextFields ctx={ctx} /><Key /><input type="hidden" name="campaign" value={campaign} />
+          <p className="m-0 text-sm">{`Kirim kampanye ${name} ke ${who}? Pesan masuk daftar kirim WhatsApp dan tidak bisa ditarik.`}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" aria-disabled={pendingK}>Kirim</Button>
+            <Button type="button" variant="plain" onClick={() => setAsk("")}>Batal</Button>
+          </div>
+        </form>
+      )}
+      {ask === "batal" && (
+        <form action={actU} key={`x${campaign}${u.n ?? 0}`} aria-label="Batalkan kampanye" className="grid w-full max-w-md min-w-0 gap-2 rounded-[var(--radius-field)] border border-[var(--separator)] bg-card p-3">
+          <ContextFields ctx={ctx} /><Key /><input type="hidden" name="campaign" value={campaign} />
+          <p className="m-0 text-sm">{`Batalkan kampanye ${name}? Kampanye yang dibatalkan tidak bisa dijadwalkan lagi.`}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" name="to" value="cancelled" variant="destructive" aria-disabled={pendingU}>Batalkan Kampanye</Button>
+            <Button type="button" variant="plain" onClick={() => setAsk("")}>Batal</Button>
+          </div>
+        </form>
+      )}
       <Notice s={u} /><Notice s={k} />
     </div>
   );

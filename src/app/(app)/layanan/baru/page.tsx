@@ -1,5 +1,5 @@
-// Tambah layanan (UX-25, PR-88, T-034): Owner, Admin Pusat and Manager. Durations start at 10/30/10
-// minutes. With clinical fields or staff the first version waits for the facility head; with a recipe
+// Tambah layanan (UX-25, PR-88, T-034): Owner, Admin Pusat and Manager. Durations start at the SET-4
+// defaults. With clinical fields or staff the first version waits for the facility head; with a recipe
 // for the pharmacist (DEC-047).
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
@@ -18,11 +18,11 @@ async function Body() {
   if (p.kind === "forbidden") return <PermissionState object="perubahan Master Layanan" />;
   return (
     <main className="mx-auto grid w-full max-w-[760px] min-w-0 gap-4">
-      <PageTitle title="Tambah layanan" />
+      <PageTitle title="Tambah Layanan" />
       <ServiceForm ctx={p.ctx} itemId={null} staff={p.staff} baseline={{ clinical: EMPTY, eligibility: [], recipe: [] }}
         initial={{ name: "", tax_category: "exempt_medical", tax_basis: "", normal_price: "", control_count: "0", control_validity_days: "", booking_dp_enabled: false,
           booking_dp_amount: "", min_dp_pct: "", installments_allowed: false, validity_days: "", commission_scope: [], ...EMPTY,
-          category: "", prep_min: "10", treatment_min: "30", buffer_min: "10", online_bookable: false, resources: [], eligibility: [], recipe: [] }} />
+          category: "", prep_min: String(p.durations.persiapan), treatment_min: String(p.durations.tindakan), buffer_min: String(p.durations.jeda), online_bookable: false, resources: [], eligibility: [], recipe: [] }} />
     </main>
   );
 }

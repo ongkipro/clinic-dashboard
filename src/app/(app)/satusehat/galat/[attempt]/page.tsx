@@ -21,8 +21,8 @@ async function Body({ params }: { params: Promise<{ attempt: string }> }) {
       {d.kind === "missing" ? <p className="m-0">Jawaban tidak ditemukan.</p> : (
         <section aria-labelledby="jawaban" className="grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
           <h2 id="jawaban" className="m-0 text-base font-semibold text-foreground">Isi jawaban</h2>
-          <p className="m-0 text-[0.88rem] text-[var(--label-2)]">Data klinis. Jangan disalin ke pesan atau catatan lain.</p>
-          <pre tabIndex={0} className="m-0 max-h-[60vh] min-w-0 overflow-auto whitespace-pre-wrap rounded-[var(--radius-field)] bg-[var(--bg-grouped)] p-3 text-[0.88rem] [overflow-wrap:anywhere]">{JSON.stringify(d.body, null, 2)}</pre>
+          <p className="m-0 text-xs text-[var(--label-2)]">Data klinis. Jangan disalin ke pesan atau catatan lain.</p>
+          <pre tabIndex={0} className="m-0 max-h-[60vh] min-w-0 overflow-auto whitespace-pre-wrap rounded-[var(--radius-field)] bg-[var(--bg-grouped)] p-3 text-xs [overflow-wrap:anywhere]">{JSON.stringify(d.body, null, 2)}</pre>
         </section>
       )}
     </>

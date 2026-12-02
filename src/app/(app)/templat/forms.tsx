@@ -44,6 +44,11 @@ function Placeholders({ required, allowed }: { required: string[]; allowed: stri
 }
 
 // Simpan Versi for an existing template, or the first version of a new one (kinds offered by role).
+// The example name follows the kind being created (a receipt is not a letter).
+const NAME_EXAMPLE: Record<string, string> = {
+  receipt: "Contoh: Struk Standar", consent: "Contoh: Persetujuan Tindakan Laser", letter: "Contoh: Surat Keterangan Kunjungan", legal: "Contoh: Kebijakan Privasi",
+};
+
 export function TemplateForm({ ctx, template, kinds, body, paper, kind, required, allowed, used }: {
   ctx: RenderedContext; template: string | null; kinds: string[]; body: string; paper: string; kind: string | null;
   required: string[]; allowed: string[]; used: boolean;
@@ -74,7 +79,7 @@ export function TemplateForm({ ctx, template, kinds, body, paper, kind, required
           )}
           <div className="grid min-w-0 content-start gap-1">
             <label htmlFor={`${id}-n`} className="font-semibold">Nama templat</label>
-            <input id={`${id}-n`} name="name" required minLength={3} maxLength={120} placeholder="Contoh: Surat Keterangan Kunjungan" className={input} />
+            <input id={`${id}-n`} name="name" required minLength={3} maxLength={120} placeholder={NAME_EXAMPLE[k] ?? "Contoh: Surat Keterangan Kunjungan"} className={input} />
           </div>
         </>
       )}
@@ -92,7 +97,8 @@ export function TemplateForm({ ctx, template, kinds, body, paper, kind, required
       {required.length > 0 && <Placeholders required={required} allowed={allowed} />}
       <Notice s={s} />
       {!template && s.id && <Link href={`/templat/dokumen/${s.id}`} className="inline-flex min-h-[44px] items-center font-semibold text-[var(--tint)]">Buka templat</Link>}
-      <Button type="submit" size="lg" aria-disabled={pending}>{pending ? "Menyimpan…" : "Simpan Versi"}</Button>
+      {/* Content width on desktop, full width on phones; a new template is saved as itself ("Simpan Templat"), later edits as a version. */}
+      <Button type="submit" size="lg" aria-disabled={pending} className="justify-self-start max-md:w-full">{pending ? "Menyimpan…" : template ? "Simpan Versi" : "Simpan Templat"}</Button>
     </form>
   );
 }
@@ -138,7 +144,7 @@ export function NewLetterForm({ ctx, visits, templates, preset }: {
       </div>
       <Notice s={s} />
       {s.id && <Link href={`/templat/surat/${s.id}`} className="inline-flex min-h-[44px] items-center font-semibold text-[var(--tint)]">Buka draf surat</Link>}
-      <Button type="submit" size="lg" aria-disabled={pending || visits.length === 0 || templates.length === 0}>{pending ? "Membuat…" : "Buat Surat"}</Button>
+      <Button type="submit" size="lg" aria-disabled={pending || visits.length === 0 || templates.length === 0} className="justify-self-start max-md:w-full">{pending ? "Membuat…" : "Buat Surat"}</Button>
     </form>
   );
 }

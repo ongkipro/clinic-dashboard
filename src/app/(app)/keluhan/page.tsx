@@ -1,39 +1,41 @@
 // Keluhan (UX-28, 19:93, PR-43; T-057): the complaint tasks of the acting role. Segments by role: the facility
-// head Klinis · Layanan · Insiden; clinicians Klinis · Insiden; the manager Layanan; FO, central CS and BC
-// "Laporan Saya" (status only). Unresolved first, most urgent due time first; overdue shown in words.
-// The Insiden segment links to the incident register (/keluhan/insiden, T-068).
+// head Klinis · Layanan · Insiden; clinicians Klinis · Insiden; the manager Layanan · Insiden; BC Laporan Saya ·
+// Insiden; FO and central CS "Laporan Saya" (status only). Unresolved first, most urgent due time first; each row
+// says when it was reported and how much time is left (database clock). The Insiden segment opens the incident
+// register (/keluhan/insiden, T-068) for the roles that may read it; `?tab=insiden` still shows the link card.
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ListPage, Row, RowList } from "../../../components/templates/templates";
 import { buttonVariants } from "../../../components/ui/button";
-import { LoadingList, PermissionState } from "../../../components/ui/states";
+import { LoadingList } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { loadList } from "./data";
-import { CATEGORY_LABEL, HANDLES, KIND_LABEL, STATE, TRIAGE } from "./labels";
+import { READERS as INCIDENT_READERS } from "./insiden/labels";
+import { CATEGORY_LABEL, HANDLES, KIND_LABEL, left, since, STATE, TRIAGE, when } from "./labels";
 
 export const metadata: Metadata = { title: "Keluhan — Clinic Dashboard" };
-
-const when = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso));
 
 type Seg = "klinis" | "layanan" | "insiden" | "saya";
 function segments(role: string): Seg[] {
   const h = HANDLES[role] ?? [];
-  if (h.length === 0) return ["saya"];
-  return [...h, ...(h.includes("klinis") ? (["insiden"] as const) : [])];
+  return [...(h.length === 0 ? (["saya"] as const) : h), ...(INCIDENT_READERS.has(role) ? (["insiden"] as const) : [])];
 }
 const SEG_LABEL: Record<Seg, string> = { klinis: "Klinis", layanan: "Layanan", insiden: "Insiden", saya: "Laporan Saya" };
+// Badges inside the row link may wrap at 200 % text instead of pushing the row sideways.
+const wrap = "whitespace-normal text-left";
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
   const rc = await loadList(null);
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "forbidden") return <PermissionState object="keluhan" />;
+  if (rc.kind === "forbidden") return <ListPage as="section" title="Keluhan" state={{ kind: "permission", object: "keluhan" }} />;
   if (rc.kind === "no-branch") return <ListPage as="section" title="Keluhan" state={{ kind: "empty", message: "Pilih cabang aktif di Saya › Ganti Cabang." }} />;
   const segs = segments(rc.role);
   const seg: Seg = typeof q.tab === "string" && (segs as string[]).includes(q.tab) ? (q.tab as Seg) : segs[0];
-  const tabs = segs.length > 1 ? segs.map((s) => ({ label: SEG_LABEL[s], href: `/keluhan?tab=${s}`, active: s === seg })) : undefined;
+  // Insiden is another register, not a filter of this list: its segment opens the register itself.
+  const tabs = segs.length > 1 ? segs.map((s) => ({ label: SEG_LABEL[s], href: s === "insiden" ? "/keluhan/insiden" : `/keluhan?tab=${s}`, active: s === seg })) : undefined;
   const flag = { label: "Laporkan Keluhan", href: "/keluhan/baru" };
   if (seg === "insiden") {
     return (
@@ -45,23 +47,35 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       </ListPage>
     );
   }
+  const now = rc.nowMs;
   const rows = rc.list.tasks.filter((t) => seg === "saya" || t.kind === seg);
   return (
     <ListPage as="section" title="Keluhan" primaryAction={flag} filters={tabs}
       state={rows.length === 0 ? { kind: "empty", message: seg === "saya" ? "Belum ada keluhan yang Anda laporkan." : `Tidak ada keluhan ${KIND_LABEL[seg].toLowerCase()} yang terbuka.` } : { kind: "rows" }}>
-      {seg === "saya" && <p className="m-0 text-[0.94rem] text-[var(--label-2)]">Status keluhan yang Anda laporkan. Isi penanganan hanya terlihat oleh tim yang menangani.</p>}
+      {seg === "saya" && <p className="m-0 text-sm text-[var(--label-2)]">Status keluhan yang Anda laporkan. Isi penanganan hanya terlihat oleh tim yang menangani.</p>}
       <RowList label={seg === "saya" ? "Laporan saya" : `Keluhan ${KIND_LABEL[seg]}`}>
         {rows.map((t) => {
           const st = STATE[t.state];
-          const level = t.kind === "klinis" ? `Triase ${TRIAGE[t.triage!].label}` : CATEGORY_LABEL[t.category!];
-          const due = t.state === "resolved" ? `selesai ${when(t.resolved_at!)}` : t.overdue ? `lewat target ${when(t.due_at)}` : `target ${when(t.due_at)}`;
+          const done = t.state === "resolved";
+          const meta = [
+            t.patient_mrn,
+            // The segment already names the kind; Laporan Saya mixes both.
+            seg === "saya" && `Keluhan ${KIND_LABEL[t.kind].toLowerCase()}`,
+            t.kind === "layanan" && CATEGORY_LABEL[t.category!],
+            `dilaporkan ${since(t.created_at, now)}${seg === "saya" ? "" : ` oleh ${t.flagged_by_name}`}`,
+            done ? `selesai ${when(t.resolved_at!)}` : `target respons ${when(t.due_at)} (${left(t.due_at, now)})`,
+            t.assigned_to_name && `ditangani ${t.assigned_to_name}`,
+          ];
           return (
-            <Row key={t.id} href={`/keluhan/${t.id}`} title={t.patient_name}
-              subtitle={`${t.patient_mrn} · ${KIND_LABEL[t.kind]} · ${level} · ${due}${t.assigned_to_name ? ` · ${t.assigned_to_name}` : ""}${t.content && t.summary ? ` · ${t.summary}` : ""}`}>
-              <span className="flex min-w-0 flex-wrap justify-end gap-1">
-                {t.overdue && <StatusBadge tone="danger">Lewat target</StatusBadge>}
-                <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
-              </span>
+            <Row key={t.id} href={`/keluhan/${t.id}`} title={t.patient_name} subtitle={meta.filter(Boolean).join(" · ")}
+              trailing={
+                <span className="flex min-w-0 max-w-[45%] flex-wrap justify-end gap-1">
+                  {t.kind === "klinis" && <StatusBadge tone={TRIAGE[t.triage!].tone} className={wrap}>{`Triase ${TRIAGE[t.triage!].label}`}</StatusBadge>}
+                  {t.overdue && <StatusBadge tone="danger" className={wrap}>Lewat target</StatusBadge>}
+                  <StatusBadge tone={st.tone} className={wrap}>{st.label}</StatusBadge>
+                </span>
+              }>
+              {t.content && t.summary ? <p className="m-0 text-sm [overflow-wrap:anywhere]">{t.summary}</p> : null}
             </Row>
           );
         })}

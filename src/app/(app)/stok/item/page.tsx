@@ -19,14 +19,24 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   if (d.kind !== "ok") return <NotOkState d={d} title="Stok" />;
   const wide = !["manager", "pharmacist"].includes(d.stock.role);
   const filter = q.tampil === "rendah" ? "low" : q.tampil === "perhatian" ? "watch" : "all";
-  const rows = d.items.filter((i) => filter === "all" || (filter === "low" ? i.low : i.near_expiry > 0 || i.unfit > 0));
+  // Audit V5 P1: an active item with nothing fit to use is "Habis" and needs attention even without a minimum.
+  const out = (i: (typeof d.items)[number]) => i.active && i.fit_quantity === 0;
+  // NAV-4 search (audit E2-14): name or code, case-insensitive, server-side; the flag filter and branch are kept.
+  const cari = typeof q.cari === "string" ? q.cari.trim() : "";
+  const hit = (i: { name: string; code: string }) => !cari || `${i.name} ${i.code}`.toLocaleLowerCase("id").includes(cari.toLocaleLowerCase("id"));
+  const rows = d.items.filter((i) => (filter === "all" || (filter === "low" ? i.low : i.near_expiry > 0 || i.unfit > 0 || out(i))) && hit(i));
   const extra = wide ? `&cabang=${d.branch.id}` : "";
+  const keep: Record<string, string> = { ...(filter !== "all" ? { tampil: filter === "low" ? "rendah" : "perhatian" } : {}), ...(wide ? { cabang: d.branch.id } : {}) };
+  const keepQ = new URLSearchParams(keep).toString();
   return (
     <>
       <ListPage as="section" title={`Stok · ${d.branch.name}`} primaryAction={d.stock.can_edit_items ? { label: "Tambah Item", href: "/stok/item/baru" } : undefined}
         filters={[...segments("item", d.branch.id, wide)]}
+        search={{ name: "cari", label: "Cari nama atau kode", value: cari || undefined, action: "/stok/item", keep }}
         state={d.items.length === 0 ? { kind: "empty", message: d.stock.can_edit_items ? "Belum ada item di Master Item. Tambahkan dari katalog bahan atau produk." : "Belum ada item di Master Item." }
-          : rows.length === 0 ? { kind: "filtered-empty", message: "Tidak ada item dengan tanda ini.", clearHref: `/stok/item${wide ? `?cabang=${d.branch.id}` : ""}` } : { kind: "rows" }}>
+          : rows.length === 0 ? (cari
+            ? { kind: "filtered-empty", message: `Tidak ada item yang cocok dengan "${cari}".`, clearHref: `/stok/item${keepQ ? `?${keepQ}` : ""}` }
+            : { kind: "filtered-empty", message: "Tidak ada item dengan tanda ini.", clearHref: `/stok/item${wide ? `?cabang=${d.branch.id}` : ""}` }) : { kind: "rows" }}>
         <div className="grid min-w-0 gap-3">
           <LinkTabs
             label="Saring"
@@ -46,12 +56,12 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                   <span className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="text-sm font-semibold [overflow-wrap:anywhere]">{i.name}</span>
                     {!i.active && <StatusBadge tone="locked">Nonaktif</StatusBadge>}
-                    {i.low && <StatusBadge tone="warning">Rendah</StatusBadge>}
+                    {out(i) ? <StatusBadge tone="danger">Habis</StatusBadge> : i.low && <StatusBadge tone="warning">Rendah</StatusBadge>}
                     {i.unfit > 0 && <StatusBadge tone="danger">Tak layak</StatusBadge>}
                     {i.near_expiry > 0 && <StatusBadge tone="warning">Hampir ED</StatusBadge>}
                   </span>
                   <span className="text-sm tabular-nums text-foreground [overflow-wrap:anywhere]">
-                    {`Layak pakai ${qty(i.fit_quantity, i.unit)} · Total ${qty(i.quantity, i.unit)}${i.min_qty !== null ? ` · Min ${qty(i.min_qty)}` : ""}`}
+                    {`Layak pakai ${qty(i.fit_quantity, i.unit)} · Total ${qty(i.quantity, i.unit)}${i.min_qty !== null ? ` · Min ${qty(i.min_qty, i.unit)}` : ""}`}
                   </span>
                   <span className="text-xs text-muted-foreground">{`${KIND_LABEL[i.kind]} · ${i.code}${i.vial_size ? ` · Vial ${qty(i.vial_size, i.unit)}` : ""}`}</span>
                 </Link>

@@ -2,6 +2,18 @@
 
 Record only durable implementation changes, validation evidence, and gotchas that the next maintainer needs. Temporary task narration belongs in neither this file nor global memory.
 
+Index (2026-12-01): sections are appended, so the newest entries are at the END of this file (a 50 KB head read shows only
+M0–M3). Latest sections:
+
+- 2026-11-26 → 2026-12-01 — "Catch-up entries (added 2026-12-01, HYG-AUDIT-1 A-13 / A-18)": T-131 `3b8cf198`, staging stack, `9b5f0059`, `e2816b5f`, `034e891c`, NFR-4 fixes, HYG-DEMO-1, `594b2f95` (DEC-136), test fixes `6fad18d0` / `11c7a4df`, `0f4192f9`
+- 2026-11-30 — DEC-135 date, period, month and 24-hour WIB time pickers; input locking
+- 2026-11-30 — DEC-135 dropdown overhaul (`4a2cce46`)
+- 2026-11-27 — Platform readiness (`f4b27f82`), Indonesia staging (DEC-134), UI precision (`06c1f04c`, committed 2026-11-30)
+- 2026-11-26 — DEC-117 consolidated review and remediation (migration 0143)
+
+Proposed, not done (HYG-AUDIT-1 A-18): move the sections dated before 2026-11-24 to a per-milestone file under `docs/build-log/`, keeping
+the two "Gotchas worth keeping" blocks here.
+
 ## 2026-11-02 — Development contract initialized
 
 - Added repository-local project context files.
@@ -1193,6 +1205,7 @@ Per-task evidence lives in `STATUS.md` (Verification evidence), plans in `docs/t
 - Shipped `OBS-3` (`APP_HOST`-only `GET /api/health` and `GET /api/health/db`), `SEC-4` (`APP_HOST` strict per-request nonce CSP preserving `default-src 'none'; sandbox` on upload routes), and `DEL-4` (compiled single-image worker scheduler `src/workers/runner.ts` covering `T-122` export build/24h purge, `T-126` booking PII purge, outbox ledger posting, and internal scans; external provider adapters remain off). Independent R3 `cx/gpt-6.2-sol` r7 APPROVE; exact-SHA CI `45893965797` GREEN.
 - Deployed synthetic staging live on Biznet Gio Jakarta (`klinikmu-indo`) via Coolify v4 + Cloudflare (`OD-I10`/`OD-I9`, `DEC-134`) with `HYG-DEMO-1` double-guarded resettable synthetic demo seed/reset (`scripts/demo/{guard,seed,reset}.ts`).
 - Completed Hybrid `shadcn/ui` Admin visual refinement and ergonomic container/card width precision (`06c1f04c`: 3-tier `760 px` / `1200 px` / `1280 px` widths, `max-w-3xl` inline form cards, consistent `FIELD_INPUT`/`FIELD_TEXTAREA` borders).
+- Date correction (2026-12-01, HYG-AUDIT-1 A-18): `06c1f04c` was committed on 2026-11-30 16:31 WIB, after `594b2f95` (2026-11-30 13:26 WIB), not on 2026-11-27; this section was written on 2026-12-01 with `0f4192f9`. The other two bullets are 2026-11-26/27 work.
 
 ## 2026-11-30 — shadcn/ui × Apple System dropdown overhaul (`4a2cce46`, `DEC-135`, zero migration)
 
@@ -1208,6 +1221,70 @@ Per-task evidence lives in `STATUS.md` (Verification evidence), plans in `docs/t
 - Added unit tests `tests/ui/form-date.test.ts` and `tests/ui/form-input.test.ts`; preserved `/vendor` strict-CSP native controls and `/(public)/[slug]/booking` HTML-first zero-JS boundary.
 - Gotcha: `jadwal-staf/forms.tsx` (`Selesai kerja`) and `pengaturan/cabang/forms.tsx` (`Tutup 1/2`, closure `until`) explicitly allow `"24:00"` for midnight closing (pinned by `tests/ui/jadwal-staf.spec.ts`), and `keuangan/kewajiban/forms.tsx` (`amount`) explicitly allows leading `"-"` for PPN corrections (`lock="signedDigits"`). Always verify domain edge cases before tightening field masks.
 - Deployed `11c7a4df` (exact-SHA CI `46484774851` GREEN, including month-rollover test fixes in `tests/vendor/staff.test.ts` and `m8-flow.test.ts`) live to Biznet Gio Jakarta synthetic staging via Coolify (`woxqgiibow52lthyshqs2zpn`, `running:healthy`; `dotuiux check --surface admin` 0 fail / 0 warn / 36 pass on `stg-app.klinikmu.com` & `stg-vendor.klinikmu.com`).
+
+## Catch-up entries (added 2026-12-01, HYG-AUDIT-1 A-13 / A-18)
+
+Commits from 2026-11-26 to 2026-12-01 that had no entry above, in commit order (dates are commit dates in WIB). Facts come from each
+commit's diff and message; review verdicts are quoted from the commit message or the evidence file they cite.
+
+## 2026-11-26 — T-131 M9 exit & pre-staging release-readiness evidence pack (`3b8cf198`, PR-59, R4, zero migration)
+
+- Added `docs/evidence/m9/**` on base `5210d969`: `scenarios.json` + `check-scenarios.py` (15/15 M9 PRD §8 scenarios mapped, 0 deferred), `m9-flow.test.ts`, `nfr8-locale.test.ts`, `restore-drill.md` (isolated pgBackRest drill, RPO 0 s, RTO 14 s), `browser-sweep.md`, `security-review.md`, `walkthrough-j9.md` / `walkthrough-j11.md`, and `nfr-probes.mjs` with `nfr/NFR-{3,5,6,8}.json`.
+- Recorded: 6 of 8 exit-checklist items and 4 of 8 NFR probes. Open, not claimed: the J9 / J11 owner walkthroughs (sign-off blank) and the deploy-gated probes `NFR-1`, `NFR-2`, `NFR-4` (full axe and 200 % text), `NFR-7`. Independent R4 review: `cx/gpt-6.2-sol` r10 APPROVE (commit message).
+- Gotcha: `nfr-probes.mjs` exits 3 ("PENDING EXECUTION") and writes nothing when a probe's target or input is not configured, so a missing `nfr/NFR-*.json` means "not run", never "failed". No delivery-ledger run names T-131 (the last run is `RUN-20261125T212908Z-1d720eb8`, T-128).
+
+## 2026-11-26 — Coolify staging stack (`23698767`, `0c3dc116`, `171749ce`; DEL-3, DEC-034)
+
+- `deploy/staging/compose.yaml`: `postgres` (default durability; the root `compose.yaml` is local-only with `fsync=off`), one-shot `migrate` (`src/db/migrate.ts` as the owner role, then `roles.sh` creates `clinic_{app,auth,vendor,operator}_login`, each a member of exactly one group as `assertAppRole` requires, and stamps `platform_environment = 'staging'`, the DEC-125 database marker), and `app` (starts only after `migrate` exits 0; KEK from a 0400 host file, never a Coolify variable).
+- Gotcha (`0c3dc116`): Coolify runs compose with `--project-directory` at the checkout root, so a `../..` build context misses the `Dockerfile`, and relative bind mounts become empty directories. The migrate image therefore builds `FROM` the app image and copies `deploy/staging/*.sh` in through a named build context.
+- Gotcha (`171749ce`): set Coolify > Advanced "Inject Build Args to Dockerfile" off and every variable runtime-only, otherwise the generated passwords land in `ARG` lines kept in the image history. The first platform owner runs as a one-off `docker run` of the migrate image on the application network, with the owner password passed by variable name only (`deploy/staging/README.md`).
+
+## 2026-11-26 — App root routing and Saya hub (`9b5f0059`)
+
+- `src/app/page.tsx` replaces the bootstrap placeholder: `loadShell()` decides, then `/` redirects to `/masuk`, `/aktifkan-2fa`, `/terkunci` or the role's `landingFor(role)` page; a member without an active role or branch gets a blocked state with sign-out. New `src/app/(app)/saya/page.tsx` (Saya hub).
+- `tests/isolation/surfaces.ts` exempted `/` and `/saya` with a reason; `034e891c` later removed both exemptions and added cross-tenant negative cases instead.
+
+## 2026-11-26 — TOTP enrolment QR code (`e2816b5f`)
+
+- New dependency `uqr` 0.1.3. `src/app/(auth)/aktifkan-2fa/qr.ts` renders the `otpauth:` URI as one SVG path with a 4-module quiet zone, so the page shows an inline `<svg>` with no `data:` URI and no inline style (the vendor host's strict CSP reuses the same enrol form). Copy buttons for the secret; `tests/auth/qr.test.ts`.
+- Gotcha: the same commit set `devEngines.runtime.onFail` to `ignore`; `034e891c` restored `error`. Check `package.json` `devEngines` after any dependency change.
+
+## 2026-11-27 — Staging fixes: cacheComponents date crashes, isolation, public UI, deploy checks (`034e891c`)
+
+- Gotcha: with `cacheComponents`, a page that reads the clock (`new Date()`, `thisMonth()`) before any request data fails at render with "unstable value `new Date()`" / `blocking-prerender-current-time`. Call `requestContext()` or `await connection()` first (fixed on `/saya`, `/saya/komisi`, `/lead/survei`, `/keuangan/{kewajiban,biaya,buku-besar,pajak}`); `tests/platform/hosts.spec.ts` now fetches those routes from a built server and fails on that stderr text.
+- Staging: `roles.sh` quotes identifiers with `quote_ident` and refuses to overwrite a non-staging `platform_environment`; the `postgres` healthcheck uses TCP (`pg_isready -h 127.0.0.1`: the image's init phase answers on the socket only, then restarts) and the `app` healthcheck sends `Host: $APP_HOST`, because the host resolver refuses unknown hosts. Public site: 8 px header blur, WhatsApp link moved from the hero to the Cabang section; `/pasien` privacy hint; OD-I9 documented in `deploy/staging/README.md`.
+
+## 2026-11-27 — NFR-4 targeted accessibility fixes (`6fccff1d`, `fc510fa7`)
+
+- Booking step accent `#0071E3` → `#005BBF` (contrast ≥ 4.5:1 on its tinted step background); `min-w-0` + `[overflow-wrap:anywhere]` on public treatment cards and on saved-filter chips in `/pasien`, so long names wrap at 320/390 px and 200 % text; shell search `⌘K` glyph `aria-hidden`.
+- `fc510fa7`: the search button drops its `aria-label` and builds its name from visible text plus an `sr-only` suffix ("Cari halaman, pasien atau aksi"), which removes the label-in-name mismatch (WCAG 2.5.3). `tests/ui/nfr4-regressions.test.ts`: unit mode in CI; rendered mode (`RUN_UI=1`) checks overflow, computed contrast and runs axe-core.
+- Not a full NFR-4 pass: `docs/evidence/m9/nfr/NFR-4.json` does not exist, and these fixes predate the 2026-11-30 control-size and type change of `594b2f95`.
+
+## 2026-11-27 — HYG-DEMO-1 resettable synthetic staging demo (`d5909ba4`, `027e8367`; DEC-034, MIG-2, DEC-134)
+
+- `scripts/demo/{guard,seed,reset}.ts` + `tests/demo/seed.test.ts`: the seed writes only through the application's own writers (vendor provisioning, first-owner maker-checker, onboarding, PR-59 go-live, Better Auth with database rate limiting, fresh step-up proofs) and verifies ledger outbox completeness; the reset drops, recreates, re-migrates and stamps the database (`runMigrations` gained an optional `verifyClient` pre-DDL check for this). Both refuse unless `DEPLOY_ENV=staging`, `platform_environment = 'staging'` and `residency_attestations` exists with no production row. Demo passwords and TOTP secrets go only to a 0600 file outside the repository.
+- Gotcha: the credentials writer refuses any ancestor directory writable by group or others unless it is root-owned and sticky (as `/tmp`), so a shared scratch directory such as `/data/tmp/<project>` (0775) is refused; use a 0700 directory under `$HOME`.
+- Gotcha (`027e8367`): `pg_terminate_backend(pid)` returns before the backend has released its locks; fence-loss tests use `pg_terminate_backend(pid, 5000)`, which waits.
+- Gotcha (found 2026-12-01, HYG-AUDIT-1 H-17): as committed, the scripts ran only under Vitest; plain `node` refused the TypeScript parameter properties (`seed.ts`, `guard.ts`) and the extensionless relative imports. The fix is in the HYG-AUDIT-1 diff (`demo:seed` / `demo:reset`, `deploy/staging/README.md`).
+
+## 2026-11-30 — Hybrid shadcn/ui Admin direction (`594b2f95`, DEC-136; 161 files, zero migration)
+
+- Implements the owner's 2026-11-28 pick (`DESIGN.md` "Picked-by", `design/admin-contract.json`): 16 px root, 14 px body and controls from 768 px (16 px inputs below), 24 px page titles, `--target` 36 px from 768 px (44 px below), primary button 40 px, bordered cards, 256 / 48 px collapsible sidebar, 64 px header (`src/styles/tokens.css`).
+- New dependencies `cmdk` 1.1.1 (command palette, later the comboboxes) and `recharts` 3.8.0 (only `src/components/ui/chart.tsx` and the owner K1/K2 trend chart). About 26 shadcn/ui primitives added under `src/components/ui/` (sidebar, card, table, dialog, sheet, select, popover, command, chart, …); clinic shell and vendor console rebuilt on them; auth screens restyled; all 16 role dashboards updated.
+- Gotcha: this supersedes the type scale and control sizes of D-14 / D-18 and the 44 / 50 px button sizes of DEC-014 (now DEC-136). An 820 px tablet is above the 768 px breakpoint and gets 36 px controls; whether touch tablets keep 44 px is an open owner question (audit A-07). The NFR-4 evidence of `6fccff1d` predates this commit.
+
+## 2026-11-30 — Test fix: Laporan Staf on the last day of a month (`6fad18d0`)
+
+- `tests/reporting/reports.test.ts` seeds one BC target for the current month. Gotcha: on a month's last day "Bulan ini" is a whole calendar month, and Laporan Staf renders no KPI cards without a target in that month, so the K20–K27 fixture failed only on month-end days.
+
+## 2026-12-01 — DEC-135 date, period, month and 24-hour WIB time pickers; input locking (`0f4192f9`)
+
+- The commit is described by the two 2026-11-30 sections above (`ui-ux-shadcn-dates`); it is the commit that also added the 2026-11-27 and 2026-11-30 sections of this log and the DEC-135 row. Files: `src/components/ui/form-date.tsx`, `src/components/ui/form-input.tsx`, `tests/ui/form-date.test.ts`, `tests/ui/form-input.test.ts`, 64 files in total.
+
+## 2026-12-01 — Test fixes for the month rollover (`11c7a4df`)
+
+- `tests/vendor/staff.test.ts`: a `server_fee_change` must take effect in a future month (`effective_month` > the current Jakarta month, else `effective_month_passed` / `ERR_INVALID_INPUT`), so the hard-coded `"2026-12"` broke on 2026-12-01; the test now derives the next Jakarta month. Gotcha: never hard-code a month or date that a database rule compares with `now()`.
+- `docs/evidence/m8/m8-flow.test.ts`: `setting_versions.effective_from` is `timestamptz`; a bare date becomes midnight in the session time zone (UTC in CI, 07:00 WIB), so between 00:00 and 07:00 WIB on the first of a month the SET-37 version dated that day was still in the future for `digest_dispatch`, which re-reads SET-37 on the wall clock. The fixture now writes `<date> 00:00:00+07`. Gotcha: write WIB instants with an explicit `+07` offset.
 
 ## 2026-12-02 — Two-repository documentation split (`clinic-dashboard` ↔ `clinic-dashboard-docs`, `DEC-151`, zero migration)
 

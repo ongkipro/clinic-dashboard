@@ -91,7 +91,11 @@ export async function entryAction(p: LogFormState, f: FormData): Promise<LogForm
     if (!str(f, "handover_ref")) return next(p, { error: REASON.handover_ref });
     e = { kind, performedOn, wasteCategory: cat as WasteCategory, quantityGrams: Number(g), handlerName: str(f, "handler_name"), handoverRef: str(f, "handover_ref"), note: opt(f, "note") };
   } else return next(p, { error: COPY.ERR_INVALID_INPUT });
-  return run(p, f, "Catatan disimpan.", (db, key, branch) => recordEntry(db, key, branch, e));
+  // Koreksi: a new entry that names the one it corrects (the database checks same kind and branch); never an edit.
+  const corrects = str(f, "corrects");
+  if (corrects && !UUID.test(corrects)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (corrects) e = { ...e, corrects };
+  return run(p, f, corrects ? "Koreksi disimpan. Catatan lama tetap tersimpan dan ditandai Dikoreksi." : "Catatan disimpan.", (db, key, branch) => recordEntry(db, key, branch, e));
 }
 
 export async function scheduleAction(p: LogFormState, f: FormData): Promise<LogFormState> {

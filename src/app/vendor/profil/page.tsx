@@ -1,15 +1,37 @@
 // Konsol Vendor › Profil Vendor (UX-34, 19 §3; T-129 + HYG-024). Platform owner only; reads canonical vendor_profile + T-120 vendor_go_live_blockers().
+// One label/value row per field (the flowing list put each value beside the next field's label at 390 px and 200 % text), Indonesian
+// labels for the stored codes, Indonesian dates.
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { StatusBadge } from "../../../components/ui/status-badge";
+import { blockerLabel } from "../../../modules/vendor/checklist/labels";
 import { readVendorProfile } from "../../../modules/vendor/console/console";
 import { consoleGate, vendorPool } from "../_lib/server";
 import { ConsoleShell, mayOpen, PermissionState, RefusedScreen, tenantParam } from "../_lib/shell";
 import s from "../_lib/console.module.css";
 
+export const metadata: Metadata = { title: "Profil Vendor" };
+
 const HREF = "/vendor/profil";
 const TITLE = "Profil Vendor";
-const LEAD = "Badan usaha, NIB, PSE, NPWP, lokasi data, pendapat hukum, dan penghalang go-live produksi.";
+const LEAD = "Badan usaha, NIB, PSE, NPWP, lokasi data, pendapat hukum, dan gerbang go-live produksi.";
+
+// vendor_profile.storage_locations[].kind (the five kinds vendor_go_live_blockers() requires).
+const STORAGE_KIND: Record<string, string> = {
+  database: "Basis data",
+  object_storage: "Penyimpanan berkas",
+  backups: "Cadangan",
+  logs: "Log",
+  error_tracking: "Pelacakan error",
+};
+const OUTCOME: Record<string, string> = { positive: "Positif", negative: "Negatif", inconclusive: "Tidak tegas" };
+const COUNTRY: Record<string, string> = { ID: "Indonesia" };
+// A calendar date (YYYY-MM-DD): "1 Desember 2026".
+const DATE = new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeZone: "UTC" });
+const date = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}/.test(v) ? DATE.format(new Date(`${v.slice(0, 10)}T00:00:00Z`)) : "—");
+// "+6281100000999" → "+62 811-0000-0999" (display only; any other shape is shown as stored).
+const phone = (v: string) => v.replace(/^\+62(\d{3})(\d{4})(\d{3,5})$/, "+62 $1-$2-$3");
 
 export default async function ProfilPage({ searchParams }: { searchParams: Promise<{ tenant?: string | string[] }> }) {
   const gate = await consoleGate();
@@ -17,7 +39,7 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
   if (gate.kind === "enrol-totp") redirect("/vendor/aktifkan-2fa");
   if (gate.kind === "refused") return <RefusedScreen reason={gate.reason} />;
   const shell = (body: React.ReactNode) => <ConsoleShell user={gate.user} current={HREF}>{body}</ConsoleShell>;
-  if (!mayOpen(gate.user.roles, HREF)) return shell(<PermissionState title={TITLE} />);
+  if (!mayOpen(gate.user.roles, HREF)) return shell(<PermissionState title={TITLE} href={HREF} />);
   if (tenantParam((await searchParams).tenant).kind === "invalid") notFound();
 
   let res;
@@ -27,12 +49,17 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
     console.error("vendor/profil: read failed", (e as { code?: string }).code ?? "unknown");
     res = { ok: false as const, code: "ERR_INTERNAL", reason: "read_error" };
   }
+  const head = (
+    <div className={s.head}>
+      <h1 className={s.title}>{TITLE}</h1>
+      <p className={s.lead}>{LEAD}</p>
+    </div>
+  );
   if (!res.ok) {
-    if (res.reason === "role_not_held") return shell(<PermissionState title={TITLE} />);
+    if (res.reason === "role_not_held") return shell(<PermissionState title={TITLE} href={HREF} />);
     return shell(
       <div className={s.page}>
-        <h1 className={s.title}>{TITLE}</h1>
-        <p className={s.lead}>{LEAD}</p>
+        {head}
         <div className={s.box} role="alert" data-state="error">
           <p className={s.boxText}>Profil vendor belum dapat dimuat.</p>
           <Link prefetch={false} href={HREF} className={s.plain}>
@@ -46,70 +73,80 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
   const { profile, goLiveBlockers } = res.data;
   const placeholders = new Set(profile.placeholderFields);
   const mark = (field: string, value: string) => (placeholders.has(field) ? `${value} (contoh, belum diisi)` : value);
+  // vendor_go_live_blockers(): the residency opinion is needed only when a storage location is outside Indonesia.
+  const allInIndonesia = profile.storageLocations.length > 0 && profile.storageLocations.every((l) => l.country === "ID");
+  const opinion = profile.residencyOpinionOutcome
+    ? `${OUTCOME[profile.residencyOpinionOutcome] ?? profile.residencyOpinionOutcome} · ${date(profile.residencyOpinionDate)} · ${profile.residencyOpinionRef ?? "—"}`
+    : allInIndonesia
+      ? "Tidak diperlukan (semua data di Indonesia)"
+      : "Belum ditetapkan";
+  const fact = (label: string, value: React.ReactNode) => (
+    <div>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </div>
+  );
 
   return shell(
-    <div className={s.page}>
-      <h1 className={s.title}>{TITLE}</h1>
-      <p className={s.lead}>{LEAD}</p>
-      <div className={s.box}>
-        <dl className={s.cardMeta}>
-          <dt>Badan usaha</dt>
-          <dd>{mark("legal_name", profile.legalName)}</dd>
-          <dt>NIB</dt>
-          <dd>{mark("nib", profile.nib)}</dd>
-          <dt>PSE</dt>
-          <dd>{mark("pse_number", profile.pseNumber)}</dd>
-          <dt>NPWP</dt>
-          <dd>{mark("npwp", profile.npwp)}</dd>
-          <dt>Situs & Privasi</dt>
-          <dd>
-            {mark("website", profile.website)} · {mark("privacy_url", profile.privacyUrl)}
-          </dd>
-          <dt>Kontak dukungan</dt>
-          <dd>
-            {mark("support_email", profile.supportEmail)} · {mark("support_phone", profile.supportPhone)}
-          </dd>
-          <dt>Status PKP</dt>
-          <dd>{profile.isPkp ? `PKP sejak ${profile.pkpEffectiveFrom ?? "—"}` : "Non-PKP"}</dd>
-          <dt>Pendapat hukum residensi</dt>
-          <dd>
-            {profile.residencyOpinionOutcome
-              ? `${profile.residencyOpinionOutcome} (${profile.residencyOpinionDate ?? "—"} · ${profile.residencyOpinionRef ?? "—"})`
-              : "Belum ditetapkan"}
-          </dd>
+    <div className={`${s.page} ${s.capped}`}>
+      {head}
+      <section className={s.section} aria-labelledby="identitas">
+        <h2 id="identitas" className={s.sectionTitle}>Identitas</h2>
+        <dl className={s.facts}>
+          {fact("Badan usaha", mark("legal_name", profile.legalName))}
+          {fact("NIB", mark("nib", profile.nib))}
+          {fact("PSE", mark("pse_number", profile.pseNumber))}
+          {fact("NPWP", mark("npwp", profile.npwp))}
+          {fact("Meta Business ID", mark("meta_business_id", profile.metaBusinessId))}
+          {fact("Situs", mark("website", profile.website))}
+          {fact("Kebijakan privasi", mark("privacy_url", profile.privacyUrl))}
+          {fact("Email dukungan", mark("support_email", profile.supportEmail))}
+          {fact("Telepon dukungan", mark("support_phone", phone(profile.supportPhone)))}
+          {fact("Status PKP", profile.isPkp ? `PKP sejak ${date(profile.pkpEffectiveFrom)}` : "Non-PKP")}
+          {fact("Pendapat hukum residensi", opinion)}
         </dl>
-      </div>
-      <div className={s.box}>
-        <h2 className={s.sectionTitle}>Lokasi Penyimpanan Data</h2>
+      </section>
+      <section className={s.section} aria-labelledby="lokasi">
+        <h2 id="lokasi" className={s.sectionTitle}>Lokasi Penyimpanan Data</h2>
         {profile.storageLocations.length === 0 ? (
-          <p className={s.boxMuted}>Belum ada lokasi penyimpanan tercatat.</p>
+          <div className={s.box} role="status">
+            <p className={s.boxMuted}>Belum ada lokasi penyimpanan tercatat.</p>
+          </div>
         ) : (
           <dl className={s.facts}>
             {profile.storageLocations.map((loc) => (
               <div key={`${loc.kind}-${loc.provider}-${loc.region}`}>
-                <dt>{loc.kind}</dt>
-                <dd>{`${loc.provider} · ${loc.region} (${loc.country})`}</dd>
+                <dt title={loc.kind}>{STORAGE_KIND[loc.kind] ?? loc.kind}</dt>
+                <dd>{`${loc.provider} · ${loc.region} (${COUNTRY[loc.country] ?? loc.country})`}</dd>
               </div>
             ))}
           </dl>
         )}
-      </div>
-      <div className={s.box} role="status">
-        <p className={s.boxText}>
-          Gerbang Go-Live Produksi:{" "}
+      </section>
+      <section className={s.section} aria-labelledby="gerbang">
+        <div className={s.titleRow}>
+          <h2 id="gerbang" className={s.sectionTitle}>Gerbang go-live produksi</h2>
           <StatusBadge tone={goLiveBlockers.length === 0 ? "success" : "warning"}>
-            {goLiveBlockers.length === 0 ? "Terbuka" : `${goLiveBlockers.length} penghalang`}
+            {goLiveBlockers.length === 0 ? "Terpenuhi" : `${goLiveBlockers.length} penghalang`}
           </StatusBadge>
-        </p>
-        {goLiveBlockers.length > 0 ? (
-          <p className={s.boxMuted}>{goLiveBlockers.join(" · ")}</p>
-        ) : (
-          <p className={s.boxMuted}>Seluruh prasyarat profil vendor dan residensi terpenuhi.</p>
-        )}
-        <Link prefetch={false} href="/vendor/onboarding" className={s.plain}>
-          Buka Onboarding
-        </Link>
-      </div>
+        </div>
+        <div className={s.box} role="status">
+          {goLiveBlockers.length > 0 ? (
+            <ul className={s.facts} aria-label="Yang masih menghalangi go-live produksi">
+              {goLiveBlockers.map((b) => (
+                <li key={b} className={s.blockerRow} title={b}>
+                  {blockerLabel(`vendor:${b}`)}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className={s.boxMuted}>Seluruh prasyarat profil vendor dan residensi terpenuhi.</p>
+          )}
+          <Link prefetch={false} href="/vendor/onboarding" className={s.plain}>
+            Buka Onboarding
+          </Link>
+        </div>
+      </section>
     </div>,
   );
 }

@@ -27,6 +27,8 @@ export type ListPageProps = {
   search?: { name: string; label: string; value?: string; action: string; keep?: Record<string, string> };
   filters?: { label: string; href: string; active?: boolean }[];
   sort?: { label: string; href: string; active?: boolean }[];
+  // The accessible name of the `sort` chip group (D-35): "Urutkan" unless the chips are a status filter ("Status").
+  sortLabel?: string;
   columns?: { id: string; label: string; visible: boolean }[];
   columnsAction?: string;
   bulkActions?: { label: string; href: string }[];
@@ -201,7 +203,7 @@ export function ListPage(p: ListPageProps) {
         </div>
       )}
       {p.filters && p.filters.length > 0 && <Chips label="Tampilan tersimpan" items={p.filters} />}
-      {p.sort && p.sort.length > 0 && <Chips label="Urutkan" items={p.sort} />}
+      {p.sort && p.sort.length > 0 && <Chips label={p.sortLabel ?? "Urutkan"} items={p.sort} />}
       {p.state.kind === "rows" ? (
         <>
           {p.bulkActions && p.bulkActions.length > 0 && (p.selectedCount ?? 0) > 0 && (
@@ -289,6 +291,8 @@ function safeDate(at: string): string {
 export function DetailPage(p: DetailPageProps) {
   const Root = p.as ?? "main";
   const uid = useId();
+  // The side column exists only when it has something to show; otherwise the sections take the full width (no empty 320 px gap).
+  const aside = p.timeline !== undefined || (p.related?.length ?? 0) > 0 || Boolean(p.auditHref);
   return (
     <Root className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
       <header className="grid min-w-0 gap-2">
@@ -313,7 +317,7 @@ export function DetailPage(p: DetailPageProps) {
         </div>
         {p.children}
       </header>
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 min-[1180px]:grid-cols-[minmax(0,1fr)_320px]">
+      <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5", aside && "min-[1180px]:grid-cols-[minmax(0,1fr)_320px]")}>
         <div className="grid min-w-0 content-start gap-5">
           {p.sections.length > 1 && (
             <nav
@@ -342,7 +346,7 @@ export function DetailPage(p: DetailPageProps) {
             </section>
           ))}
         </div>
-        <aside className="grid min-w-0 content-start gap-5" aria-label="Riwayat dan data terkait">
+        {aside && <aside className="grid min-w-0 content-start gap-5" aria-label="Riwayat dan data terkait">
           {p.timeline && (
             <section aria-labelledby={`${uid}-riwayat`} className="grid gap-2">
               <h2 id={`${uid}-riwayat`} className="m-0 flex items-center gap-2 text-base font-semibold text-foreground">
@@ -389,7 +393,7 @@ export function DetailPage(p: DetailPageProps) {
               <History aria-hidden="true" className="size-4 text-muted-foreground" /> Lihat jejak audit
             </Link>
           )}
-        </aside>
+        </aside>}
       </div>
     </Root>
   );

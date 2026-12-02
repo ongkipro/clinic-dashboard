@@ -5,7 +5,7 @@ import "server-only";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
 import { commercialCatalog } from "../../../../modules/catalog/catalog";
-import { type Branch, listBranches } from "../../../../modules/org/branches/branches";
+import { type Branch, listBranches, offeredServices } from "../../../../modules/org/branches/branches";
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { type Calendar, calendar } from "../../../../modules/scheduling/appointments/appointments";
@@ -59,13 +59,28 @@ export async function loadAppointments(q: { cabang?: string; dari?: string; hari
   }
 }
 
+// The waitlist of a branch (waitlist_list), the services it offers (to add an entry) and, for an entry with an offered slot, the patient's
+// own live appointments of that service at the branch in the next 62 days (to record "Pasien setuju" with the appointment the desk booked).
 export async function loadWaitlist(q: { cabang?: string }) {
   try {
-    return await frame(WAITLIST_READERS, q.cabang, async (db, f) => ({
-      rows: (await waitlistList(db, f.branch.id)) as WaitlistRow[],
+    return await frame(WAITLIST_READERS, q.cabang, async (db, f) => {
+      const rows = (await waitlistList(db, f.branch.id)) as WaitlistRow[];
       // service names from the commercial projection (no clinical content, every member, DEC-046 (2))
-      services: Object.fromEntries((await commercialCatalog(db)).map((r) => [r.itemId, r.name])) as Record<string, string>,
-    }));
+      const catalog = (await commercialCatalog(db)).filter((r) => r.kind === "service");
+      const offered = new Set(await offeredServices(db, f.branch.id));
+      const itemOf = new Map(catalog.map((r) => [r.versionId, r.itemId]));
+      const live = rows.some((r) => r.state === "offered")
+        ? (await calendar(db, f.branch.id, f.today, addDays(f.today, 62))).appointments
+            .filter((a) => ["held", "booked", "confirmed"].includes(a.state))
+            .map((a) => ({ id: a.id, patientId: a.patientId, itemId: itemOf.get(a.versionId) ?? "", startsAt: a.startsAt }))
+        : [];
+      return {
+        rows,
+        services: Object.fromEntries(catalog.map((r) => [r.itemId, r.name])) as Record<string, string>,
+        bookable: catalog.filter((r) => offered.has(r.itemId)).map((r) => ({ itemId: r.itemId, name: r.name })),
+        live,
+      };
+    });
   } catch (e) {
     if (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN")) return { kind: "forbidden" as const };
     throw e;

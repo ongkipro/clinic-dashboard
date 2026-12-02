@@ -261,7 +261,8 @@ describe("hyg-nav-3 real-DB behavioral & HTML privacy checks", () => {
     expect(htmlAll).toContain(SETTLEMENT_UNAVAILABLE);
     expect(htmlAll).not.toContain("Pasien Sentinel Audit");
     expect(htmlAll).not.toContain("RM-9999999999001");
-    const settlementBlock = htmlAll.slice(htmlAll.indexOf("Settlement gateway"));
+    expect(htmlAll.indexOf("Pencairan dari penyedia pembayaran")).toBeGreaterThanOrEqual(0); // F1-17 copy; a missing heading must not make the slice vacuous
+    const settlementBlock = htmlAll.slice(htmlAll.indexOf("Pencairan dari penyedia pembayaran"));
     expect(settlementBlock).not.toMatch(/Rp/i);
 
     const htmlEmpty = renderToStaticMarkup(createElement(MutasiView, { data: b2Only, today }));

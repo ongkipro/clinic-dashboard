@@ -73,7 +73,7 @@ export async function saveAction(_p: SaveState, f: FormData): Promise<SaveState>
   }
   revalidatePath(`/pengaturan/${def.group}`);
   if (r.state === "draft") return { ok: "Usulan dikirim ke Persetujuan." };
-  return { ok: restore ? "Dikembalikan ke default." : effectiveFrom ? "Perubahan terjadwal." : "Disimpan." };
+  return { ok: restore ? "Dikembalikan ke nilai bawaan." : effectiveFrom ? "Perubahan terjadwal." : "Disimpan." };
 }
 
 export async function withdrawAction(_p: SaveState, f: FormData): Promise<SaveState> {

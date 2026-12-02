@@ -31,5 +31,5 @@ export function counter(k: string, table: Record<string, string>) {
   const [s, r] = k.split(":");
   return r ? `${table[s] ?? s} — ${reason(r)}` : table[s] ?? s;
 }
-export const when = (t: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(t));
+export const when = (t: string) => `${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(t))} WIB`;
 export const shortId = (id: string) => id.slice(-8);

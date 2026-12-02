@@ -31,6 +31,7 @@ export function NewDepot({ ctx, branch }: { ctx: RenderedContext; branch: string
   return (
     <form action={act} key={`d${s.n ?? 0}`} aria-label="Tambah depot" className="@container w-full max-w-3xl rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       {/* three columns only when the form holds 44 em of its own text; enlarged text or a narrow pane stacks (WCAG 1.4.10) */}
+      <h2 className="m-0 mb-2 text-base font-semibold text-foreground">Tambah depot</h2>
       <div className="grid min-w-0 gap-2 @min-[44em]:grid-cols-[minmax(0,1fr)_12em_auto] @min-[44em]:items-end">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="branch" value={branch} />
       <label htmlFor={n} className="grid gap-1"><span>Nama depot</span><input id={n} name="name" required minLength={2} maxLength={60} placeholder="Contoh: Gudang Utama" className={input} /></label>
@@ -51,6 +52,7 @@ export function MoveForm({ ctx, depots, batches }: { ctx: RenderedContext; depot
   const mine = batches.filter((b) => b.depotId === from);
   return (
     <form action={act} key={`m${s.n ?? 0}`} aria-label="Pindah antar depot" className="@container w-full max-w-3xl rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+      <h2 className="m-0 mb-2 text-base font-semibold text-foreground">Pindah stok antar depot</h2>
       <div className="grid min-w-0 gap-2 @min-[36em]:grid-cols-2 items-start">
       <ContextFields ctx={ctx} /><Key />
       <label htmlFor={ids.f} className="grid gap-1"><span>Dari depot</span>
@@ -58,7 +60,10 @@ export function MoveForm({ ctx, depots, batches }: { ctx: RenderedContext; depot
       <label htmlFor={ids.t} className="grid gap-1"><span>Ke depot</span>
         <FormSelect id={ids.t} name="to" defaultValue={depots.find((d) => d.id !== from)?.id}>{depots.filter((d) => d.id !== from).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</FormSelect></label>
       <label htmlFor={ids.b} className="grid gap-1"><span>Batch</span>
-        <FormCombobox id={ids.b} name="batch" required searchPlaceholder="Cari batch stok…">{mine.length === 0 ? <option value="">Tidak ada stok layak di depot ini</option> : mine.map((b) => <option key={b.batchId} value={b.batchId}>{b.label}</option>)}</FormCombobox></label>
+        <FormCombobox key={from} id={ids.b} name="batch" required defaultValue="" searchPlaceholder="Cari batch stok…">
+          <option value="" disabled>{mine.length === 0 ? "Tidak ada stok layak di depot ini" : "Pilih batch"}</option>
+          {mine.map((b) => <option key={b.batchId} value={b.batchId}>{b.label}</option>)}
+        </FormCombobox></label>
       <label htmlFor={ids.q} className="grid gap-1"><span>Jumlah</span><FormInput id={ids.q} lock="decimal" name="quantity" required pattern="\d{1,9}(\.\d{1,3})?" placeholder="Contoh: 5" /></label>
       <div className="grid gap-2 @min-[36em]:col-span-2"><Notice s={s} /><Button type="submit" aria-disabled={pending || mine.length === 0} className="justify-self-start">Pindahkan</Button></div>
       </div>

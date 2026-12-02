@@ -1,6 +1,6 @@
 // Presentational view for /keuangan/mutasi (Apple light-only HIG, zero patient identity).
+import Link from "next/link";
 import { KpiRow, ListPage } from "../../../../components/templates/templates";
-import { StatusBadge } from "../../../../components/ui/status-badge";
 import type { MutasiData } from "./data";
 import {
   EMPTY_MUTASI,
@@ -13,6 +13,7 @@ import {
 } from "./labels";
 import { FormDateRangePicker } from "../../../../components/ui/form-date";
 import { FormSelect } from "../../../../components/ui/form-select";
+import { definitionHref } from "../../../../modules/reporting/reports/dictionary";
 
 const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
@@ -53,17 +54,21 @@ export function MutasiView({ data, today }: { data: MutasiData; today: string })
       <KpiRow
         items={[
           {
-            label: "Total uang masuk bersih (K1)",
+            label: "Total uang masuk bersih",
             value: hasRows ? rp(data.total) : "—",
-            basis: `${formatDay(data.from)} – ${formatDay(data.to)} · tanpa pemakaian saldo & transaksi simulasi`,
+            basis: data.from === data.to ? formatDay(data.from) : `${formatDay(data.from)} – ${formatDay(data.to)}`,
           },
           {
-            label: "Jumlah baris mutasi",
+            label: "Jumlah transaksi",
             value: String(data.rows.length),
-            basis: data.branchId ? "Filter satu cabang" : "Semua cabang",
+            basis: data.branchId ? "Satu cabang" : "Semua cabang",
           },
         ]}
       />
+      <p className={muted}>
+        Pemakaian saldo pasien dan transaksi simulasi tidak dihitung.{" "}
+        <Link href={definitionHref("K1")} className="font-semibold text-[var(--tint)]">Cara menghitung uang masuk</Link>
+      </p>
 
       {!hasRows ? (
         <div className={panel} role="status">
@@ -84,12 +89,12 @@ export function MutasiView({ data, today }: { data: MutasiData; today: string })
                   </div>
                 ))}
                 <div className="flex min-w-0 flex-wrap justify-between gap-x-3 border-t border-[var(--separator)] pt-1.5 font-semibold">
-                  <dt>Total K1</dt>
+                  <dt>Total uang masuk</dt>
                   <dd className="m-0 tabular-nums">{rp(data.total)}</dd>
                 </div>
               </dl>
               <p className={muted}>
-                Refund tunai dan refund DP ditampilkan sebagai baris tersendiri sesuai definisi K1.
+                Refund tunai dan refund DP ditampilkan sebagai baris tersendiri.
               </p>
             </section>
 
@@ -108,50 +113,68 @@ export function MutasiView({ data, today }: { data: MutasiData; today: string })
             </section>
           </div>
 
-          <section aria-labelledby="h-rincian-mutasi" className={panel}>
+          {/* F1-18 / H-10 (NAV-7): a table only when the page's own container holds it (48 em), as a keyboard-reachable region; one card per
+              row below it (date · method, amount trailing), so nothing scrolls sideways at 390 px or 200 % text */}
+          <section aria-labelledby="h-rincian-mutasi" className={`${panel} @container`}>
             <h2 id="h-rincian-mutasi" className="m-0 text-base font-semibold text-foreground">
-              Rincian baris mutasi
+              Rincian transaksi
             </h2>
-            <div className="w-full overflow-x-auto rounded-lg border border-border">
+            <div tabIndex={0} role="region" aria-label="Rincian transaksi" className="hidden w-full overflow-x-auto rounded-lg border border-border focus-visible:outline-2 focus-visible:outline-ring @min-[48em]:block">
               <table className="w-full border-collapse text-left text-sm">
+                <caption className="sr-only">Rincian transaksi uang masuk</caption>
                 <thead>
                   <tr className="h-10 border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground">
-                    <th className="px-3 py-2 font-semibold">Tanggal</th>
-                    <th className="px-3 py-2 font-semibold">Cabang</th>
-                    <th className="px-3 py-2 font-semibold">Jenis</th>
-                    <th className="px-3 py-2 font-semibold">Metode</th>
-                    <th className="px-3 py-2 font-semibold">Referensi</th>
-                    <th className="px-3 py-2 text-right font-semibold">Nominal</th>
+                    <th scope="col" className="px-3 py-2 font-semibold">Tanggal</th>
+                    <th scope="col" className="px-3 py-2 font-semibold">Cabang</th>
+                    <th scope="col" className="px-3 py-2 font-semibold">Jenis</th>
+                    <th scope="col" className="px-3 py-2 font-semibold">Metode</th>
+                    <th scope="col" className="px-3 py-2 font-semibold">Referensi</th>
+                    <th scope="col" className="px-3 py-2 text-right font-semibold">Nominal</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.rows.map((row) => (
                     <tr
-                      key={`${row.sourceKind}-${row.sourceRef}-${row.day}-${row.dim}`}
+                      key={`${row.sourceKind}-${row.sourceId}-${row.day}-${row.dim}`}
                       className="border-b border-border transition-colors hover:bg-muted/35 last:border-b-0"
                     >
                       <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">{formatDay(row.day)}</td>
                       <td className="px-3 py-2.5">{row.branchName}</td>
                       <td className="px-3 py-2.5">{sourceLabel(row.sourceKind)}</td>
                       <td className="px-3 py-2.5">{methodLabel(row.dim)}</td>
-                      <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground">{row.sourceRef}</td>
+                      <td className="px-3 py-2.5 tabular-nums">
+                        {row.href ? <Link href={row.href} className="font-semibold text-[var(--tint)]">{row.sourceRef}</Link> : row.sourceRef}
+                      </td>
                       <td className="px-3 py-2.5 text-right font-medium tabular-nums">{rp(row.amount)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+            <ul aria-label="Rincian transaksi" className="m-0 grid list-none gap-0 p-0 @min-[48em]:hidden">
+              {data.rows.map((row) => (
+                <li key={`${row.sourceKind}-${row.sourceId}-${row.day}-${row.dim}`} className="grid min-w-0 gap-0.5 border-b border-[var(--separator)] py-2.5 last:border-b-0 [border-bottom-width:0.5px]">
+                  <div className="flex min-w-0 items-baseline justify-between gap-3">
+                    <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{`${formatDay(row.day)} · ${methodLabel(row.dim)}`}</span>
+                    <span className="shrink-0 font-semibold tabular-nums">{rp(row.amount)}</span>
+                  </div>
+                  <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                    {[sourceLabel(row.sourceKind), data.branchId ? null : row.branchName].filter(Boolean).join(" · ")}
+                    {" · "}
+                    {row.href ? <Link href={row.href} className="font-semibold text-[var(--tint)]">{row.sourceRef}</Link> : row.sourceRef}
+                  </span>
+                </li>
+              ))}
+            </ul>
           </section>
         </>
       )}
 
+      {/* no settlement fact exists yet (G-SETTLE): one plain sentence, no duplicate badge */}
       <section aria-labelledby="h-settlement" className={panel}>
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <h2 id="h-settlement" className="m-0 text-base font-semibold text-foreground">
-            Settlement gateway
-          </h2>
-          <StatusBadge tone="neutral">Belum tersedia</StatusBadge>
-        </div>
+        <h2 id="h-settlement" className="m-0 text-base font-semibold text-foreground">
+          Pencairan dari penyedia pembayaran
+        </h2>
         <p role="status" className={muted}>
           {SETTLEMENT_UNAVAILABLE}
         </p>

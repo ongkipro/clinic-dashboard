@@ -19,7 +19,12 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
   if (r.kind === "redirect") redirect(r.to);
   if (r.kind === "not-found") notFound();
   if (r.kind !== "ok") return <ListPage as="section" title="Cabang" state={{ kind: "permission", object: "cabang" }} />;
-  return <BranchDetail as="section" branch={r.branch.name} backHref={leagueHref(r.periods.kind)} period={{ label: r.periods.label, basis: r.periods.basis, previousLabel: r.periods.previousLabel }} state={{ kind: "ready", data: r.data }} />;
+  const bulan = r.periods.kind === "bulan";
+  const filters = [
+    { label: "Minggu ini", href: `/ringkasan/owner/cabang/${r.branch.id}?periode=minggu`, active: !bulan },
+    { label: "Bulan ini", href: `/ringkasan/owner/cabang/${r.branch.id}?periode=bulan`, active: bulan },
+  ];
+  return <BranchDetail as="section" branch={r.branch.name} backHref={leagueHref(r.periods.kind)} filters={filters} period={{ label: r.periods.label, basis: r.periods.basis, previousLabel: r.periods.previousLabel }} state={{ kind: "ready", data: r.data }} />;
 }
 
 export default function CabangDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<SP> }) {

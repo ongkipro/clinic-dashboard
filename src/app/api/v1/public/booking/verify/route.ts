@@ -130,6 +130,8 @@ export async function POST(request: NextRequest) {
     if (msg.includes("ERR_VERSION_CONFLICT")) {
       return clearIntentCookies(redirectTo("langkah=2&galat=slot_penuh"));
     }
-    return redirectTo("langkah=4&galat=otp_salah");
+    // A server fault is not a wrong code (a wrong code is the otp_mismatch state above): the patient sees
+    // "tidak tersedia" and keeps the intent cookie, so a retry of the same code is still possible.
+    return redirectTo("langkah=4&galat=tidak_tersedia");
   }
 }

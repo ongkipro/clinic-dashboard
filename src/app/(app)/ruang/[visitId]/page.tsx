@@ -1,26 +1,32 @@
-// Ceklis Tindakan (UX-9, 19:103-104; T-064): header (room, timer, patient, treatment, VisitTrack); per item either
-// "Sebelum mulai" (identity, consent/payment/exam readiness from the database, materials, performer → Mulai), or the
-// running execution (stage stepper, Jeda/Lanjut, Bahan Tambahan, Usul Tindakan Tambahan, Selesai Tindakan with four
-// outcomes and material deviations only), or the recorded outcome. The timer end never completes anything.
+// Ceklis Tindakan (UX-9, 19:103-104; T-064): header (patient with birth date and allergy cautions for the identity
+// check, room, timer, treatment, VisitTrack); per item either "Sebelum mulai" (identity, consent/payment/exam
+// readiness from the database, materials, performer → Mulai), or the running execution (stage stepper, Jeda/Lanjut,
+// Bahan Tambahan, Usul Tindakan Tambahan, Selesai Tindakan with four outcomes and material deviations only), or the
+// recorded outcome. The timer end never completes anything. Controls keep the 52 px clinical size (UI-4).
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
+import { FocusMode } from "../../../../components/shell/shell";
 import { PageTitle } from "../../../../components/templates/templates";
 import { BlockedState, LoadingList, PermissionState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { VisitTrack } from "../../../../components/visit-track/visit-track";
 import { STAGES, type TreatmentView } from "../../../../modules/treatment/treatment";
+import { isNegated } from "../../pemeriksaan/labels";
 import { loadDetail } from "../data";
 import { ExtraMaterialForm, FinishForm, StageTimer, StartForm, TimerControls } from "../forms";
-import { BLOCKER_LABEL, OUTCOME_LABEL, STAGE_LABEL, STATE_LABEL } from "../labels";
+import { BLOCKER_LABEL, CLINICAL_LINK, OUTCOME_LABEL, STAGE_LABEL, STATE_LABEL } from "../labels";
 import { track } from "../track";
 
 export const metadata: Metadata = { title: "Ceklis Tindakan — Clinic Dashboard" };
 
 const card = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 const muted = "m-0 text-sm text-muted-foreground";
-const when = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso));
+const when = (iso: string) => `${new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso))} WIB`;
+// A birth date is a calendar date: format it in UTC so no time zone shifts the day.
+const birth = (iso: string | null) => (iso ? new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${iso.slice(0, 10)}T00:00:00Z`)) : null);
+const alertBadge = "max-w-full items-start whitespace-normal text-left [overflow-wrap:anywhere]";
 
 // The materials of an item for the finish sheet: per request line still open on the item (T-062 ledger).
 function linesOf(view: TreatmentView, planItem: string, linked: string | null) {
@@ -52,15 +58,24 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   const t = track({ steps: v.visit.steps, closed: v.visit.closed, blocker: v.visit.blocker });
   const running = v.items.find((i) => i.execution && i.execution.state !== "finished");
   const roomName = (id: string | null | undefined) => v.rooms.find((r) => r.id === id)?.name;
+  const born = birth(v.patient.birth_date);
   return (
     <>
       <PageTitle title={v.patient.name} />
       <header aria-label="Ringkasan tindakan" className="grid min-w-0 gap-2">
-        <p className="m-0 flex min-w-0 flex-wrap items-center gap-2">
-          <span className="font-semibold">{v.patient.mrn}</span>
-          {running && <span className={muted}>{roomName(running.execution!.room_id) ?? "Ruang belum ditentukan"}</span>}
-          {running && <span className={muted}>{`${running.name} · ${STAGE_LABEL[running.execution!.stage]}`}</span>}
-        </p>
+        {/* What the identity check compares (name and birth date) and the allergy cautions, before anything starts. */}
+        <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">{[v.patient.mrn, born ? `Lahir ${born}` : "Tanggal lahir belum tercatat"].join(" · ")}</p>
+        <div aria-label="Alergi pasien" className="flex min-w-0 flex-wrap items-center gap-2">
+          {d.cautions === null ? <StatusBadge tone="warning" className={alertBadge}>Alergi belum dapat ditampilkan · tanyakan ke pasien</StatusBadge>
+            : d.cautions.length === 0 ? <StatusBadge tone="neutral">Tidak ada alergi tercatat</StatusBadge>
+            : d.cautions.map((c) => (
+              <StatusBadge key={c.factId} tone={isNegated(c.value) ? "neutral" : "danger"} className={alertBadge}>
+                {/* exam_cautions returns "clinician_verified" once the doctor verified it; the module type omits it. */}
+                {`Alergi: ${c.value}${(c.provenance as string) === "clinician_verified" ? " (diverifikasi)" : " (belum diverifikasi)"}`}
+              </StatusBadge>
+            ))}
+        </div>
+        {running && <p className={muted}>{`${roomName(running.execution!.room_id) ?? "Ruang belum ditentukan"} · ${running.name} · ${STAGE_LABEL[running.execution!.stage]}`}</p>}
         {running && <StageTimer stageStartedAt={running.execution!.stage_started_at} pausedAt={running.execution!.paused_at} serverNow={v.now} />}
         {t.blocker ? <VisitTrack states={t.states} blocker={t.blocker} /> : <VisitTrack states={t.states} />}
       </header>
@@ -78,8 +93,12 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
             </div>
             {!e && i.blockers.length > 0 && (
               // long words ("ditandatangani") at 200 % text must wrap inside the card (overflow-wrap is inherited)
-              <div className="min-w-0 [overflow-wrap:anywhere]">
+              <div className="grid min-w-0 gap-1 [overflow-wrap:anywhere]">
                 <BlockedState reason={i.blockers.map((b) => BLOCKER_LABEL[b] ?? b).join("; ")} unblock="Dokter, kasir, atau front office menyelesaikannya lebih dulu" />
+                {/* The consent may be captured by the nurse too (DEC-065): the blocker links to its page. */}
+                {i.blockers.some((b) => CLINICAL_LINK[b]) && (d.role === "doctor" || d.role === "nurse") && (
+                  <Link href={`/persetujuan-tindakan/${v.visit.id}`} className="inline-flex min-h-[var(--target-clinical)] items-center justify-self-start font-semibold text-[var(--tint)]">Buka Persetujuan Tindakan</Link>
+                )}
               </div>
             )}
             {!e && !v.visit.closed && (
@@ -93,7 +112,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
                 <ol aria-label="Tahap" className="m-0 flex min-w-0 list-none flex-wrap gap-2 p-0">
                   {STAGES.map((s) => (
                     <li key={s} aria-current={s === e.stage ? "step" : undefined}
-                      className={`rounded-full px-3 py-1 text-[0.88rem] ${s === e.stage ? "bg-[var(--tint)] text-[var(--on-tint)]" : STAGES.indexOf(s) < STAGES.indexOf(e.stage) ? "bg-[var(--success-soft)] text-[var(--success)]" : "bg-[var(--neutral-soft)] text-[var(--label-2)]"}`}>
+                      className={`rounded-full px-3 py-1 text-sm ${s === e.stage ? "bg-[var(--tint)] text-[var(--on-tint)]" : STAGES.indexOf(s) < STAGES.indexOf(e.stage) ? "bg-[var(--success-soft)] text-[var(--success)]" : "bg-[var(--neutral-soft)] text-[var(--label-2)]"}`}>
                       {STAGE_LABEL[s]}
                     </li>
                   ))}
@@ -101,7 +120,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
                 <TimerControls ctx={d.ctx} execution={e.id} stage={e.stage} paused={e.state === "paused"} stages={STAGES} />
                 <div className="flex min-w-0 flex-wrap items-start gap-2">
                   <ExtraMaterialForm ctx={d.ctx} visit={v.visit.id} item={i.plan_item_id} depots={v.room_depots} stock={v.stock_items} />
-                  <Link href={`/permintaan/baru?visit=${v.visit.id}`} className="inline-flex min-h-[var(--target)] items-center px-5 font-semibold text-[var(--tint)]">Usul Tindakan Tambahan</Link>
+                  <Link href={`/permintaan/baru?visit=${v.visit.id}`} className="inline-flex min-h-[var(--target-clinical)] items-center px-5 font-semibold text-[var(--tint)]">Usul Tindakan Tambahan</Link>
                 </div>
                 <FinishForm ctx={d.ctx} execution={e.id} lines={linesOf(v, i.plan_item_id, e.material_request_id)} />
               </>
@@ -120,7 +139,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
           </ul>
         </section>
       )}
-      <Link href="/ruang" className="inline-flex min-h-[52px] items-center font-semibold text-[var(--tint)]">Kembali ke Ruang Tindakan</Link>
+      <Link href="/ruang" className="inline-flex min-h-[var(--target-clinical)] items-center justify-self-start font-semibold text-[var(--tint)]">Kembali ke Ruang Tindakan</Link>
     </>
   );
 }
@@ -128,6 +147,8 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
 export default function CeklisPage({ params }: { params: Promise<{ visitId: string }> }) {
   return (
     <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      {/* H-23 / NAV-7: the sidebar starts as the 48 px rail below 1440 px on the treatment checklist. */}
+      <FocusMode />
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body params={params} />
       </Suspense>

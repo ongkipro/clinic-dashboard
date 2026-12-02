@@ -1,4 +1,6 @@
-// UI-3: status is colour + symbol + Indonesian word, never colour alone.
+// UI-3: status is colour + symbol + Indonesian word, never colour alone. A long badge (an
+// allergy list, a blocker sentence) wraps inside its pill instead of pushing the page sideways
+// (DESIGN.md: 200 % text without horizontal overflow); a short one renders on one line as before.
 import { cn } from "cn";
 import { CircleCheck, Clock, Lock, OctagonAlert, PencilLine, TriangleAlert } from "lucide-react";
 
@@ -20,13 +22,13 @@ export function StatusBadge({ tone, children, className }: { tone: StatusTone; c
       data-slot="status-badge"
       data-tone={tone}
       className={cn(
-        "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold leading-4 whitespace-nowrap",
+        "inline-flex max-w-full items-start gap-1 rounded-full border px-2.5 py-0.5 text-left text-xs font-semibold leading-4 break-words",
         toneClass,
         className,
       )}
     >
-      <Icon aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={2} />
-      {children}
+      <Icon aria-hidden="true" className="mt-px size-3.5 shrink-0" strokeWidth={2} />
+      <span className="min-w-0">{children}</span>
     </span>
   );
 }

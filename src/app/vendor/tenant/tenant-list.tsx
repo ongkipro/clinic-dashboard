@@ -1,5 +1,6 @@
 // Tenant list body (UX-40; Hybrid shadcn/ui Admin Console). Pure: rows in, markup out
 // (tests render it with a hostile tenant name to prove names are escaped, SEC-21).
+// The KPI tiles are links that filter the list by state (?status=), so they are not decoration on a one-row table.
 import Link from "next/link";
 import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
 import s from "../_lib/console.module.css";
@@ -8,55 +9,79 @@ export type TenantRow = { id: string; state: State; name: string | null; branche
 export type State = "provisioning" | "onboarding" | "live" | "suspended" | "exit" | "closed";
 
 // TEN-12 states in Bahasa Indonesia (UI-3: color + symbol + word).
-export const STATE: Record<State, { label: string; tone: string; badgeTone: StatusTone }> = {
-  provisioning: { label: "Penyiapan", tone: s.toneNeutral, badgeTone: "neutral" },
-  onboarding: { label: "Onboarding", tone: s.toneWarning, badgeTone: "warning" },
-  live: { label: "Aktif", tone: s.toneSuccess, badgeTone: "success" },
-  suspended: { label: "Ditangguhkan", tone: s.toneDanger, badgeTone: "danger" },
-  exit: { label: "Proses keluar", tone: s.toneWarning, badgeTone: "warning" },
-  closed: { label: "Ditutup", tone: s.toneNeutral, badgeTone: "neutral" },
+export const STATE: Record<State, { label: string; badgeTone: StatusTone }> = {
+  provisioning: { label: "Penyiapan", badgeTone: "neutral" },
+  onboarding: { label: "Onboarding", badgeTone: "warning" },
+  live: { label: "Aktif", badgeTone: "success" },
+  suspended: { label: "Ditangguhkan", badgeTone: "danger" },
+  exit: { label: "Proses keluar", badgeTone: "warning" },
+  closed: { label: "Ditutup", badgeTone: "neutral" },
 };
+
+// The tile filters (?status=): one word per filter, the states each one covers.
+export const STATUS_FILTER = {
+  aktif: { label: "Aktif", states: ["live"] },
+  "belum-aktif": { label: "Belum aktif", states: ["provisioning", "onboarding"] },
+  ditangguhkan: { label: "Ditangguhkan", states: ["suspended"] },
+} as const satisfies Record<string, { label: string; states: readonly State[] }>;
+export type StatusFilter = keyof typeof STATUS_FILTER;
+export const parseStatus = (v: unknown): StatusFilter | null =>
+  typeof v === "string" && Object.hasOwn(STATUS_FILTER, v) ? (v as StatusFilter) : null;
 
 const NO_NAME = "Belum ada nama badan usaha";
 const count = new Intl.NumberFormat("id-ID");
+const HREF = "/vendor/tenant";
 
-export function TenantList({ rows }: { rows: TenantRow[] }) {
-  const activeCount = rows.filter((r) => r.state === "live").length;
-  const onboardingCount = rows.filter((r) => r.state === "onboarding" || r.state === "provisioning").length;
-  const suspendedCount = rows.filter((r) => r.state === "suspended").length;
+export function TenantList({ rows, status = null }: { rows: TenantRow[]; status?: StatusFilter | null }) {
+  const of = (f: StatusFilter) => rows.filter((r) => (STATUS_FILTER[f].states as readonly State[]).includes(r.state));
   const totalBranches = rows.reduce((acc, r) => acc + r.branches, 0);
+  const shown = status ? of(status) : rows;
+  const tile = (f: StatusFilter | null, label: string, value: number, sub: string) => (
+    <li className={`${s.kpiCard} ${s.kpiCardLink}`}>
+      <Link
+        prefetch={false}
+        className={s.kpiLink}
+        href={f ? `${HREF}?status=${f}` : HREF}
+        aria-current={status === f ? "true" : undefined}
+      >
+        <span className={s.kpiLabel}>{label}</span>
+        <span className={s.kpiValue}>{count.format(value)}</span>
+        <span className={s.kpiSub}>{sub}</span>
+      </Link>
+    </li>
+  );
 
+  if (rows.length === 0) {
+    return (
+      <div className={s.box} role="status">
+        <p className={s.boxMuted}>Belum ada tenant.</p>
+      </div>
+    );
+  }
   return (
     <>
-      {rows.length === 0 ? (
+      <ul className={s.kpiGrid} aria-label="Ringkasan tenant">
+        {tile(null, "Total Tenant", rows.length, `${count.format(totalBranches)} total cabang`)}
+        {tile("aktif", "Aktif", of("aktif").length, "Beroperasi normal")}
+        {tile("belum-aktif", "Belum aktif", of("belum-aktif").length, "Penyiapan dan onboarding")}
+        {tile("ditangguhkan", "Ditangguhkan", of("ditangguhkan").length, "Akses dibatasi sementara")}
+      </ul>
+      <div className={s.sectionHead}>
+        <p className={s.lead}>
+          {status ? `${count.format(shown.length)} dari ${count.format(rows.length)} tenant · ${STATUS_FILTER[status].label}` : `${count.format(rows.length)} tenant`}
+        </p>
+        {status && (
+          <Link prefetch={false} className={s.plain} href={HREF}>
+            Hapus Filter
+          </Link>
+        )}
+      </div>
+      {shown.length === 0 ? (
         <div className={s.box} role="status">
-          <p className={s.boxMuted}>Belum ada tenant.</p>
+          <p className={s.boxMuted}>Tidak ada tenant untuk filter ini.</p>
         </div>
       ) : (
         <>
-          <ul className={s.kpiGrid} aria-label="Ringkasan tenant">
-            <li className={s.kpiCard}>
-              <p className={s.kpiLabel}>Total Tenant</p>
-              <p className={s.kpiValue}>{count.format(rows.length)}</p>
-              <p className={s.kpiSub}>{count.format(totalBranches)} total cabang</p>
-            </li>
-            <li className={s.kpiCard}>
-              <p className={s.kpiLabel}>Aktif</p>
-              <p className={s.kpiValue}>{count.format(activeCount)}</p>
-              <p className={s.kpiSub}>Beroperasi normal</p>
-            </li>
-            <li className={s.kpiCard}>
-              <p className={s.kpiLabel}>Onboarding / Penyiapan</p>
-              <p className={s.kpiValue}>{count.format(onboardingCount)}</p>
-              <p className={s.kpiSub}>Menunggu kesiapan live</p>
-            </li>
-            <li className={s.kpiCard}>
-              <p className={s.kpiLabel}>Ditangguhkan</p>
-              <p className={s.kpiValue}>{count.format(suspendedCount)}</p>
-              <p className={s.kpiSub}>Akses dibatasi sementara</p>
-            </li>
-          </ul>
-          <p className={s.lead}>{count.format(rows.length)} tenant</p>
           <div className={s.tableWrap} role="region" aria-label="Daftar tenant" tabIndex={0}>
             <table className={s.table}>
               <caption className="sr-only">Daftar tenant</caption>
@@ -70,7 +95,7 @@ export function TenantList({ rows }: { rows: TenantRow[] }) {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((t) => (
+                {shown.map((t) => (
                   <tr key={t.id}>
                     <th scope="row">
                       <Link prefetch={false} className={s.rowLink} href={`/vendor/tenant/${t.id}`}>
@@ -87,22 +112,24 @@ export function TenantList({ rows }: { rows: TenantRow[] }) {
             </table>
           </div>
           <ul className={s.cards} aria-label="Daftar tenant">
-            {rows.map((t) => (
+            {shown.map((t) => (
               <li key={t.id} className={s.card}>
                 <p className={s.cardTitle}>
                   <Link prefetch={false} className={s.rowLink} href={`/vendor/tenant/${t.id}`}>
                     {t.name ?? NO_NAME}
                   </Link>
                 </p>
-                <dl className={s.cardMeta}>
-                  <dt>Status</dt>
-                  <dd>
-                    <StatusBadge tone={STATE[t.state].badgeTone}>{STATE[t.state].label}</StatusBadge>
-                  </dd>
-                </dl>
-                <dl className={s.cardMeta}>
-                  <dt>Cabang</dt>
-                  <dd className={s.num}>{count.format(t.branches)}</dd>
+                <dl className={s.pairs}>
+                  <div>
+                    <dt>Status</dt>
+                    <dd>
+                      <StatusBadge tone={STATE[t.state].badgeTone}>{STATE[t.state].label}</StatusBadge>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Cabang</dt>
+                    <dd className={s.num}>{count.format(t.branches)}</dd>
+                  </div>
                 </dl>
               </li>
             ))}

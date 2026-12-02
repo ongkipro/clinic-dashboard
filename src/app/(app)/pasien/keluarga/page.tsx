@@ -36,5 +36,5 @@ async function Body() {
 }
 
 export default function KeluargaPage() {
-  return <Suspense fallback={<Main><LoadingList rows={4} label="Memuat data keluarga" /></Main>}><Body /></Suspense>;
+  return <Suspense fallback={<Main><PageTitle title="Keluarga / Wali" /><LoadingList rows={4} label="Memuat data keluarga" /></Main>}><Body /></Suspense>;
 }

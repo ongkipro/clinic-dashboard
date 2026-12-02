@@ -143,14 +143,14 @@ try {
   await fin.p.getByRole("heading", { name: "Penerima" }).waitFor();
   const d0 = await main(fin.p);
   flow.push(["the paid batch: per-recipient lines with the contribution type (Ayu 100.000 closing, Rani 40.000 pendamping, Rina 20.000, dr. Sekar 50.000)",
-    /Ayu BC[\s\S]*Rp100\.000[\s\S]*BC closing/.test(d0) && /Rani BC[\s\S]*Rp40\.000[\s\S]*BC pendamping/.test(d0) && /Rina Kasir[\s\S]*Rp20\.000[\s\S]*Pasien baru/.test(d0)
+    /Ayu BC[\s\S]*Rp100\.000[\s\S]*BC Closing/.test(d0) && /Rani BC[\s\S]*Rp40\.000[\s\S]*BC Pembimbing/.test(d0) && /Rina Kasir[\s\S]*Rp20\.000[\s\S]*Pasien baru/.test(d0)
       && /dr\. Sekar[\s\S]*Rp50\.000[\s\S]*Pelaksana/.test(d0) && /Dibayar .* Transfer/.test(d0) && !/Pasien Sintetis/.test(d0)]);
   await layouts(fin.p, B(seed.batches.paid), "batch-paid");
   const csv = await fin.p.evaluate(async (u: string) => { const r = await fetch(u); return `${r.status}|${r.headers.get("content-type")}|${await r.text()}`; }, `${B(seed.batches.paid)}/ekspor`);
   flow.push(["Ekspor per penerima: a CSV of staff and amounts only (no patient data)",
     csv.startsWith("200|text/csv") && csv.includes("Penerima,Kotor,Penyesuaian,Bawaan Masuk,Dibayar,Bawaan Keluar") && csv.includes("Ayu BC,100000,0,0,100000,0") && !/Pasien/.test(csv)]);
   await fin.p.goto(`${BASE}${B(seed.batches.waiting)}`);
-  await fin.p.getByRole("heading", { name: "Tindakan" }).waitFor();
+  await fin.p.getByRole("heading", { name: "Langkah berikutnya" }).waitFor();
   flow.push(["the waiting batch for finance: Menunggu persetujuan Owner, no Tandai Dibayar", /Menunggu persetujuan Owner/.test(await main(fin.p))
     && (await fin.p.getByRole("form", { name: "Tandai dibayar" }).count()) === 0]);
   await layouts(fin.p, B(seed.batches.waiting), "batch-waiting");
@@ -177,7 +177,7 @@ try {
   const a1 = await main(own.p);
   // version 2 starts next month: today version 1 (5 %) is still in force; version 2 is scheduled
   flow.push(["the owner sees 1 draft waiting and puts it in force from next month: 5 % in force until then, Versi 2 (6 %) Terjadwal", /1 draf menunggu Anda berlakukan/.test(a0)
-    && /Closing BC standar · BC closing\s*5%/.test(a1) && /Versi 2 · 6% [\s\S]*Terjadwal/.test(a1) && /Versi 1 · 5% [\s\S]*Berlaku[\s\S]*berlaku sampai/.test(a1)]);
+    && /Closing BC standar[\s\S]*BC Closing[\s\S]*5%/.test(a1) && /Versi 2 · 6% [\s\S]*Terjadwal/.test(a1) && /Versi 1 · 5% [\s\S]*Berlaku[\s\S]*berlaku sampai/.test(a1)]);
   await own.c.close();
 
   // Finance: marks the batch paid; prepares a rule (validation first); the simulator.
@@ -201,16 +201,16 @@ try {
   await fin.p.getByRole("list", { name: "Aturan komisi" }).waitFor();
   const a2 = await main(fin.p);
   flow.push(["finance prepares a rule (a bad percent refused first): Closing khusus Ayu 7,5 % as a draft waiting for the owner",
-    /Closing khusus Ayu · BC closing/.test(a2) && /Khusus Ayu BC/.test(a2) && /Versi 1 · 7,5% [\s\S]*Draf/.test(a2) && /Menunggu Owner memberlakukan/.test(a2)]);
+    /Closing khusus Ayu[\s\S]*BC Closing/.test(a2) && /Khusus Ayu BC/.test(a2) && /Versi 1 · 7,5% [\s\S]*Draf/.test(a2) && /Menunggu Owner memberlakukan/.test(a2)]);
   await fin.p.getByRole("button", { name: "Simulasi" }).click();
   const sf = fin.p.getByRole("form", { name: "Simulasi komisi" });
   await sf.getByLabel("Harga (Rp)").fill("2.000.000");
-  await pickOption(sf.getByLabel("BC closing", { exact: true }), { label: "Ayu BC" });
+  await pickOption(sf.getByLabel("BC Closing", { exact: true }), { label: "Ayu BC" });
   await pickOption(sf.getByLabel("Pelaksana", { exact: true }), { label: "dr. Sekar" });
   await sf.getByRole("button", { name: "Hitung" }).click();
   await fin.p.getByText("Dasar tanpa PPN Rp2.000.000").waitFor();
   const s0 = await main(fin.p);
-  flow.push(["the simulator (nothing saved): Rp2.000.000 → BC closing Rp100.000 (5 % today), Pelaksana Rp50.000", /BC closing: Rp100\.000/.test(s0) && /Pelaksana: Rp50\.000/.test(s0)]);
+  flow.push(["the simulator (nothing saved): Rp2.000.000 → BC Closing Rp100.000 (5 % today), Pelaksana Rp50.000", /BC Closing: Rp100\.000/.test(s0) && /Pelaksana: Rp50\.000/.test(s0)]);
   await fin.c.close();
 
   // Manager: the rules read-only; no Rekap.
@@ -233,7 +233,8 @@ try {
   await bc.p.getByRole("list", { name: "Rincian komisi" }).waitFor();
   const m0 = await main(bc.p);
   flow.push(["Komisi Saya: Ayu's own closing commission Rp100.000 of the month and her paid batches; nobody else's rows; no patient names",
-    /BC closing · Facial Brightening/.test(m0) && /Rp100\.000/.test(m0) && !/BC pendamping|Pelaksana|Pasien baru ·/.test(m0) && !/Pasien Sintetis|Rani BC|dr\. Sekar/.test(m0)
+    // Komisi Saya leads with the item; the type shows only when a month mixes types (Ayu's month is closing only).
+    /Facial Brightening/.test(m0) && /Rp100\.000/.test(m0) && !/BC Pembimbing|Pelaksana|Pasien baru ·/.test(m0) && !/Pasien Sintetis|Rani BC|dr\. Sekar/.test(m0)
       && m0.includes(`${paidName} · Rp100.000`)]);
   await layouts(bc.p, `/saya/komisi?bulan=${seed.periods.waiting}`, "saya");
   await bc.p.goto(`${BASE}/komisi`);
@@ -248,7 +249,7 @@ try {
   flow.push(["the auditor reads the batch without forms (Mode baca)", /Mode baca/.test(await main(au.p)) && (await au.p.getByRole("form").count()) === 0]);
   await au.p.goto(`${BASE}/komisi`);
   await au.p.getByRole("list", { name: "Batch komisi" }).waitFor();
-  flow.push(["the auditor's Rekap has no Buka Batch", (await au.p.getByRole("button", { name: "Buka Batch" }).count()) === 0]);
+  flow.push(["the auditor's Rekap has no Buat Batch", (await au.p.getByRole("button", { name: "Buat Batch" }).count()) === 0]);
   await au.c.close();
   const ap = await open("ap", "203.0.113.246", true);
   await ap.p.goto(`${BASE}/komisi`);

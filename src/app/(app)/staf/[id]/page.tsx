@@ -18,6 +18,7 @@ export const metadata: Metadata = { title: "Detail Staf — Clinic Dashboard" };
 const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 
 const dateFmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" });
+const wibDay = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" });
 const day = (d: string) => dateFmt.format(new Date(`${d}T00:00:00Z`));
 const STATE: Record<Credential["state"], { tone: "success" | "warning" | "danger" | "neutral" | "blocked"; label: string }> = {
   pending: { tone: "warning", label: "Menunggu verifikasi" },
@@ -52,7 +53,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         content: (
           <div className="grid gap-4">
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-              <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
+              <span className="flex min-w-0 flex-wrap items-center gap-2"><span className="text-sm text-[var(--label-2)]">Status kredensial</span><StatusBadge tone={badge.tone}>{badge.label}</StatusBadge></span>
               {d.canRecord && (
                 <RecordCredentialSheet
                   staffId={d.staff.staffId}
@@ -109,7 +110,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
     <DetailPage
       as="section"
       title={d.staff.name}
-      subtitle={`Anggota sejak ${fmt.format(d.staff.from)}${d.staff.to ? ` · berakhir ${fmt.format(d.staff.to)}` : ""}`}
+      subtitle={`Anggota sejak ${wibDay.format(d.staff.from)}${d.staff.to ? ` · berakhir ${wibDay.format(d.staff.to)}` : ""}`}
       status={d.staff.active ? { tone: "success", label: "Aktif" } : { tone: "neutral", label: "Berakhir" }}
       sections={[
         {

@@ -3,8 +3,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
-import { KpiRow, ListPage } from "../../../../components/templates/templates";
+import { KpiRow, ListPage, ReportTable } from "../../../../components/templates/templates";
 import { LoadingList } from "../../../../components/ui/states";
+import { day } from "../../keuangan/kewajiban/labels";
+import { SOURCE } from "../../lead/labels";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
@@ -25,7 +27,9 @@ function pct(num: number, den: number): string {
   return `${((num * 100) / den).toFixed(1).replace(".", ",")}%`;
 }
 
-function FunnelTable({ id, title, rows }: { id: string; title: string; rows: NamedFunnel[] }) {
+// F1-18 / H-10: the shared report table (a focusable table region from 700 px, one card per group below), fixed columns so the three
+// stacked tables line up. Group labels are display names (SOURCE: "Instagram", "Rujukan", …), never raw source codes.
+function FunnelTable({ id, title, rows, label = (r) => r.label }: { id: string; title: string; rows: NamedFunnel[]; label?: (r: NamedFunnel) => string }) {
   return (
     <section aria-labelledby={id} className={panel}>
       <h2 id={id} className="m-0 text-base font-semibold text-foreground">
@@ -34,32 +38,12 @@ function FunnelTable({ id, title, rows }: { id: string; title: string; rows: Nam
       {rows.length === 0 ? (
         <p className={muted}>Belum ada data atribusi pada periode ini.</p>
       ) : (
-        <div className="w-full overflow-x-auto rounded-lg border border-border">
-          <table className="w-full border-collapse text-left text-sm">
-            <thead>
-              <tr className="h-10 border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground">
-                <th className="px-3 py-2 font-semibold">Kelompok</th>
-                <th className="px-3 py-2 text-right font-semibold">Lead</th>
-                <th className="px-3 py-2 text-right font-semibold">Janji</th>
-                <th className="px-3 py-2 text-right font-semibold">Datang</th>
-                <th className="px-3 py-2 text-right font-semibold">Bayar</th>
-                <th className="px-3 py-2 text-right font-semibold">Konversi</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.key} className="border-b border-border transition-colors hover:bg-muted/35 last:border-b-0">
-                  <td className="px-3 py-2.5">{r.label}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{r.lead}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{r.booked}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{r.arrived}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{r.paid}</td>
-                  <td className="px-3 py-2.5 text-right font-medium tabular-nums">{pct(r.paid, r.lead)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ReportTable
+          caption={title}
+          columns={[{ id: "kelompok", label: "Kelompok" }, { id: "lead", label: "Lead", numeric: true }, { id: "janji", label: "Janji", numeric: true },
+            { id: "datang", label: "Datang", numeric: true }, { id: "bayar", label: "Bayar", numeric: true }, { id: "konversi", label: "Konversi", numeric: true }]}
+          rows={rows.map((r) => ({ kelompok: label(r), lead: String(r.lead), janji: String(r.booked), datang: String(r.arrived), bayar: String(r.paid), konversi: pct(r.paid, r.lead) }))}
+        />
       )}
     </section>
   );
@@ -125,30 +109,22 @@ async function Body({
 
       <KpiRow
         items={[
-          { label: "Lead masuk", value: String(data.totals.lead), basis: `${data.from} – ${data.to}` },
+          { label: "Lead masuk", value: String(data.totals.lead), basis: data.from === data.to ? day(data.from) : `${day(data.from)} – ${day(data.to)}` },
           { label: "Janji dibuat", value: String(data.totals.booked), basis: "Dari lead periode ini" },
           { label: "Kunjungan datang", value: String(data.totals.arrived), basis: "Dari janji periode ini" },
           {
-            label: "Konversi bayar (K13)",
+            label: "Konversi bayar",
             value: pct(data.totals.paid, data.totals.lead),
             basis: `${data.totals.paid} bayar dari ${data.totals.lead} lead`,
           },
         ]}
       />
 
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <p className={muted}>
-          Definisi metrik mengikuti Kamus KPI K13. Sumber rujukan (pasien, staf, partner) dicatat sebagai sumber tanpa program poin atau hadiah.
-        </p>
-        <Link
-          href={definitionHref("K13")}
-          className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]"
-        >
-          Buka Kamus KPI K13
-        </Link>
-      </div>
+      <Link href={definitionHref("K13")} className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">
+        Cara menghitung konversi
+      </Link>
 
-      <FunnelTable id="h-sumber" title="Per sumber & rujukan" rows={data.bySource} />
+      <FunnelTable id="h-sumber" title="Per sumber & rujukan" rows={data.bySource} label={(r) => SOURCE[r.key] ?? r.label} />
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[56em]:grid-cols-2 items-start">
         <FunnelTable id="h-cabang" title="Per cabang" rows={data.byBranch} />
         <FunnelTable id="h-petugas" title="Per petugas" rows={data.byAssignee} />
@@ -163,7 +139,8 @@ export default function LaporanAtribusiPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    // @container: the filter row and the two-column grid size by this page's own width (V3: the filter stayed three stacked rows at 1440)
+    <main className="@container mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={5} />}>
         <Body searchParams={searchParams} />
       </Suspense>

@@ -1,8 +1,10 @@
 "use client";
 // Client forms for Situs Klinik admin (UX-50, PR-64, PR-65; T-123).
+import Link from "next/link";
 import { useActionState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { FormInput } from "../../../components/ui/form-input";
+import { StatusBadge } from "../../../components/ui/status-badge";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import type { AdminServiceWebRow, SiteSettingsRow } from "../../../modules/public-site";
 import {
@@ -54,6 +56,9 @@ export function SiteSettingsForm({
   return (
     <form action={action} className="grid w-full max-w-3xl min-w-0 gap-4 rounded-[var(--radius-group)] border border-border bg-card p-5 shadow-xs">
       <ContextFields ctx={ctx} />
+      {/* F2-16: no hero uploader exists yet, and site_save_settings overwrites hero_photo with what is posted:
+          carry the stored value through unchanged so a text edit never erases it. */}
+      <input type="hidden" name="heroPhoto" value={site?.heroPhoto ?? ""} />
       <h2 className="m-0 text-base font-semibold text-foreground">Identitas &amp; Bagian Situs</h2>
 
       <div className="grid min-w-0 gap-3 min-[900px]:grid-cols-2 items-start">
@@ -111,23 +116,26 @@ export function SiteSettingsForm({
 
       <fieldset className="m-0 grid gap-2 border-0 p-0">
         <legend className="mb-1 text-[0.875rem] font-medium">Bagian Aktif</legend>
-        <label className="flex items-center gap-2.5 text-[0.9375rem]">
+        <label className="flex min-h-[var(--target)] items-center gap-2.5 text-[0.9375rem]">
           <input type="checkbox" name="showTreatments" defaultChecked={site?.showTreatments ?? true} />
           <span>Tampilkan halaman Perawatan</span>
         </label>
-        <label className="flex items-center gap-2.5 text-[0.9375rem]">
+        <label className="flex min-h-[var(--target)] items-center gap-2.5 text-[0.9375rem]">
           <input type="checkbox" name="showBranches" defaultChecked={site?.showBranches ?? true} />
           <span>Tampilkan halaman Cabang</span>
         </label>
-        <label className="flex items-center gap-2.5 text-[0.9375rem]">
+        <label className="flex min-h-[var(--target)] items-center gap-2.5 text-[0.9375rem]">
           <input type="checkbox" name="showDoctors" defaultChecked={site?.showDoctors ?? false} />
           <span>Tampilkan halaman Dokter (hanya dokter dengan persetujuan aktif)</span>
         </label>
       </fieldset>
 
       <fieldset className="m-0 grid gap-2 border-t border-[var(--separator)] px-0 pb-0 pt-3">
-        <legend className="mb-1 text-[0.875rem] font-medium">Izin Tambahan Sesuai Pendapat Hukum (Q-15)</legend>
-        <label className="flex items-center gap-2.5 text-[0.9375rem]">
+        <legend className="mb-1 text-[0.875rem] font-medium">Izin Tambahan Sesuai Pendapat Hukum Situs</legend>
+        {!counselGateOpen && (
+          <p className="m-0 text-xs text-muted-foreground">Terbuka setelah bukti pendapat hukum situs disetujui di Kepatuhan.</p>
+        )}
+        <label className={`flex min-h-[var(--target)] items-center gap-2.5 text-[0.9375rem] ${counselGateOpen ? "" : "text-muted-foreground"}`}>
           <input
             type="checkbox"
             name="tariffListAllowed"
@@ -136,7 +144,7 @@ export function SiteSettingsForm({
           />
           <span>Izinkan tampilan angka tarif untuk layanan yang ditandai &ldquo;Tampilkan Harga&rdquo;</span>
         </label>
-        <label className="flex items-center gap-2.5 text-[0.9375rem]">
+        <label className={`flex min-h-[var(--target)] items-center gap-2.5 text-[0.9375rem] ${counselGateOpen ? "" : "text-muted-foreground"}`}>
           <input
             type="checkbox"
             name="doctorTitlesAllowed"
@@ -167,18 +175,30 @@ export function PublishControls({
   state: siteState,
   counselGateOpen,
   hasActiveBranch,
+  blockers,
 }: {
   ctx: RenderedContext;
   state: "draft" | "published" | "unpublished";
   counselGateOpen: boolean;
   hasActiveBranch: boolean;
+  blockers: { text: string; href: string; link: string }[];
 }) {
   const [pubState, pubAction, pubPending] = useActionState<SitusActionState, FormData>(publishSiteAction, {});
   const [unpubState, unpubAction, unpubPending] = useActionState<SitusActionState, FormData>(unpublishSiteAction, {});
 
   return (
-    <div className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-5 shadow-xs">
+    <div className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-5 shadow-xs">
       <h2 className="m-0 text-base font-semibold text-foreground">Penerbitan Situs</h2>
+      {blockers.length > 0 && (
+        <ul aria-label="Yang masih menghalangi penerbitan" className="m-0 grid list-none gap-1.5 p-0">
+          {blockers.map((b) => (
+            <li key={b.href} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+              <span className="text-foreground [overflow-wrap:anywhere]">Terkunci: {b.text}.</span>
+              <Link href={b.href} className="font-semibold text-primary">{b.link}</Link>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="flex flex-wrap gap-3">
         <form action={pubAction}>
           <ContextFields ctx={ctx} />
@@ -214,10 +234,12 @@ export function ServiceWebFieldCard({
   ctx,
   service,
   canApproveClinical,
+  canEdit,
 }: {
   ctx: RenderedContext;
   service: AdminServiceWebRow;
   canApproveClinical: boolean;
+  canEdit: boolean;
 }) {
   const [saveState, saveAction, savePending] = useActionState<SitusActionState, FormData>(saveWebFieldAction, {});
   const [revState, revAction, revPending] = useActionState<SitusActionState, FormData>(approveWebReviewAction, {});
@@ -229,28 +251,30 @@ export function ServiceWebFieldCard({
     wf.clinicalReviewedArtifactSha === wf.currentArtifactSha;
 
   return (
-    <div className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-[var(--separator)] bg-card p-5 shadow-xs">
+    <div className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-5 shadow-xs">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="m-0 text-[1.0625rem] font-semibold [overflow-wrap:anywhere]">{service.name}</h3>
-          <p className="m-0 text-[0.8125rem] text-[var(--label-2)]">
+          <h3 className="m-0 text-base font-semibold [overflow-wrap:anywhere]">{service.name}</h3>
+          <p className="m-0 text-xs text-muted-foreground">
             Kode {service.code} · Versi katalog v{service.activeVersion}
           </p>
         </div>
-        <span
-          className={
-            reviewedCurrent
-              ? "rounded-full bg-[var(--success-soft)] px-3 py-1 text-[0.75rem] font-semibold text-[var(--success)]"
-              : "rounded-full bg-[var(--warning-soft)] px-3 py-1 text-[0.75rem] font-semibold text-[var(--warning)]"
-          }
-        >
-          {reviewedCurrent ? "Direview Klinis" : "Menunggu Review Klinis"}
-        </span>
+        <StatusBadge tone={reviewedCurrent ? "success" : "warning"}>
+          {reviewedCurrent ? "Sudah ditinjau klinis" : wf ? "Menunggu tinjauan klinis" : "Belum diisi"}
+        </StatusBadge>
       </div>
 
+      {!canEdit && !wf && (
+        <p className="m-0 text-sm text-muted-foreground">Konten situs untuk perawatan ini belum diisi.</p>
+      )}
+
+      {canEdit && (
       <form action={saveAction} className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} />
         <input type="hidden" name="itemId" value={service.itemId} />
+        {/* F2-16: site_save_web_field overwrites every column with what is posted. No uploader exists yet, so the
+            stored hero photo reference goes back unchanged; interval, alt text and caption are editable below. */}
+        <input type="hidden" name="heroPhoto" value={wf?.heroPhoto ?? ""} />
 
         <div className="grid min-w-0 gap-3 min-[900px]:grid-cols-2 items-start">
           <label className="grid min-w-0 gap-1 text-[0.875rem]">
@@ -277,15 +301,16 @@ export function ServiceWebFieldCard({
         </div>
 
         <label className="grid min-w-0 gap-1 text-[0.875rem]">
-          <span className="font-medium">Tujuan Tindakan (Bahasa Netral, Tanpa Superlatif/Janji Hasil)</span>
+          <span className="font-medium">Tujuan Tindakan</span>
           <textarea
             name="purpose"
             rows={2}
             defaultValue={wf?.purpose ?? ""}
-            placeholder="Tulis tujuan tindakan dengan bahasa netral tanpa janji hasil"
+            placeholder="Contoh: Membantu membersihkan pori dan menenangkan kulit berjerawat"
             required
             className="w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] p-3 text-[0.9375rem]"
           />
+          <span className="text-xs text-muted-foreground">Bahasa netral: tanpa superlatif, perbandingan, atau janji hasil.</span>
         </label>
 
         <div className="grid min-w-0 gap-3 min-[900px]:grid-cols-3 items-start">
@@ -309,24 +334,66 @@ export function ServiceWebFieldCard({
             />
           </label>
           <label className="grid min-w-0 gap-1 text-[0.875rem]">
-            <span className="font-medium">Catatan Tarif (Hanya Jika Tarif Terbit)</span>
-            <input
-              name="priceNote"
-              defaultValue={wf?.priceNote ?? ""}
-              placeholder="Contoh: Mulai dari Rp350.000 per sesi"
-              className="min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3 text-[0.9375rem]"
+            <span className="font-medium">Jarak Antar Sesi (Hari)</span>
+            <FormInput
+              name="intervalDays"
+              lock="digits"
+              maxLength={3}
+              defaultValue={wf?.intervalDays ?? ""}
+              placeholder="Contoh: 14"
             />
           </label>
         </div>
 
+        <label className="grid min-w-0 gap-1 text-[0.875rem]">
+          <span className="font-medium">Catatan Tarif (Hanya Jika Tarif Terbit)</span>
+          <input
+            name="priceNote"
+            defaultValue={wf?.priceNote ?? ""}
+            placeholder="Contoh: Mulai dari Rp350.000 per sesi"
+            className="min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3 text-[0.9375rem]"
+          />
+        </label>
+
+        <fieldset className="m-0 grid min-w-0 gap-3 border-t border-[var(--separator)] px-0 pb-0 pt-3">
+          <legend className="mb-1 text-[0.875rem] font-medium">Foto Utama</legend>
+          <p className="m-0 text-[0.8125rem] text-[var(--label-2)] [overflow-wrap:anywhere]">
+            {wf?.heroPhoto
+              ? "Foto sudah terpasang dan tetap dipakai saat konten ini disimpan."
+              : "Belum ada foto. Unggah foto belum tersedia di halaman ini."}
+          </p>
+          <div className="grid min-w-0 gap-3 min-[900px]:grid-cols-2 items-start">
+            <label className="grid min-w-0 gap-1 text-[0.875rem]">
+              <span className="font-medium">Teks Alternatif Foto</span>
+              <input
+                name="heroAlt"
+                defaultValue={wf?.heroAlt ?? ""}
+                maxLength={160}
+                placeholder="Contoh: Ruang tindakan dengan kursi perawatan"
+                className="min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3 text-[0.9375rem]"
+              />
+            </label>
+            <label className="grid min-w-0 gap-1 text-[0.875rem]">
+              <span className="font-medium">Keterangan Foto</span>
+              <input
+                name="caption"
+                defaultValue={wf?.caption ?? ""}
+                maxLength={240}
+                placeholder="Contoh: Ruang tindakan cabang Kemang"
+                className="min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3 text-[0.9375rem]"
+              />
+            </label>
+          </div>
+        </fieldset>
+
         <div className="flex flex-wrap gap-5">
-          <label className="flex items-center gap-2 text-[0.9375rem]">
+          <label className="flex min-h-[var(--target)] items-center gap-2 text-[0.9375rem]">
             <input type="checkbox" name="published" defaultChecked={wf?.published ?? false} />
             <span>Tampilkan di Situs Publik</span>
           </label>
-          <label className="flex items-center gap-2 text-[0.9375rem]">
+          <label className="flex min-h-[var(--target)] items-center gap-2 text-[0.9375rem]">
             <input type="checkbox" name="publishPrice" defaultChecked={wf?.publishPrice ?? false} />
-            <span>Tampilkan Harga (membutuhkan izin tarif di bukti Q-15)</span>
+            <span>Tampilkan Harga (perlu izin tarif dalam bukti pendapat hukum situs)</span>
           </label>
         </div>
 
@@ -342,6 +409,13 @@ export function ServiceWebFieldCard({
           </button>
         </div>
       </form>
+      )}
+
+      {!canEdit && wf && reviewedCurrent && (
+        <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+          Teks yang sudah ditinjau: {wf.purpose}
+        </p>
+      )}
 
       {canApproveClinical && wf && !reviewedCurrent && (
         <form action={revAction} className="grid min-w-0 gap-3 border-t border-[var(--separator)] pt-3">
@@ -370,8 +444,8 @@ export function ServiceWebFieldCard({
             </p>
             {(wf.heroPhoto || wf.heroAlt || wf.caption) && (
               <p className="m-0 text-[var(--label-2)] [overflow-wrap:anywhere]">
-                <strong>Media:</strong> {wf.heroPhoto ?? "-"} · <strong>Alt:</strong> {wf.heroAlt ?? "-"} · <strong>Keterangan:</strong>{" "}
-                {wf.caption ?? "-"}
+                <strong>Foto:</strong> {wf.heroPhoto ? "terpasang" : "belum ada"} · <strong>Teks alternatif:</strong> {wf.heroAlt ?? "-"} ·{" "}
+                <strong>Keterangan:</strong> {wf.caption ?? "-"}
               </p>
             )}
           </div>

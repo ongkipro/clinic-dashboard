@@ -18,6 +18,9 @@ export const metadata: Metadata = { title: "Target & Scorecard Staf — Clinic D
 const TITLE = "Target & Scorecard Staf";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
+// Targets exist for BCs only (PR-47): other roles are judged on the scorecard, so their cards show neither the
+// "Target belum ditetapkan" headline nor the BC sales figures (audit V-R5 P1/P2).
+const BC_ONLY = new Set(["Nilai closing", "Target", "Rencana"]);
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
@@ -54,10 +57,10 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
             <li key={r.staff_id} className="grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
               <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
                 <h2 className="m-0 min-w-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">{r.staff}</h2>
-                <span className="font-semibold">{a.text}</span>
+                {r.is_bc ? <span className="font-semibold">{a.text}</span> : <span className="text-sm text-muted-foreground">Tanpa target · dinilai dari scorecard</span>}
               </div>
               <dl className="m-0 grid min-w-0 gap-1">
-                {figures(r).map(([k, v]) => (
+                {figures(r).filter(([k]) => r.is_bc || !BC_ONLY.has(k)).map(([k, v]) => (
                   <div key={k} className="flex min-w-0 flex-wrap justify-between gap-x-3"><dt className="text-[var(--label-2)]">{k}</dt><dd className="m-0 tabular-nums">{v}</dd></div>
                 ))}
               </dl>

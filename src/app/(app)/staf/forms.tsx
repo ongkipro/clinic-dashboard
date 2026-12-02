@@ -135,14 +135,26 @@ export function RevokeSession({ staffId, sessionId, label, ctx }: { staffId: str
   );
 }
 
+// UI-5 destructive confirm (audit E2-12): the first click only asks; removing a role also ends that role's sessions.
 export function RemoveRole({ staffId, role, label, ctx }: { staffId: string; role: string; label: string; ctx: RenderedContext }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(removeRoleAction, {});
+  const [confirm, setConfirm] = useState(false);
   return (
-    <form action={action} className="grid gap-1">
+    <form action={action} className="grid gap-2">
       <input type="hidden" name="staff" value={staffId} />
       <ContextFields ctx={ctx} />
       <input type="hidden" name="role" value={role} />
-      <Button type="submit" variant="plain" aria-disabled={pending}>{`Cabut ${label}`}</Button>
+      {confirm ? (
+        <>
+          <p className="m-0">{`Cabut peran ${label}? Staf ini keluar dari sesi dengan peran itu.`}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="plain" onClick={() => setConfirm(false)}>Batal</Button>
+            <Button type="submit" variant="destructive" aria-disabled={pending}>Cabut Peran</Button>
+          </div>
+        </>
+      ) : (
+        <Button type="button" variant="plain" onClick={() => setConfirm(true)}>{`Cabut ${label}`}</Button>
+      )}
       <Message state={state} />
     </form>
   );
@@ -164,7 +176,10 @@ export function EndMembership({ staffId, ctx }: { staffId: string; ctx: Rendered
           </div>
         </>
       ) : (
-        <Button type="button" variant="destructive" onClick={() => setConfirm(true)}>Akhiri Keanggotaan</Button>
+        <>
+          <p className="m-0 text-sm text-[var(--label-2)]">Akses dicabut; riwayat klinis dan komisi tetap tersimpan.</p>
+          <Button type="button" variant="outline" onClick={() => setConfirm(true)} className="justify-self-start text-destructive">Akhiri Keanggotaan</Button>
+        </>
       )}
       <Message state={state} />
     </form>

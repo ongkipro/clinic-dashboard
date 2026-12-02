@@ -4,42 +4,56 @@
 // Regular (>= 700 px): collapsible 256 px / 48 px icon-rail sidebar + 64 px top header
 // with branch switcher, breadcrumb, command palette (Ctrl/⌘+K), quick actions, and user menu.
 import {
+  ArrowLeftRight,
   BedDouble,
   Bell,
+  Boxes,
   Building2,
   CalendarDays,
   ChartColumn,
   ChevronDown,
   ChevronRight,
+  CircleDollarSign,
   CircleUser,
+  ClipboardCheck,
   ClipboardList,
   Clock,
+  FilePen,
+  Globe,
+  HandCoins,
   Landmark,
   LayoutDashboard,
+  ListTodo,
   LogOut,
   Megaphone,
   Menu as MenuIcon,
   MessageCircle,
+  MessageSquareWarning,
   Package,
+  PackageCheck,
   PanelLeft,
+  Percent,
   Pill,
   Pin,
   PinOff,
   Plug,
   Plus,
+  ScrollText,
   Search,
   Settings,
   ShieldCheck,
   Stethoscope,
+  Target,
+  Truck,
   UserCog,
   Users,
   Wallet,
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Role } from "../../auth/policy";
 import {
   Command,
@@ -71,8 +85,48 @@ export type ShellProps = {
   tenantWide: boolean;
   canSwitchRole: boolean;
   canSwitchClinic: boolean;
+  // NAV-3 header count (data.ts): open notifications; undefined when it was not read.
+  counts?: { notifications: number };
   children: React.ReactNode;
 };
+
+// NAV-7 focus mode (opt-in per page): a clinical workspace renders <FocusMode /> anywhere in its
+// tree, and the shell shows the sidebar as the 48 px icon rail below 1440 px (tablet, laptop) so
+// the workspace gets the width. Pure CSS (`.shell:has([data-shell-focus])`), so it applies on the
+// first paint without hydration; the sidebar toggle still expands it for that page.
+export function FocusMode() {
+  return <span data-shell-focus hidden />;
+}
+
+// Whether the sidebar renders as the 48 px icon rail. Besides the user's choice, CSS makes it the
+// rail on a page that renders <FocusMode /> below 1440 px (NAV-7; no flash before hydration), so
+// the shell reads the rendered width; 0 = hidden (compact), which is not the rail.
+function useRenderedRail(ref: React.RefObject<HTMLElement | null>): boolean {
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      const el = ref.current;
+      if (!el) return () => {};
+      const ro = new ResizeObserver(notify);
+      ro.observe(el);
+      return () => ro.disconnect();
+    },
+    [ref],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () => {
+      const w = ref.current?.getBoundingClientRect().width ?? 0;
+      return w > 0 && w < 100;
+    },
+    () => false,
+  );
+}
+
+// The shortcut hint names the platform's own modifier ("⌘K" on Apple, "Ctrl K" elsewhere).
+const noSubscribe = () => () => {};
+function useIsApple(): boolean {
+  return useSyncExternalStore(noSubscribe, () => /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent), () => false);
+}
 
 const pinKey = (staffId: string) => `shell.pinned.${staffId}`;
 const recentKey = (staffId: string) => `shell.recent.${staffId}`;
@@ -118,6 +172,17 @@ function initialsOf(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+// The leading words every branch name shares, with their trailing space ("Klinik Estetika "
+// for "Klinik Estetika Kemang" / "Klinik Estetika Senopati"); "" when there is none or when it
+// would leave a branch with no word of its own.
+function sharedPrefix(branches: readonly { name: string }[]): string {
+  if (branches.length < 2) return "";
+  const words = branches.map((b) => b.name.split(" "));
+  let n = 0;
+  while (words.every((w) => w.length > n + 1 && w[n] !== "" && w[n] === words[0][n])) n++;
+  return n ? `${words[0].slice(0, n).join(" ")} ` : "";
+}
+
 function matchPages(pages: NavPage[], q: string): NavPage[] {
   const t = q.trim().toLocaleLowerCase("id");
   return t ? pages.filter((p) => p.label.toLocaleLowerCase("id").includes(t)) : pages;
@@ -126,6 +191,8 @@ function matchPages(pages: NavPage[], q: string): NavPage[] {
 export function Shell(props: ShellProps) {
   const { role, children } = props;
   const path = usePathname();
+  // The shell renders inside the (app) layout's Suspense boundary, after connection().
+  const query = useSearchParams();
   const groups = useMemo(() => menuFor(role), [role]);
   const canSwitchBranch = props.branches.length > 1;
   const saya = useMemo(
@@ -134,14 +201,14 @@ export function Shell(props: ShellProps) {
   );
   const tabs = useMemo(() => tabsFor(role), [role]);
   const all = useMemo(() => [...groups.flatMap((g) => g.pages), ...saya], [groups, saya]);
-  const current = currentPageId(path, all);
+  const current = currentPageId(path, all, query);
 
-  // Locate active breadcrumb group + page label
+  // Locate active breadcrumb group + page label ("Kasir", not "Kasir · Kasir", when they match)
   let activeCrumb: { group: string; page: string } | null = null;
   for (const g of groups) {
     const hit = g.pages.find((p) => p.id === current);
     if (hit) {
-      activeCrumb = { group: g.label, page: hit.label };
+      activeCrumb = { group: g.label === hit.label ? "" : g.label, page: hit.label };
       break;
     }
   }
@@ -152,7 +219,19 @@ export function Shell(props: ShellProps) {
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  // The user's sidebar choice (button, Ctrl/⌘+B, a group icon on the rail). null = "auto":
+  // expanded, or the rail on a focus-mode page below 1440 px. A collapse made on an ordinary page
+  // holds across pages (as before); a choice made on a focus-mode page holds on that page only, so
+  // the next workspace opens in focus mode again.
+  const [choice, setChoice] = useState<{ rail: boolean; path: string | null } | null>(null);
+  const chosen = choice && (choice.path === null || choice.path === path) ? choice.rail : null;
+  const sidebarRef = useRef<HTMLElement>(null);
+  const renderedRail = useRenderedRail(sidebarRef);
+  const rail = chosen ?? renderedRail;
+  const setRail = (next: boolean) => {
+    const focusPage = document.querySelector("[data-shell-focus]") !== null;
+    setChoice(focusPage ? { rail: next, path } : next ? { rail: true, path: null } : null);
+  };
 
   const opener = useRef<HTMLElement | null>(null);
   const remember = () => {
@@ -178,6 +257,12 @@ export function Shell(props: ShellProps) {
     if (next.join() !== readList(RECENT_KEY).join()) writeList(RECENT_KEY, next);
   }, [current, RECENT_KEY]);
 
+  // The latest toggle, for the window key listener that is registered once.
+  const toggleCollapsed = () => setRail(!rail);
+  const toggleRef = useRef(toggleCollapsed);
+  useEffect(() => {
+    toggleRef.current = toggleCollapsed;
+  });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -186,7 +271,7 @@ export function Shell(props: ShellProps) {
         setPaletteOpen((o) => !o);
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
         e.preventDefault();
-        setCollapsed((c) => !c);
+        toggleRef.current();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -196,11 +281,12 @@ export function Shell(props: ShellProps) {
   const menuTabActive = !tabs.some((t) => t.id === current);
 
   return (
-    <div className={s.shell} data-collapsed={collapsed ? "true" : "false"}>
+    // data-collapsed: "auto" lets CSS apply a page's focus mode; "true"/"false" is the user's choice.
+    <div className={s.shell} data-collapsed={chosen === null ? "auto" : chosen ? "true" : "false"}>
       <a className={s.skip} href="#konten">
         Lewati ke konten
       </a>
-      <nav className={s.sidebar} data-slot="sidebar-container" aria-label="Menu utama">
+      <nav ref={sidebarRef} className={s.sidebar} data-slot="sidebar-container" aria-label="Menu utama">
         <div className={s.brandRow}>
           <Stethoscope aria-hidden="true" className={s.brandIcon} strokeWidth={2} />
           <div className={s.brandText}>
@@ -217,8 +303,8 @@ export function Shell(props: ShellProps) {
             current={current}
             staffId={props.staffId}
             sayaPosition="bottom"
-            collapsed={collapsed}
-            onExpandSidebar={() => setCollapsed(false)}
+            collapsed={rail}
+            onExpandSidebar={() => setRail(false)}
           />
         </div>
         <div className={s.sidebarFooter}>
@@ -238,8 +324,8 @@ export function Shell(props: ShellProps) {
           {...props}
           activeCrumb={activeCrumb}
           saya={saya}
-          collapsed={collapsed}
-          onToggleSidebar={() => setCollapsed((c) => !c)}
+          collapsed={rail}
+          onToggleSidebar={toggleCollapsed}
           onSearch={() => {
             remember();
             setPaletteOpen(true);
@@ -255,7 +341,7 @@ export function Shell(props: ShellProps) {
           const on = t.id === current;
           return (
             <Link key={t.id} href={t.href} className={s.tab} aria-current={on ? "page" : undefined}>
-              <TabIcon group={t.group} filled={on} />
+              <TabIcon id={t.id} group={t.group} filled={on} />
               <span className={s.tabLabel}>{t.label}</span>
             </Link>
           );
@@ -297,10 +383,40 @@ export function Shell(props: ShellProps) {
   );
 }
 
-function TabIcon({ group, filled }: { group: string; filled: boolean }) {
-  const Icon = GROUP_ICON[group] ?? CircleUser;
+function TabIcon({ id, group, filled }: { id: string; group: string; filled: boolean }) {
+  const Icon = PAGE_ICON[id] ?? GROUP_ICON[group] ?? CircleUser;
   return <Icon aria-hidden="true" strokeWidth={filled ? 2.4 : 1.75} />;
 }
+
+// Phone tabs are read by icon first (H-19): a page's own icon where two tabs of one role
+// would otherwise share their group's icon; other tabs fall back to the group icon.
+const PAGE_ICON: Record<string, typeof Bell> = {
+  "ringkasan-cabang": Building2,
+  "master-layanan": ClipboardList,
+  "data-staf": Users,
+  opname: ClipboardCheck,
+  keluhan: MessageSquareWarning,
+  "koreksi-rm": FilePen,
+  "log-audit": ScrollText,
+  "audit-internal": ShieldCheck,
+  "laporan-audit": ChartColumn,
+  "permintaan-klinis": ListTodo,
+  "daftar-pasien": Users,
+  lead: Target,
+  "tindak-lanjut": ListTodo,
+  "target-saya": Target,
+  "komisi-saya": HandCoins,
+  siapkan: Pill,
+  serahkan: PackageCheck,
+  "kartu-stok": Boxes,
+  po: Truck,
+  transfer: ArrowLeftRight,
+  "utang-pemasok": CircleDollarSign,
+  "rekap-komisi": HandCoins,
+  pajak: Percent,
+  situs: Globe,
+  "kode-promo": Percent,
+};
 
 const GROUP_ICON: Record<string, typeof Bell> = {
   dashboard: LayoutDashboard,
@@ -380,34 +496,40 @@ function Tree({
 }
 
 // §2.16 Keluar: ends the session (Better Auth sign-out, same origin).
-export function SignOut({ staffId, className }: { staffId?: string; className?: string }) {
+function useSignOut(staffId?: string) {
   const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
   const router = useRouter();
+  const run = async () => {
+    setState("busy");
+    const ok = await fetch("/api/auth/sign-out", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    }).then(
+      (r) => r.ok,
+      () => false,
+    );
+    if (!ok) return setState("failed");
+    if (staffId) {
+      writeList(pinKey(staffId), null);
+      writeList(recentKey(staffId), null);
+    }
+    router.replace("/masuk");
+    router.refresh();
+  };
+  return { state, run };
+}
+
+export function SignOut({ staffId, className }: { staffId?: string; className?: string }) {
+  const { state, run } = useSignOut(staffId);
   return (
     <>
       <button
         type="button"
         className={className ?? `${s.pageLink} ${s.signOut}`}
         disabled={state === "busy"}
-        onClick={async () => {
-          setState("busy");
-          const ok = await fetch("/api/auth/sign-out", {
-            method: "POST",
-            credentials: "same-origin",
-            headers: { "content-type": "application/json" },
-            body: "{}",
-          }).then(
-            (r) => r.ok,
-            () => false,
-          );
-          if (!ok) return setState("failed");
-          if (staffId) {
-            writeList(pinKey(staffId), null);
-            writeList(recentKey(staffId), null);
-          }
-          router.replace("/masuk");
-          router.refresh();
-        }}
+        onClick={run}
       >
         <LogOut aria-hidden="true" className="size-4 shrink-0" />
         Keluar
@@ -490,6 +612,17 @@ function Group({
   );
 }
 
+// A count on a header icon (NAV-3; 10:64 "Badge only for critical counts"). The icon link's
+// accessible name carries the number, so the badge itself is hidden from assistive technology.
+function CountBadge({ n }: { n: number }) {
+  if (n <= 0) return null;
+  return (
+    <span className={s.countBadge} aria-hidden="true">
+      {n > 99 ? "99+" : n}
+    </span>
+  );
+}
+
 function TopBar(
   props: ShellProps & {
     activeCrumb: { group: string; page: string } | null;
@@ -502,7 +635,14 @@ function TopBar(
   const { branches, activeBranchId, tenantWide } = props;
   const current = branches.find((b) => b.id === activeBranchId);
   const branchLabel = current?.name ?? (tenantWide ? "Semua Cabang" : (branches[0]?.name ?? ""));
+  // Compact: the words every branch shares are not drawn, so the distinguishing part ("Kemang",
+  // "Semua") fits the chip; the full name stays the text and the link's name.
+  const lead = current ? sharedPrefix(branches) : "";
+  const rest = branchLabel.slice(lead.length);
   const quick = quickActionsFor(props.role);
+  const apple = useIsApple();
+  const signOut = useSignOut(props.staffId);
+  const notes = props.counts?.notifications ?? 0;
   return (
     <header data-slot="shell-header" className={s.topbar}>
       <div className={s.topLeft}>
@@ -520,7 +660,14 @@ function TopBar(
             {branches.length > 1 ? (
               <Link className={s.branch} href="/saya/cabang" aria-label={`Ganti cabang. Cabang aktif: ${branchLabel}`}>
                 <Building2 aria-hidden="true" />
-                <span className={s.branchName}>{branchLabel}</span>
+                <span className={s.branchName}>
+                  {lead && <span className={s.compactHidden}>{lead}</span>}
+                  {current || !tenantWide ? rest : (
+                    <>
+                      Semua<span className={s.compactHidden}> Cabang</span>
+                    </>
+                  )}
+                </span>
                 <ChevronDown aria-hidden="true" />
               </Link>
             ) : (
@@ -533,7 +680,8 @@ function TopBar(
               <>
                 <ChevronRight aria-hidden="true" className={s.crumbSep} />
                 <span className={s.crumbText}>
-                  {props.activeCrumb.group} · {props.activeCrumb.page}
+                  {props.activeCrumb.group ? `${props.activeCrumb.group} · ` : ""}
+                  {props.activeCrumb.page}
                 </span>
               </>
             )}
@@ -558,7 +706,8 @@ function TopBar(
               Cari<span className="sr-only"> halaman, pasien atau aksi</span>
             </span>
           </span>
-          <kbd className={s.kbd} aria-hidden="true">⌘K</kbd>
+          {/* Decorative hint (the name stays "Cari halaman, pasien atau aksi"); it reads "Ctrl K" off Apple (data-ctrl). */}
+          <kbd className={s.kbd} aria-hidden="true" data-ctrl={apple ? undefined : ""}>⌘K</kbd>
         </button>
         {quick.length > 0 && (
           <DropdownMenu>
@@ -586,12 +735,54 @@ function TopBar(
             <MessageCircle aria-hidden="true" />
           </Link>
         )}
-        <Link className={s.iconButton} href="/saya/notifikasi" aria-label="Notifikasi">
+        <Link
+          className={s.iconButton}
+          href="/saya/notifikasi"
+          aria-label={notes > 0 ? `Notifikasi, ${notes} belum selesai` : "Notifikasi"}
+        >
           <Bell aria-hidden="true" />
+          <CountBadge n={notes} />
         </Link>
-        <Link className={s.iconButton} href="/saya/keamanan" aria-label={`Akun ${props.name}`}>
-          <CircleUser aria-hidden="true" />
-        </Link>
+        {/* NAV-3 user menu (Saya): the role's Saya pages and Keluar. */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" className={s.iconButton} aria-label={`Akun ${props.name}`}>
+              <CircleUser aria-hidden="true" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-60">
+            <DropdownMenuLabel className="grid gap-0.5">
+              <span className="truncate text-sm font-semibold text-foreground">{props.name}</span>
+              <span className="truncate text-xs font-normal text-muted-foreground">Sebagai {props.roleLabel}</span>
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            {props.saya.map((p) => (
+              <DropdownMenuItem key={p.id} asChild>
+                <Link href={p.href} prefetch={false} className="cursor-pointer no-underline">
+                  {p.label}
+                </Link>
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              disabled={signOut.state === "busy"}
+              onSelect={(e) => {
+                e.preventDefault(); // keep the menu open until the session has ended (or failed)
+                void signOut.run();
+              }}
+            >
+              <LogOut aria-hidden="true" />
+              {signOut.state === "failed" ? "Gagal keluar. Coba lagi" : "Keluar"}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        {/* Outside the menu (only menu items belong in role="menu"); announced once. */}
+        {signOut.state === "failed" && (
+          <p role="alert" className="sr-only">
+            Gagal keluar. Periksa koneksi lalu coba lagi.
+          </p>
+        )}
       </div>
     </header>
   );

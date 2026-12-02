@@ -44,28 +44,38 @@ function Group({ title, note, children }: { title: string; note?: string; childr
     </fieldset>
   );
 }
+const tint = "inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]";
+// A found patient opens (profile) or goes on to booking (/jadwal reads ?pasien=): the "pilih" of the duplicate step and the result of Cari dulu.
 function MatchList({ label, matches }: { label: string; matches: Match[] }) {
   return (
     <ul aria-label={label} className="m-0 grid list-none gap-2 p-0">
       {matches.map((m) => (
         <li key={m.id} className="grid min-w-0 gap-1 rounded-[var(--radius-field)] border border-[var(--separator)] p-3">
-          <span className="font-semibold [overflow-wrap:anywhere]">{m.fullName}</span>
+          <Link href={`/pasien/${m.id}`} className="font-semibold text-[var(--tint)] [overflow-wrap:anywhere]">{m.fullName}</Link>
           <span className={`${hintCls} [overflow-wrap:anywhere]`}>{m.mrn} · lahir {m.birthYear}{m.maskedPhone ? ` · ${m.maskedPhone}` : ""}</span>
+          <div className="flex min-w-0 flex-wrap gap-x-4">
+            <Link href={`/pasien/${m.id}`} className={tint}>Buka Profil<span className="sr-only">{` ${m.fullName}`}</span></Link>
+            <Link href={`/jadwal?pasien=${m.id}`} className={tint}>Buat Janji<span className="sr-only">{` ${m.fullName}`}</span></Link>
+          </div>
         </li>
       ))}
     </ul>
   );
 }
 
+// The placeholder follows the chosen field, so a name is never typed into a phone search (visual P2).
+const SEARCH_HINT: Record<string, string> = { phone: "Contoh: 081234567890", name: "Nama pasien", mrn: "Contoh: RM-000123", nik: "16 digit NIK" };
+
 export function SearchFirst({ ctx }: { ctx: RenderedContext }) {
   const [state, action, pending] = useActionState<SearchState, FormData>(searchAction, {});
+  const [by, setBy] = useState(state.values?.by ?? "phone");
   return (
     <form action={action} className="@container grid min-w-0 gap-3" aria-label="Cari pasien dulu">
       <ContextFields ctx={ctx} />
       <div className="grid min-w-0 gap-3 @[32rem]:grid-cols-[minmax(0,12rem)_minmax(0,1fr)] items-start">
         <Field label="Cari berdasarkan">
           {(id) => (
-            <FormSelect id={id} name="by" defaultValue={state.values?.by ?? "phone"} key={`by-${state.values?.by ?? ""}`}>
+            <FormSelect id={id} name="by" value={by} onChange={(e) => setBy(e.target.value)}>
               <option value="phone">Nomor HP</option>
               <option value="name">Nama</option>
               <option value="mrn">No. RM</option>
@@ -74,7 +84,7 @@ export function SearchFirst({ ctx }: { ctx: RenderedContext }) {
           )}
         </Field>
         <Field label="Kata pencarian">
-          {(id) => <input id={id} className={input} name="q" placeholder="Masukkan nomor HP, nama, No. RM, atau NIK" autoComplete="off" />}
+          {(id) => <input id={id} className={input} name="q" placeholder={SEARCH_HINT[by] ?? "Kata pencarian"} autoComplete="off" />}
         </Field>
       </div>
       {state.error && <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>}
@@ -94,12 +104,18 @@ export function RegisterForm({ ctx, branches, needsBranch }: { ctx: RenderedCont
     { n: 0 },
   );
   if (state.done) {
+    const pid = state.done.patientId;
     return (
       <div role="status" className="grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-        <p className="m-0 text-[1.1rem] font-semibold">Pasien terdaftar</p>
+        <p className="m-0 text-base font-semibold">Pasien terdaftar</p>
         <p className="m-0">{state.done.name} · <span className="font-semibold">{state.done.mrn}</span></p>
-        <p className={`m-0 ${hintCls}`}>Persetujuan pasien dicatat pada langkah berikutnya (segera tersedia).</p>
-        <Link href="/pasien/baru" className="inline-flex min-h-[var(--target)] items-center justify-self-start font-semibold text-[var(--tint)]">Daftarkan pasien lain</Link>
+        <p className={`m-0 ${hintCls}`}>Langkah berikutnya: catat persetujuan pasien, lalu buat janji atau catat kedatangan tanpa janji.</p>
+        <div className="flex min-w-0 flex-wrap gap-x-4">
+          <Link href={`/pasien/${pid}#persetujuan`} className={tint}>Catat Persetujuan</Link>
+          <Link href={`/jadwal?pasien=${pid}`} className={tint}>Buat Janji</Link>
+          <Link href="/antrean#datang" className={tint}>Pasien Datang (tanpa janji)</Link>
+          <Link href="/pasien/baru" className={tint}>Daftarkan pasien lain</Link>
+        </div>
       </div>
     );
   }
@@ -136,7 +152,7 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, pending }: 
             <>
               <p className="m-0 font-semibold">Nomor HP dipakai pasien lain — pilih atau buat baru</p>
               <MatchList label="Pasien yang mirip" matches={pause.matches} />
-              <p className={`m-0 ${hintCls}`}>Bila orang yang sama, gunakan data pasien di atas. Bila orang berbeda, tekan Buat Baru.</p>
+              <p className={`m-0 ${hintCls}`}>Bila orang yang sama, buka profilnya di atas. Bila orang berbeda, tekan Buat Baru.</p>
               {sealed && (
                 <>
                   <input type="hidden" name="sealed_enc" value={sealed.enc} />
@@ -195,7 +211,7 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, pending }: 
         {type !== "nik" && (
           <Field label="Alasan tanpa NIK">{(id) => <input id={id} className={input} name="no_identity_reason" defaultValue={v.no_identity_reason ?? ""} placeholder="Tulis alasan tanpa NIK" />}</Field>
         )}
-        <Field label="Alamat">{(id) => <input id={id} className={input} name="address" defaultValue={v.address ?? ""} placeholder="Masukkan alamat lengkap" autoComplete="off" />}</Field>
+        <Field label="Alamat (opsional)">{(id) => <input id={id} className={input} name="address" defaultValue={v.address ?? ""} placeholder="Masukkan alamat lengkap" autoComplete="off" />}</Field>
       </Group>
       <Group title="Data sosial" note="Wajib menurut Permenkes 24/2022 Pasal 14 ayat (4).">
         <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
@@ -241,10 +257,8 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, pending }: 
           </div>
         </Group>
       )}
-      <Group title="Persetujuan">
-        <p className="m-0">Persetujuan pasien (layanan & rekam medis, foto klinis, pesan WhatsApp) dicatat setelah pendaftaran. Fitur ini segera tersedia.</p>
-      </Group>
       {state.error && <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>}
+      <p className={`m-0 ${hintCls}`}>Persetujuan pasien (layanan & rekam medis, foto klinis, pesan WhatsApp) dicatat di profil pasien setelah terdaftar.</p>
       <div className="flex flex-wrap gap-2">
         {pause?.code === "duplicate_decision_required"
           ? <Button type="submit" aria-disabled={pending}>Buat Baru</Button>

@@ -1,7 +1,7 @@
 "use server";
-// Paket & Saldo actions (UX-13; T-076): Pesan Sesi, Batal Pesan, Isi Saldo, Batalkan Paket, Isi Paket. Each refuses a
-// form rendered in another context first (HYG-009 B2-1), carries the form's idempotency key (rotated after every
-// answer: n), and lets the database decide authority, unlocking by paid value and the money moves.
+// Paket & Saldo actions (UX-13; T-076, T-082, T-083): Pesan Sesi, Batal Pesan, Isi Saldo, Batalkan Paket, Isi Paket, Penerima Manfaat
+// (tambah/hapus), Jadwal Pengingat. Each refuses a form rendered in another context first (HYG-009 B2-1), carries the form's
+// idempotency key (rotated after every answer: n), and lets the database decide authority, unlocking by paid value and the money moves.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
@@ -9,7 +9,10 @@ import { CommandError } from "../../../../lib/command";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { cancelPackage, releaseSession, reserveSession, setPackageContents, topUpBalance } from "../../../../modules/packages/packages";
+import { setInstalmentSchedule } from "../../../../modules/packages/schedules/schedules";
+import { addBeneficiary, removeBeneficiary } from "../../../../modules/packages/sharing/sharing";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
+import { rp } from "../labels";
 
 export type PaketState = { error?: string; ok?: string; n?: number; receipt?: string };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -34,6 +37,21 @@ const REASON: Record<string, string> = {
   reason: "Tulis alasan (3–500 karakter).",
   contents: "Pilih layanan (tanpa duplikat) dan jumlah 1–50.",
   method_disabled: "Metode ini dimatikan di Pengaturan › Uang & Kasir.",
+  // T-082 sharing
+  sharing_disabled: "Paket ini tidak dapat dibagi (templatnya tidak mengizinkan saat dijual).",
+  beneficiary_owner: "Pemilik paket tidak perlu didaftarkan sebagai penerima manfaat.",
+  beneficiary: "Pilih pasien dan tulis alasan (3–500 karakter).",
+  beneficiary_reserved: "Penerima ini masih punya reservasi sesi paket. Batalkan reservasinya dulu.",
+  "patient not found": "Pasien tidak ditemukan. Cari ulang.",
+  "beneficiary not found": "Penerima manfaat tidak ditemukan. Muat ulang halaman.",
+  // T-083 schedules (reminders only)
+  schedule: "Isi tanggal dan jumlah setiap baris (1–24 baris).",
+  schedule_dates: "Tanggal harus berurutan dan baris pertama paling cepat hari ini.",
+  schedule_above_open: "Jumlah jadwal melebihi sisa yang belum dibayar.",
+  schedule_too_many_rows: "Jumlah baris melebihi batas cicilan di Pengaturan › Uang & Kasir.",
+  instalments_not_allowed: "Paket ini harus dibayar penuh: tidak ada jadwal cicilan.",
+  target_closed: "Paket atau piutang sudah ditutup.",
+  target_paid: "Sudah lunas: tidak perlu jadwal pengingat.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const money = (s: string) => s.replace(/[.\s]/g, "").replace(/^Rp/i, "");
@@ -43,7 +61,7 @@ const message = (e: unknown) => {
   if (e instanceof CommandError) {
     const r = (e as { reason?: string }).reason ?? "";
     const need = /^need (\d+)$/.exec(r);
-    if (need) return `Perlu bayar ${new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(Number(need[1])).replace(/\s/g, "")} lagi.`;
+    if (need) return `Perlu bayar ${rp(Number(need[1]))} lagi.`;
     return REASON[r] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
   }
   console.error("paket-saldo: action failed", { error: e instanceof Error ? e.name : "unknown" });
@@ -77,7 +95,7 @@ export async function reserveAction(p: PaketState, f: FormData): Promise<PaketSt
 export async function releaseAction(p: PaketState, f: FormData): Promise<PaketState> {
   const session = str(f, "session");
   if (!UUID.test(session)) return next(p, { error: COPY.ERR_INVALID_INPUT });
-  return run(p, f, async (db, key) => { await releaseSession(db, key, session); return null; }, () => ({ ok: "Pesanan sesi dibatalkan." }));
+  return run(p, f, async (db, key) => { await releaseSession(db, key, session); return null; }, () => ({ ok: "Reservasi sesi dibatalkan." }));
 }
 export async function cancelAction(p: PaketState, f: FormData): Promise<PaketState> {
   const pkg = str(f, "package");
@@ -85,7 +103,7 @@ export async function cancelAction(p: PaketState, f: FormData): Promise<PaketSta
   if (!UUID.test(pkg)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   if (reason.length < 3 || reason.length > 500) return next(p, { error: REASON.reason });
   return run(p, f, (db, key) => cancelPackage(db, key, pkg, reason), (r) => ({ ok: r.to_balance > 0
-    ? `Paket dibatalkan. Rp${r.to_balance.toLocaleString("id-ID")} masuk saldo pasien.` : "Paket dibatalkan. Tidak ada nilai yang masuk saldo." }));
+    ? `Paket dibatalkan. ${rp(r.to_balance)} masuk saldo pasien.` : "Paket dibatalkan. Tidak ada nilai yang masuk saldo." }));
 }
 export async function topUpAction(p: PaketState, f: FormData): Promise<PaketState> {
   const patient = str(f, "patient");
@@ -98,7 +116,47 @@ export async function topUpAction(p: PaketState, f: FormData): Promise<PaketStat
   const branch = UUID.test(str(f, "branch")) ? str(f, "branch") : null;
   return run(p, f, (db, key) => topUpBalance(db, key, patient, branch, { method: method as "cash" | "edc" | "transfer", amount: Number(amount),
     ...(tendered !== null ? { cashTendered: Number(tendered) } : {}) }),
-    (r) => ({ ok: r.change > 0 ? `Saldo diisi. Struk ${r.number}. Kembalian Rp${r.change.toLocaleString("id-ID")}.` : `Saldo diisi. Struk ${r.number}.`, receipt: r.receipt_id }));
+    (r) => ({ ok: r.change > 0 ? `Saldo diisi. Struk ${r.number}. Kembalian ${rp(r.change)}.` : `Saldo diisi. Struk ${r.number}.`, receipt: r.receipt_id }));
+}
+
+// ── Penerima Manfaat (T-082, PR-93): owner, manager, FO/cashier name a family member who may reserve the package's sessions. ──
+export async function addBeneficiaryAction(p: PaketState, f: FormData): Promise<PaketState> {
+  const pkg = str(f, "package");
+  const patient = str(f, "patient");
+  const reason = str(f, "reason");
+  if (!UUID.test(pkg) || !UUID.test(patient)) return next(p, { error: REASON.beneficiary });
+  if (reason.length < 3 || reason.length > 500) return next(p, { error: REASON.reason });
+  return run(p, f, (db, key) => addBeneficiary(db, key, pkg, patient, reason), () => ({ ok: "Penerima manfaat ditambahkan." }));
+}
+export async function removeBeneficiaryAction(p: PaketState, f: FormData): Promise<PaketState> {
+  const beneficiary = str(f, "beneficiary");
+  const reason = str(f, "reason");
+  if (!UUID.test(beneficiary)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (reason.length < 3 || reason.length > 500) return next(p, { error: REASON.reason });
+  return run(p, f, async (db, key) => { await removeBeneficiary(db, key, beneficiary, reason); return null; }, () => ({ ok: "Penerima manfaat dihapus." }));
+}
+
+// ── Jadwal Pengingat (T-083, PR-96, BILL-9): reminder rows for a package or a receivable; never unlocks a session or creates a debt. ──
+// Rows arrive as due:<n> (YYYY-MM-DD) and amt:<n> (rupiah, dots allowed); an empty row is skipped.
+export async function scheduleAction(p: PaketState, f: FormData): Promise<PaketState> {
+  const pkg = str(f, "package");
+  const rcv = str(f, "receivable");
+  if (pkg ? !UUID.test(pkg) || !!rcv : !UUID.test(rcv)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  const rows: { dueOn: string; amount: number }[] = [];
+  for (let i = 0; i < 24; i++) {
+    const due = str(f, `due:${i}`);
+    const amt = money(str(f, `amt:${i}`));
+    if (!due && !amt) continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(due) || !MONEY.test(amt) || Number(amt) < 1) return next(p, { error: REASON.schedule });
+    rows.push({ dueOn: due, amount: Number(amt) });
+  }
+  if (!rows.length) return next(p, { error: REASON.schedule });
+  const target = pkg ? { packageId: pkg } : { receivableId: rcv };
+  const done = (): PaketState => ({ ok: "Jadwal pengingat disimpan." });
+  const out = await run(p, f, (db, key) => setInstalmentSchedule(db, key, target, rows), done);
+  // The receivable page lives outside the Kasir layout; refresh it too (run() revalidates /kasir).
+  if (rcv && out.ok) revalidatePath("/piutang", "layout");
+  return out;
 }
 export async function contentsAction(p: PaketState, f: FormData): Promise<PaketState> {
   const version = str(f, "version");

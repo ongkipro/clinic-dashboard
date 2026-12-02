@@ -14,7 +14,7 @@ export const instant = false;
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 async function Gated({ children }: { children: React.ReactNode }) {
-  const data = await loadShell();
+  const data = await loadShell({ counts: true });
   if (data.kind === "redirect") redirect(data.to);
   if (data.kind === "blocked") {
     return (

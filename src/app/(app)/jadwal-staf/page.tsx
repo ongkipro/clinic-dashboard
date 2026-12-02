@@ -40,13 +40,16 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
     for (const [k, v] of [...u.entries()]) if (!v) u.delete(k);
     return `/jadwal-staf?${u}`;
   };
-  const hours = DAY_SHORT.map((d, i) => [d, p.hours.filter((h) => h.weekday === i).map((h) => `${h.opens}–${h.closes}`).join(", ") || "Tutup"]);
+  // Monday first, as the grid below; times in the house format "08.00–21.00"; one line when every day is the same.
+  const dot = (t: string) => t.replace(":", ".");
+  const hours = [1, 2, 3, 4, 5, 6, 0].map((i) => [DAY_SHORT[i], p.hours.filter((h) => h.weekday === i).map((h) => `${dot(h.opens)}–${dot(h.closes)}`).join(", ") || "Tutup"]);
+  const sameEveryDay = hours.every(([, h]) => h === hours[0][1]);
   const active = p.leave.filter((l) => !l.cancelledAt);
   const name = (id: string) => p.staff.find((s) => s.id === id)?.name ?? "Staf";
   return (
     <Shell>
       <PageTitle title="Jadwal Staf" />
-      <nav aria-label="Pilih cabang, minggu dan peran" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-3.5 shadow-xs">
+      <nav aria-label="Pilih cabang, minggu dan peran" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-[var(--radius-group)] border border-border bg-card p-3.5 shadow-xs">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           {p.branches.length > 1 && (
             <LinkTabs
@@ -55,13 +58,13 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
             />
           )}
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <Link className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`} href={href({ minggu: shift(p.week, -7) })}>‹ Minggu sebelumnya</Link>
+            <Link className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`} href={href({ minggu: shift(p.week, -7) })} aria-label="Minggu sebelumnya">‹<span className="max-md:sr-only"> Minggu sebelumnya</span></Link>
             <span className="px-2 text-sm font-semibold text-foreground">{dayLabel(p.days[0])} – {dayLabel(p.days[6])}</span>
-            <Link className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`} href={href({ minggu: shift(p.week, 7) })}>Minggu berikutnya ›</Link>
+            <Link className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`} href={href({ minggu: shift(p.week, 7) })} aria-label="Minggu berikutnya"><span className="max-md:sr-only">Minggu berikutnya </span>›</Link>
             {p.week !== mondayOf(p.today) && <Link className={`${buttonVariants({ variant: "secondary", size: "sm" })} no-underline`} href={href({ minggu: "" })}>Minggu ini</Link>}
           </div>
         </div>
-        <div className="border-t border-border pt-2.5">
+        <div className="min-w-0 border-t border-border pt-2.5">
           <LinkTabs
             label="Peran"
             variant="pills"
@@ -76,16 +79,21 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
       <section aria-labelledby="jam-cabang" className="grid min-w-0 gap-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="jam-cabang" className="m-0 text-base font-semibold text-foreground">Jam buka & libur {p.branch.name}</h2>
-          <Link className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`} href={`/pengaturan/cabang/${p.branch.id}#jam`}>Ubah jam buka dan libur cabang</Link>
+          <Link className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]" href={`/pengaturan/cabang/${p.branch.id}#jam`}>Ubah jam buka dan libur cabang ›</Link>
         </div>
-        <dl className="m-0 grid min-w-0 grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2">
-          {hours.map(([d, h]) => (
-            <div key={d} className="rounded-lg border border-border bg-card p-3 shadow-xs">
-              <dt className={muted}>{d}</dt>
-              <dd className="tabular m-0 mt-0.5 text-sm font-semibold text-foreground [overflow-wrap:anywhere]">{h}</dd>
-            </div>
-          ))}
-        </dl>
+        {sameEveryDay ? (
+          <p className="m-0 text-sm text-foreground">{`Setiap hari ${hours[0][1]}${p.closures.length === 0 ? " · tidak ada libur minggu ini" : ""}`}</p>
+        ) : (
+          <dl className="m-0 grid min-w-0 grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2">
+            {hours.map(([d, h]) => (
+              <div key={d} className="rounded-lg border border-border bg-card p-3 shadow-xs">
+                <dt className={muted}>{d}</dt>
+                <dd className="tabular m-0 mt-0.5 text-sm font-semibold text-foreground [overflow-wrap:anywhere]">{h}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {!sameEveryDay && p.closures.length === 0 && <p className={muted}>Tidak ada libur minggu ini.</p>}
         {p.closures.length > 0 && (
           <ul aria-label="Libur minggu ini" className="m-0 flex list-none flex-wrap gap-2 p-0">
             {p.closures.map((c) => <li key={c.id}><StatusBadge tone="warning">{`${dayLabel(c.date)}${c.from ? ` ${c.from}–${c.until}` : ""}: ${c.reason}`}</StatusBadge></li>)}
@@ -128,7 +136,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
 
 export default function Page({ searchParams }: { searchParams: Promise<Q> }) {
   return (
-    <Suspense fallback={<LoadingList label="Memuat jadwal staf" />}>
+    <Suspense fallback={<Shell><PageTitle title="Jadwal Staf" /><LoadingList label="Memuat jadwal staf" /></Shell>}>
       <Body searchParams={searchParams} />
     </Suspense>
   );

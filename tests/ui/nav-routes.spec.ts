@@ -186,7 +186,7 @@ async function run() {
     await pOwn.setViewportSize({ width: 1180, height: 900 });
     await signIn(pOwn as unknown as BrowserPage, seed.people.owner.email, "/laporan/terjadwal", true);
     await pOwn.getByRole("heading", { name: "Kirim Laporan Terjadwal" }).waitFor();
-    await pOwn.getByText(/Ubah jadwal SET-37/i).waitFor();
+    await pOwn.getByText(/Ubah jadwal di Pengaturan/i).waitFor();
     await checkViewports(pOwn as unknown as BrowserPage, "laporan-terjadwal");
     flow.push(["laporan_terjadwal_ok", true]);
     await cOwn.close();

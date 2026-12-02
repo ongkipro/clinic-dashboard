@@ -1,4 +1,6 @@
 // Labels & exact unavailable copy for /audit/internal (UX-53, PR-63, PR-72).
+import { ROLE_LABEL } from "../../../../components/shell/nav";
+
 export const AUDIT_INTERNAL_TITLE = "Audit Internal";
 
 // Exact unavailable states per contract (no numbers, no Rp, no empty-list copy).
@@ -24,7 +26,7 @@ export function formatDateTime(iso: string): string {
     hour: "2-digit",
     minute: "2-digit",
     timeZone: "Asia/Jakarta",
-  }).format(new Date(iso));
+  }).format(new Date(iso)) + " WIB";
 }
 
 export const DISCOUNT_STATE_LABELS: Record<string, string> = {
@@ -44,17 +46,5 @@ export const REFUND_STATE_LABELS: Record<string, string> = {
   failed: "Gagal",
 };
 
-export const ROLE_LABELS: Record<string, string> = {
-  owner: "Owner",
-  admin_pusat: "Admin Pusat",
-  manager: "Manajer Cabang",
-  fo_cashier: "Kasir / FO",
-  finance: "Keuangan",
-  auditor: "Auditor Internal",
-  doctor: "Dokter",
-  nurse: "Perawat",
-  therapist: "Terapis",
-  pharmacist: "Apoteker",
-};
-
-export const roleLabel = (r: string | null | undefined) => (r ? (ROLE_LABELS[r] ?? r) : NAME_UNAVAILABLE);
+// One role vocabulary for the app (nav.ts is canonical, D-36).
+export const roleLabel = (r: string | null | undefined) => (r ? ((ROLE_LABEL as Record<string, string>)[r] ?? r) : NAME_UNAVAILABLE);

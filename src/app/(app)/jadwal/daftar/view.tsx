@@ -6,7 +6,7 @@ import { buttonVariants } from "../../../../components/ui/button";
 import { LinkTabs } from "../../../../components/ui/link-tabs";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import type { CalendarRow } from "../../../../modules/scheduling/appointments/appointments";
-import { CHANNEL, localDate, STATE, time, ZONE } from "../labels";
+import { CHANNEL, dayLabel, localDate, STATE, time, ZONE } from "../labels";
 import { manageHref } from "./model";
 
 export const muted = "m-0 text-xs text-muted-foreground";
@@ -29,7 +29,7 @@ export function Segments({ active, cabang, waitlist }: { active: Segment; cabang
     { id: "online", label: "Online", href: `/jadwal/online${q}` },
     ...(waitlist ? [{ id: "tunggu", label: "Tunggu", href: `/jadwal/tunggu${q}` }] : []),
   ];
-  return <Chips label="Bagian jadwal" items={items.map((i) => ({ label: i.label, href: i.href, active: i.id === active }))} />;
+  return <LinkTabs as="nav" label="Bagian jadwal" ariaCurrent="page" items={items.map((i) => ({ label: i.label, href: i.href, active: i.id === active }))} />;
 }
 
 export function AppointmentRow({ a, tz, branchId, write }: { a: CalendarRow; tz: string; branchId: string; write: boolean }) {
@@ -38,14 +38,14 @@ export function AppointmentRow({ a, tz, branchId, write }: { a: CalendarRow; tz:
   return (
     <li data-appointment={a.id} className="grid min-w-0 gap-1.5 rounded-[var(--radius-group)] border border-border bg-card p-3.5 shadow-xs">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <span className="text-sm font-semibold tabular-nums text-foreground">{day} · {time(a.startsAt, tz)}–{time(a.endsAt, tz)} {ZONE[tz] ?? ""}</span>
+        <span className="text-sm font-semibold tabular-nums text-foreground">{dayLabel(day)} · {time(a.startsAt, tz)}–{time(a.endsAt, tz)} {ZONE[tz] ?? ""}</span>
         <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
-        <span className={muted}>{CHANNEL[a.channel] ?? (a.channel === "online" ? "Online" : a.channel)}</span>
       </div>
       <span className="min-w-0 text-sm [overflow-wrap:anywhere]"><strong>{a.patientName}</strong> <span className={muted}>· {a.patientMrn}</span></span>
-      <span className={`${muted} [overflow-wrap:anywhere]`}>{a.serviceName} · {a.performerName}</span>
+      <span className={`${muted} [overflow-wrap:anywhere]`}>{`${a.serviceName} · ${a.performerName} · via ${CHANNEL[a.channel] ?? (a.channel === "online" ? "booking online" : a.channel)}`}</span>
+      {/* Ubah Jadwal and Batalkan live on the Kalender day view (RowActions): the same booking has one place to change it. */}
       {write && ["held", "booked", "confirmed"].includes(a.state) && (
-        <Link href={manageHref(branchId, day)} className={cn(buttonVariants({ variant: "outline", size: "xs" }), "mt-1 justify-self-start no-underline")}>Kelola di Kalender</Link>
+        <Link href={manageHref(branchId, day)} className="inline-flex min-h-[var(--target)] items-center justify-self-start font-semibold text-[var(--tint)]">Ubah atau batalkan di Kalender</Link>
       )}
     </li>
   );

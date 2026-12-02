@@ -103,14 +103,14 @@ describe("K1, K4, K5 totals and unavailable ≠ Rp0", () => {
   it("K1 = Σ methods − cash refunds; per-method rows link to Mutasi", () => {
     expect(k1Total(data().k1)).toEqual(v(7_800_000));
     const out = html(ready());
-    expect(section(out, "kpi-k1")).toMatch(/Uang masuk \(K1\) Rp7\.800\.000 Tunai Rp5\.000\.000 QRIS Rp3\.000\.000 Refund tunai −Rp200\.000/);
+    expect(section(out, "kpi-k1")).toMatch(/Uang masuk Rp7\.800\.000 Tunai Rp5\.000\.000 QRIS Rp3\.000\.000 Refund tunai −Rp200\.000/);
     expect(out).toContain('href="/keuangan/mutasi?metode=qris"');
   });
   it("an unavailable method makes K1 unavailable, never a partial sum", () => {
     const k1 = { ...data().k1, methods: [...data().k1.methods, { method: "edc" as const, amount: na("EDC belum direkonsiliasi"), href: "/m" }] };
     expect(k1Total(k1)).toEqual(na("EDC belum direkonsiliasi"));
     const card = section(html(ready(data({ k1 }))), "kpi-k1");
-    expect(card).toMatch(/Uang masuk \(K1\) Belum tersedia EDC belum direkonsiliasi/);
+    expect(card).toMatch(/Uang masuk Belum tersedia EDC belum direkonsiliasi/);
   });
   it("K5 = closing of the four prepaid ledgers only (receivables and commission excluded)", () => {
     const rolls = [...data().rolls, roll("receivables", v(9), [], v(99_999_999))];
@@ -132,7 +132,7 @@ describe("cues, filter, drill-down and layout", () => {
     expect(t).toContain("1 shift kasir belum ditutup");
     expect(t).not.toContain("selisih kas menunggu persetujuan");
     expect(t).toContain("2 selisih rekonsiliasi");
-    expect(t).toContain("Settlement gateway tertunda Rp750.000");
+    expect(t).toContain("Pencairan tertunda dari penyedia pembayaran Rp750.000");
     const calm = html(ready(data({ cues: { openShifts: 0, shiftVariance: 0, reconDiffs: 0, shiftHref: "/k", reconHref: "/r" }, gatewayPending: { amount: v(0), count: 0, href: "/g" } })));
     expect(calm).not.toContain("Perlu ditangani");
   });
@@ -479,8 +479,8 @@ describe("readFinanceSummary on the real readers (PostgreSQL, synthetic)", () =>
     expect(rf.ledgers.gateway_clearing.closing_complete).toBe(true);
     expect(d.gatewayPending).toEqual({ amount: { state: "unavailable", reason: REASON.settlementUnrecorded }, count: null });
     const k1 = section(html({ scope: { ...scope, from: P10.from, to: P10.to }, ledgerHref: HREF.ledger, state: { kind: "ready", data: d } }), "kpi-k1");
-    expect(k1).toContain("Settlement gateway tertunda: Belum tersedia — Settlement dari penyedia pembayaran belum dicatat");
-    expect(k1).not.toMatch(/(Settlement|Kliring) gateway[^.]*Rp/);   // neither the closing (Rp300.000) nor Rp0
+    expect(k1).toContain("Pencairan tertunda: Belum tersedia — Pencairan dari penyedia pembayaran belum dicatat");
+    expect(k1).not.toMatch(/(Pencairan|Kliring)[^.]*Rp/);   // neither the closing (Rp300.000) nor Rp0
     // branch scope: same rule (B holds the QRIS)
     const b = await as(FIN, (db) => readFinanceSummary(db, { ...P10, branchId: A.b2 }));
     expect(b.gatewayPending.amount).toEqual({ state: "unavailable", reason: REASON.settlementUnrecorded });
@@ -590,8 +590,8 @@ describe("readFinanceSummary on the real readers (PostgreSQL, synthetic)", () =>
     for (const c of ["KU-A", "KU-B"]) expect(all).toContain(`>${c}<`);
     const k1 = section(all, "kpi-k1");
     for (const x of ["Rp800.000", "Tunai Rp500.000", "QRIS Rp300.000"]) expect(k1).toContain(x);
-    expect(k1).toContain("Settlement gateway tertunda: Belum tersedia — Settlement dari penyedia pembayaran belum dicatat");
-    expect(k1).not.toMatch(/(Settlement|Kliring) gateway[^.]*Rp/); // neither the clearing closing (QRIS Rp300.000) nor Rp0
+    expect(k1).toContain("Pencairan tertunda: Belum tersedia — Pencairan dari penyedia pembayaran belum dicatat");
+    expect(k1).not.toMatch(/(Pencairan|Kliring)[^.]*Rp/); // neither the clearing closing (QRIS Rp300.000) nor Rp0
     const a1 = await body({ dari: P10.from, sampai: P10.to, cabang: A.b1 });
     expect(text(a1)).toContain("KU-A · 1 Oktober 2026 – 31 Oktober 2026");
     const seg = `/keuangan/ringkasan\\?dari=2026-10-01&amp;sampai=2026-10-31&amp;cabang=${A.b1}`;

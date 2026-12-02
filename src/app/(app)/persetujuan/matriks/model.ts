@@ -10,11 +10,16 @@ export const TYPE_SETTING: Record<string, string> = {
   refund_exception: "SET-11", manual_discount: "SET-12", cash_shift_variance: "SET-13", invoice_void: "SET-43", stock_adjustment: "SET-43", disposal: "SET-43",
 };
 // Fixed rules (class F, never settings) shown beside the matrix.
+// Sources: PR-37, B-14, DEC-031 (users never see the codes).
 export const FIXED_RULES = [
-  "Pengaju tidak pernah menyetujui permintaannya sendiri (PR-37).",
-  "Hapus piutang oleh Owner sendiri boleh tanpa penyetuju kedua, dengan alasan wajib dan tercatat di audit (B-14).",
-  "Owner memutuskan perubahan pengaturan klinis hanya bila tidak ada Penanggung Jawab Klinik lain (DEC-031).",
+  "Pengaju tidak pernah menyetujui permintaannya sendiri.",
+  "Hapus piutang oleh Owner sendiri boleh tanpa penyetuju kedua, dengan alasan wajib dan tercatat di audit.",
+  "Owner memutuskan perubahan pengaturan klinis hanya bila tidak ada Penanggung Jawab Klinik lain.",
 ] as const;
+// The sub-fields of a shared setting that tune one row (SET-43 holds void, opname and disposal rules together).
+export const TYPE_FIELDS: Record<string, readonly string[]> = {
+  invoice_void: ["void"], stock_adjustment: ["selisih_opname"], disposal: ["musnah_kedua_kejadian", "musnah_kedua_bulan", "musnah_owner"],
+};
 
 export type MatrixRow = { type: string; label: string; approvers: string; setting: string | null };
 const roleList = (roles: readonly Role[]) => roles.map((r) => ROLE_LABEL[r] ?? r).join(", ");

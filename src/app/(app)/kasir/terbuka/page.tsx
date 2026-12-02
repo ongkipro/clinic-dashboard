@@ -17,23 +17,30 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const q = d.q;
   const keep = wide(d.role) ? `?cabang=${q.branch.id}` : "";
   return (
-    <>
-      <ListPage as="section" title={`Tagihan Terbuka · ${q.branch.name}`} filters={SEGMENTS("terbuka", d.role, keep)}
-        state={q.open.length === 0 ? { kind: "empty", message: "Tidak ada tagihan yang belum lunas." } : { kind: "rows" }}>
+    <ListPage as="section" title={`Tagihan Terbuka · ${q.branch.name}`} filters={SEGMENTS("terbuka", d.role, keep)} state={{ kind: "rows" }}>
+      {wide(d.role) && <BranchChips path="/kasir/terbuka" branches={d.branches} active={q.branch.id} />}
+      {q.open.length === 0 ? (
+        <p role="status" className="m-0 rounded-[var(--radius-group)] border border-border bg-card p-4 text-sm text-muted-foreground shadow-xs">
+          Tidak ada tagihan yang belum lunas.
+        </p>
+      ) : (
         <RowList label="Tagihan terbuka">
           {q.open.map((r) => {
             const st = payState(r.total, r.outstanding, r.state);
             return (
-              <Row key={r.id} href={`/kasir/${r.id}`} title={`${r.number} · sisa ${rp(r.outstanding)}`}
-                subtitle={`${patientLabel(r.patient)} · ${r.issued_at ? when(r.issued_at) : ""}${r.void_pending ? " · void diajukan" : ""}`}>
-                <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
-              </Row>
+              <Row key={r.id} href={`/kasir/${r.id}`} title={patientLabel(r.patient)}
+                subtitle={[r.number, r.issued_at && `terbit ${when(r.issued_at)}`, r.void_pending && "void diajukan"].filter(Boolean).join(" · ")}
+                trailing={
+                  <span className="flex shrink-0 flex-col items-end gap-1">
+                    <span className="text-sm font-semibold tabular-nums">{`Sisa ${rp(r.outstanding)}`}</span>
+                    <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
+                  </span>
+                } />
             );
           })}
         </RowList>
-      </ListPage>
-      {wide(d.role) && <BranchChips path="/kasir/terbuka" branches={d.branches} active={q.branch.id} />}
-    </>
+      )}
+    </ListPage>
   );
 }
 

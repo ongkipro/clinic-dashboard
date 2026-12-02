@@ -92,13 +92,14 @@ export function PermissionState({ object }: { object: string }) {
   );
 }
 
-// "{alasan}. {siapa} dapat {membuka}."
+// "{alasan}. {siapa} dapat {membuka}." A caller's own trailing full stop is dropped, so the sentence never ends in "..".
+const sentence = (s: string) => `${s.replace(/\.+$/, "")}.`;
 export function BlockedState({ reason, unblock }: { reason: string; unblock: string }) {
   return (
     <Panel role="status" tone="warning" icon={<ShieldAlert aria-hidden="true" className="size-4 text-warning" />}>
       <p className="m-0 text-sm">
-        <span className="font-semibold text-foreground">{reason}.</span>{" "}
-        <span className="text-[var(--label-2)]">{unblock}.</span>
+        <span className="font-semibold text-foreground">{sentence(reason)}</span>{" "}
+        <span className="text-[var(--label-2)]">{sentence(unblock)}</span>
       </p>
     </Panel>
   );

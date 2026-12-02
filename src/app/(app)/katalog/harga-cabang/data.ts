@@ -7,10 +7,9 @@ import { catalogItem, commercialCatalog, type CommercialRow } from "../../../../
 import { type BranchSummary, priceBranches, type PriceBranch, type PriceRow, priceRows, summarise } from "../../../../modules/catalog/prices/prices";
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
+import { READERS as SERVICE_READERS } from "../../layanan/data";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// The roles that open Master Layanan (src/app/(app)/layanan/data.ts READERS): only they get its link.
-const SERVICE_READERS = ["owner", "admin_pusat", "manager", "facility_head", "pharmacist"];
 type Base = { canEdit: boolean; ctx: RenderedContext; branches: PriceBranch[] };
 export type ListRow = { item: CommercialRow; branches: BranchSummary[] };
 export type ListData = { kind: "redirect"; to: string } | { kind: "forbidden" } | ({ kind: "ok"; rows: ListRow[] } & Base);
@@ -53,7 +52,7 @@ export async function loadItemPrices(id: string): Promise<ItemData> {
     const rows = await priceRows(db, id);
     return {
       kind: "ok" as const, item, rows, summary: summarise(rows, branches.map((b) => b.id), item.normalPrice), branches,
-      canEdit: x.c.actingRole === "owner", opensServices: SERVICE_READERS.includes(x.c.actingRole), ctx: renderedContext(x.c),
+      canEdit: x.c.actingRole === "owner", opensServices: (SERVICE_READERS as readonly string[]).includes(x.c.actingRole), ctx: renderedContext(x.c),
     };
   });
 }

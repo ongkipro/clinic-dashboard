@@ -13,7 +13,7 @@ import {
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
-import { parseDose, SECTION_LABEL, TEMPLATE_FIELDS, VITALS } from "./labels";
+import { parseC10, parseDose, SECTION_LABEL, TEMPLATE_FIELDS, VITALS } from "./labels";
 
 export type ExamState = { error?: string; ok?: string; n?: number };
 
@@ -74,7 +74,8 @@ export async function openAction(p: ExamState, f: FormData): Promise<ExamState> 
 }
 
 // The SOAP form: four sections, the template and its fields (`tv_<field>`), vitals (`vital_<key>`, whole
-// numbers), ICD-10 codes (`icd`, repeated). Empty values are left out; the database validates the rest.
+// numbers; temperature typed in °C with one decimal and stored in tenths), ICD-10 codes (`icd`, repeated).
+// Empty values are left out; the database validates the rest (ranges included).
 export async function saveAction(p: ExamState, f: FormData): Promise<ExamState> {
   const payload: Record<string, unknown> = {};
   for (const k of Object.keys(SECTION_LABEL)) payload[k] = str(f, k) || null;
@@ -90,6 +91,12 @@ export async function saveAction(p: ExamState, f: FormData): Promise<ExamState> 
   for (const v of VITALS) {
     const raw = str(f, `vital_${v.key}`);
     if (!raw) continue;
+    if (v.key === "suhu_c10") {
+      const c10 = parseC10(raw);
+      if (c10 === null) return next(p, { error: "Suhu diisi dalam °C dengan satu desimal, mis. 36,5." });
+      vitals[v.key] = c10;
+      continue;
+    }
     if (!/^\d{1,4}$/.test(raw)) return next(p, { error: "Tanda vital diisi angka bulat." });
     vitals[v.key] = Number(raw);
   }

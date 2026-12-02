@@ -45,17 +45,19 @@ import {
 } from "./actions";
 import { OUTCOME } from "./model";
 import { FormSelect, FormCombobox } from "../../../../components/ui/form-select";
+import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
-const fieldCls = "min-h-[var(--target)] w-full rounded-[var(--radius-group)] border border-[var(--separator)] bg-card px-3 py-2 text-[1rem] text-[var(--label)] shadow-xs";
+// The shared field (control border, shared target and text size), never a private style (D-28).
+const fieldCls = FIELD_INPUT;
 const cardCls = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
-const labelCls = "grid gap-1 text-[0.94rem] font-medium text-[var(--label)]";
+const labelCls = "grid gap-1 text-sm font-medium text-[var(--label)]";
 
 function Notice({ state }: { state: DsrActionState }) {
   if (!state.error && !state.ok) return null;
   return (
     <p
       role={state.error ? "alert" : "status"}
-      className={`m-0 rounded-[var(--radius-field)] px-3 py-2 text-[0.94rem] ${
+      className={`m-0 rounded-[var(--radius-field)] px-3 py-2 text-sm ${
         state.error ? "bg-danger-soft text-destructive" : "bg-success-soft text-success"
       }`}
     >
@@ -144,7 +146,7 @@ export function LogDsrForm({ ctx }: { ctx: RenderedContext }) {
       )}
       {right === "restriction" && (
         <fieldset className="m-0 grid gap-2 rounded-[var(--radius-field)] border border-[var(--separator)] p-3">
-          <legend className="px-1 text-[0.94rem] font-medium">Tujuan pemrosesan yang dibatasi</legend>
+          <legend className="px-1 text-sm font-medium">Tujuan pemrosesan yang dibatasi</legend>
           {RESTRICTION_PURPOSES.map((p) => (
             <label key={p} className="inline-flex min-h-[var(--target)] items-center gap-2">
               <input type="checkbox" name="requested_purposes" value={p} className="h-5 w-5" />
@@ -155,10 +157,10 @@ export function LogDsrForm({ ctx }: { ctx: RenderedContext }) {
       )}
       <label className={labelCls}>
         <span>ID Pasien (opsional — dapat diikat sebelum verifikasi identitas)</span>
-        <input name="patient_id" type="text" placeholder="UUID pasien (kosongkan jika belum diketahui)" className={fieldCls} />
+        <input name="patient_id" type="text" placeholder="Kosongkan bila belum diketahui" className={fieldCls} />
       </label>
-      <label className="inline-flex min-h-[var(--target)] items-center gap-2 text-[0.94rem]">
-        <input type="checkbox" name="confirm_received_at" required className="h-5 w-5" />
+      <label className="inline-flex min-h-[var(--target)] items-start gap-2 py-1.5 text-sm">
+        <input type="checkbox" name="confirm_received_at" required className="mt-0.5 h-5 w-5 shrink-0 accent-primary" />
         <span>Saya mengonfirmasi waktu pertama permintaan diterima (tenggat 3×24 jam dihitung dari waktu ini).</span>
       </label>
       <div>
@@ -175,8 +177,8 @@ export function BindSubjectForm({ ctx, detail }: { ctx: RenderedContext; detail:
     <form action={action} className={cardCls}>
       <ContextFields ctx={ctx} />
       <input type="hidden" name="id" value={detail.id} />
-      <h3 className="m-0 text-[1.05rem] font-semibold">Ikat Subjek Pasien</h3>
-      <p className="m-0 text-[0.88rem] text-[var(--label-2)]">Hanya dapat dilakukan satu kali sebelum verifikasi identitas.</p>
+      <h3 className="m-0 text-base font-semibold">Ikat Subjek Pasien</h3>
+      <p className="m-0 text-xs text-[var(--label-2)]">Hanya dapat dilakukan satu kali sebelum verifikasi identitas.</p>
       <Notice state={state} />
       <label className={labelCls}>
         <span>ID Pasien</span>
@@ -197,7 +199,7 @@ export function VerifyIdentityForm({ ctx, detail }: { ctx: RenderedContext; deta
     <form action={action} className={cardCls}>
       <ContextFields ctx={ctx} />
       <input type="hidden" name="id" value={detail.id} />
-      <h3 className="m-0 text-[1.05rem] font-semibold">Verifikasi Identitas Pemohon</h3>
+      <h3 className="m-0 text-base font-semibold">Verifikasi Identitas Pemohon</h3>
       <Notice state={state} />
       <label className={labelCls}>
         <span>Metode verifikasi</span>
@@ -221,7 +223,7 @@ export function AssignDsrForm({ ctx, detail }: { ctx: RenderedContext; detail: D
     <form action={action} className={cardCls}>
       <ContextFields ctx={ctx} />
       <input type="hidden" name="id" value={detail.id} />
-      <h3 className="m-0 text-[1.05rem] font-semibold">Tugaskan Petugas Privasi</h3>
+      <h3 className="m-0 text-base font-semibold">Tugaskan Petugas Privasi</h3>
       <Notice state={state} />
       <label className={labelCls}>
         <span>Petugas aktif</span>
@@ -247,8 +249,8 @@ export function ConfirmCopyHandoffForm({ ctx, detail, options }: { ctx: Rendered
     <form action={action} className={cardCls}>
       <ContextFields ctx={ctx} />
       <input type="hidden" name="id" value={detail.id} />
-      <h3 className="m-0 text-[1.05rem] font-semibold">Konfirmasi Serah Terima Salinan RME</h3>
-      <p className="m-0 text-[0.88rem] text-[var(--label-2)]">
+      <h3 className="m-0 text-base font-semibold">Konfirmasi Serah Terima Salinan RME</h3>
+      <p className="m-0 text-xs text-[var(--label-2)]">
         Salinan RME yang baru diminta tidak dapat ditautkan sebelum artefak PDF (SHA-256) dan serah terimanya dikonfirmasi.
       </p>
       <Notice state={state} />
@@ -266,7 +268,7 @@ export function ConfirmCopyHandoffForm({ ctx, detail, options }: { ctx: Rendered
       </label>
       <label className={labelCls}>
         <span>SHA-256 artefak salinan PDF (64 karakter hex)</span>
-        <FormInput name="artifact_sha256" lock="sha256" maxLength={64} required pattern="[0-9a-fA-F]{64}" placeholder="64 karakter hex SHA-256 berkas PDF salinan" className={fieldCls} />
+        <FormInput name="artifact_sha256" lock="sha256" maxLength={64} required pattern="[0-9a-fA-F]{64}" placeholder="64 karakter hex SHA-256 berkas PDF salinan" />
       </label>
       <div className="grid gap-3 sm:grid-cols-3">
         <label className={labelCls}>
@@ -313,7 +315,7 @@ export function LinkEvidenceForm({ ctx, detail, options }: { ctx: RenderedContex
     <form action={action} className={cardCls}>
       <ContextFields ctx={ctx} />
       <input type="hidden" name="id" value={detail.id} />
-      <h3 className="m-0 text-[1.05rem] font-semibold">Tautkan Bukti Pemenuhan</h3>
+      <h3 className="m-0 text-base font-semibold">Tautkan Bukti Pemenuhan</h3>
       <Notice state={state} />
       <label className={labelCls}>
         <span>Jenis bukti</span>
@@ -342,8 +344,8 @@ export function LinkEvidenceForm({ ctx, detail, options }: { ctx: RenderedContex
         </label>
       )}
       {(kind === "record_version" || kind === "record_correction") && (
-        <label className="inline-flex min-h-[var(--target)] items-center gap-2 text-[0.94rem]">
-          <input type="checkbox" name="addresses_request" required className="h-5 w-5" />
+        <label className="inline-flex min-h-[var(--target)] items-start gap-2 py-1.5 text-sm">
+          <input type="checkbox" name="addresses_request" required className="mt-0.5 h-5 w-5 shrink-0 accent-primary" />
           <span>Saya mengonfirmasi revisi klinis ini menjawab permintaan perbaikan pasien.</span>
         </label>
       )}
@@ -372,7 +374,7 @@ export function CloseDsrForm({ ctx, detail }: { ctx: RenderedContext; detail: Ds
     <form action={action} className={cardCls}>
       <ContextFields ctx={ctx} />
       <input type="hidden" name="id" value={detail.id} />
-      <h3 className="m-0 text-[1.05rem] font-semibold">Tutup Permintaan</h3>
+      <h3 className="m-0 text-base font-semibold">Tutup Permintaan</h3>
       <Notice state={state} />
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={labelCls}>

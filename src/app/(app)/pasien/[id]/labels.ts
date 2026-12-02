@@ -10,4 +10,4 @@ export const RELATION: Record<string, string> = { ayah: "Ayah", ibu: "Ibu", wali
 export const PURPOSE: Record<string, string> = {
   care_notice: "Layanan & rekam medis", clinical_photo: "Foto klinis (internal)", marketing_wa: "Pesan promo WhatsApp", publication: "Publikasi foto/testimoni",
 };
-export const CHANNEL: Record<string, string> = { in_person: "Langsung", paper: "Formulir kertas", whatsapp: "WhatsApp", phone: "Telepon" };
+export const CHANNEL: Record<string, string> = { in_person: "Tatap muka", paper: "Formulir kertas", whatsapp: "WhatsApp", phone: "Telepon" };

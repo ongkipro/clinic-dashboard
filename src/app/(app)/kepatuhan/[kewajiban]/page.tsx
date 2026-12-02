@@ -5,7 +5,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ROLE_LABEL } from "../../../../components/shell/nav";
-import { DetailPage } from "../../../../components/templates/templates";
+import { DetailPage, PageTitle } from "../../../../components/templates/templates";
 import { BlockedState, LoadingList, PermissionState } from "../../../../components/ui/states";
 import { AREA_LABEL, GATE_LABEL, STATUS_LABEL as STATUS } from "../../../../modules/compliance/compliance";
 import { loadItem } from "../data";
@@ -17,23 +17,31 @@ const dt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "s
 const d = (s: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(`${s}T00:00:00+07:00`));
 const role = (r: string) => ROLE_LABEL[r as keyof typeof ROLE_LABEL] ?? r;
 const kb = (n: number) => `${Math.max(1, Math.round(n / 1024))} KB`;
+// Who approves an item besides the owner (evidence_may_decide, 0030): facility head for clinical, finance for tax and accounting.
+const DECIDER: Record<string, string> = { clinical: "Penanggung Jawab Klinik", tax: "Keuangan", accounting: "Keuangan" };
 
 async function Body({ params }: { params: Promise<{ kewajiban: string }> }) {
   const { kewajiban } = await params;
   if (!/^[a-z][a-z0-9_]{2,60}$/.test(kewajiban)) notFound();
   const p = await loadItem(kewajiban);
   if (p.kind === "redirect") redirect(p.to);
-  if (p.kind === "forbidden") return <PermissionState object="register kepatuhan" />;
+  if (p.kind === "forbidden") return <><PageTitle title="Kepatuhan & Pendapat Ahli" /><PermissionState object="register kepatuhan" /></>;
   if (p.kind === "not-found") notFound();
   const { row } = p;
   const latest = p.files[0];
   const gates = row.gates.map((g) => GATE_LABEL[g] ?? g);
   const locked = row.status !== "approved" && gates.length > 0;
+  const approver = DECIDER[row.area] ? `Owner atau ${DECIDER[row.area]}` : "Owner";
+  // The step that unblocks: upload while there is no evidence, approve once there is.
+  const unblock =
+    row.scope === "vendor" ? "Penyedia aplikasi melengkapi bukti ini"
+    : p.files.length === 0 ? `Belum ada bukti. Unggah bukti dari ahlinya; setelah itu ${approver} menyetujuinya`
+    : `${approver} dapat menyetujuinya`;
   return (
     <DetailPage
       as="section"
       title={row.label}
-      subtitle={`${AREA_LABEL[row.area]} · ${row.scope === "vendor" ? "kewajiban vendor" : "kewajiban klinik"}`}
+      subtitle={`${AREA_LABEL[row.area]} · ${row.scope === "vendor" ? "kewajiban penyedia aplikasi" : "kewajiban klinik"}`}
       status={STATUS[row.status]}
       sections={[
         {
@@ -41,7 +49,7 @@ async function Body({ params }: { params: Promise<{ kewajiban: string }> }) {
           label: "Status",
           content: (
             <div className="grid gap-3">
-              {locked && <BlockedState reason={`Fitur ${gates.join(", ")} terkunci sampai bukti ini disetujui`} unblock={row.scope === "vendor" ? "Vendor melengkapi bukti ini" : "Owner atau penanggung bidangnya dapat menyetujuinya"} />}
+              {locked && <BlockedState reason={`Fitur ${gates.join(", ")} terkunci sampai bukti ini disetujui`} unblock={unblock} />}
               {!locked && gates.length > 0 && <p className="m-0">Ikut membuka: {gates.join(", ")} (fitur terbuka bila semua bukti yang diperlukannya disetujui).</p>}
               {gates.length === 0 && <p className="m-0 text-[var(--label-2)]">Tidak mengunci fitur; disimpan sebagai bukti kepatuhan.</p>}
               {row.validUntil && <p className="m-0">Berlaku sampai {d(row.validUntil)}.</p>}
@@ -52,11 +60,11 @@ async function Body({ params }: { params: Promise<{ kewajiban: string }> }) {
           ? [
               {
                 id: "berkas",
-                label: "Berkas",
+                label: "Bukti",
                 content: (
                   <div className="grid min-w-0 gap-4">
                     {p.files.length === 0 ? (
-                      <p className="m-0 text-[var(--label-2)]">Belum ada berkas.</p>
+                      <p className="m-0 text-[var(--label-2)]">Belum ada bukti.</p>
                     ) : (
                       <ol className="m-0 grid list-none gap-3 p-0">
                         {p.files.map((f) => (
@@ -64,15 +72,15 @@ async function Body({ params }: { params: Promise<{ kewajiban: string }> }) {
                             <a href={`/kepatuhan/berkas/${f.id}`} className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)] [overflow-wrap:anywhere]">
                               Versi {f.version}: {f.fileName}
                             </a>
-                            <span className="text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]">
-                              {f.expertName} · dokumen {d(f.documentDate)} · {kb(f.sizeBytes)} · diunggah {f.uploadedName} sebagai {role(f.uploadedAs)}, {dt.format(f.uploadedAt)}
+                            <span className="text-xs text-[var(--label-2)] [overflow-wrap:anywhere]">
+                              {f.expertName} · dokumen {d(f.documentDate)} · {kb(f.sizeBytes)} · diunggah {f.uploadedName} sebagai {role(f.uploadedAs)}, {dt.format(f.uploadedAt)} WIB
                             </span>
-                            <span className="font-mono text-[0.76rem] text-[var(--label-2)] [overflow-wrap:anywhere]">SHA-256 {f.sha256}</span>
+                            <span className="font-mono text-xs text-[var(--label-2)] [overflow-wrap:anywhere]">SHA-256 {f.sha256}</span>
                           </li>
                         ))}
                       </ol>
                     )}
-                    {row.mayAct && <UploadForm obligationKey={row.obligationKey} ctx={p.ctx} />}
+                    {row.mayAct && <UploadForm obligationKey={row.obligationKey} ctx={p.ctx} prominent={p.files.length === 0} />}
                   </div>
                 ),
               },
@@ -91,8 +99,8 @@ async function Body({ params }: { params: Promise<{ kewajiban: string }> }) {
                               {{ approved: "Disetujui", rejected: "Ditolak", revoked: "Dicabut" }[x.decision]} · versi {p.files.find((f) => f.id === x.fileId)?.version ?? "?"}
                               {x.validUntil ? ` · berlaku sampai ${d(x.validUntil)}` : ""}
                             </span>
-                            <span className="text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]">
-                              {x.decidedName} sebagai {role(x.decidedAs)}, {dt.format(x.decidedAt)}{x.reason ? ` · ${x.reason}` : ""}
+                            <span className="text-xs text-[var(--label-2)] [overflow-wrap:anywhere]">
+                              {x.decidedName} sebagai {role(x.decidedAs)}, {dt.format(x.decidedAt)} WIB{x.reason ? ` · ${x.reason}` : ""}
                             </span>
                           </li>
                         ))}

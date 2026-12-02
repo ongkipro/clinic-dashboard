@@ -19,11 +19,15 @@ export const subledgerHref = (k: ExportKind, p: Period) => `/keuangan/kewajiban/
 export const journalHref = (p: Period) => `/keuangan/buku-besar/ekspor?${new URLSearchParams({ dari: p.from, sampai: p.to })}`;
 export const batchHref = (id: string) => `/komisi/batch/${id}/ekspor`;
 
-export type JournalGate = { kind: "open" } | { kind: "blocked"; reason: string; unblock: string } | { kind: "unknown" };
+export type JournalGate = { kind: "open" } | { kind: "blocked"; reason: string; unblock: string; href?: string } | { kind: "unknown" };
+// The journal export opens once the account mapping (the compliance obligation posting_map_signoff) is approved and the books are activated.
 export function journalGate(s: { map_signed: boolean; activated: boolean } | null): JournalGate {
   if (!s) return { kind: "unknown" };
-  if (!s.map_signed) return { kind: "blocked", reason: "Ekspor jurnal belum tersedia: posting map belum ditandatangani akuntan", unblock: "Owner mengunggah tanda tangan akuntan di Kepatuhan" };
-  if (!s.activated) return { kind: "blocked", reason: "Ekspor jurnal belum tersedia: buku besar belum diaktifkan", unblock: "Keuangan mengaktifkan buku di Buku Besar" };
+  if (!s.map_signed) {
+    return { kind: "blocked", reason: "Ekspor jurnal terkunci sampai pemetaan akun disetujui akuntan", unblock: "Owner mengunggah persetujuan akuntan di Kepatuhan",
+      href: "/kepatuhan/posting_map_signoff" };
+  }
+  if (!s.activated) return { kind: "blocked", reason: "Ekspor jurnal terkunci: buku besar belum diaktifkan", unblock: "Keuangan mengaktifkan buku di Buku Besar" };
   return { kind: "open" };
 }
 // Commission batches export per recipient once submitted (pending approval, approved or paid; 0102).

@@ -37,7 +37,7 @@ export default async function BranchesListPage({
   const base = `/${dto.slug}`;
 
   return (
-    <PublicShell site={dto} active="cabang">
+    <PublicShell site={dto} active="cabang" cta={{ page: "cabang" }}>
       <div className="grid gap-6">
         <header className="grid gap-2">
           <h1 className="m-0 text-[2rem] font-bold tracking-tight">Cabang</h1>
@@ -46,23 +46,40 @@ export default async function BranchesListPage({
           </p>
         </header>
 
-        <div className="grid gap-4 min-[700px]:grid-cols-2">
+        {/* 19 §4 "Cabang (daftar + peta)": each card links to the branch and, when the clinic gave one, to its map. */}
+        <ul className="m-0 grid list-none gap-4 p-0 min-[700px]:grid-cols-2">
           {dto.branches.map((b) => (
-            <a
+            <li
               key={b.slug}
-              href={`${base}/cabang/${b.slug}`}
-              className="grid gap-2 rounded-[var(--radius-group)] border border-[var(--separator)] bg-[var(--surface)] p-5 text-[var(--label)] no-underline transition hover:border-[var(--tint)]"
+              className="grid content-start gap-2 rounded-[var(--radius-group)] border border-[var(--separator)] bg-[var(--surface)] p-5"
             >
-              <h2 className="m-0 text-[1.125rem] font-semibold">{b.name}</h2>
-              {b.address && <p className="m-0 text-[0.9375rem] text-[var(--label-2)]">{b.address}</p>}
+              <h2 className="m-0 text-[1.125rem] font-semibold [overflow-wrap:anywhere]">
+                <a
+                  href={`${base}/cabang/${b.slug}`}
+                  className="inline-flex min-h-[var(--target)] items-center text-[var(--label)] no-underline hover:text-[var(--tint)]"
+                >
+                  {b.name}
+                </a>
+              </h2>
+              {b.address && <p className="m-0 text-[0.9375rem] text-[var(--label-2)] [overflow-wrap:anywhere]">{b.address}</p>}
               {b.closures.length > 0 && (
                 <p className="m-0 text-[0.8125rem] font-medium text-[var(--warning)]">
                   {b.closures.length} penyesuaian jadwal dalam 30 hari ke depan
                 </p>
               )}
-            </a>
+              {b.mapUrl && (
+                <a
+                  href={b.mapUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[var(--target)] items-center justify-self-start rounded-full border border-[var(--separator)] px-4 text-[0.875rem] font-semibold text-[var(--label)] no-underline"
+                >
+                  Buka Peta
+                </a>
+              )}
+            </li>
           ))}
-        </div>
+        </ul>
       </div>
     </PublicShell>
   );

@@ -6,14 +6,14 @@ export const BATCH_STATE_LABEL: Record<string, string> = {
   applying: "Sedang diterapkan",
   applied: "Diterapkan",
   apply_failed: "Gagal diterapkan",
-  rolled_back: "Dibatalkan (reversing)",
+  rolled_back: "Dibatalkan",
   rejected: "Ditolak",
 };
 
 export const ISSUE_LABEL: Record<string, string> = {
   batch_empty: "Berkas tidak berisi baris data.",
   batch_too_large: "Jumlah baris melebihi batas maksimal 2.000 baris per batch.",
-  invalid_cutover_date: "Tanggal cutover tidak valid (gunakan YYYY-MM-DD).",
+  invalid_cutover_date: "Tanggal peralihan tidak valid (gunakan format TTTT-BB-HH, misalnya 2026-10-31).",
   missing_external_id: "ID sumber eksternal wajib diisi dan valid.",
   duplicate_external_id_in_batch: "ID sumber eksternal duplikat di dalam batch.",
   duplicate_nik_in_batch: "NIK duplikat terdeteksi pada ID pasien berbeda di dalam batch.",
@@ -21,7 +21,7 @@ export const ISSUE_LABEL: Record<string, string> = {
   invalid_birth_date: "Tanggal lahir tidak valid.",
   invalid_sex: "Jenis kelamin tidak valid.",
   invalid_nik: "Format NIK harus 16 digit angka.",
-  invalid_phone: "Nomor telepon harus berformat E.164.",
+  invalid_phone: "Nomor HP harus diawali kode negara, misalnya +628….",
   invalid_amount: "Nominal rupiah harus bilangan bulat tanpa desimal.",
   amount_out_of_range: "Nominal rupiah berada di luar batas yang diizinkan.",
   invalid_branch_code: "Kode cabang tidak dikenal pada klinik ini.",
@@ -38,11 +38,11 @@ export const ENTITY_LABEL: Record<string, string> = {
   packages: "Paket",
   balances: "Saldo pasien",
   receivables: "Piutang",
-  booking_dps: "DP janji",
+  booking_dps: "DP booking",
 };
 
 export const ROLLBACK_REASON_LABEL: Record<string, string> = {
-  cutover_correction: "Koreksi angka cutover",
+  cutover_correction: "Koreksi angka peralihan",
   duplicate_batch: "Batch duplikat",
   mapping_error: "Kesalahan pemetaan cabang/layanan",
   owner_cancelled: "Dibatalkan oleh Owner",

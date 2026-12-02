@@ -61,18 +61,21 @@ async function Content({ sp }: { sp: SP }) {
 
       <section aria-labelledby="pengingat" className={panel}>
         <h2 id="pengingat" className={h2}>Aturan Pengingat Cabang</h2>
-        <p className={muted}>Pengingat H-1 dan hari H; tidak dikirim pukul 21:00–07:00 waktu cabang.</p>
+        <p className={muted}>Pengingat H-1 dan hari H; tidak dikirim pukul 21.00–07.00 waktu cabang.</p>
         <div className="grid min-w-0 gap-3 min-[1180px]:grid-cols-2 items-start">
           {d.set18.map((b) => <ReminderForm key={b.branch_id} ctx={d.ctx} branch={b.branch_id} branchName={b.branch} value={b.value} canChange={d.canChange} />)}
         </div>
       </section>
 
-      <section aria-labelledby="aftercare" className={panel}>
+      <section aria-labelledby="aftercare" className={`@container ${panel}`}>
         <h2 id="aftercare" className={h2}>Teks Aftercare Layanan</h2>
-        {d.services.length === 0 ? <p className="m-0">Belum ada layanan. Tambahkan layanan di Katalog.</p> : (
+        {d.services.length > 0 && d.services.some((s) => s.has_text !== null) && (
+          <p className={muted}>{`${d.services.filter((s) => s.has_text && !s.pending).length} dari ${d.services.length} layanan punya teks aktif.`}</p>
+        )}
+        {d.services.length === 0 ? <p className="m-0 text-sm text-muted-foreground">Belum ada layanan. Tambahkan layanan di Katalog.</p> : (
           <ul className="m-0 grid list-none gap-2 p-0" aria-label="Layanan">
             {d.services.map((s) => (
-              <li key={s.item_id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-[var(--radius-field)] bg-[var(--bg-grouped)] p-3">
+              <li key={s.item_id} className="grid min-w-0 gap-1 rounded-[var(--radius-field)] bg-[var(--bg-grouped)] p-3 @[30rem]:flex @[30rem]:flex-wrap @[30rem]:items-center @[30rem]:justify-between">
                 <Link href={`/layanan/${s.item_id}`} className="inline-flex min-h-[var(--target)] min-w-0 items-center font-semibold text-[var(--tint)] [overflow-wrap:anywhere]">{s.name}</Link>
                 {s.pending ? <StatusBadge tone="warning">{AFTERCARE_PENDING}</StatusBadge>
                   : s.has_text === false ? <StatusBadge tone="neutral">Belum ada teks aftercare</StatusBadge>
@@ -105,10 +108,10 @@ async function Content({ sp }: { sp: SP }) {
           />
           {d.log.length === 0 ? (scenario || state !== "all" ? (
             <div className="grid gap-2 rounded-[var(--radius-field)] bg-[var(--bg-grouped)] p-3">
-              <p className="m-0">Tidak ada pengiriman untuk saringan ini.</p>
+              <p className="m-0 text-sm text-muted-foreground">Tidak ada pengiriman untuk filter ini.</p>
               <Link href="/otomasi#log" className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Hapus Filter</Link>
             </div>
-          ) : <p className="m-0">Belum ada pesan otomatis.</p>) : (
+          ) : <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--bg-grouped)] p-3 text-sm text-muted-foreground">Belum ada pesan otomatis. Pesan dikirim saat skenarionya aktif, ada pasien yang memenuhi syaratnya, dan nomor WhatsApp klinik dapat mengirim (Pesan › Nomor).</p>) : (
             <ul className="m-0 grid list-none gap-2 p-0" aria-label="Pengiriman">
               {d.log.map((x) => (
                 <li key={x.id} className="grid min-w-0 gap-1 rounded-[var(--radius-field)] bg-[var(--bg-grouped)] p-3">

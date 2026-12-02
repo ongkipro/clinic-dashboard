@@ -123,8 +123,8 @@ try {
   await d.getByRole("heading", { name: "Antrean Dokter", level: 1 }).waitFor();
   await d.locator("main:visible ul").first().waitFor();
   const list = await main(d);
-  flow.push(["queue: three patients with their state; allergy count; the examining doctor", /Sari Berulang[\s\S]*1 alergi[\s\S]*Siap diperiksa/.test(list)
-    && /Budi Menunggu[\s\S]*Menunggu intake/.test(list) && /Dewi Diperiksa[\s\S]*Dokter dr\. Bima[\s\S]*Sedang diperiksa/.test(list)]);
+  flow.push(["queue: three patients with their state; allergy count; the examining doctor", /Sari Berulang[\s\S]*1 catatan alergi[\s\S]*Siap diperiksa/.test(list)
+    && /Budi Menunggu[\s\S]*Menunggu intake/.test(list) && /Dewi Diperiksa[\s\S]*diperiksa dr\. Bima[\s\S]*Sedang diperiksa/.test(list)]);
   await layouts(d, "/pemeriksaan", "antrean");
   await d.goto(`${BASE}/pemeriksaan?status=diperiksa`);
   await d.getByRole("link", { name: /Dewi Diperiksa/ }).waitFor();

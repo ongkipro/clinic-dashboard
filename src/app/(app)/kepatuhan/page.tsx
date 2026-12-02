@@ -9,8 +9,10 @@ import { StatusBadge } from "../../../components/ui/status-badge";
 import { AREA_LABEL, GATE_LABEL, STATUS_LABEL as STATUS } from "../../../modules/compliance/compliance";
 import { loadRegister } from "./data";
 
-export const metadata: Metadata = { title: "Kepatuhan — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Kepatuhan & Pendapat Ahli — Clinic Dashboard" };
 
+// Work first: missing and waiting items before the approved ones (the reader sorts by area key).
+const ORDER = ["missing", "rejected", "revoked", "expired", "submitted", "approved"];
 const fmt = (d: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(`${d}T00:00:00+07:00`));
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -20,18 +22,23 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   if (p.kind === "forbidden") return <ListPage as="section" title="Kepatuhan & Pendapat Ahli" state={{ kind: "permission", object: "register kepatuhan" }} />;
   const filters = [
     { label: "Semua", href: "/kepatuhan", active: p.filter === null },
-    ...(["missing", "submitted", "approved", "expired"] as const).map((s) => ({ label: STATUS[s].label, href: `/kepatuhan?status=${s}`, active: p.filter === s })),
+    ...(["missing", "submitted", "approved", "rejected", "revoked", "expired"] as const).map((s) => ({ label: STATUS[s].label, href: `/kepatuhan?status=${s}`, active: p.filter === s })),
   ];
-  const state = p.rows.length ? { kind: "rows" as const } : { kind: "filtered-empty" as const, message: "Tidak ada kewajiban dengan status ini.", clearHref: "/kepatuhan" };
+  const state =
+    p.rows.length ? { kind: "rows" as const }
+    : p.filter ? { kind: "filtered-empty" as const, message: "Tidak ada kewajiban dengan status ini.", clearHref: "/kepatuhan" }
+    : { kind: "empty" as const, message: "Belum ada kewajiban kepatuhan yang tercatat." };
+  const sorted = [...p.rows].sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status));
   const groups = [
-    { label: "Kewajiban klinik", rows: p.rows.filter((r) => r.scope === "tenant") },
-    { label: "Kewajiban vendor (status saja)", rows: p.rows.filter((r) => r.scope === "vendor") },
+    { label: "Kewajiban klinik", note: null, rows: sorted.filter((r) => r.scope === "tenant") },
+    { label: "Kewajiban penyedia aplikasi", note: "Diurus oleh penyedia aplikasi; klinik hanya melihat statusnya.", rows: sorted.filter((r) => r.scope === "vendor") },
   ].filter((g) => g.rows.length);
   return (
     <ListPage as="section" title="Kepatuhan & Pendapat Ahli" filters={filters} state={state}>
       {groups.map((g) => (
         <section key={g.label} aria-label={g.label} className="grid min-w-0 gap-2">
           <h2 className="m-0 text-base font-semibold text-foreground">{g.label}</h2>
+          {g.note && <p className="m-0 text-sm text-[var(--label-2)]">{g.note}</p>}
           <RowList label={g.label}>
             {g.rows.map((r) => (
               <Row
@@ -39,13 +46,12 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                 href={`/kepatuhan/${r.obligationKey}`}
                 title={r.label}
                 subtitle={[AREA_LABEL[r.area], r.validUntil ? `berlaku sampai ${fmt(r.validUntil)}` : null].filter(Boolean).join(" · ")}
+                trailing={<StatusBadge tone={STATUS[r.status].tone} className="whitespace-normal text-left">{STATUS[r.status].label}</StatusBadge>}
               >
-                <div className="grid min-w-0 justify-items-start gap-1">
-                  <StatusBadge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</StatusBadge>
-                  {r.gates.length > 0 && (
-                    <p className="m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]">Membuka: {r.gates.map((x) => GATE_LABEL[x] ?? x).join(", ")}</p>
-                  )}
-                </div>
+                {/* "Diperlukan untuk": the feature also needs its other evidence; approving one item alone does not open it. */}
+                {r.gates.length > 0 && (
+                  <p className="m-0 text-xs text-[var(--label-2)] [overflow-wrap:anywhere]">Diperlukan untuk: {r.gates.map((x) => GATE_LABEL[x] ?? x).join(", ")}</p>
+                )}
               </Row>
             ))}
           </RowList>

@@ -23,7 +23,7 @@ const TONE = { neutral: "text-[var(--label-2)]", success: "text-[var(--success)]
 export function NikLookupStatus({ status }: { status: LookupStatus }) {
   if (!status) return null;
   const c = LOOKUP_COPY[status.state];
-  return <p role="status" data-lookup={status.state} className={`m-0 text-[0.94rem] ${TONE[c.tone]}`}>{c.text}</p>;
+  return <p role="status" data-lookup={status.state} className={`m-0 text-sm ${TONE[c.tone]}`}>{c.text}</p>;
 }
 
 // A plain server-compatible form (no client state): the action seals the NIK on arrival; a fresh key per render keeps the command idempotent.

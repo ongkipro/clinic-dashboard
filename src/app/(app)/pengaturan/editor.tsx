@@ -151,11 +151,12 @@ function Message({ state }: { state: SaveState }) {
 }
 
 export function SettingEditor({
-  settingKey, label, spec, value, branchId, draftMode, isDefault, ctx,
+  settingKey, label, spec, value, branchId, draftMode, isDefault, ctx, notice = null,
 }: {
   settingKey: string; label: string; spec: Spec; value: Value; branchId: string | null; ctx: RenderedContext;
   draftMode: string | null; // "Owner" when this role only proposes
   isDefault: boolean;
+  notice?: string | null; // a value nothing reads yet: said in the form and after saving, so "Disimpan." never implies an effect
 }) {
   const [state, action, pending] = useActionState<SaveState, FormData>(saveAction, {});
   const [open, setOpen] = useState(false);
@@ -176,10 +177,11 @@ export function SettingEditor({
   return (
     <div className="grid min-w-0 gap-3">
       <Message state={state} />
+      {notice && state.ok && <p className="m-0 text-sm text-[var(--warning)]">{notice}</p>}
       {!open && !confirmRestore && (
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="secondary" onClick={() => setOpen(true)}>{draftMode ? "Usulkan Perubahan" : "Ubah"}</Button>
-          {!isDefault && <Button type="button" variant="plain" onClick={() => setConfirmRestore(true)}>Kembalikan ke default</Button>}
+          {!isDefault && <Button type="button" variant="plain" className="px-0" onClick={() => setConfirmRestore(true)}>Kembalikan ke default</Button>}
         </div>
       )}
       {/* A saved change or restore closes the form: the page keys this editor by the
@@ -193,8 +195,8 @@ export function SettingEditor({
           {confirmRestore ? (
             <p className="m-0">
               {draftMode
-                ? <>Usulkan pengembalian seluruh <span className="font-semibold">{label}</span> ke nilai default? Berlaku setelah disetujui {draftMode}.</>
-                : <>Kembalikan seluruh <span className="font-semibold">{label}</span> ke nilai default? Versi baru dicatat dan berlaku sekarang; riwayat tetap tersimpan.</>}
+                ? <>Usulkan pengembalian seluruh <span className="font-semibold">{label}</span> ke nilai bawaan? Berlaku setelah disetujui {draftMode}.</>
+                : <>Kembalikan seluruh <span className="font-semibold">{label}</span> ke nilai bawaan? Versi baru dicatat dan berlaku sekarang; riwayat tetap tersimpan.</>}
             </p>
           ) : (
             <Field s={spec} name="v" label={label} value={value} prev={state.values} />
@@ -203,14 +205,15 @@ export function SettingEditor({
             <label className="grid min-w-0 content-start gap-1">
               <span className="font-semibold">Berlaku mulai</span>
               <FormDatePicker name="effective" defaultValue={state.values?.effective?.[0] ?? ""} aria-describedby={effId}  />
-              <span id={effId} className="text-[0.88rem] text-[var(--label-2)]">Kosongkan untuk berlaku sekarang, atau pilih tanggal mulai besok sampai setahun ke depan.</span>
+              <span id={effId} className="text-sm text-muted-foreground">Kosongkan untuk berlaku sekarang, atau pilih tanggal mulai besok sampai setahun ke depan.</span>
             </label>
           )}
           <label className="grid min-w-0 content-start gap-1">
             <span className="font-semibold">Alasan</span>
             <input className={input} name="reason" required minLength={3} maxLength={500} defaultValue={state.values?.reason?.[0] ?? ""} placeholder="Tulis alasan perubahan pengaturan" />
           </label>
-          {draftMode && !confirmRestore && <p className="m-0 text-[0.88rem] text-[var(--label-2)]">Usulan berlaku setelah disetujui {draftMode}.</p>}
+          {draftMode && !confirmRestore && <p className="m-0 text-sm text-muted-foreground">Usulan berlaku setelah disetujui {draftMode}.</p>}
+          {notice && <p className="m-0 text-sm text-[var(--warning)]">{notice}</p>}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={pending}>{pending ? "Menyimpan…" : draftMode ? "Kirim Usulan" : confirmRestore ? "Kembalikan ke default" : verb}</Button>
             <Button type="button" variant="plain" onClick={() => { setOpen(false); setConfirmRestore(false); }}>Batal</Button>

@@ -161,7 +161,7 @@ async function run() {
     await pa.goto(`${BASE}/pengaturan/komunikasi`);
     const restored = await card(pa, "Jam kirim pengingat janji").innerText();
     report.restoredCard = restored.slice(0, 600);
-    flow.push(["restore default → H-1 10:00, audited version", restored.includes("H-1 pukul: 10:00") && restored.includes("Nilai sekarang · default") && restored.includes("Riwayat (2)")]);
+    flow.push(["restore default → H-1 10:00, audited version", restored.includes("H-1 pukul: 10:00") && restored.includes("Nilai sekarang · bawaan") && restored.includes("Riwayat (2)")]);
     await pa.goto(`${BASE}/pengaturan/uang`);
     const fee = card(pa, "Kontrol gratis per item");
     await fee.getByRole("button", { name: "Usulkan Perubahan" }).click();

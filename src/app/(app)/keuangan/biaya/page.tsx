@@ -81,7 +81,13 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
             {[...per.entries()].map(([id, b]) => <li key={id} className={`${muted} tabular-nums`}>{`${b.name} ${rp(b.amount)}`}</li>)}
           </ul>
         )}
-        <p className={muted}>Biaya yang dibatalkan tidak dihitung. Posting ke jurnal menyusul bersama modul akuntansi.</p>
+        {/* expenses already post as automatic "Biaya dicatat" journals (ExpenseRecorded, 0100 → 0123); the books stay a preview until the
+            account mapping is approved, so say that — never "menyusul" (a finance user would add manual journals and count twice) */}
+        <p className={muted}>
+          Biaya yang dibatalkan tidak dihitung. Biaya tercatat otomatis di{" "}
+          <Link href="/keuangan/buku-besar" className="font-semibold text-[var(--tint)]">Jurnal &amp; Buku Besar</Link>
+          {" "}(pratinjau sampai pemetaan akun disetujui akuntan); jangan dicatat ulang sebagai jurnal manual.
+        </p>
       </section>
       {(l.can_record || l.can_categories) && (
         <div className="flex min-w-0 flex-wrap items-start gap-2">
@@ -117,10 +123,10 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         <div className={panel} role="status"><p className="m-0 text-[var(--label-2)]">Belum ada biaya di periode ini.</p></div>
       )}
       {l.role !== "auditor" && (
-        <div className="grid min-w-0 content-start gap-1">
-          <p className={muted}>Biaya Belum Dibayar dibayar dari Pembelian › Utang.</p>
-          <Link href="/pembelian/utang" className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Buka Utang Pemasok</Link>
-        </div>
+        <p className={muted}>
+          Biaya yang belum dibayar dilunasi di{" "}
+          <Link href="/pembelian/utang" className="font-semibold text-[var(--tint)]">Utang Pemasok</Link>.
+        </p>
       )}
     </ListPage>
   );

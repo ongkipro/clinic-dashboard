@@ -9,6 +9,7 @@ import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/contex
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import {
   approvePublicWebReview,
+  checklist,
   publishPublicSite,
   savePublicWebField,
   saveSiteSettings,
@@ -28,7 +29,7 @@ const MESSAGES: Record<string, string> = {
   ERR_SLUG_IMMUTABLE: "Slug situs tidak dapat diubah setelah pertama kali diterbitkan.",
   ERR_SLUG_TAKEN: "Slug situs sudah digunakan klinik lain. Pilih slug lain.",
   ERR_SLUG_RESERVED: "Slug tersebut dicadangkan sistem. Pilih nama slug lain.",
-  ERR_GATE_CLOSED: "Bukti pendapat hukum situs klinik (Q-15) belum disetujui atau sudah kedaluwarsa.",
+  ERR_GATE_CLOSED: "Bukti pendapat hukum situs klinik belum disetujui atau sudah kedaluwarsa.",
   ERR_NOT_FOUND: "Data situs atau layanan tidak ditemukan.",
   ERR_CONFLICT: "Konten atau versi layanan berubah sejak halaman dimuat. Muat ulang dan tinjau kembali sebelum melanjutkan.",
   ERR_INVALID_SNAPSHOT: "Konten publik tidak lolos pemeriksaan aturan Permenkes 1787/2010, review klinis, atau tarif.",
@@ -178,12 +179,21 @@ export async function publishSiteAction(
     const out = await publishPublicSite(db);
     if (!out.ok) {
       if (out.reason === "counsel_evidence") return { error: MESSAGES.ERR_GATE_CLOSED };
-      if (out.reason === "no_branch") return { error: "Minimal satu cabang harus aktif dalam jendela publikasi." };
-      if (out.reason === "slug") return { error: "Slug situs belum valid." };
-      if (out.reason === "invalid_media") return { error: "Media hero harus berasal dari penyimpanan publik klinik." };
+      if (out.reason === "no_branch") return { error: "Minimal satu cabang harus berada dalam masa tayang di situs." };
+      if (out.reason === "slug") return { error: "Alamat situs belum valid." };
+      if (out.reason === "invalid_media") return { error: "Foto utama tidak dapat dipakai. Hubungi vendor untuk memeriksa foto situs." };
+      // F2-08 (a): group the refusal under the four checklist headings (rules.ts CHECKLIST), naming the page (the
+      // treatment slug, or brand / oneLine) and the phrase. Every RuleId belongs to one heading.
+      const byPage = new Map<string, typeof out.violations>();
+      for (const v of out.violations) {
+        const page = v.field.includes(".") ? v.field.slice(0, v.field.indexOf(".")) : v.field === "brand" ? "Nama klinik" : v.field === "oneLine" ? "Ringkasan satu baris" : v.field;
+        byPage.set(page, [...(byPage.get(page) ?? []), v]);
+      }
       return {
-        error: "Penerbitan ditolak karena masih ada temuan aturan Permenkes 1787/2010 atau review klinis.",
-        violations: out.violations.map((v) => `${v.field}: ${v.message}`),
+        error: "Penerbitan ditolak karena masih ada temuan aturan Permenkes 1787/2010 atau tinjauan klinis.",
+        violations: checklist([...byPage].map(([name, violations]) => ({ name, violations })))
+          .filter((c) => !c.pass)
+          .map((c) => `${c.label} ✗ ${c.failing.join("; ")}`),
       };
     }
     return { ok: `Situs klinik diterbitkan (versi ${out.version}) di /${out.slug}.` };

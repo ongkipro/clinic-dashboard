@@ -3,13 +3,15 @@
 import "server-only";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { type FollowupFilter, type FollowupList, followupList, type FollowupScope } from "../../../modules/crm/followups/followups";
 import { type CampaignList, campaignList, type LeadList, leadGet, leadList, type LeadView } from "../../../modules/crm/leads/leads";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
-import { type Page as SearchPage, searchPatients } from "../../../modules/patients/search/search";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const LEAD_READERS = new Set(["owner", "central_cs", "marketing", "auditor", "manager", "bc"]);
+// followup_list readers (0108/0113): finance reads the receivable rules, marketing the dormant ones (identity only with consent).
+export const FOLLOWUP_READERS = new Set(["owner", "central_cs", "manager", "bc", "finance", "marketing", "auditor"]);
 export const CAMPAIGN_READERS = new Set(["owner", "admin_pusat", "marketing", "central_cs", "manager", "bc", "auditor"]);
 export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "not-found" };
 type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
@@ -31,13 +33,15 @@ async function frame<T>(readers: Set<string>, fn: (db: Db) => Promise<T>): Promi
 }
 export const loadLeads = (stage: string, scope: string) => frame(LEAD_READERS, async (db) => ({ d: (await leadList(db, stage, scope)) as LeadList,
   campaigns: (await campaignList(db).catch(() => null)) as CampaignList | null }));
-// q: a patient search for Cocokkan Pasien (the existing reader, its roles and its rate limit), only for a lead writer on an unmatched lead.
-export async function loadLead(id: string, q: string) {
+// Tindak Lanjut (PR-30; T-093): the follow-up queue; followup_list decides scope and identity per role (BC its own queue, DEC-105).
+export const loadFollowups = (filter: FollowupFilter, scope: FollowupScope) =>
+  frame(FOLLOWUP_READERS, async (db) => ({ d: (await followupList(db, filter, scope)) as FollowupList }));
+// Cocokkan Pasien searches through a POST action (matchSearchAction): the query never enters a URL (PR-76).
+export async function loadLead(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
   return frame(LEAD_READERS, async (db) => {
     const v = (await leadGet(db, id)) as LeadView;
-    const search = v.can_write && !v.lead.patient_id && q.length >= 2 && q.length <= 80 ? ((await searchPatients(db, q)) as SearchPage) : null;
-    return { v, search, campaigns: (await campaignList(db).catch(() => null)) as CampaignList | null,
+    return { v, campaigns: (await campaignList(db).catch(() => null)) as CampaignList | null,
       branches: (await db.query(`select id, name from branches order by name`)).rows as { id: string; name: string }[] };
   });
 }

@@ -81,7 +81,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 32px;
+  min-height: var(--target);
   padding: 0 10px;
   border-radius: var(--radius-field);
   border: 1px solid var(--border);
@@ -112,6 +112,14 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Compact: the words all branches share are not drawn, so the chip shows what tells the branches
+   apart ("Kemang", "Semua"); they stay inline text, so the chip's text and the link's name keep
+   the full branch name. */
+@media (max-width: 699.98px) {
+  .compactHidden {
+    font-size: 0;
+  }
+}
 .crumbSep {
   display: none;
   color: var(--label-3);
@@ -136,6 +144,18 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Compact: the top bar keeps the branch (the scope of every number on the page) readable; the
+   clinic · name · role line stays in the accessibility tree for PR-84 and shows from 700 px (the
+   same three facts are in Menu ▸ Saya). */
+@media (max-width: 699.98px) {
+  .roleLine {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
 .actions {
   display: flex;
   align-items: center;
@@ -146,6 +166,7 @@
   display: none;
 }
 .iconButton {
+  position: relative;
   display: inline-grid;
   place-items: center;
   min-width: var(--target);
@@ -166,24 +187,23 @@
   width: 1.125rem;
   height: 1.125rem;
 }
-.avatarBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: var(--target);
-  padding: 0 8px 0 4px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-field);
-  background: var(--surface);
-  color: var(--label);
-  font: inherit;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color var(--dur-press);
-}
-.avatarBtn:hover {
-  background: var(--bg-grouped);
+/* Critical count on a header icon (DESIGN.md --badge, white text 5.38:1). */
+.countBadge {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--badge);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
 }
 .avatarCircle {
   display: inline-grid;
@@ -200,7 +220,9 @@
 .searchSlot {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--space-2);
+  min-width: var(--target);
   min-height: var(--target);
   padding: 0 10px;
   border: 1px solid var(--border);
@@ -221,19 +243,35 @@
   height: 0.95rem;
   flex: none;
 }
+/* Compact: only the icon shows, but the words stay in the accessibility tree (visually hidden,
+   never display:none), so the button keeps its name "Cari halaman, pasien atau aksi" (H-05). */
 .searchText {
-  display: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .kbd {
   display: none;
   font: inherit;
   font-size: 0.75rem;
   font-weight: 600;
+  white-space: nowrap;
   padding: 1px 5px;
   border-radius: 4px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--label-2);
+}
+/* Off Apple platforms the hint names the Ctrl key; the ⌘K text stays in the markup. */
+.kbd[data-ctrl] {
+  font-size: 0;
+}
+.kbd[data-ctrl]::after {
+  content: "Ctrl K";
+  font-size: 0.75rem;
 }
 .shell :focus-visible,
 .sheet :focus-visible,
@@ -364,7 +402,7 @@
   background: transparent;
   color: var(--label);
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
   font-weight: 600;
   text-align: left;
   cursor: pointer;
@@ -445,7 +483,7 @@
 }
 .footerName {
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 600;
   color: var(--label);
   overflow: hidden;
@@ -518,7 +556,7 @@
 .sheet .groupHead,
 .sheet .pageLink {
   min-height: 44px;
-  font-size: 0.9375rem;
+  font-size: 1rem;
 }
 .sheetHead {
   display: flex;
@@ -528,7 +566,7 @@
 }
 .sheetTitle {
   margin: 0;
-  font-size: 1.125rem;
+  font-size: 1rem;
   font-weight: 700;
 }
 .sheetBody {
@@ -601,9 +639,6 @@
     display: grid;
     grid-template-columns: 256px minmax(0, 1fr);
   }
-  .shell[data-collapsed="true"] {
-    grid-template-columns: 48px minmax(0, 1fr);
-  }
   .sidebar {
     display: flex;
     flex-direction: column;
@@ -614,6 +649,14 @@
     background: var(--surface);
     border-right: 1px solid var(--border);
     overflow: hidden;
+  }
+}
+
+/* The 48 px icon rail: the user's choice at any regular width, or a page's focus mode (NAV-7,
+   <FocusMode />) below 1440 px. The two blocks below are the same rules; keep them equal. */
+@media (min-width: 700px) {
+  .shell[data-collapsed="true"] {
+    grid-template-columns: 48px minmax(0, 1fr);
   }
   .shell[data-collapsed="true"] .sidebar {
     width: 48px;
@@ -643,6 +686,42 @@
     justify-content: center;
     padding: 10px 6px;
   }
+}
+@media (min-width: 700px) and (max-width: 1439.98px) {
+  .shell[data-collapsed="auto"]:has([data-shell-focus]) {
+    grid-template-columns: 48px minmax(0, 1fr);
+  }
+  .shell[data-collapsed="auto"]:has([data-shell-focus]) .sidebar {
+    width: 48px;
+  }
+  .shell[data-collapsed="auto"]:has([data-shell-focus]) .brandRow {
+    justify-content: center;
+    padding: 0;
+  }
+  .shell[data-collapsed="auto"]:has([data-shell-focus]) .brandText,
+  .shell[data-collapsed="auto"]:has([data-shell-focus]) .groupHead span,
+  .shell[data-collapsed="auto"]:has([data-shell-focus]) .chevron,
+  .shell[data-collapsed="auto"]:has([data-shell-focus]) .pages,
+  .shell[data-collapsed="auto"]:has([data-shell-focus]) .footerMeta {
+    display: none;
+  }
+  .shell[data-collapsed="auto"]:has([data-shell-focus]) .treeScroll {
+    padding: 8px 6px;
+  }
+  .shell[data-collapsed="auto"]:has([data-shell-focus]) .groupHead {
+    justify-content: center;
+    padding: 0;
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+  }
+  .shell[data-collapsed="auto"]:has([data-shell-focus]) .sidebarFooter {
+    justify-content: center;
+    padding: 10px 6px;
+  }
+}
+
+@media (min-width: 700px) {
   .tabbar {
     display: none;
   }
@@ -688,14 +767,23 @@
     justify-content: space-between;
   }
   .searchText {
-    display: inline;
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
   }
   .kbd {
     display: inline-block;
   }
-  .avatarBtn {
+  .countBadge {
+    top: -6px;
+    right: -6px;
+  }
+  /* The 44 px chip is the compact touch target (H-06); the desktop header keeps 32 px. */
+  .branch,
+  .branchStatic {
     min-height: 32px;
-    height: 32px;
   }
 }
 

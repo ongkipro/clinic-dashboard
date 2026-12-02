@@ -1,13 +1,20 @@
 "use client";
-// Paket & Saldo forms (UX-13; T-076). Each write form posts its rendered context and a fresh idempotency key (remounted
+// Paket & Saldo forms (UX-13; T-076, T-082, T-083). Each write form posts its rendered context and a fresh idempotency key (remounted
 // after every answer: n). Pesan Sesi says what is still needed when the paid value does not cover the next session.
 import Link from "next/link";
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
-import { cancelAction, contentsAction, type PaketState, releaseAction, reserveAction, topUpAction } from "./actions";
+import type { InstalmentSchedules } from "../../../../modules/packages/schedules/schedules";
+import { findPatientAction, type FindState } from "../actions";
+import { day, rp } from "../labels";
+import {
+  addBeneficiaryAction, cancelAction, contentsAction, type PaketState, releaseAction, removeBeneficiaryAction, reserveAction, scheduleAction, topUpAction,
+} from "./actions";
 import { FormCombobox } from "../../../../components/ui/form-select";
+import { FormSegmented } from "../../../../components/ui/form-segmented";
+import { FormDatePicker } from "../../../../components/ui/form-date";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { FormInput } from "../../../../components/ui/form-input";
 
@@ -37,7 +44,7 @@ export function ReserveForm({ ctx, pkg, visits, services, blocked }: {
   const [s, act, pending] = useActionState<PaketState, FormData>(reserveAction, {});
   const id = useId();
   if (blocked) return <p className={hint}>{blocked}</p>;
-  if (visits.length === 0) return <p className={hint}>Pesan Sesi tersedia setelah pasien datang hari ini (Hari Ini › Catat Datang).</p>;
+  if (visits.length === 0) return <p className={hint}>Pesan Sesi tersedia setelah pasien datang hari ini (Check-in / Check-out › Pasien Datang).</p>;
   return (
     <form action={act} key={`r${s.n ?? 0}`} aria-label="Pesan sesi" className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="package" value={pkg} />
@@ -87,27 +94,24 @@ export function CancelForm({ ctx, pkg }: { ctx: RenderedContext; pkg: string }) 
   );
 }
 
-// Isi Saldo: tunai (with change), EDC or transfer (SET-14); a KW receipt.
+// Isi Saldo: tunai (with change), EDC or transfer (SET-14); a KW receipt. A plain block under a separator (one card per section).
 export function TopUpForm({ ctx, patient, branch }: { ctx: RenderedContext; patient: string; branch: string | null }) {
   const [s, act, pending] = useActionState<PaketState, FormData>(topUpAction, {});
   const [method, setMethod] = useState<"cash" | "edc" | "transfer">("cash");
   const id = useId();
   return (
-    <form action={act} key={`t${s.n ?? 0}`} aria-label="Isi saldo" className={box}>
-      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="patient" value={patient} /><input type="hidden" name="method" value={method} />
+    <form action={act} key={`t${s.n ?? 0}`} aria-label="Isi saldo" className="grid min-w-0 gap-3 border-t border-[var(--separator)] pt-3">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="patient" value={patient} />
       {branch && <input type="hidden" name="branch" value={branch} />}
-      <h3 className="m-0 text-[1.06rem] font-semibold">Isi Saldo</h3>
-      <div role="group" aria-label="Metode" className="flex min-w-0 flex-wrap gap-2">
-        {(["cash", "edc", "transfer"] as const).map((m) => (
-          <button key={m} type="button" aria-pressed={method === m} onClick={() => setMethod(m)}
-            className={`min-h-[44px] rounded-full px-4 text-[0.94rem] font-semibold ${method === m ? "bg-[var(--tint)] text-white" : "bg-[var(--surface-2)] text-[var(--label)]"}`}>
-            {m === "cash" ? "Tunai" : m === "edc" ? "EDC" : "Transfer"}
-          </button>
-        ))}
+      <h3 className="m-0 text-base font-semibold">Isi Saldo</h3>
+      <div className="grid min-w-0 max-w-sm gap-1">
+        <span id={`${id}-m`}>Metode</span>
+        <FormSegmented name="method" value={method} onValueChange={(v) => setMethod(v as "cash" | "edc" | "transfer")} aria-labelledby={`${id}-m`}
+          options={[{ value: "cash", label: "Tunai" }, { value: "edc", label: "EDC" }, { value: "transfer", label: "Transfer" }]} />
       </div>
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-2 items-start">
-        <label htmlFor={`${id}-a`} className={field}><span>Jumlah</span><FormInput id={`${id}-a`} lock="digits" name="amount" required placeholder="Contoh: 1000000" /></label>
-        {method === "cash" && <label htmlFor={`${id}-t`} className={field}><span>Uang diterima</span><FormInput id={`${id}-t`} lock="digits" name="tendered" placeholder="Kosongkan jika uang pas" /></label>}
+        <label htmlFor={`${id}-a`} className={field}><span>Jumlah</span><FormInput id={`${id}-a`} lock="rupiah" name="amount" required placeholder="Contoh: Rp1.000.000" className="tabular-nums" /></label>
+        {method === "cash" && <label htmlFor={`${id}-t`} className={field}><span>Uang diterima</span><FormInput id={`${id}-t`} lock="rupiah" name="tendered" placeholder="Kosongkan jika uang pas" className="tabular-nums" /></label>}
       </div>
       <Notice s={s} />
       {s.receipt && <Link href={`/kasir/struk/${s.receipt}`} className="inline-flex min-h-[44px] items-center self-start font-semibold text-[var(--tint)]">Lihat Struk</Link>}
@@ -124,16 +128,17 @@ export function ContentsForm({ ctx, version, rows, services }: {
   const [list, setList] = useState(() => (rows.length ? rows : [{ service_item_id: services[0]?.id ?? "", count: 1 }]).map((r, k) => ({ ...r, k })));
   const id = useId();
   return (
-    <form action={act} key={`p${s.n ?? 0}`} aria-label="Isi paket" className={box}>
+    <form action={act} key={`p${s.n ?? 0}`} aria-label="Isi paket" className={`${box} w-full max-w-3xl`}>
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="version" value={version} />
       <ol className="m-0 grid min-w-0 list-none gap-2 p-0">
         {list.map((r, i) => (
-          <li key={r.k} className="grid min-w-0 grid-cols-[minmax(0,1fr)_6rem] items-end gap-2 border-b border-[var(--separator)] pb-2">
+          // Compact: Sesi under the service, so the select gets the full width (long service names stay readable).
+          <li key={r.k} className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-end gap-2 border-b border-[var(--separator)] pb-2 min-[700px]:grid-cols-[minmax(0,1fr)_6rem]">
             <label htmlFor={`${id}-s${r.k}`} className={field}><span>{`Layanan ${i + 1}`}</span>
               <FormCombobox id={`${id}-s${r.k}`} name={`svc:${i}`} defaultValue={r.service_item_id} searchPlaceholder="Cari layanan…">{services.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</FormCombobox>
             </label>
             <label htmlFor={`${id}-c${r.k}`} className={field}><span>Sesi</span><FormInput id={`${id}-c${r.k}`} lock="digits" maxLength={2} name={`cnt:${i}`} defaultValue={r.count} placeholder="1" /></label>
-            {list.length > 1 && <Button type="button" variant="plain" className="col-span-2 justify-self-start" onClick={() => setList((x) => x.filter((y) => y.k !== r.k))}>Hapus baris</Button>}
+            {list.length > 1 && <Button type="button" variant="plain" className="justify-self-start min-[700px]:col-span-2" onClick={() => setList((x) => x.filter((y) => y.k !== r.k))}>Hapus baris</Button>}
           </li>
         ))}
       </ol>
@@ -141,5 +146,133 @@ export function ContentsForm({ ctx, version, rows, services }: {
       <Notice s={s} />
       <Button type="submit" aria-disabled={pending} className="justify-self-start">Simpan Isi Paket</Button>
     </form>
+  );
+}
+
+// ── Penerima Manfaat (T-082, PR-93): add with a reason (patient found by the Kasir patient search), remove with a reason. ──
+export function AddBeneficiaryForm({ ctx, pkg }: { ctx: RenderedContext; pkg: string }) {
+  const [s, act, pending] = useActionState<PaketState, FormData>(addBeneficiaryAction, {});
+  const [fs, find, finding] = useActionState<FindState, FormData>(findPatientAction, {});
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState<{ id: string; label: string } | null>(null);
+  const id = useId();
+  if (!open) return <Button type="button" variant="secondary" className="justify-self-start" onClick={() => setOpen(true)}>Tambah Penerima Manfaat</Button>;
+  return (
+    <div className="grid min-w-0 gap-3 border-t border-[var(--separator)] pt-3">
+      {!picked ? (
+        <form action={find} key={`q${fs.n ?? 0}`} role="search" aria-label="Cari pasien penerima manfaat" className="grid min-w-0 gap-1">
+          <ContextFields ctx={ctx} />
+          <label htmlFor={`${id}-q`}>Cari pasien</label>
+          <div className="flex min-w-0 flex-wrap items-start gap-2">
+            <FormInput id={`${id}-q`} name="q" defaultValue={fs.q ?? ""} placeholder="Nama atau No. RM" className="min-w-0 flex-[1_1_14rem]" />
+            <Button type="submit" variant="secondary" aria-disabled={finding}>Cari</Button>
+          </div>
+          {fs.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{fs.error}</p>}
+          {fs.hits && (fs.hits.length === 0 ? <p role="status" className={hint}>Tidak ada pasien yang cocok.</p> : (
+            <ul aria-label="Pasien yang cocok" className="m-0 grid min-w-0 list-none gap-1 p-0">
+              {fs.hits.map((h) => (
+                <li key={h.id}>
+                  <Button type="button" variant="outline" className="h-auto min-h-[var(--target)] w-full justify-start py-1.5 text-left" onClick={() => setPicked({ id: h.id, label: `${h.name ?? "Pasien"} · ${h.mrn}` })}>
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{`${h.name ?? "Pasien"} · ${h.mrn}`}</span>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ))}
+        </form>
+      ) : (
+        <form action={act} key={`b${s.n ?? 0}`} aria-label="Tambah penerima manfaat" className="grid min-w-0 gap-2">
+          <ContextFields ctx={ctx} /><Key /><input type="hidden" name="package" value={pkg} /><input type="hidden" name="patient" value={picked.id} />
+          <p className="m-0 flex min-w-0 flex-wrap items-center gap-2"><span className="font-semibold [overflow-wrap:anywhere]">{picked.label}</span>
+            <Button type="button" variant="plain" onClick={() => setPicked(null)}>Ganti</Button></p>
+          <label htmlFor={`${id}-r`} className={field}><span>Alasan</span>
+            <textarea id={`${id}-r`} name="reason" rows={2} minLength={3} maxLength={500} required placeholder="Contoh: anak pemilik paket" className={`${input} py-2`} />
+          </label>
+          <p className={hint}>Penerima dapat memesan sesi paket ini di kunjungannya sendiri. Refund dan sisa nilai tetap milik pemilik paket.</p>
+          <Notice s={s} />
+          <div className="flex min-w-0 flex-wrap gap-2">
+            <Button type="submit" aria-disabled={pending}>Tambah Penerima</Button>
+            <Button type="button" variant="plain" onClick={() => { setOpen(false); setPicked(null); }}>Batal</Button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+export function RemoveBeneficiaryForm({ ctx, beneficiary, name }: { ctx: RenderedContext; beneficiary: string; name: string }) {
+  const [s, act, pending] = useActionState<PaketState, FormData>(removeBeneficiaryAction, {});
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  if (!open && !s.error) return <Button type="button" variant="plain" className="text-[var(--danger)]" aria-label={`Hapus penerima ${name}`} onClick={() => setOpen(true)}>Hapus</Button>;
+  return (
+    <form action={act} key={`x${s.n ?? 0}`} aria-label={`Hapus penerima ${name}`} className="grid w-full min-w-0 gap-2">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="beneficiary" value={beneficiary} />
+      <label htmlFor={`${id}-r`} className={field}><span>Alasan menghapus</span>
+        <textarea id={`${id}-r`} name="reason" rows={2} minLength={3} maxLength={500} required placeholder="Tulis alasan" className={`${input} py-2`} />
+      </label>
+      <Notice s={s} />
+      <div className="flex min-w-0 flex-wrap gap-2">
+        <Button type="submit" variant="destructive" aria-disabled={pending}>Hapus Penerima</Button>
+        <Button type="button" variant="plain" onClick={() => setOpen(false)}>Kembali</Button>
+      </div>
+    </form>
+  );
+}
+
+// ── Jadwal Pengingat (T-083, PR-96, BILL-9): the active schedule and a form to set (replace) it. Reminder only: never opens a
+// session, never creates a debt. Shared by Paket & Saldo (package) and Piutang (receivable).
+const SCHEDULE_CANCEL: Record<string, string> = { replaced: "diganti", target_closed: "target ditutup", paid: "sudah lunas", manual: "dibatalkan" };
+export function ScheduleBlock({ ctx, target, data }: { ctx: RenderedContext; target: { packageId: string } | { receivableId: string }; data: InstalmentSchedules }) {
+  const [s, act, pending] = useActionState<PaketState, FormData>(scheduleAction, {});
+  const [open, setOpen] = useState(false);
+  const [rows, setRows] = useState(() => [{ k: 0 }]);
+  const id = useId();
+  const active = data.schedules.find((x) => x.state === "active") ?? null;
+  return (
+    <div className="grid min-w-0 gap-2">
+      <p className={hint}>Pengingat saja — tidak membuka sesi dan tidak menjadi utang.</p>
+      {active ? (
+        <ol aria-label="Jadwal pengingat" className="m-0 grid min-w-0 list-none gap-1 p-0">
+          {active.rows.map((r) => (
+            <li key={r.seq} className="flex min-w-0 flex-wrap items-baseline justify-between gap-2 border-b border-[var(--separator)] py-1">
+              <span className="min-w-0">{day(`${r.due_on}T12:00:00+07:00`)}</span>
+              <span className="flex items-baseline gap-2">
+                <span className="font-semibold tabular-nums">{rp(r.amount)}</span>
+                <span className={hint}>{r.covered ? "terpenuhi" : r.overdue ? "lewat tanggal" : "menunggu"}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      ) : <p className={hint}>Belum ada jadwal pengingat.</p>}
+      {!active && data.schedules[0]?.cancel_reason && <p className={hint}>{`Jadwal terakhir ${SCHEDULE_CANCEL[data.schedules[0].cancel_reason] ?? "berakhir"}.`}</p>}
+      {data.can_set && data.open > 0 && (!open ? (
+        <Button type="button" variant="secondary" className="justify-self-start" onClick={() => setOpen(true)}>{active ? "Ganti Jadwal" : "Buat Jadwal Pengingat"}</Button>
+      ) : (
+        <form action={act} key={`s${s.n ?? 0}`} aria-label="Jadwal pengingat" className="grid min-w-0 gap-2 border-t border-[var(--separator)] pt-3">
+          <ContextFields ctx={ctx} /><Key />
+          {"packageId" in target ? <input type="hidden" name="package" value={target.packageId} /> : <input type="hidden" name="receivable" value={target.receivableId} />}
+          <p className={`${hint} tabular-nums`}>{`Sisa yang belum dibayar ${rp(data.open)}. Jumlah semua baris paling banyak sebesar itu.`}</p>
+          {rows.map((r, i) => (
+            <div key={r.k} className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-end gap-2 min-[700px]:grid-cols-2">
+              <label htmlFor={`${id}-d${r.k}`} className={field}><span>{`Tanggal ${i + 1}`}</span>
+                <FormDatePicker id={`${id}-d${r.k}`} name={`due:${i}`} min={data.today} required />
+              </label>
+              <label htmlFor={`${id}-a${r.k}`} className={field}><span>{`Jumlah ${i + 1}`}</span>
+                <FormInput id={`${id}-a${r.k}`} lock="rupiah" name={`amt:${i}`} required placeholder="Contoh: Rp500.000" className="tabular-nums" />
+              </label>
+            </div>
+          ))}
+          <div className="flex min-w-0 flex-wrap gap-2">
+            {rows.length < 24 && <Button type="button" variant="secondary" onClick={() => setRows((x) => [...x, { k: Date.now() }])}>Tambah Baris</Button>}
+            {rows.length > 1 && <Button type="button" variant="plain" onClick={() => setRows((x) => x.slice(0, -1))}>Hapus Baris Terakhir</Button>}
+          </div>
+          <Notice s={s} />
+          <div className="flex min-w-0 flex-wrap gap-2">
+            <Button type="submit" aria-disabled={pending}>Simpan Jadwal</Button>
+            <Button type="button" variant="plain" onClick={() => setOpen(false)}>Batal</Button>
+          </div>
+        </form>
+      ))}
+    </div>
   );
 }

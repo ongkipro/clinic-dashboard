@@ -141,7 +141,7 @@ async function run() {
 
     // R3 P2-4: wrong TOTP renders inline UX-32 error alert (never raw JSON page!)
     expectExpected403 = true;
-    await page.getByLabel(/Kode TOTP untuk unduh/).fill("000000");
+    await page.getByLabel(/Kode autentikator untuk unduh/).fill("000000");
     await page.getByRole("button", { name: "Unduh ZIP" }).click();
     await page.getByText(/Verifikasi TOTP terbaru diperlukan/).waitFor();
     expectExpected403 = false;
@@ -149,7 +149,7 @@ async function run() {
 
     // Download via guarded POST form with fresh TOTP step-up -> verify ZIP & headers
     const downloadPromise = page.waitForEvent("download");
-    await page.getByLabel(/Kode TOTP untuk unduh/).fill(totp(ownerSecret));
+    await page.getByLabel(/Kode autentikator untuk unduh/).fill(totp(ownerSecret));
     await page.getByRole("button", { name: "Unduh ZIP" }).click();
     const dl = await downloadPromise;
     const dlPath = await dl.path();

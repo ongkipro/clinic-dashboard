@@ -103,12 +103,17 @@ describe("NFR-4 targeted WCAG 2.2 AA regressions", () => {
     expect(src).not.toContain(`aria-label="Cari halaman, pasien atau aksi"`);
   });
 
-  it("public booking accent text uses #005BBF (>= 4.5:1 AA contrast on #F5F5F7 and #0071E3/10 surfaces)", () => {
+  it("public booking accent text uses the tenant --tint token, no literal hex (default #0A6E86 >= 4.5:1 on white and --tint-soft)", () => {
+    // G-18 (HYG-AUDIT-1): the literal #005BBF / #0071E3 became text-[var(--tint)] (tenant accent set by PublicShell;
+    // tenant accents pass checkAccent). The default token pair must keep AA contrast.
     const src = readFileSync(resolve(ROOT, "src/app/(public)/[slug]/booking/view.tsx"), "utf8");
-    expect(src).toContain("text-[#005BBF]");
-    expect(src).not.toMatch(/text-\[#0071E3\]/);
-    expect(contrastRatio(hexToRgb("#005BBF"), hexToRgb("#F5F5F7"))).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio(hexToRgb("#005BBF"), hexToRgb("#E6F1FC"))).toBeGreaterThanOrEqual(4.5);
+    const tokens = readFileSync(resolve(ROOT, "src/styles/tokens.css"), "utf8");
+    expect(src).not.toMatch(/#[0-9A-Fa-f]{6}/);
+    expect(src).toContain("text-[var(--tint)]");
+    expect(tokens).toContain("--tint: #0A6E86;");
+    expect(tokens).toContain("--tint-soft: #E2EEF0;");
+    expect(contrastRatio(hexToRgb("#0A6E86"), hexToRgb("#FFFFFF"))).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(hexToRgb("#0A6E86"), hexToRgb("#E2EEF0"))).toBeGreaterThanOrEqual(4.5);
   });
 
   it("public home/treatments cards and patient saved-segment filters enforce wrapping and min-w-0 for 200% zoom reflow", () => {

@@ -3,12 +3,18 @@
 // read-only routes (tests/vendor/tree.spec.ts). Desktop (>= 700 px): sticky 256 px
 // sidebar + 64 px sticky breadcrumb header. Mobile (< 700 px): slim 56 px top bar with
 // native <details>/<summary> drawer menu.
-import { Activity, Building2, ClipboardCheck, FileText, Flag, Landmark, LifeBuoy, Menu, Plug, Receipt, ScrollText, Shield, ShieldCheck, Users } from "lucide-react";
+import { Activity, Building2, ClipboardCheck, FileText, Flag, Landmark, LifeBuoy, Lock, Menu, Plug, Receipt, ScrollText, Shield, ShieldCheck, Users } from "lucide-react";
 import Link from "next/link";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import type { ConsoleUser, VendorRole } from "./server";
 import { VendorSignOut } from "./sign-out";
 import s from "./console.module.css";
+
+// House date-time format of the console: "1 Des 2026, 01.40 WIB" (vendor staff read WIB).
+const AT = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
+export const whenWib = (iso: string | Date) => `${AT.format(typeof iso === "string" ? new Date(iso) : iso)} WIB`;
+// One branch time-zone label (UI-6).
+export const ZONE_LABEL: Record<string, string> = { "Asia/Jakarta": "WIB", "Asia/Makassar": "WITA", "Asia/Jayapura": "WIT" };
 
 export const VENDOR_ROLE_LABEL: Record<VendorRole, string> = {
   platform_owner: "Pemilik Platform",
@@ -44,6 +50,21 @@ export function mayOpen(roles: readonly VendorRole[], href: string): boolean {
   return p !== undefined && holds(roles, p.roles);
 }
 
+// A tenant's own views (19 §3 Tenant ▸ Ringkasan · Cabang · Onboarding · Integrasi · Tagihan · Sesi Dukungan · Audit). Ringkasan and
+// Cabang are the detail page itself; every other view opens filtered to the tenant. A view is listed only for a role its menu entry
+// admits (absent, never disabled; NAV-1). `here` marks the current one.
+const TENANT_VIEWS = [
+  { label: "Ringkasan", section: "/vendor/tenant", href: (id: string) => `/vendor/tenant/${id}` },
+  { label: "Onboarding", section: "/vendor/onboarding", href: (id: string) => `/vendor/onboarding/${id}` },
+  { label: "Integrasi", section: "/vendor/integrasi", href: (id: string) => `/vendor/integrasi?tenant=${id}` },
+  { label: "Tagihan", section: "/vendor/tagihan", href: (id: string) => `/vendor/tagihan/${id}` },
+  { label: "Sesi Dukungan", section: "/vendor/sesi", href: (id: string) => `/vendor/sesi?tenant=${id}` },
+  { label: "Audit", section: "/vendor/audit", href: (id: string) => `/vendor/audit?tenant=${id}` },
+] as const;
+export function tenantViews(roles: readonly VendorRole[], id: string, here: string): { label: string; href: string; active: boolean }[] {
+  return TENANT_VIEWS.filter((v) => mayOpen(roles, v.section)).map((v) => ({ label: v.label, href: v.href(id), active: v.section === here }));
+}
+
 const TENANT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export type TenantParam = { kind: "none" } | { kind: "tenant"; id: string } | { kind: "invalid" };
 export function tenantParam(v: string | string[] | undefined): TenantParam {
@@ -58,11 +79,16 @@ function initialsOf(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-export function ConsoleShell({ user, current, children }: { user: ConsoleUser; current: string; children: React.ReactNode }) {
+// Breadcrumb section of a page: the menu label of its route, also for a page the role may not open (the permission state keeps a
+// truthful crumb).
+const crumbLabel = (current: string): string | null =>
+  [...VENDOR_NAV.filter((p) => p.menu !== false), ACCOUNT].find((p) => current === p.href || current.startsWith(`${p.href}/`))?.label ?? null;
+
+// `leaf`: a detail page names its record; the section then becomes a link crumb (Konsol Vendor / Tenant / PT …).
+export function ConsoleShell({ user, current, leaf, children }: { user: ConsoleUser; current: string; leaf?: string; children: React.ReactNode }) {
   const items = [...navFor(user.roles), ACCOUNT];
-  const currentEntry = items.find((p) => current === p.href || current.startsWith(`${p.href}/`));
   const roleSummary = user.roles.map((r) => VENDOR_ROLE_LABEL[r]).join(" · ");
-  const currentLabel = currentEntry?.label ?? "Konsol";
+  const section = crumbLabel(current);
 
   const navList = (
     <ul className={s.nav}>
@@ -112,7 +138,7 @@ export function ConsoleShell({ user, current, children }: { user: ConsoleUser; c
             <Shield aria-hidden="true" className={s.brandIcon} strokeWidth={2} />
             <div className={s.brandText}>
               <p className={s.product}>Konsol Vendor</p>
-              <p className={s.productSub}>Platform Admin</p>
+              <p className={s.productSub}>Admin Platform</p>
             </div>
           </div>
         </div>
@@ -137,11 +163,21 @@ export function ConsoleShell({ user, current, children }: { user: ConsoleUser; c
                 {userFooter}
               </div>
             </details>
-            <div className={s.crumb}>
+            <nav className={s.crumb} aria-label="Lokasi" data-depth={leaf && section ? 3 : 2}>
               <span className={s.crumbRoot}>Konsol Vendor</span>
               <span className={s.crumbSep} aria-hidden="true">/</span>
-              <span className={s.crumbCurrent}>{currentLabel}</span>
-            </div>
+              {leaf && section && (
+                <>
+                  <Link prefetch={false} className={s.crumbLink} href={current}>
+                    {section}
+                  </Link>
+                  <span className={s.crumbSep} aria-hidden="true">/</span>
+                </>
+              )}
+              <span className={s.crumbCurrent} aria-current="page" title={leaf}>
+                {leaf ?? section ?? "Konsol"}
+              </span>
+            </nav>
           </div>
           <span className={s.topRole}>{roleSummary}</span>
         </header>
@@ -153,12 +189,22 @@ export function ConsoleShell({ user, current, children }: { user: ConsoleUser; c
   );
 }
 
-export function PermissionState({ title }: { title: string }) {
+// Permission state (10 State Copy Patterns: "Anda tidak memiliki akses ke {objek}."), with a lock, the roles the page is for (from the
+// navigation table, so it never drifts) and a way back to Tenant, which every vendor role opens.
+export function PermissionState({ title, href }: { title: string; href?: string }) {
+  const roles = VENDOR_NAV.find((p) => p.href === href)?.roles ?? [];
   return (
     <div className={s.page}>
       <h1 className={s.title}>{title}</h1>
       <div className={s.box} role="status">
-        <p className={s.boxText}>Anda tidak memiliki akses ke {title}.</p>
+        <p className={s.boxText}>
+          <Lock aria-hidden="true" className={s.inlineIcon} />
+          Anda tidak memiliki akses ke {title}.
+        </p>
+        {roles.length > 0 && <p className={s.boxMuted}>Halaman ini untuk peran {roles.map((r) => VENDOR_ROLE_LABEL[r]).join(", ")}.</p>}
+        <Link prefetch={false} className={s.plain} href="/vendor/tenant">
+          Buka Tenant
+        </Link>
       </div>
     </div>
   );

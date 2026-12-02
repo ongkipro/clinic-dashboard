@@ -175,7 +175,7 @@ Alerts and primary actions per home (research §6): **Owner** — alerts: refund
 | Laporan Stok | Persediaan, mutasi, kedaluwarsa, selisih opname (K18) | Pharmacist, purchasing, auditor | UX-38 | R1 |
 | Laporan Marketing | Konversi lead (K13), respons (K14), performa kode promo, kepuasan | Marketing, CS | UX-38 | R1 |
 | Laporan Audit | Void, refund, diskon manual, koreksi, transaksi mencurigakan | Auditor, owner | UX-53 | R1 |
-| Kirim Laporan Terjadwal | Ringkasan harian ke owner (WA/email, agregat) | Owner | UX-38 ▸ Jadwal | R1 |
+| Kirim Laporan Terjadwal | Ringkasan harian ke owner (email, agregat; WhatsApp nanti — DEC-124) | Owner | UX-38 ▸ Jadwal | R1 |
 
 Every report: filter bar (periode, cabang, staf, kategori) → KPI header → grafik → tabel → ekspor (role-gated) → definisi angka (tooltip dari Kamus KPI). **Kamus KPI** is its own page (Laporan › Kamus KPI, UX-59) listing K1–K19 and PR-95 metrics with formula, source and version; a definition change (e.g. SET-22) marks trend charts "definisi berubah".
 
@@ -211,6 +211,8 @@ Ganti Peran · Ganti Cabang · Ganti Klinik (when applicable) · Profil & Keaman
 
 One page per group of §5; each group page shows only the SET rows the acting role may change or draft (07 "Tenant/branch settings"). Groups: Klinik & Cabang · Layanan & Harga · Uang & Kasir · Pajak · Jadwal & Booking · Antrean · Komunikasi & Otomasi · CRM · Komisi · Stok · Klinis · Dokumen · Pengguna & Akses · Privasi · Situs Klinik · Laporan. Each row shows current value, default and its source, bounds, effective date, history, Kembalikan ke default; drafts show "Menunggu persetujuan {peran}".
 
+Menu rows of the groups follow the same rule as the group page: a role sees a group in the menu exactly when it changes or drafts at least one SET row of that group (§5 "Changed by" and the drafting roles of 07 "Tenant/branch settings"). The Owner therefore has every group in which it changes a row (DEC-026); a role that only approves other roles' drafts in a group decides them in Persetujuan and has no menu row for that group.
+
 ### 2.18 Landing page per role (16 roles)
 
 | Role | Phone tabs (4 + Menu) | Lands on |
@@ -224,7 +226,8 @@ One page per group of §5; each group page shows only the SET rows the acting ro
 | Central CS | Pesan · Lead · Jadwal · Tindak Lanjut | Ringkasan CS |
 | BC | Pasienku · Tindak Lanjut · Pesan · Target | Pasienku |
 | Doctor | Antrean · Pasien · Permintaan · Keluhan | Antrean Dokter |
-| Nurse / Therapist | Ruang · Permintaan · Keluhan · Jadwal | Ruang Saya |
+| Nurse | Ruang · Permintaan · Keluhan · Jadwal | Ruang Saya |
+| Therapist | Ruang · Permintaan · Komisi · Jadwal | Ruang Saya |
 | Pharmacist | Siapkan · Serahkan · Stok · Keluhan | Ringkasan Apotek |
 | Finance | Keuangan · Komisi · Laporan · Pajak | Ringkasan Keuangan |
 | Marketing | Situs · Lead · Promo · Laporan | Ringkasan Marketing |
@@ -248,7 +251,7 @@ Branch roles never see branches outside their scope; tenant-wide roles start on 
 | Tim Vendor | Staf vendor, peran, TOTP | Platform owner | UX-46 | R1 |
 | Audit Vendor | Semua aksi vendor | Platform owner, vendor auditor | UX-47 | R1 |
 | Profil Vendor | Badan usaha, NIB, PSE, NPWP, lokasi data, pendapat hukum | Platform owner | UX-34 | R1 |
-| Feature Flag Platform | Fitur khusus tender per tenant (ADR-7) | Platform owner | UX-40 ▸ Flag | R1 |
+| Feature Flag Platform | Fitur khusus tender per tenant (ADR-7; sesuai DEC-132: tabel terpisah `platform_feature_flags` / `tenant_feature_flags`; hanya baca di Rilis 1 — katalog kosong, "Penulisan ditutup pada Rilis 1") | Platform owner | UX-40 ▸ Flag | R1 |
 | Templat Global | Templat halaman legal situs, pesan sistem | Platform owner | UX-54 (vendor scope) | R1 |
 
 ## 4. Public site per tenant (patient)
@@ -274,7 +277,7 @@ Every row is a **setting**: researched default, type and bounds, scope, who may 
 | SET-7 | Uang & Kasir | Kontrol gratis per item | 1, sampai tanggal kontrol + 7 hari (CD-02) | 0–5; 0–30 hari | Tenant | Owner |
 | SET-8 | Uang & Kasir | Masa berlaku paket default (templates may differ) | 365 hari (CD-03, B-03) | 30–1095 hari | Tenant | Owner |
 | SET-9 | Uang & Kasir | DP minimum paket default, cicilan diizinkan default (templates may differ) | Kosong; diizinkan (CD-04, CD-05) | 0–100% | Tenant | Owner |
-| SET-10 | Uang & Kasir | DP booking & batas ubah jadwal | Off; 24 jam (CD-06) | 0–72 jam | Per service | Owner |
+| SET-10 | Uang & Kasir | DP booking & batas ubah jadwal | Off; 24 jam (CD-06) | 0–72 jam | Tenant (default) · per service in Master Layanan | Owner |
 | SET-11 | Uang & Kasir | Penyetuju refund tunai | Owner (+ manager opsional) (CD-08) | Owner / Owner+Manager | Tenant | Owner |
 | SET-12 | Uang & Kasir | Batas diskon manual per peran | FO 0%; manager 10% or Rp500.000, **whichever is lower** (CD-37) | 0–100% and ≥ 0 rupiah; both evaluated, lower wins | Tenant | Owner |
 | SET-13 | Uang & Kasir | Ambang selisih kas untuk **eskalasi ke owner** (every non-zero variance always needs manager approval, BILL-18 fixed) | Rp50.000 (accepted P-25) | 0–Rp1.000.000 | Branch | Owner |

@@ -12,18 +12,20 @@ import { type Amount, count, money, net, qty, SHIFT_STATE, type ShiftState, type
 
 const panel = "grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
-const h2 = "m-0 text-[1.2rem] font-semibold";
+const h2 = "m-0 text-base font-semibold";
 const link = "inline-flex min-h-[var(--target)] items-center gap-1 self-start font-semibold text-[var(--tint)] no-underline";
 const TONE: Record<ShiftState, StatusTone> = { open: "neutral", pending_approval: "warning", recount: "danger", closed: "success" };
 
-function Value({ a, big }: { a: Amount; big?: boolean }) {
-  if (a.state !== "value") return <span data-kpi="unavailable" className="text-[1.05rem] font-semibold text-[var(--label-2)]">{UNAVAILABLE}</span>;
-  // A money figure is one word: it never breaks inside its digits ("Rp1.650.00 / 0"); it shrinks with the container's width instead (a seven-digit amount fits 15 em at the large size).
-  return <span data-kpi="value" className={cn("tabular whitespace-nowrap font-bold leading-tight", big ? "text-[1.65rem] @max-[22em]:text-[1.3rem]" : "text-[1.3rem] @max-[22em]:text-[1.1rem]")}>{money(a)}</span>;
+function Value({ a }: { a: Amount }) {
+  if (a.state !== "value") return <span data-kpi="unavailable" className="text-base font-semibold text-[var(--label-2)]">{UNAVAILABLE}</span>;
+  // A money figure is one word: it never breaks inside its digits ("Rp1.650.00 / 0"); it shrinks with the container's width instead. Sibling KPIs
+  // share one size (DESIGN KPI value 24 px).
+  return <span data-kpi="value" className="tabular whitespace-nowrap text-2xl font-bold leading-8 @max-[22em]:text-xl">{money(a)}</span>;
 }
 
-function Detail({ href, label }: { href: string; label: string }) {
-  return <Link href={href} className={link}>Lihat rincian<span className="sr-only"> {label}</span><ChevronRight aria-hidden="true" className="size-4" /></Link>;
+// The link names its target ("Lihat pembayaran ›"), so a column of tiles never reads as one repeated "Lihat rincian".
+function Detail({ href, label, text = "Lihat rincian" }: { href: string; label: string; text?: string }) {
+  return <Link href={href} className={link}>{text}<span className="sr-only"> {label}</span><ChevronRight aria-hidden="true" className="size-4" /></Link>;
 }
 
 // The table's five columns need about 34 em of text (measured with Rp1.200.000-sized amounts); it is shown from 44 em of the CONTAINER and the list below that, so it never scrolls sideways at any
@@ -40,14 +42,14 @@ function Tenders({ t: block }: { t: TenderBlock }) {
           <caption className="sr-only">Total per metode pembayaran pada shift ini</caption>
           <thead><tr>
             {["Metode", "Pembayaran", "Diterima", "Dikembalikan", "Bersih"].map((c, i) => (
-              <th key={c} scope="col" className={cn("py-2 text-[0.88rem] font-semibold text-[var(--label-2)]", i > 0 && "text-right")}>{c}</th>
+              <th key={c} scope="col" className={cn("py-2 text-xs font-semibold text-[var(--label-2)]", i > 0 && "text-right")}>{c}</th>
             ))}
           </tr></thead>
           <tbody>
             {rows.map((t) => (
               <tr key={t.method} data-tender={t.method} className="border-t border-[var(--separator)] [border-top-width:0.5px]">
                 <th scope="row" className="py-1"><Link href={t.href} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)] no-underline">{tenderLabel(t.method)}</Link>
-                  {t.method === "balance" && <span className="block text-[0.82rem] font-normal text-[var(--label-2)]">Bukan uang masuk</span>}</th>
+                  {t.method === "balance" && <span className="block text-xs font-normal text-[var(--label-2)]">Bukan uang masuk</span>}</th>
                 <td className="tabular py-2 text-right">{count(t.payments)}</td>
                 <td className="tabular py-2 text-right">{cell(t.received)}</td>
                 <td className="tabular py-2 text-right">{cell(t.paidOut)}</td>
@@ -63,7 +65,7 @@ function Tenders({ t: block }: { t: TenderBlock }) {
             <Link href={t.href} className="flex min-h-[var(--target)] min-w-0 flex-wrap items-center justify-between gap-x-3 py-2 text-[var(--label)] no-underline">
               <span className="grid min-w-0">
                 <span className="font-semibold">{tenderLabel(t.method)}</span>
-                <span className="text-[0.82rem] text-[var(--label-2)]">{`${count(t.payments)} pembayaran${t.method === "balance" ? " · Bukan uang masuk" : ""}`}</span>
+                <span className="text-xs text-[var(--label-2)]">{`${count(t.payments)} pembayaran${t.method === "balance" ? " · Bukan uang masuk" : ""}`}</span>
               </span>
               <span className="tabular font-semibold">{cell(net(t))}</span>
             </Link>
@@ -74,13 +76,13 @@ function Tenders({ t: block }: { t: TenderBlock }) {
   );
 }
 
-function CountCard({ id, label, c, href }: { id: string; label: string; c: ShiftSummaryData["arrivals"]; href: string }) {
+function CountCard({ id, label, c, href, text }: { id: string; label: string; c: ShiftSummaryData["arrivals"]; href: string; text: string }) {
   return (
     <section aria-labelledby={`kpi-${id}`} className={panel}>
-      <h3 id={`kpi-${id}`} className="m-0 text-[0.94rem] font-normal text-[var(--label-2)]">{label}</h3>
-      <span data-kpi={c.count.state === "value" ? "value" : "unavailable"} className={cn("tabular font-bold", c.count.state === "value" ? "text-[1.3rem]" : "text-[1.05rem] text-[var(--label-2)]")}>{qty(c.count)}</span>
+      <h3 id={`kpi-${id}`} className="m-0 text-sm font-normal text-[var(--label-2)]">{label}</h3>
+      <span data-kpi={c.count.state === "value" ? "value" : "unavailable"} className={cn("tabular font-bold", c.count.state === "value" ? "text-2xl leading-8" : "text-base text-[var(--label-2)]")}>{qty(c.count)}</span>
       {c.count.state === "unavailable" && <p className={muted}>{c.count.reason}</p>}
-      <Detail href={href} label={label} />
+      <Detail href={href} label={label} text={text} />
     </section>
   );
 }
@@ -93,7 +95,7 @@ export function ShiftSummary(p: ShiftSummaryProps) {
   return (
     <ListPage as={p.as} title={title} state={{ kind: "rows" }}>
       <div className="@container grid min-w-0 gap-4">
-      <p className={muted}>{`${p.branch} · ${p.day} · ${p.zone}`}</p>
+      <p className={muted}>{`${p.branch} · ${p.day}`}</p>
 
       {(d.unpaid.count.state === "unavailable" || d.unpaid.count.n > 0) && (
         <section aria-labelledby="belum-bayar" className="grid min-w-0 gap-2">
@@ -113,24 +115,24 @@ export function ShiftSummary(p: ShiftSummaryProps) {
           <h2 id="shift" className={h2}>{d.shift.label}</h2>
           <StatusBadge tone={TONE[d.shift.state]}>{SHIFT_STATE[d.shift.state]}</StatusBadge>
         </div>
-        <p className={muted}>{`${d.shift.cashier} · dibuka ${d.shift.openedAt}`}</p>
-        <Link href={d.shift.href} className={link}>Buka shift<ChevronRight aria-hidden="true" className="size-4" /></Link>
+        <p className={muted}>{`${d.shift.cashier} · dibuka `}<span className="whitespace-nowrap">{d.shift.openedAt}</span></p>
+        <Link href={d.shift.href} className={link}>Lihat shift<ChevronRight aria-hidden="true" className="size-4" /></Link>
       </section>
 
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[36em]:grid-cols-2 items-start">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[36em]:grid-cols-2 items-stretch">
         <section aria-labelledby="kpi-uang" className={panel}>
-          <h3 id="kpi-uang" className="m-0 text-[0.94rem] font-normal text-[var(--label-2)]">Uang masuk shift ini</h3>
-          <Value a={cashIn} big />
+          <h3 id="kpi-uang" className="m-0 text-sm font-normal text-[var(--label-2)]">Uang masuk shift ini</h3>
+          <Value a={cashIn} />
           {cashIn.state === "unavailable" && <p className={muted}>{cashIn.reason}</p>}
           <p className={muted}>Semua metode kecuali saldo pasien, dikurangi pengembalian tunai</p>
-          <Detail href={cashIn.href} label="Uang masuk shift ini" />
+          <Detail href={cashIn.href} label="Uang masuk shift ini" text="Lihat pembayaran" />
         </section>
         <section aria-labelledby="kpi-jual" className={panel}>
-          <h3 id="kpi-jual" className="m-0 text-[0.94rem] font-normal text-[var(--label-2)]">Penjualan shift ini</h3>
+          <h3 id="kpi-jual" className="m-0 text-sm font-normal text-[var(--label-2)]">Penjualan shift ini</h3>
           <Value a={d.sales} />
           {d.sales.state === "unavailable" && <p className={muted}>{d.sales.reason}</p>}
           <p className={muted}>Tagihan terbit pada shift ini, tanpa PPN</p>
-          {d.sales.href && <Detail href={d.sales.href} label="Penjualan shift ini" />}
+          {d.sales.href && <Detail href={d.sales.href} label="Penjualan shift ini" text="Lihat tagihan" />}
         </section>
       </div>
 
@@ -139,11 +141,15 @@ export function ShiftSummary(p: ShiftSummaryProps) {
         <Tenders t={d.tenders} />
       </section>
 
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[44em]:grid-cols-3 items-start">
-        <CountCard id="datang" label="Pasien datang" c={d.arrivals} href={d.arrivals.href} />
-        <CountCard id="tidak-datang" label="Tidak datang" c={d.noShows} href={d.noShows.href} />
-        <CountCard id="terbuka" label="Kunjungan belum ditutup" c={d.openVisits} href={d.openVisits.href} />
-      </div>
+      {/* day counts of the board (not of the shift): the heading says "hari ini" */}
+      <section aria-labelledby="hitungan-hari" className="grid min-w-0 gap-2">
+        <h2 id="hitungan-hari" className={h2}>Hari ini</h2>
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[44em]:grid-cols-3 items-stretch">
+          <CountCard id="datang" label="Pasien datang" c={d.arrivals} href={d.arrivals.href} text="Lihat kunjungan" />
+          <CountCard id="tidak-datang" label="Tidak datang" c={d.noShows} href={d.noShows.href} text="Lihat janji" />
+          <CountCard id="terbuka" label="Kunjungan belum ditutup" c={d.openVisits} href={d.openVisits.href} text="Lihat kunjungan" />
+        </div>
+      </section>
 
       {d.others.length > 0 && (
         <section aria-labelledby="shift-lain" className="grid min-w-0 gap-2">

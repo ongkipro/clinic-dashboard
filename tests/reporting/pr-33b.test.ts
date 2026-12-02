@@ -327,7 +327,8 @@ describe("states (10 State Copy Patterns)", () => {
     const zeros = {
       branch_id: A.id, today: "2026-11-19", wait_minutes: 20,
       chase: { unpaid_bills: 0, unpaid_additions: 0, receivables_due: 0, no_shows_to_rebook: 0, waiting_long: 0, approvals: 0, complaints: 0 },
-      today_counts: { appointments: 0, arrived: 0, in_treatment: 0, waiting_payment: 0, no_shows: 0, rooms_in_use: 0, devices_in_use: 0, staff_on_duty: 0 },
+      // visits: the "Kunjungan hari ini" tile (HYG-AUDIT-1 F1-07); without it the tile is unavailable and the summary is not "empty"
+      today_counts: { appointments: 0, arrived: 0, visits: 0, in_treatment: 0, waiting_payment: 0, no_shows: 0, rooms_in_use: 0, devices_in_use: 0, staff_on_duty: 0 },
       hours: [], tomorrow: { appointments: 0, leave_conflicts: 0, gaps: [] }, stock: { expiring_30d: 0, count_variance: 0, pending_po: 0, below_min: [] }, staff: [],
     };
     const empty = ok(zeros);
@@ -467,6 +468,11 @@ describe("readBranchSummary on the real readers (PostgreSQL, synthetic)", () => 
          values ($1, $2, $3, 'walk_in', $4, $5, $6, case when $6 = 'blocked' then 'Menunggu konfirmasi pembayaran' end,
                  case when $7 then now() end, case when $7 then $4::uuid end)`,
         [A.tenantId, b, wpPids[i], FO.staffId, at(day, "09:00"), pay, closed]);
+      // review F-8: an open visit at A checked in today whose treatment step is running — counted in visits and in_treatment, never
+      // in waiting_long (the patient is being served, not waiting)
+      await h.admin.query(
+        `insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by, checked_in_at, treatment) values ($1, $2, $3, 'walk_in', $4, $5, 'in_progress')`,
+        [A.tenantId, A.b1, await wpPatient(A.b1), FO.staffId, at(t0, "09:00")]);
     });
   }, 300_000);
   afterAll(async () => { await app?.end(); await owner?.end(); await h?.close(); });
@@ -476,11 +482,19 @@ describe("readBranchSummary on the real readers (PostgreSQL, synthetic)", () => 
     expect(raw.branch_id).toBe(A.b1);
     // waiting_payment 3 = A's open visits whose payment step is in_progress (today and an older one) or blocked; not done, not not_started,
     // not the in_progress visit closed today, not B's (the cancelled and B's appointment are not on A's book either)
-    expect(raw.today_counts).toEqual({ appointments: 3, arrived: 1, no_shows: 1, waiting_payment: 3 });
+    // visits 5 = A's visits checked in on the branch's day (four open, one closed today; yesterday's open one is not today's);
+    // plus the in-treatment visit (review F-8): visits 6; in_treatment 1 = that visit's treatment step is in_progress (HYG-AUDIT-1 F1-07)
+    expect(raw.today_counts).toEqual({ appointments: 3, arrived: 1, no_shows: 1, waiting_payment: 3, visits: 6, in_treatment: 1 });
     expect(raw.hours).toEqual([{ hour: 10, booked: 2, arrived: 1 }, { hour: 14, booked: 1, arrived: 0 }]);
     expect(raw.tomorrow.appointments).toBe(1);
     expect(raw.tomorrow.gaps).toEqual([{ staff_id: DOC.staffId, name: expect.any(String), booked_minutes: 60, rostered_minutes: 480 }]);
-    expect(raw.chase).toEqual({ complaints: 1 });
+    // F1-07: SET-38 (default 20 minutes) and the open visits at A checked in longer ago than that — yesterday's in_progress one and, after
+    // 09.20 WIB, today's four open ones (seeded at 09.00) — never the in-treatment visit (being served, review F-8). No role is passed here,
+    // so chase.approvals stays unavailable (absent).
+    const waitingLong = [today(), plusDay(today(), -1), today(), today(), today()]
+      .filter((d) => Date.now() - Date.parse(`${d}T09:00:00+07:00`) > 20 * 60_000).length;
+    expect(raw.chase).toEqual({ complaints: 1, waiting_long: waitingLong });
+    expect((raw as unknown as { wait_minutes?: number }).wait_minutes).toBe(20);
     expect(raw.stock.below_min).toEqual([{ item_id: low, name: "Kasa Steril Sintetis", on_hand: 3, min_qty: 5, unit: "pak" }]);
     expect([raw.stock.expiring_30d, raw.stock.count_variance, raw.stock.pending_po]).toEqual([1, 0, 0]);
     expect(raw.staff.find((x: { staff_id: string }) => x.staff_id === BC.staffId)).toMatchObject({ role: "bc", completions: 0, k19: { closing_rupiah: 0, target_rupiah: 50_000_000 } });
@@ -523,7 +537,8 @@ describe("readBranchSummary on the real readers (PostgreSQL, synthetic)", () => 
 
   it("a widget whose reader refuses the role is unavailable, not zero; the others still read (owner: no complaint reader, K18 tenant-wide)", async () => {
     const raw = await as(OWN, (db) => readBranchSummary(db, A.b1)) as Raw;
-    expect(raw.chase).toEqual({}); // complaint_list refuses the owner → left out → Belum tersedia
+    // complaint_list refuses the owner → left out → Belum tersedia; the waiting-long count (board + SET-38) admits the owner (audit X6)
+    expect(raw.chase).toEqual({ waiting_long: expect.any(Number) });
     expect(raw.today_counts.appointments).toBe(3);
     const v = resolveView({ viewer: { role: "manager", activeBranchId: A.b1, branches: [{ id: A.b1, name: "RC-A" }] }, filter: "semua", read: { ok: true, raw } });
     const s = (v as Extract<typeof v, { kind: "ok" }>).summary;
@@ -652,9 +667,9 @@ describe("readBranchSummary on the real readers (PostgreSQL, synthetic)", () => 
   });
   it("MISSING names exactly the payload fields left for the next reader scope", () => {
     expect(MISSING).toEqual([
-      "chase.unpaid_bills", "chase.unpaid_additions", "chase.receivables_due", "chase.no_shows_to_rebook", "chase.waiting_long", "chase.approvals",
-      "today_counts.in_treatment", "today_counts.rooms_in_use", "today_counts.devices_in_use", "today_counts.staff_on_duty",
-      "tomorrow.leave_conflicts", "wait_minutes", "staff[].k17_rupiah",
+      "chase.unpaid_bills", "chase.unpaid_additions", "chase.receivables_due", "chase.no_shows_to_rebook",
+      "today_counts.rooms_in_use", "today_counts.devices_in_use", "today_counts.staff_on_duty",
+      "tomorrow.leave_conflicts", "staff[].k17_rupiah",
     ]);
   });
 });

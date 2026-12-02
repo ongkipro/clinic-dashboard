@@ -2,6 +2,7 @@
 // change every branch; the manager sees the branches of their branch set and changes Jam, Libur and
 // Ruang & Alat there (SET-2, 19:69). Other roles have no Cabang page (UX-2 visibility).
 import "server-only";
+import type pg from "pg";
 import { withTenantContext } from "../../../../db/rls/context";
 import { commercialCatalog } from "../../../../modules/catalog/catalog";
 import {
@@ -23,7 +24,23 @@ export type DetailData =
   | ({
       kind: "ok"; branch: Branch; hours: Interval[]; closures: Closure[]; rooms: Room[]; devices: Device[]; services: string[];
       catalog: { itemId: string; name: string; code: string }[]; staff: { id: string; name: string }[]; today: string;
+      history: { at: string; section: string; by: string | null }[] | null; // null: this role does not read the audit log
     } & Base);
+
+// F2-11 (b): every section save is audited (branch_changed → audit_append 'branch_<section>', 0058). The audit log's
+// RLS admits owner and auditor tenant-wide (0013); other roles get no Riwayat panel rather than an empty one.
+const HISTORY_READERS = ["owner"];
+async function branchHistory(db: pg.ClientBase, b: { id: string }, rooms: Room[], devices: Device[], closures: Closure[]) {
+  const ids = [b.id, ...rooms.map((r) => r.id), ...devices.map((d) => d.id), ...closures.map((c) => c.id)];
+  const { rows } = await db.query(
+    `select at, reason_code, staff_id from audit_events
+      where action = 'settings_change' and object_id = any($1::uuid[]) and reason_code like 'branch\\_%'
+      order by seq desc limit 10`,
+    [ids],
+  );
+  const staff = new Map((await listStaff(db)).map((s) => [s.staffId, s.name]));
+  return rows.map((r) => ({ at: new Date(r.at).toISOString(), section: String(r.reason_code).slice("branch_".length), by: r.staff_id ? (staff.get(r.staff_id) ?? null) : null }));
+}
 
 async function context() {
   const rc = await requestContext();
@@ -51,12 +68,14 @@ export async function loadBranch(id: string): Promise<DetailData> {
     const branch = await getBranch(db, id);
     if (!branch) return { kind: "not-found" as const };
     const today = (await db.query(`select to_char(clock_timestamp() at time zone $1, 'YYYY-MM-DD') as d`, [branch.timezone])).rows[0].d as string;
+    const [cl, rooms, devices] = [await closures(db, id, today), await branchRooms(db, id), await branchDevices(db, id)];
     return {
       kind: "ok" as const, branch, today,
-      hours: await weeklyHours(db, id), closures: await closures(db, id, today), rooms: await branchRooms(db, id), devices: await branchDevices(db, id),
+      hours: await weeklyHours(db, id), closures: cl, rooms, devices,
       services: await offeredServices(db, id),
       catalog: x.base.full ? (await commercialCatalog(db)).filter((r) => r.kind === "service").map((r) => ({ itemId: r.itemId, name: r.name, code: r.code })) : [],
       staff: x.base.full ? (await listStaff(db)).filter((s) => s.active).map((s) => ({ id: s.staffId, name: s.name })) : [],
+      history: HISTORY_READERS.includes(x.c.actingRole) ? await branchHistory(db, branch, rooms, devices, cl) : null,
       ...x.base,
     };
   });

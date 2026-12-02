@@ -122,7 +122,9 @@ try {
   await b.getByRole("heading", { name: "Pendampingan", level: 1 }).waitFor();
   await b.locator("main:visible ul").first().waitFor();
   const list = await main(b);
-  flow.push(["queue: three patients of today with their intake state", list.includes("Rina Kembali") && list.includes("Budi Baru") && /Sari Draf[\s\S]*Draf/.test(list) && list.includes("BC Pembimbing Wulan (BC)")]);
+  flow.push(["queue: three patients of today with their intake state", list.includes("Rina Kembali") && list.includes("Budi Baru") && /Sari Draf[\s\S]*Draf/.test(list)
+    // The own BC's intakes are not attributed to herself ("didampingi X" shows only for another BC's intake).
+    && !/didampingi BC Pembimbing Wulan/.test(list)]);
   await layouts(b, "/pendampingan", "antrian");
   await b.goto(`${BASE}/pendampingan?status=terkirim`);
   await b.getByText("Tidak ada pasien dengan status ini.").waitFor();

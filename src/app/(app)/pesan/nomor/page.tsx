@@ -4,8 +4,9 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { ListPage } from "../../../../components/templates/templates";
-import { LoadingList } from "../../../../components/ui/states";
+import { ListPage, PageTitle } from "../../../../components/templates/templates";
+import { LinkTabs } from "../../../../components/ui/link-tabs";
+import { BlockedState, LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { loadNumbers } from "../data";
 import { NUMBER_STATE, SEGMENTS, WABA_STATE } from "../labels";
@@ -24,11 +25,17 @@ async function Body() {
   const w = d.d.waba;
   const segs = SEGMENTS(d.role, "nomor");
   if (!w) {
-    return <ListPage as="section" title={TITLE} filters={segs.length > 1 ? segs : undefined}
-      state={{ kind: "blocked", reason: "WhatsApp Business belum terhubung.", unblock: "Owner atau Admin Pusat menghubungkan WhatsApp Business melalui pendaftaran Meta." }} />;
+    // Onboarding (Embedded Signup) is not in the clinic UI (DEC-082): the connection is set up with the KlinikMu team, never by a role here.
+    return (
+      <ListPage as="section" title={TITLE} state={{ kind: "rows" }}>
+        {segs.length > 1 && <LinkTabs as="nav" label="Bagian Pesan" ariaCurrent="page" items={segs} />}
+        <div className="max-w-3xl"><BlockedState reason="WhatsApp Business belum terhubung" unblock="Hubungi tim KlinikMu untuk menghubungkan nomor WhatsApp Business klinik" /></div>
+      </ListPage>
+    );
   }
   return (
-    <ListPage as="section" title={TITLE} filters={segs.length > 1 ? segs : undefined} state={{ kind: "rows" }}>
+    <ListPage as="section" title={TITLE} state={{ kind: "rows" }}>
+      {segs.length > 1 && <LinkTabs as="nav" label="Bagian Pesan" ariaCurrent="page" items={segs} />}
       <section aria-label="Akun WhatsApp Business" className={panel}>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <h2 className="m-0 text-base font-semibold text-foreground">Akun WhatsApp Business</h2>
@@ -59,7 +66,7 @@ async function Body() {
 export default function NomorPage() {
   return (
     <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <Suspense fallback={<LoadingList rows={3} label="Memuat nomor" />}>
+      <Suspense fallback={<><PageTitle title={TITLE} /><LoadingList rows={3} label="Memuat nomor" /></>}>
         <Body />
       </Suspense>
     </main>

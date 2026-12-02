@@ -220,7 +220,7 @@ describe("Ekspor hub", () => {
     }
   });
   it("journal gate: unsigned map → blocked, signed but not activated → blocked, both → open", () => {
-    expect(journalGate({ map_signed: false, activated: false })).toMatchObject({ kind: "blocked", reason: expect.stringContaining("posting map") });
+    expect(journalGate({ map_signed: false, activated: false })).toMatchObject({ kind: "blocked", reason: expect.stringContaining("pemetaan akun") });
     expect(journalGate({ map_signed: true, activated: false })).toMatchObject({ kind: "blocked", reason: expect.stringContaining("belum diaktifkan") });
     expect(journalGate({ map_signed: true, activated: true })).toEqual({ kind: "open" });
     expect(journalGate(null)).toEqual({ kind: "unknown" });

@@ -38,7 +38,8 @@ export const WABA_STATE: Record<string, string> = {
   active: "Aktif", verification_required: "Perlu verifikasi bisnis Meta", quality_restricted: "Kualitas dibatasi", revoked: "Dicabut",
 };
 const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
-export const when = (iso: string | null) => (iso ? fmt.format(new Date(iso)) : "—");
+// lazy: conversations carry no branch zone; Jakarta clock labelled WIB (upgrade: the branch timezone in inbox_list / inbox_thread_get).
+export const when = (iso: string | null) => (iso ? `${fmt.format(new Date(iso))} WIB` : "—");
 export const phone = (waId: string) => `+${waId}`;
 // "sisa 3 jam 12 menit" until the 24 h window closes.
 export function windowLeft(expires: string | null, now: string) {

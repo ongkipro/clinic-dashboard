@@ -687,6 +687,9 @@ export function FormDatePicker({
     requiredInvalid || (ariaInvalid !== undefined && ariaInvalid !== false && ariaInvalid !== "false"),
   );
 
+  // The wrapper's min-height (border-box) is the field's height; the input and the calendar button stretch to it instead of adding
+  // their own, so the field is exactly as tall as a select beside it, not 2 px taller from the border (same in the month and
+  // date-time pickers below).
   const controlField = (
     <span
       className={cn(
@@ -723,7 +726,7 @@ export function FormDatePicker({
             setOpen(false);
           }
         }}
-        className="min-h-[var(--target)] w-full min-w-0 flex-1 border-0 bg-transparent py-1.5 pr-1 pl-3 text-[length:var(--control-text)] leading-5 text-foreground tabular outline-none focus-visible:border-transparent focus-visible:shadow-none"
+        className="self-stretch w-full min-w-0 flex-1 border-0 bg-transparent py-1.5 pr-1 pl-3 text-[length:var(--control-text)] leading-5 text-foreground tabular outline-none focus-visible:border-transparent focus-visible:shadow-none"
       />
       <button
         type="button"
@@ -733,7 +736,7 @@ export function FormDatePicker({
           e.stopPropagation();
           openPicker(!open);
         }}
-        className="inline-flex min-h-[var(--target)] min-w-[var(--target)] shrink-0 cursor-pointer items-center justify-center rounded-r-lg text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring outline-none"
+        className="inline-flex self-stretch min-w-[var(--target)] shrink-0 cursor-pointer items-center justify-center rounded-r-lg text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring outline-none"
       >
         <CalendarIcon aria-hidden="true" className="size-4" />
         <span className="sr-only">Buka kalender</span>
@@ -1328,7 +1331,7 @@ export function FormMonthPicker({
           }
         }}
         onClick={() => !disabled && openPicker(true)}
-        className="min-h-[var(--target)] w-full min-w-0 flex-1 border-0 bg-transparent py-1.5 pr-1 pl-3 text-[length:var(--control-text)] leading-5 text-foreground tabular outline-none focus-visible:border-transparent focus-visible:shadow-none"
+        className="self-stretch w-full min-w-0 flex-1 border-0 bg-transparent py-1.5 pr-1 pl-3 text-[length:var(--control-text)] leading-5 text-foreground tabular outline-none focus-visible:border-transparent focus-visible:shadow-none"
       />
       <button
         type="button"
@@ -1338,7 +1341,7 @@ export function FormMonthPicker({
           e.stopPropagation();
           openPicker(!open);
         }}
-        className="inline-flex min-h-[var(--target)] min-w-[var(--target)] shrink-0 cursor-pointer items-center justify-center rounded-r-lg text-muted-foreground transition-colors hover:text-foreground outline-none"
+        className="inline-flex self-stretch min-w-[var(--target)] shrink-0 cursor-pointer items-center justify-center rounded-r-lg text-muted-foreground transition-colors hover:text-foreground outline-none"
       >
         <CalendarIcon aria-hidden="true" className="size-4" />
         <span className="sr-only">Pilih bulan</span>
@@ -1506,7 +1509,7 @@ function TimeColumnsPanel({
         <span className="text-sm font-semibold text-foreground tabular">
           {hasValue ? `${pad2(hh)}:${pad2(mm)}` : "--:--"}
         </span>
-        <span className="inline-flex items-center rounded-md bg-accent px-2 py-0.5 text-[11px] font-semibold tracking-tight text-accent-foreground">
+        <span className="inline-flex items-center rounded-md bg-accent px-2 py-0.5 text-xs font-semibold tracking-tight text-accent-foreground">
           {tzLabel}
         </span>
       </div>
@@ -1555,7 +1558,7 @@ function TimeColumnsPanel({
       {/* 2-Column 24-Hour (00–23) + Full Minute (00–59) Dropdown Lists */}
       <div className="grid grid-cols-2 gap-2">
         <div className="grid min-w-0 gap-1">
-          <span className="px-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+          <span className="px-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
             Jam (24j)
           </span>
           <div
@@ -1593,7 +1596,7 @@ function TimeColumnsPanel({
         </div>
 
         <div className="grid min-w-0 gap-1">
-          <span className="px-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+          <span className="px-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
             Menit (00–59)
           </span>
           <div
@@ -1872,7 +1875,7 @@ export function FormDateTimePicker({
           }
         }}
         onClick={() => !disabled && openPicker(true)}
-        className="min-h-[var(--target)] w-full min-w-0 flex-1 border-0 bg-transparent py-1.5 pr-1 pl-3 text-[length:var(--control-text)] leading-5 text-foreground tabular outline-none focus-visible:border-transparent focus-visible:shadow-none"
+        className="self-stretch w-full min-w-0 flex-1 border-0 bg-transparent py-1.5 pr-1 pl-3 text-[length:var(--control-text)] leading-5 text-foreground tabular outline-none focus-visible:border-transparent focus-visible:shadow-none"
       />
       <button
         type="button"
@@ -1882,7 +1885,7 @@ export function FormDateTimePicker({
           e.stopPropagation();
           openPicker(!open);
         }}
-        className="inline-flex min-h-[var(--target)] min-w-[var(--target)] shrink-0 cursor-pointer items-center justify-center rounded-r-lg text-muted-foreground transition-colors hover:text-foreground outline-none"
+        className="inline-flex self-stretch min-w-[var(--target)] shrink-0 cursor-pointer items-center justify-center rounded-r-lg text-muted-foreground transition-colors hover:text-foreground outline-none"
       >
         <CalendarIcon aria-hidden="true" className="size-4" />
         <span className="sr-only">Pilih tanggal dan waktu</span>

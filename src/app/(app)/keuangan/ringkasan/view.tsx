@@ -53,7 +53,7 @@ function Cues({ d }: { d: FinanceSummaryData }) {
     // a gateway figure has no built destination yet: listed only with a page to open (Panel 2), else shown in the K1 card
     d.gatewayPending.href && ((d.gatewayPending.count ?? 0) > 0 || d.gatewayPending.amount.state === "unavailable"
       || (d.gatewayPending.amount.state === "value" && d.gatewayPending.amount.rp !== 0)) &&
-      { key: "gateway", title: `Settlement gateway tertunda ${money(d.gatewayPending.amount)}`,
+      { key: "gateway", title: `Pencairan tertunda dari penyedia pembayaran ${money(d.gatewayPending.amount)}`,
         subtitle: d.gatewayPending.count === null ? undefined : `${count(d.gatewayPending.count)} transaksi`, href: d.gatewayPending.href },
   ].filter((x): x is { key: string; title: string; subtitle?: string; href: string } => Boolean(x));
   if (items.length === 0) return null;
@@ -67,7 +67,9 @@ function Cues({ d }: { d: FinanceSummaryData }) {
 
 function RollCard({ r }: { r: Roll }) {
   const c = rollCheck(r);
-  const badge = c.state === "balanced" ? <StatusBadge tone="success">Cocok</StatusBadge>
+  // what this card checks is the arithmetic (saldo awal + mutasi = saldo akhir), not a comparison with an outside balance (Kewajiban's
+  // "Tanpa saldo pembanding" / "Cocok per objek" badge): the word says so, so the two pages never seem to contradict each other
+  const badge = c.state === "balanced" ? <StatusBadge tone="success">Cocok dengan mutasi</StatusBadge>
     : c.state === "mismatch" ? <StatusBadge tone="danger">{`Tidak cocok ${c.diff < 0 ? "−" : "+"}${rp(Math.abs(c.diff))}`}</StatusBadge>
     : <StatusBadge tone="neutral">Belum dapat dicocokkan</StatusBadge>;
   return (
@@ -106,7 +108,7 @@ export function FinanceSummary(p: FinanceSummaryProps) {
       <Cues d={d} />
 
       <div className="@container grid min-w-0 gap-3"><div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[48em]:grid-cols-2 items-start">
-        <Card id="k1" big label="Uang masuk (K1)" a={k1Total(d.k1)} href={d.k1.href} linkLabel="Mutasi Pembayaran">
+        <Card id="k1" big label="Uang masuk" a={k1Total(d.k1)} href={d.k1.href} linkLabel="Lihat rincian">
           <ul aria-label="Uang masuk per metode" className="m-0 grid list-none gap-1 p-0">
             {d.k1.methods.map((m) => (
               <li key={m.method} data-method={m.method}>
@@ -124,28 +126,28 @@ export function FinanceSummary(p: FinanceSummaryProps) {
             <p className={muted} data-gateway>{`Kliring gateway belum diselesaikan: ${rp(d.gatewayPending.amount.rp)}`}</p>}
           {/* slice 3: no settlement fact → said so, never a clearing figure or Rp0 */}
           {!d.gatewayPending.href && d.gatewayPending.amount.state === "unavailable" &&
-            <p className={muted} data-gateway="unavailable">{`Settlement gateway tertunda: ${UNAVAILABLE} — ${d.gatewayPending.amount.reason}`}</p>}
+            <p className={muted} data-gateway="unavailable">{`Pencairan tertunda: ${UNAVAILABLE} — ${d.gatewayPending.amount.reason}`}</p>}
         </Card>
         <div className="grid min-w-0 content-start gap-3">
-          <Card id="k2" label="Layanan selesai (K2)" a={d.k2.amount} href={d.k2.href}><p className={muted}>Cabang pelaksana, tanpa PPN</p></Card>
-          <Card id="k3" label="Penjualan (K3)" a={d.k3.amount} href={d.k3.href}><p className={muted}>Cabang penjual, tanpa PPN</p></Card>
+          <Card id="k2" label="Layanan selesai" a={d.k2.amount} href={d.k2.href}><p className={muted}>Dihitung per cabang yang melayani, tanpa PPN</p></Card>
+          <Card id="k3" label="Penjualan" a={d.k3.amount} href={d.k3.href}><p className={muted}>Dihitung per cabang yang menjual, tanpa PPN</p></Card>
         </div>
-        <Card id="k4" label="Piutang (K4)" a={sum(aging.map(([, a]) => a))} href={d.k4.href} linkLabel="Buka Piutang">
+        <Card id="k4" label="Piutang" a={sum(aging.map(([, a]) => a))} href={d.k4.href} linkLabel="Lihat piutang">
           <dl className="m-0 grid min-w-0 gap-1">
             {aging.map(([k, a]) => <div key={k} className={line}><dt>{k}</dt><dd className="tabular m-0">{money(a)}</dd></div>)}
           </dl>
         </Card>
-        <Card id="k5" label="Kewajiban prabayar (K5)" a={k5Total(d.rolls)} href={d.k5.href} linkLabel="Piutang & Kewajiban Layanan">
+        <Card id="k5" label="Kewajiban prabayar" a={k5Total(d.rolls)} href={d.k5.href} linkLabel="Lihat kewajiban">
           <p className={muted}>{`Paket kedaluwarsa ≤ 30 hari: ${money(d.k5.packageExpiry30)}`}</p>
         </Card>
-        <Card id="k6" label="Paket kedaluwarsa ke saldo (K6)" a={d.k6.amount} href={d.k6.href} />
+        <Card id="k6" label="Paket kedaluwarsa ke saldo" a={d.k6.amount} href={d.k6.href} />
         <Card id="refund" label="Refund & hapus buku" href={d.refundsWriteOffs.href}>
           <dl className="m-0 grid min-w-0 gap-1">
             <div className={line}><dt>Refund</dt><dd className="tabular m-0">{money(d.refundsWriteOffs.refunds)}</dd></div>
             <div className={line}><dt>Dihapusbukukan</dt><dd className="tabular m-0">{money(d.refundsWriteOffs.writeOffs)}</dd></div>
           </dl>
         </Card>
-        <Card id="k17" label="Komisi terutang (K17)" a={d.commission.owed} href={d.commission.href} linkLabel="Buka Komisi">
+        <Card id="k17" label="Komisi terutang" a={d.commission.owed} href={d.commission.href} linkLabel="Lihat komisi">
           {d.commission.batchesUnavailable ? <p className={muted} data-batches="unavailable">{`Batch komisi: ${UNAVAILABLE} — ${d.commission.batchesUnavailable}`}</p>
             : d.commission.batches.length === 0 ? <p className={muted}>Belum ada batch komisi.</p> : (
             <ul aria-label="Batch komisi" className="m-0 grid list-none gap-1 p-0">
@@ -155,9 +157,9 @@ export function FinanceSummary(p: FinanceSummaryProps) {
             </ul>
           )}
         </Card>
-        <Card id="utang" label="Utang pemasok" href={d.payables.href} linkLabel="Buka Utang Pemasok">
+        <Card id="utang" label="Utang pemasok" href={d.payables.href} linkLabel="Lihat utang pemasok">
           <dl className="m-0 grid min-w-0 gap-1">
-            <div className={line}><dt>Jatuh tempo 7 hari</dt><dd className="tabular m-0">{money(d.payables.due7)}</dd></div>
+            <div className={line}><dt>Jatuh tempo ≤ 7 hari</dt><dd className="tabular m-0">{money(d.payables.due7)}</dd></div>
             <div className={line}><dt>Lewat jatuh tempo</dt><dd className="tabular m-0">{money(d.payables.overdue)}</dd></div>
           </dl>
         </Card>
@@ -165,8 +167,11 @@ export function FinanceSummary(p: FinanceSummaryProps) {
 
       <section aria-labelledby="roll" className="grid min-w-0 gap-3">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <h2 id="roll" className={h2}>Roll-forward</h2>
-          <Link href={p.ledgerHref} className={link}>Jurnal & Buku Besar<ChevronRight aria-hidden="true" className="size-4" /></Link>
+          <h2 id="roll" className={h2}>Mutasi saldo</h2>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-4">
+            <Link href={p.ledgerHref} className={link}>Jurnal & Buku Besar<ChevronRight aria-hidden="true" className="size-4" /></Link>
+            {p.lockHref && <Link href={p.lockHref} className={link}>Kunci Periode<ChevronRight aria-hidden="true" className="size-4" /></Link>}
+          </div>
         </div>
         {d.rolls.length === 0 ? <p role="status" className={cn(panel, "text-[var(--label-2)]")}>Belum ada transaksi pada periode ini.</p> : (
           <div className="@container grid min-w-0 gap-3"><div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @min-[48em]:grid-cols-2 items-start">

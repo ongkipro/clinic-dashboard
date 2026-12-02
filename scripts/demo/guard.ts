@@ -23,7 +23,7 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, parse, relative, resolve, sep } from "node:path";
 import type pg from "pg";
-import { passwordProblem } from "../../src/auth/policy";
+import { passwordProblem } from "../../src/auth/policy.ts";
 
 // Match tests/rls/harness.ts advisory lock keys (7202611030 / 7202611040) and add dedicated
 // seed-serialization (7202611050) and full-reset-operation (7202611060) lock keys.
@@ -43,12 +43,12 @@ export type DemoGuardCode =
   | "INVALID_DB_IDENTIFIER"
   | "INVALID_AUTH_CONFIG";
 
+// No TypeScript parameter properties in scripts/demo: plain Node type stripping rejects them.
 export class DemoGuardError extends Error {
-  constructor(
-    readonly code: DemoGuardCode,
-    message: string,
-  ) {
+  readonly code: DemoGuardCode;
+  constructor(code: DemoGuardCode, message: string) {
     super(message);
+    this.code = code;
     this.name = "DemoGuardError";
   }
 }

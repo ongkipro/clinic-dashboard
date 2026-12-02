@@ -9,9 +9,10 @@ import { ContextFields } from "../../../components/context-fields";
 import { Button, buttonVariants } from "../../../components/ui/button";
 import type { CounterItem, TenderMethod, TenderOption } from "../../../modules/cashier/kasir/kasir";
 import type { RenderedContext } from "../../../modules/org/context/context";
-import { cancelChargeAction, chargeAction, issueAction, type KasirFormState, pollAction, receiveAction, voidAction } from "./actions";
-import { rp, TENDER, TENDER_BLOCKED } from "./labels";
+import { cancelChargeAction, chargeAction, findPatientAction, type FindState, issueAction, type KasirFormState, pollAction, receiveAction, voidAction } from "./actions";
+import { rp, thousands, TENDER, TENDER_BLOCKED, when } from "./labels";
 import { FormCombobox } from "../../../components/ui/form-select";
+import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
 
@@ -34,6 +35,50 @@ function Key() {
   return <input type="hidden" name="key" value={k} />;
 }
 
+// ── Jual Cepat: the optional patient (PR-19 "patient optional"; T-072 plan "optional patient search") ────────────
+// The search is a POST action (no patient names in the URL); without a pick the sale stays anonymous ("Tanpa pasien").
+function CounterPatient({ ctx, picked, onPick }: { ctx: RenderedContext; picked: { id: string; label: string } | null; onPick: (p: { id: string; label: string } | null) => void }) {
+  const [s, act, pending] = useActionState<FindState, FormData>(findPatientAction, {});
+  const id = useId();
+  if (picked) {
+    return (
+      <div className="grid min-w-0 gap-1">
+        <span>Pasien (opsional)</span>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{picked.label}</span>
+          <Button type="button" variant="plain" onClick={() => onPick(null)}>Ganti</Button>
+        </div>
+        <p className={hint}>Tagihan dicatat atas nama pasien ini: bisa dibayar dengan saldo dan direfund.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="grid min-w-0 gap-2">
+      <form action={act} key={`f${s.n ?? 0}`} role="search" aria-label="Cari pasien untuk jual cepat" className="grid min-w-0 gap-1">
+        <ContextFields ctx={ctx} />
+        <label htmlFor={`${id}-q`}>Pasien (opsional)</label>
+        <div className="flex min-w-0 flex-wrap items-start gap-2">
+          <FormInput id={`${id}-q`} name="q" defaultValue={s.q ?? ""} placeholder="Nama atau No. RM" className="min-w-0 flex-[1_1_14rem]" aria-describedby={`${id}-h`} />
+          <Button type="submit" variant="secondary" aria-disabled={pending}>Cari</Button>
+        </div>
+        <p id={`${id}-h`} className={hint}>Kosongkan untuk penjualan tanpa pasien (tidak bisa dibayar dengan saldo atau direfund).</p>
+        {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
+      </form>
+      {s.hits && (s.hits.length === 0 ? <p role="status" className={hint}>Tidak ada pasien yang cocok.</p> : (
+        <ul aria-label="Pasien yang cocok" className="m-0 grid min-w-0 list-none gap-1 p-0">
+          {s.hits.map((h) => (
+            <li key={h.id}>
+              <Button type="button" variant="outline" className="h-auto min-h-[var(--target)] w-full justify-start py-1.5 text-left" onClick={() => onPick({ id: h.id, label: `${h.name ?? "Pasien"} · ${h.mrn}` })}>
+                <span className="min-w-0 [overflow-wrap:anywhere]">{`${h.name ?? "Pasien"} · ${h.mrn}`}</span>
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ))}
+    </div>
+  );
+}
+
 // ── Buat Tagihan / Jual Cepat: lines (item, quantity), removable; issue in one step ──────────────────────────────
 type LineOpt = { item_id: string; name: string; price: number | null; selection_item_id?: string | null };
 export function IssueForm({ ctx, branch, visit, patient, initial, options, label }: {
@@ -43,6 +88,8 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
   // a selection row keeps its link only at its selected quantity (T-105 G-Q4 S1); an edited quantity bills the row unlinked
   const [rows, setRows] = useState(() => initial.map((l, i) => ({ ...l, k: i, sq: l.quantity })));
   const [pickId, setPick] = useState("");
+  // Jual Cepat only: the optional patient picked by the search above the lines (a visit bill names its patient itself).
+  const [buyer, setBuyer] = useState<{ id: string; label: string } | null>(null);
   const id = useId();
   const total = rows.reduce((t, r) => t + (r.price ?? 0) * r.quantity, 0);
   if (s.id) {
@@ -53,13 +100,16 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
       </section>
     );
   }
+  const counter = !visit;
   return (
-    <form action={act} key={`i${s.n ?? 0}`} aria-label={label} className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+    <div className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+    {counter && <CounterPatient ctx={ctx} picked={buyer} onPick={setBuyer} />}
+    <form action={act} key={`i${s.n ?? 0}`} aria-label={label} className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key />
       {branch && <input type="hidden" name="branch" value={branch} />}
       {visit && <input type="hidden" name="visit" value={visit} />}
-      {patient && <input type="hidden" name="patient" value={patient} />}
-      {rows.length === 0 ? <p className={hint}>Belum ada item.</p> : (
+      {(patient || buyer) && <input type="hidden" name="patient" value={patient ?? buyer!.id} />}
+      {rows.length === 0 ? <p className="m-0 rounded-lg border border-dashed border-border px-3 py-3 text-sm text-muted-foreground">{counter ? "Belum ada produk dipilih." : "Tidak ada item untuk ditagih."}</p> : (
         <ul aria-label="Item" className="m-0 grid min-w-0 list-none gap-2 p-0">
           {rows.map((r, i) => (
             <li key={r.k} className="flex min-w-0 flex-wrap items-end gap-2 border-b border-[var(--separator)] pb-2">
@@ -68,23 +118,25 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
               {/* wraps the quantity below the name when the name needs the width (390 px, 200 % text) */}
               <div className="grid min-w-[min(100%,14rem)] flex-1 gap-1">
                 <span className="font-semibold [overflow-wrap:anywhere]">{r.name}</span>
-                <span className={hint}>{r.price == null ? "Harga belum ada" : `${rp(r.price)} × ${r.quantity} = ${rp(r.price * r.quantity)}`}</span>
+                <span className={`${hint} tabular-nums`}>{r.price == null ? "Harga belum ada" : `${rp(r.price)} × ${r.quantity} = ${rp(r.price * r.quantity)}`}</span>
               </div>
               <div className="flex min-w-0 items-end gap-2">
+                {/* A visible label; the accessible name "Jumlah <item>" contains it (WCAG 2.5.3). */}
                 <label className={field}>
-                  <span className="sr-only">{`Jumlah ${r.name}`}</span>
+                  <span className="text-xs text-muted-foreground" aria-hidden="true">Jumlah</span>
                   <FormInput name={`qty:${i}`} lock="digits" aria-label={`Jumlah ${r.name}`} value={r.quantity} placeholder="1"
                     onChange={(e) => setRows((x) => x.map((y) => (y.k === r.k ? { ...y, quantity: Math.max(1, Math.min(99999, digits(e.target.value) || 1)) } : y)))}
-                    className="w-[5.5rem] text-right" />
+                    className="w-[5.5rem] text-right tabular-nums" />
                 </label>
-                <Button type="button" variant="plain" aria-label={`Hapus ${r.name}`} onClick={() => setRows((x) => x.filter((y) => y.k !== r.k))}>Hapus</Button>
+                <Button type="button" variant="destructive" aria-label={`Hapus ${r.name}`} onClick={() => setRows((x) => x.filter((y) => y.k !== r.k))}>Hapus</Button>
               </div>
             </li>
           ))}
         </ul>
       )}
       {options && (
-        <div className="grid min-w-0 gap-2 min-[700px]:grid-cols-[minmax(0,1fr)_auto] min-[700px]:items-end">
+        // "Tambah" stays beside the picker at every width (not a full-width bar under it on phones).
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
           <label htmlFor={`${id}-p`} className={field}>
             <span>Tambah produk</span>
             <FormCombobox id={`${id}-p`} value={pickId} onChange={(e) => setPick(e.target.value)} searchPlaceholder="Cari produk…">
@@ -101,23 +153,27 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
           }}>Tambah</Button>
         </div>
       )}
-      <p className="m-0 text-[1.25rem] font-semibold">{`Total ${rp(total)}`}</p>
-      <p className={hint}>Harga dibekukan saat tagihan diterbitkan. Diskon manual belum tersedia.</p>
+      <p className={`m-0 text-base font-semibold tabular-nums ${rows.length === 0 ? "text-muted-foreground" : ""}`}>{`Total ${rp(total)}`}</p>
+      {/* Manual discount and promo code have a reviewed backend (T-080, T-081) but no cashier input yet (wave 2, E1-02). */}
+      <p className={hint}>Harga dikunci saat tagihan diterbitkan. Diskon dan kode promo belum bisa diisi di kasir.</p>
       <Notice s={s} />
-      <Button type="submit" aria-disabled={pending || rows.length === 0} className="justify-self-start">Terbitkan Tagihan</Button>
+      <Button type="submit" aria-disabled={pending || rows.length === 0} className="w-full min-[700px]:w-auto min-[700px]:justify-self-start">Terbitkan Tagihan</Button>
     </form>
+    </div>
   );
 }
 
 // ── Terima: the tender sheet ───────────────────────────────────────────────────────────────────────────────────
 type Row = { k: number; method: TenderMethod; amount: string; tendered: string };
-export function TenderSheet({ ctx, invoice, outstanding, tenders: given }: { ctx: RenderedContext; invoice: string; outstanding: number; tenders: TenderOption[] }) {
+export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient }: {
+  ctx: RenderedContext; invoice: string; outstanding: number; tenders: TenderOption[]; patient: string | null;
+}) {
   const [s, act, pending] = useActionState<KasirFormState, FormData>(receiveAction, {});
   // QRIS, VA and link are charges through the port (PortPanel), never a Terima row; the sheet shows them as not here.
   const PORT = ["qris", "va", "payment_link"];
   const tenders = given.map((t) => (PORT.includes(t.method) && t.available ? { ...t, available: false, blocked: "port_panel" as never } : t));
   const avail = tenders.filter((t) => t.available).map((t) => t.method);
-  const [rows, setRows] = useState<Row[]>(() => [{ k: 0, method: avail[0] ?? "cash", amount: String(outstanding), tendered: "" }]);
+  const [rows, setRows] = useState<Row[]>(() => [{ k: 0, method: avail[0] ?? "cash", amount: thousands(outstanding), tendered: "" }]);
   const id = useId();
   const sum = useMemo(() => rows.reduce((t, r) => t + digits(r.amount), 0), [rows]);
   const remaining = Math.max(0, outstanding - sum);
@@ -131,8 +187,10 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given }: { ctx
         <div className="flex min-w-0 flex-wrap gap-2">
           <a href={`/kasir/struk/${s.receipt}/pdf`} className={`${buttonVariants({ variant: "default" })} no-underline`}>Cetak Struk</a>
           <Link href={`/kasir/struk/${s.receipt}`} className={`${buttonVariants({ variant: "outline" })} no-underline`}>Lihat Struk</Link>
+          {/* 19:111 "setelah bayar: struk, saran janji berikutnya" — the Jadwal sheet opens with this patient prefilled. */}
+          {patient && <Link href={`/jadwal?${new URLSearchParams({ aksi: "baru", pasien: patient })}`} className={`${buttonVariants({ variant: "outline" })} no-underline`}>Buat Janji Berikutnya</Link>}
         </div>
-        <p className={hint}>Kirim WhatsApp belum tersedia: WhatsApp klinik belum terhubung. Owner dapat menghubungkannya di Pengaturan.</p>
+        <p className={hint}>Kirim struk lewat WhatsApp belum tersedia di Kasir.</p>
       </section>
     );
   }
@@ -164,18 +222,23 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given }: { ctx
           <div className={grid2}>
             <label htmlFor={`${id}-a${r.k}`} className={field}>
               <span>{`Jumlah ${TENDER[r.method]}`}</span>
-              <FormInput id={`${id}-a${r.k}`} lock="rupiah" name={`a:${i}`} value={r.amount} placeholder="Contoh: 250000" onChange={(e) => set(r.k, { amount: e.target.value.replace(/[^\d.]/g, "") })} />
+              <FormInput id={`${id}-a${r.k}`} lock="rupiah" name={`a:${i}`} value={r.amount} placeholder="Contoh: 250.000" className="tabular-nums" onChange={(e) => set(r.k, { amount: e.target.value.replace(/[^\d.]/g, "") })} />
             </label>
             {r.method === "cash" && (
               <label htmlFor={`${id}-t${r.k}`} className={field}>
                 <span>Uang diterima</span>
-                <FormInput id={`${id}-t${r.k}`} lock="rupiah" name={`t:${i}`} value={r.tendered} placeholder={r.amount} onChange={(e) => set(r.k, { tendered: e.target.value.replace(/[^\d.]/g, "") })} />
-                {digits(r.tendered) > digits(r.amount) && <span className={hint}>{`Kembalian ${rp(digits(r.tendered) - digits(r.amount))}`}</span>}
+                <FormInput id={`${id}-t${r.k}`} lock="rupiah" name={`t:${i}`} value={r.tendered} placeholder={r.amount} className="tabular-nums" onChange={(e) => set(r.k, { tendered: e.target.value.replace(/[^\d.]/g, "") })} />
+                {digits(r.tendered) > digits(r.amount) && <span className={`${hint} tabular-nums`}>{`Kembalian ${rp(digits(r.tendered) - digits(r.amount))}`}</span>}
               </label>
             )}
             {r.method === "edc" && (
               <>
-                <label className={field}><span>Jenis kartu</span><input name={`d:${i}:card_type`} className={input} placeholder="Debit / Kredit" /></label>
+                {/* Two values only (DEC-135: 2–3 inline choices → segmented); none preselected, so nothing is recorded unless chosen. */}
+                <div className={field}>
+                  <span id={`${id}-ct${r.k}`}>Jenis kartu</span>
+                  <FormSegmented name={`d:${i}:card_type`} allowEmpty aria-labelledby={`${id}-ct${r.k}`}
+                    options={[{ value: "Debit", label: "Debit" }, { value: "Kredit", label: "Kredit" }]} />
+                </div>
                 <label className={field}><span>Bank</span><FormInput lock="letters" name={`d:${i}:bank`} placeholder="Contoh: BCA" /></label>
                 <label className={field}><span>Nomor trace</span><FormInput lock="digits" name={`d:${i}:trace`} placeholder="Contoh: 000123" /></label>
                 <label className={field}><span>Kode approval</span><FormInput lock="uppercaseCode" name={`d:${i}:approval_code`} placeholder="Contoh: 123456" /></label>
@@ -184,7 +247,7 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given }: { ctx
             {r.method === "transfer" && (
               <>
                 <label className={field}><span>Bank</span><FormInput lock="letters" name={`d:${i}:bank`} placeholder="Contoh: BCA" /></label>
-                <label className={field}><span>Referensi</span><input name={`d:${i}:reference`} className={input} placeholder="Masukkan nomor referensi transfer" /></label>
+                <label className={field}><span>Referensi</span><FormInput name={`d:${i}:reference`} maxLength={60} placeholder="Masukkan nomor referensi transfer" /></label>
               </>
             )}
           </div>
@@ -194,10 +257,10 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given }: { ctx
       {tenders.filter((t) => !t.available && (t.blocked as string) !== "port_panel").map((t) => (
         <p key={t.method} className={hint}>{`${TENDER[t.method]}: ${TENDER_BLOCKED[t.blocked ?? "payment_port"].reason}.`}</p>
       ))}
-      {tenders.some((t) => (t.blocked as string) === "port_panel") && <p className={hint}>QRIS, VA, dan Link: gunakan Bayar Lewat Port di bawah.</p>}
+      {tenders.some((t) => (t.blocked as string) === "port_panel") && <p className={hint}>QRIS, VA, dan Link: gunakan Pembayaran Online di bawah.</p>}
       {rows.length < 6 && remaining > 0 && (
         <Button type="button" variant="secondary" className="justify-self-start"
-          onClick={() => setRows((x) => [...x, { k: Date.now(), method: avail.find((m) => !x.some((y) => y.method === m && m === "cash")) ?? "edc", amount: String(remaining), tendered: "" }])}>
+          onClick={() => setRows((x) => [...x, { k: Date.now(), method: avail.find((m) => !x.some((y) => y.method === m && m === "cash")) ?? "edc", amount: thousands(remaining), tendered: "" }])}>
           Bagi Pembayaran
         </Button>
       )}
@@ -209,7 +272,7 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given }: { ctx
 }
 
 // ── Ajukan Void (secondary; reason) ───────────────────────────────────────────────────────────────────────────
-export function VoidForm({ ctx, invoice }: { ctx: RenderedContext; invoice: string }) {
+export function VoidForm({ ctx, invoice, ownerOnly }: { ctx: RenderedContext; invoice: string; ownerOnly: boolean }) {
   const [s, act, pending] = useActionState<KasirFormState, FormData>(voidAction, {});
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -221,7 +284,7 @@ export function VoidForm({ ctx, invoice }: { ctx: RenderedContext; invoice: stri
       <label htmlFor={`${id}-r`} className={field}>
         <span className="text-sm font-medium text-foreground">Alasan void</span>
         <textarea id={`${id}-r`} name="reason" required minLength={3} maxLength={500} rows={3} placeholder="Tulis alasan pengajuan void" className={`${input} py-2`} />
-        <span className={hint}>Manajer menyetujui di hari yang sama; setelahnya owner. Anda tidak dapat menyetujui pengajuan sendiri.</span>
+        <span className={hint}>{`${ownerOnly ? "Owner menyetujui." : "Manajer menyetujui di hari yang sama; setelahnya owner."} Anda tidak dapat menyetujui pengajuan sendiri.`}</span>
       </label>
       <Notice s={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
@@ -232,7 +295,8 @@ export function VoidForm({ ctx, invoice }: { ctx: RenderedContext; invoice: stri
   );
 }
 
-// ── Bayar Lewat Port (T-073, PR-68): a QRIS/VA/link charge for the remaining amount; Cek Status; Batalkan ─────────────
+// ── Pembayaran Online (T-073, PR-68): a QRIS/VA/link charge for the remaining amount; Cek Status; Batalkan ─────────
+// Beside the tender sheet by design: a charge is not a Terima row (T-073 plan, docs/tasks/T-073.md:94).
 type PortChargeView = { id: string; channel: "qris" | "va" | "payment_link"; amount: number; state: string; order_ref: string; expires_at: string; is_simulated: boolean;
   review_flag: string | null; balance_pending: number };
 const PORT_LABEL = { qris: "QRIS", va: "VA", payment_link: "Link Bayar" } as const;
@@ -244,8 +308,8 @@ export function PortPanel({ ctx, invoice, outstanding, channels, pending, simula
   const [cs, cact, cbusy] = useActionState<KasirFormState, FormData>(cancelChargeAction, {});
   const [channel, setChannel] = useState(channels[0]);
   return (
-    <section aria-label="Bayar lewat port" className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-      <h2 className="m-0 text-base font-semibold text-foreground">Bayar Lewat Port</h2>
+    <section aria-label="Pembayaran online" className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+      <h2 className="m-0 text-base font-semibold text-foreground">Pembayaran Online</h2>
       {simulated && (
         <p className="m-0 flex items-center gap-2 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-sm font-semibold text-warning">
           <AlertTriangle aria-hidden="true" className="size-4 shrink-0" />
@@ -255,8 +319,8 @@ export function PortPanel({ ctx, invoice, outstanding, channels, pending, simula
       {pending ? (
         <>
           <p className="m-0 text-base font-semibold tabular-nums">{`${PORT_LABEL[pending.channel]} ${rp(pending.amount)} · menunggu pembayaran`}</p>
-          <p className={hint}>{`Nomor pesanan ${pending.order_ref} · berlaku sampai ${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(pending.expires_at))}`}</p>
-          {!simulated && <p className={hint}>Untuk bayar dengan cara lain, batalkan dulu tagihan port ini.</p>}
+          <p className={hint}>{`Nomor referensi ${pending.order_ref} · berlaku sampai ${when(pending.expires_at)}`}</p>
+          {!simulated && <p className={hint}>{`Untuk bayar dengan cara lain, batalkan dulu tagihan ${PORT_LABEL[pending.channel]} ini.`}</p>}
           {simulated && (
             <>
               <p className={hint}>Tandai lunas, kedaluwarsa, atau gagal di halaman Simulasi Pembayaran. Untuk bayar dengan cara lain, batalkan dulu.</p>
@@ -268,7 +332,7 @@ export function PortPanel({ ctx, invoice, outstanding, channels, pending, simula
               <ContextFields ctx={ctx} /><Key /><input type="hidden" name="charge" value={pending.id} />
               <Button type="submit" aria-disabled={pbusy}>Cek Status</Button>
             </form>
-            <form action={cact} key={`c${cs.n ?? 0}`} aria-label="Batalkan tagihan port">
+            <form action={cact} key={`c${cs.n ?? 0}`} aria-label="Batalkan tagihan pembayaran online">
               <ContextFields ctx={ctx} /><Key /><input type="hidden" name="charge" value={pending.id} />
               <Button type="submit" variant="outline" aria-disabled={cbusy}>Batalkan</Button>
             </form>
@@ -276,9 +340,9 @@ export function PortPanel({ ctx, invoice, outstanding, channels, pending, simula
           <Notice s={ps} /><Notice s={cs} />
         </>
       ) : (
-        <form action={act} key={`k${s.n ?? 0}`} aria-label="Buat tagihan port" className="grid min-w-0 gap-3">
+        <form action={act} key={`k${s.n ?? 0}`} aria-label="Buat tagihan pembayaran online" className="grid min-w-0 gap-3">
           <ContextFields ctx={ctx} /><Key /><input type="hidden" name="invoice" value={invoice} /><input type="hidden" name="channel" value={channel} />
-          <div role="group" aria-label="Kanal port" className="flex min-w-0 flex-wrap gap-2">
+          <div role="group" aria-label="Kanal pembayaran online" className="flex min-w-0 flex-wrap gap-2">
             {channels.map((c) => (
               <button key={c} type="button" aria-pressed={channel === c} onClick={() => setChannel(c)}
                 className={`min-h-[var(--target)] cursor-pointer rounded-lg border px-3.5 text-sm font-medium transition-colors ${

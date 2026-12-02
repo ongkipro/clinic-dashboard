@@ -44,8 +44,9 @@ export function figures(r: TargetRow | MyTarget): [string, string][] {
     ["Nilai closing", rp(Number(r.closing_value_actual))],
     ["Target", r.target ? rp(Number(r.target.closing_value_target)) : "Belum ditetapkan"],
     ["Rencana", plans(r)],
-    ["Layanan selesai", String(s.completed_services)],
-    ["Utilisasi (K15)", utilization(s.utilization_bps)],
+    // completed_services counts treatments this person performed (target_scorecard, 0103), not services sold.
+    ["Tindakan sebagai pelaksana", String(s.completed_services)],
+    ["Utilisasi jam kerja", utilization(s.utilization_bps)],
     ["Komisi bersih", rp(Number(s.commission_net))],
   ];
 }

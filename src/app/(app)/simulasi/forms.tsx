@@ -1,5 +1,5 @@
 "use client";
-// Simulasi Pembayaran forms (UX-56; T-073): Aktifkan Port Simulasi; per charge Lunas (prominent) · Kedaluwarsa · Gagal ·
+// Simulasi Pembayaran forms (UX-56; T-073): Aktifkan Simulasi Pembayaran; per charge Lunas (prominent) · Kedaluwarsa · Gagal ·
 // Kirim Ulang Webhook. Every form posts its rendered context and remounts after each answer.
 import { useActionState } from "react";
 import { ContextFields } from "../../../components/context-fields";
@@ -18,10 +18,10 @@ function Notice({ s }: { s: SimFormState }) {
 export function EnableForm({ ctx }: { ctx: RenderedContext }) {
   const [s, act, pending] = useActionState<SimFormState, FormData>(enableAction, {});
   return (
-    <form action={act} key={`e${s.n ?? 0}`} aria-label="Aktifkan port simulasi" className="grid min-w-0 gap-2">
+    <form action={act} key={`e${s.n ?? 0}`} aria-label="Aktifkan simulasi pembayaran" className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} />
       <Notice s={s} />
-      <Button type="submit" aria-disabled={pending} className="justify-self-start">Aktifkan Port Simulasi</Button>
+      <Button type="submit" aria-disabled={pending} className="justify-self-start">Aktifkan Simulasi Pembayaran</Button>
     </form>
   );
 }

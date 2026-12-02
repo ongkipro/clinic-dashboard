@@ -25,12 +25,12 @@ const COPY: Record<string, string> = {
 };
 const OUTCOME: Record<string, string> = {
   applied: "Webhook diterima dan diterapkan.", flagged: "Webhook diterima; pembayaran ditandai untuk ditinjau.", duplicate: "Webhook ganda diabaikan (tidak ada pembayaran kedua).",
-  rejected_amount: "Jumlah tidak cocok: ditolak.", dropped_tenant_mismatch: "Port tidak cocok: diabaikan.",
+  rejected_amount: "Jumlah tidak cocok: ditolak.", dropped_tenant_mismatch: "Klinik penerima tidak cocok: diabaikan.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: SimFormState, s: SimFormState): SimFormState => ({ ...s, n: (p.n ?? 0) + 1 });
 const message = (e: unknown) => {
-  if (e instanceof MockUnavailableError) return "Kunci server belum terpasang: port simulasi tidak dapat dipakai.";
+  if (e instanceof MockUnavailableError) return "Kunci server belum terpasang: simulasi pembayaran tidak dapat dipakai.";
   if (e instanceof CommandError) return COPY[e.code] ?? COPY.ERR_FORBIDDEN;
   console.error("simulasi: action failed", { error: e instanceof Error ? e.name : "unknown" });
   return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
@@ -47,7 +47,7 @@ export async function enableAction(p: SimFormState, f: FormData): Promise<SimFor
     return next(p, { error: message(e) });
   }
   revalidatePath("/simulasi");
-  return next(p, { ok: "Port simulasi aktif. QRIS, VA, dan Link tersedia di Kasir (SIMULASI)." });
+  return next(p, { ok: "Simulasi pembayaran aktif. QRIS, VA, dan Link tersedia di Kasir (SIMULASI)." });
 }
 
 export async function simulateAction(p: SimFormState, f: FormData): Promise<SimFormState> {

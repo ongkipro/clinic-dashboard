@@ -7,14 +7,14 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ListPage } from "../../../components/templates/templates";
 import { LinkTabs } from "../../../components/ui/link-tabs";
-import { LoadingList, PermissionState } from "../../../components/ui/states";
+import { LoadingList } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import type { Entry } from "../../../modules/safety/safety";
 import { loadLogbook } from "./data";
 import { DeviceEntryForm, ScheduleForm, SterilizationForm, WasteForm } from "./forms";
-import { date, DEVICE_TYPE, grams, KIND_LABEL, METHOD, RESULT, ROLE_LABEL, SEG, type Seg, WASTE } from "./labels";
+import { date, DEVICE_TYPE, grams, KIND_LABEL, METHOD, RESULT, roleLabel, SEG, type Seg, WASTE, when } from "./labels";
 
-export const metadata: Metadata = { title: "Logbook — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Logbook Alat, Sterilisasi & Limbah — Clinic Dashboard" };
 const TITLE = "Logbook Alat, Sterilisasi & Limbah";
 const card = "grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 const muted = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -37,7 +37,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const cabang = typeof q.cabang === "string" ? q.cabang : undefined;
   const d = await loadLogbook(cabang, seg);
   if (d.kind === "redirect") redirect(d.to);
-  if (d.kind === "forbidden") return <PermissionState object="logbook" />;
+  if (d.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "logbook" }} />;
   if (d.kind === "no-branch") return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Pilih cabang aktif di Saya › Ganti Cabang." }} />;
   const o = d.ov;
   const bq = d.wide ? `&cabang=${d.branch.id}` : "";
@@ -47,11 +47,19 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const empty =
     seg === "sterilization" ? "Belum ada siklus sterilisasi yang dicatat." : seg === "b3_waste" ? "Belum ada serah limbah B3 yang dicatat." : "Belum ada kalibrasi atau perawatan yang dicatat.";
   return (
-    <ListPage as="section" title={`${TITLE} · ${d.branch.name}`} filters={tabs} state={{ kind: "rows" }}>
+    // A branch role works at its active branch (the shell names it); a tenant-wide reader picks one, so the title names it.
+    <ListPage as="section" title={d.wide ? `${TITLE} · ${d.branch.name}` : TITLE} filters={tabs} state={{ kind: "rows" }}>
       <div className="grid min-w-0 gap-4">
+        {d.wide && d.branches.length > 1 && (
+          <LinkTabs
+            label="Cabang"
+            ariaCurrent="true"
+            items={d.branches.map((b) => ({ label: b.name, href: `/logbook?tab=${seg}&cabang=${b.id}`, active: b.id === d.branch.id }))}
+          />
+        )}
         {overdue.length > 0 && (
           <section aria-label="Alat lewat jatuh tempo" className={`${card} border border-[var(--danger)]`}>
-            <h2 className="m-0 text-base font-semibold text-foreground">Alat lewat jatuh tempo kalibrasi</h2>
+            <h2 className="m-0 text-base font-semibold text-foreground">Alat lewat jatuh tempo kalibrasi atau perawatan</h2>
             <ul className="m-0 grid gap-1 pl-5">
               {overdue.flatMap((x) => x.schedules.filter((s) => s.overdue).map((s) => (
                 <li key={s.id} className="[overflow-wrap:anywhere]">{`${x.label} · ${KIND_LABEL[s.kind].toLowerCase()} jatuh tempo ${date(s.next_due_on)}`}</li>
@@ -113,20 +121,20 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                   </span>
                   <span className="[overflow-wrap:anywhere]">{detail(e)}</span>
                   {e.note && <span className={muted}>{e.note}</span>}
-                  <span className={muted}>{`dicatat ${e.recorded_name} (${ROLE_LABEL[e.recorded_as] ?? e.recorded_as})`}</span>
+                  <span className={muted}>{`Dicatat oleh ${e.recorded_name} (${roleLabel(e.recorded_as)}) · ${when(e.recorded_at)}`}</span>
+                  {/* Koreksi (D-24): the same form, prefilled, as a new entry naming this one; once per entry. */}
+                  {o.can_write && !e.corrected && (
+                    e.kind === "sterilization" ? <SterilizationForm ctx={d.ctx} branch={d.branch.id} today={o.today} devices={active} rooms={o.rooms} fix={e} />
+                    : e.kind === "b3_waste" ? <WasteForm ctx={d.ctx} branch={d.branch.id} today={o.today} fix={e} />
+                    : e.device_id ? <DeviceEntryForm ctx={d.ctx} branch={d.branch.id} today={o.today} devices={active} fix={e} />
+                    : null
+                  )}
                 </li>
               ))}
             </ul>
           )}
         </section>
         {!o.can_write && <p className={muted}>Logbook hanya dapat dibaca oleh peran ini.</p>}
-        {d.wide && d.branches.length > 1 && (
-          <LinkTabs
-            label="Cabang"
-            ariaCurrent="true"
-            items={d.branches.map((b) => ({ label: b.name, href: `/logbook?tab=${seg}&cabang=${b.id}`, active: b.id === d.branch.id }))}
-          />
-        )}
       </div>
     </ListPage>
   );

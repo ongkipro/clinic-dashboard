@@ -36,7 +36,9 @@ export type MutasiDetailRow = {
   dim: string;
   amount: number;
   sourceKind: string;
-  sourceRef: string;
+  sourceId: string;
+  sourceRef: string; // "Struk <number>" for a payment; the id's distinguishing tail for a refund / DP refund (no document number yet)
+  href?: string; // the payment's receipt (UX-15), when one is readable
 };
 
 export type MutasiData = {
@@ -116,17 +118,32 @@ export async function loadMutasiIn(db: pg.ClientBase, filters: MutasiFilters): P
     .filter((b) => b.amount !== 0)
     .sort((a, b) => a.branchName.localeCompare(b.branchName));
 
+  // F1-04: a payment is named by its receipt number and links to the receipt (the recon page's lookup, payment → receipt_id); finance reads
+  // payments and receipts tenant-wide (kasir_readable). A UUIDv7's first 8 hex digits are its time prefix, shared by rows of the same days,
+  // so a row without a document shows the id's LAST 6 characters (the random tail) instead.
+  const payIds = [...new Set((res.rows ?? []).filter((r) => r.source_kind === "payment").map((r) => r.source_id))];
+  const receipts = new Map(
+    payIds.length === 0 ? [] : (await db.query<{ id: string; receipt_id: string; number: string }>(
+      `select p.id, p.receipt_id, r.number from payments p join receipts r on r.tenant_id = p.tenant_id and r.id = p.receipt_id where p.id = any($1::uuid[])`,
+      [payIds],
+    )).rows.map((r) => [r.id, r] as const),
+  );
   const rows: MutasiDetailRow[] = (res.rows ?? [])
-    .map((r) => ({
-      day: r.day,
-      branchId: r.branch_id ?? "",
-      branchName: r.branch_id ? (branchNames.get(r.branch_id) ?? "Cabang") : "—",
-      dim: r.dim,
-      amount: r.amount,
-      sourceKind: r.source_kind,
-      sourceRef: r.source_id.slice(0, 8).toUpperCase(),
-    }))
-    .sort((a, b) => (a.day === b.day ? a.sourceRef.localeCompare(b.sourceRef) : b.day.localeCompare(a.day)));
+    .map((r) => {
+      const rc = r.source_kind === "payment" ? receipts.get(r.source_id) : undefined;
+      return {
+        day: r.day,
+        branchId: r.branch_id ?? "",
+        branchName: r.branch_id ? (branchNames.get(r.branch_id) ?? "Cabang") : "—",
+        dim: r.dim,
+        amount: r.amount,
+        sourceKind: r.source_kind,
+        sourceId: r.source_id,
+        sourceRef: rc ? `Struk ${rc.number}` : r.source_id.slice(-6).toUpperCase(),
+        ...(rc ? { href: `/kasir/struk/${rc.receipt_id}` } : {}),
+      };
+    })
+    .sort((a, b) => (a.day === b.day ? a.sourceId.localeCompare(b.sourceId) : b.day.localeCompare(a.day)));
 
   return {
     from: filters.from,

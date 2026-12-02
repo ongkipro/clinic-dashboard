@@ -9,10 +9,14 @@ import {
 } from "../../../modules/clinical/complaints/complaints";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
-import { FLAGGERS } from "./labels";
+import { settingValue } from "../../../modules/settings/settings";
+import { FLAGGERS, type TriageTargets } from "./labels";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Base = { kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "no-branch" };
+type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
+// The database clock (the same clock that sets `overdue`): "time since report" and "time left" never read Date.now in render.
+const dbNow = async (db: Db) => Number((await db.query(`select extract(epoch from clock_timestamp()) * 1000 as ms`)).rows[0].ms);
 
 async function context() {
   const rc = await requestContext();
@@ -22,24 +26,24 @@ async function context() {
   return { kind: "ok" as const, c };
 }
 
-export type ListData = Base | { kind: "ok"; ctx: RenderedContext; role: string; list: ComplaintList };
+export type ListData = Base | { kind: "ok"; ctx: RenderedContext; role: string; list: ComplaintList; nowMs: number };
 export async function loadList(kind: ComplaintKind | null): Promise<ListData> {
   const x = await context();
   if (x.kind !== "ok") return x;
   // The central CS works without an active branch: its own reports at every allowed branch.
   return withTenantContext(await appPool(), x.c, async (db) => ({
-    kind: "ok" as const, ctx: renderedContext(x.c), role: x.c.actingRole, list: await listComplaints(db, null, kind),
+    kind: "ok" as const, ctx: renderedContext(x.c), role: x.c.actingRole, list: await listComplaints(db, null, kind), nowMs: await dbNow(db),
   }));
 }
 
-export type DetailData = Base | { kind: "not-found" } | { kind: "ok"; ctx: RenderedContext; role: string; staffId: string; task: ComplaintDetail };
+export type DetailData = Base | { kind: "not-found" } | { kind: "ok"; ctx: RenderedContext; role: string; staffId: string; task: ComplaintDetail; nowMs: number };
 export async function loadDetail(id: string): Promise<DetailData> {
   const x = await context();
   if (x.kind !== "ok") return x;
   if (!UUID.test(id)) return { kind: "not-found" };
   try {
     return await withTenantContext(await appPool(), x.c, async (db) => ({
-      kind: "ok" as const, ctx: renderedContext(x.c), role: x.c.actingRole, staffId: x.c.staffId, task: await getComplaint(db, id),
+      kind: "ok" as const, ctx: renderedContext(x.c), role: x.c.actingRole, staffId: x.c.staffId, task: await getComplaint(db, id), nowMs: await dbNow(db),
     }));
   } catch (e) {
     if (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN")) return { kind: "not-found" };
@@ -47,7 +51,7 @@ export async function loadDetail(id: string): Promise<DetailData> {
   }
 }
 
-export type FlagData = Base | { kind: "ok"; ctx: RenderedContext; role: string; options: FlagOptions; branches: { id: string; name: string }[] };
+export type FlagData = Base | { kind: "ok"; ctx: RenderedContext; role: string; options: FlagOptions; branches: { id: string; name: string }[]; targets: TriageTargets };
 // The central CS names a branch (`?cabang=`); everyone else flags at the active branch.
 export async function loadFlag(branch: string | null): Promise<FlagData> {
   const x = await context();
@@ -58,7 +62,10 @@ export async function loadFlag(branch: string | null): Promise<FlagData> {
     const pick = c.activeBranchId ?? (branch && UUID.test(branch) ? branch : branches[0]?.id ?? null);
     if (!pick) return { kind: "no-branch" as const };
     try {
-      return { kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, options: await flagOptions(db, pick), branches };
+      const options = await flagOptions(db, pick);
+      // The SET-31 response targets in force at this branch: the values complaint_due_at then runs the task on.
+      const targets = await settingValue<TriageTargets>(db, "SET-31", options.branch_id);
+      return { kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, options, branches, targets };
     } catch (e) {
       if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") return { kind: "no-branch" as const };
       throw e;

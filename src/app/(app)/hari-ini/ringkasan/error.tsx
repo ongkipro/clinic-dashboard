@@ -1,5 +1,5 @@
 "use client";
-// Error state of Ringkasan Shift (10 State Copy Patterns: message + "Coba Lagi"); nothing changed. PARKED with page.tsx (target: src/app/(app)/hari-ini/ringkasan/error.tsx).
+// Error state of Ringkasan Shift (10 State Copy Patterns: message + "Coba Lagi"); nothing changed.
 import { ErrorState } from "../../../../components/ui/states";
 
 export default function RingkasanShiftError({ retry }: { error: unknown; retry: () => void }) {

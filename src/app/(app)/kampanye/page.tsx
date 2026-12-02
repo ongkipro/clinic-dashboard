@@ -2,11 +2,13 @@
 // campaigns (segment, promotional template, date). Sending stays locked until the Q-15 counsel evidence is approved (PR-97): the blocked
 // banner names who can unblock — owner / Admin Pusat see the missing evidence and the Kepatuhan link, marketing is told to ask the Owner
 // (marketing cannot open Kepatuhan). States: loading, empty, error, success (the forms), blocked (the gate), permission.
+import { TriangleAlert } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ListPage } from "../../../components/templates/templates";
+import { buttonVariants } from "../../../components/ui/button";
 import { LoadingList } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { SEND_LOCKED } from "../../../modules/crm/campaigns/campaigns";
@@ -37,13 +39,13 @@ async function Content({ sp }: { sp: SP }) {
       {done && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{done}</p>}
       {locked && (
         <div id="terkunci" role="status" className="grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--warning-soft)] p-3 text-[var(--warning)]">
-          <p className="m-0 font-semibold">{SEND_LOCKED}.</p>
+          <p className="m-0 flex items-start gap-2 font-semibold"><TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />{`${SEND_LOCKED}.`}</p>
           {canEvidence ? (
             <>
               <p className="m-0 [overflow-wrap:anywhere]">Bukti yang ditunggu: {d.gate.missing.join(", ") || "pendapat hukum situs klinik"}.</p>
               <Link href="/kepatuhan" className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Buka Kepatuhan</Link>
             </>
-          ) : <p className="m-0">{`Minta Owner menyetujui bukti di menu Kepatuhan.${d.can_manage ? " Segmen dan jadwal tetap bisa disiapkan." : ""}`}</p>}
+          ) : <p className="m-0">{`Minta Owner menyetujui pendapat ahli hukum di menu Kepatuhan & Pendapat Ahli.${d.can_manage ? " Segmen dan jadwal tetap bisa disiapkan." : ""}`}</p>}
         </div>
       )}
 
@@ -71,7 +73,7 @@ async function Content({ sp }: { sp: SP }) {
         )}
         {d.can_manage && (
           <details className="min-w-0" open={d.segments.length === 0}>
-            <summary className="inline-flex min-h-[var(--target)] cursor-pointer items-center font-semibold text-[var(--tint)]">Segmen baru</summary>
+            <summary className={`${buttonVariants({ variant: "outline", size: "sm" })} cursor-pointer list-none`}>Segmen baru</summary>
             <SegmentForm ctx={d.ctx} branches={d.branches} />
           </details>
         )}
@@ -79,7 +81,7 @@ async function Content({ sp }: { sp: SP }) {
 
       <section aria-labelledby="kampanye" className={panel}>
         <h2 id="kampanye" className={h2}>Kampanye</h2>
-        <p className={muted}>Buat kampanye baru di Lead & Pipeline › Kampanye; di sini kampanye dijadwalkan ke segmen.</p>
+        <p className={muted}>Buat kampanye baru di <Link href="/lead?segmen=kampanye" className="font-semibold text-[var(--tint)]">Lead & Pipeline › Kampanye</Link>; di sini kampanye dijadwalkan ke segmen.</p>
         {d.campaigns.length === 0 ? <p className="m-0">Belum ada kampanye.</p> : (
           <ul className="m-0 grid list-none gap-2 p-0" aria-label="Daftar kampanye">
             {d.campaigns.map((c) => {
@@ -101,7 +103,7 @@ async function Content({ sp }: { sp: SP }) {
                   {d.can_manage && (c.send_state === "draft" || c.send_state === "scheduled") && (
                     <>
                       <ScheduleForm ctx={d.ctx} campaign={c.id} segments={d.segments} templates={d.templates} value={c} min={today()} />
-                      <StateButtons ctx={d.ctx} campaign={c.id} state={c.send_state} locked={locked} />
+                      <StateButtons ctx={d.ctx} campaign={c.id} name={c.name} members={d.segments.find((s) => s.id === c.segment_id)?.members ?? null} state={c.send_state} locked={locked} />
                     </>
                   )}
                 </li>
@@ -109,8 +111,11 @@ async function Content({ sp }: { sp: SP }) {
             })}
           </ul>
         )}
+        {/* explains the counts of a sent campaign: shown only where those counts are */}
+        {d.campaigns.some((c) => c.send_state === "queued") && (
+          <p className={muted}>Angka antrean pengiriman dihitung dari pesan yang masuk antrean. Pasien yang dikecualikan saat pengiriman (misalnya {SKIP.cap_horizon_exceeded}) tidak masuk antrean dan ditampilkan sekali di pemberitahuan setelah Kirim.</p>
+        )}
       </section>
-      <p className={muted}>Angka antrean dihitung dari pesan yang masuk antrean. Pasien yang dikecualikan saat pengiriman (misalnya {SKIP.cap_horizon_exceeded}) tidak masuk antrean dan ditampilkan sekali di pemberitahuan setelah Kirim.</p>
     </ListPage>
   );
 }

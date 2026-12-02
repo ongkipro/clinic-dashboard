@@ -1,6 +1,7 @@
 "use client";
 // Keluarga / Wali list (HYG-NAV-2): the filter runs in the browser over the households already rendered, so a patient's name never goes
 // into a URL or a request (as Daftar Pasien posts its query, T-041).
+import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useId, useState } from "react";
 import { filterHouseholds, type Household } from "./model";
@@ -16,10 +17,10 @@ export function Households({ all }: { all: Household[] }) {
   const shown = filterHouseholds(all, q);
   return (
     <>
-      <div role="search" className="flex min-w-0 flex-wrap gap-2">
-        <label htmlFor={id} className="sr-only">Saring nama wali, nama pasien atau No. RM</label>
-        <input id={id} value={q} onChange={(e) => setQ(e.target.value.slice(0, 60))} className={`${input} flex-[1_1_14rem]`}
-          placeholder="Saring nama wali, nama pasien atau No. RM" autoComplete="off" />
+      <div role="search" className="grid w-full max-w-md min-w-0 gap-1">
+        <label htmlFor={id} className="text-sm font-medium text-foreground">Cari wali atau pasien</label>
+        <input id={id} value={q} onChange={(e) => setQ(e.target.value.slice(0, 60))} className={input}
+          placeholder="Nama wali, nama pasien atau No. RM" autoComplete="off" />
       </div>
       {shown.length === 0 ? (
         <div role="status" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
@@ -38,9 +39,13 @@ export function Households({ all }: { all: Household[] }) {
               <ul aria-label={`Pasien dengan wali ${h.guardianName}`} className="m-0 grid list-none gap-1 p-0">
                 {h.children.map((c) => (
                   <li key={c.patientId}>
-                    <Link href={`/pasien/${c.patientId}`} className="grid min-h-[var(--target)] min-w-0 gap-0.5 rounded-[var(--radius-field)] px-3 py-2 text-[var(--label)] no-underline hover:bg-[var(--accent)]">
-                      <span className="font-semibold [overflow-wrap:anywhere]">{c.patientName}</span>
-                      <span className={muted}>{c.patientMrn} · {RELATION[c.relation] ?? c.relation}</span>
+                    <Link href={`/pasien/${c.patientId}`} className="flex min-h-[var(--target)] min-w-0 items-center gap-2 rounded-[var(--radius-field)] border-t border-border px-3 py-2 text-[var(--label)] no-underline hover:bg-[var(--accent)]">
+                      <span className="grid min-w-0 flex-1 gap-0.5">
+                        <span className="font-semibold [overflow-wrap:anywhere]">{c.patientName}</span>
+                        {/* the relation is the guardian's to this patient ("wali: Ibu"), never the patient's own role */}
+                        <span className={muted}>{`${c.patientMrn} · wali: ${RELATION[c.relation] ?? c.relation}`}</span>
+                      </span>
+                      <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                     </Link>
                   </li>
                 ))}

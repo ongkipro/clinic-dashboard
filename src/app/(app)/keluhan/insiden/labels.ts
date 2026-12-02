@@ -1,4 +1,6 @@
 // Insiden labels (UX-28 ▸ Insiden, 17:188, 19:96, PR-82; T-068).
+import { ROLE_LABEL } from "../../../../components/shell/nav";
+
 type Tone = "neutral" | "warning" | "success" | "danger";
 export const CLASS_LABEL: Record<string, { short: string; long: string }> = {
   ktd: { short: "KTD", long: "Kejadian Tidak Diharapkan" },
@@ -15,13 +17,11 @@ export const STATE: Record<string, { tone: Tone; label: string }> = {
 export const EVENT: Record<string, string> = {
   reported: "Dilaporkan", taken: "Mulai ditangani", investigated: "Investigasi selesai", determined: "Keputusan pelaporan", submitted: "Laporan dikirim", closed: "Ditutup",
 };
-export const ROLE_LABEL: Record<string, string> = {
-  doctor: "Dokter", nurse: "Perawat", therapist: "Terapis", pharmacist: "Apoteker", bc: "BC", manager: "Manajer Cabang",
-  facility_head: "Penanggung Jawab Klinik", owner: "Owner", auditor: "Auditor Internal",
-};
+// One role vocabulary for the app (nav.ts is canonical, D-36).
+export const roleLabel = (role: string) => (ROLE_LABEL as Record<string, string>)[role] ?? role;
 export const REPORTERS = new Set(["doctor", "nurse", "therapist", "pharmacist", "bc", "manager", "facility_head"]);
 export const READERS = new Set([...REPORTERS, "owner", "auditor"]);
 const fmtAt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 const fmtDay = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" });
-export const when = (iso: string) => fmtAt.format(new Date(iso));
+export const when = (iso: string) => `${fmtAt.format(new Date(iso))} WIB`;
 export const day = (d: string) => fmtDay.format(new Date(`${d.slice(0, 10)}T00:00:00Z`));

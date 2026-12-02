@@ -1,6 +1,7 @@
 // Antrean Dokter (UX-8 list, 19:85, PR-10; T-052): today's patients at the active branch with their state —
-// waiting for the intake, ready, being examined — the examining doctor and the allergy count. Status chips
-// (Semua · Siap Diperiksa · Sedang Diperiksa · Menunggu Intake) with a filtered-empty reset. Clinical readers.
+// waiting for the intake, ready, being examined, signed — the examining doctor and the allergy count. Status
+// chips (Semua · Siap diperiksa · Sedang diperiksa · Ditandatangani · Menunggu intake) with a filtered-empty
+// reset. Clinical readers.
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -15,12 +16,15 @@ export const metadata: Metadata = { title: "Antrean Dokter — Clinic Dashboard"
 
 const FILTERS = [
   { key: "semua", label: "Semua" },
-  { key: "siap", label: "Siap Diperiksa" },
-  { key: "diperiksa", label: "Sedang Diperiksa" },
-  { key: "menunggu", label: "Menunggu Intake" },
+  { key: "siap", label: "Siap diperiksa" },
+  { key: "diperiksa", label: "Sedang diperiksa" },
+  { key: "ditandatangani", label: "Ditandatangani" },
+  { key: "menunggu", label: "Menunggu intake" },
 ] as const;
-const time = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso));
-const stateOf = (v: QueueVisit): keyof typeof QUEUE_STATE => (v.exam_id ? "draft" : v.intake_state === "sent" ? "ready" : "waiting");
+const time = (iso: string) => `${new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso))} WIB`;
+// `exam_state` is "draft" | "signed" in the database (pemeriksaan_visits); the module type still says "draft".
+const stateOf = (v: QueueVisit): keyof typeof QUEUE_STATE =>
+  v.exam_id ? ((v.exam_state as string | null) === "signed" ? "signed" : "draft") : v.intake_state === "sent" ? "ready" : "waiting";
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
@@ -30,12 +34,13 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   if (d.kind === "forbidden") return <PermissionState object="antrean dokter" />;
   if (d.kind === "no-branch") return <ListPage as="section" title="Antrean Dokter" state={{ kind: "empty", message: "Pilih cabang aktif di Saya › Ganti Cabang." }} />;
   const open = d.queue.visits.filter((v) => !v.closed);
-  const want = { siap: "ready", diperiksa: "draft", menunggu: "waiting" } as const;
+  const want = { siap: "ready", diperiksa: "draft", ditandatangani: "signed", menunggu: "waiting" } as const;
   const shown = open.filter((v) => filter === "semua" || stateOf(v) === want[filter as keyof typeof want]);
   return (
     <ListPage
       as="section"
       title="Antrean Dokter"
+      sortLabel="Status"
       sort={FILTERS.map((f) => ({ label: f.label, href: `/pemeriksaan?status=${f.key}`, active: f.key === filter }))}
       state={
         open.length === 0 ? { kind: "empty", message: `Belum ada pasien yang check-in hari ini di ${d.queue.branch_name}.` }
@@ -43,11 +48,13 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         : { kind: "rows" }
       }
     >
-      <p className="m-0 text-[0.94rem] text-[var(--label-2)]">{d.queue.branch_name} · pasien yang check-in hari ini</p>
+      <p className="m-0 text-sm text-[var(--label-2)]">{d.queue.branch_name} · pasien yang check-in hari ini</p>
       <RowList label="Pasien hari ini">
         {shown.map((v) => {
           const st = QUEUE_STATE[stateOf(v)];
-          const parts = [v.patient_mrn, `datang ${time(v.checked_in_at)}`, v.cautions > 0 ? `${v.cautions} alergi` : "", v.author_name ? `Dokter ${v.author_name}` : ""];
+          // `cautions` counts every allergy fact, a "Tidak ada riwayat alergi" answer included (the reader has no
+          // value), so the row says "alergi tercatat" and the sheet shows what was recorded.
+          const parts = [v.patient_mrn, `datang ${time(v.checked_in_at)}`, v.cautions > 0 ? `${v.cautions} catatan alergi` : "", v.author_name ? `diperiksa ${v.author_name}` : ""];
           return (
             <Row key={v.id} href={`/pemeriksaan/${v.id}`} title={v.patient_name} subtitle={parts.filter(Boolean).join(" · ")}>
               {/* One link per row (Mulai Pemeriksaan is on the sheet): no action nested in the row link. */}
@@ -56,7 +63,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           );
         })}
       </RowList>
-      <p className="m-0 text-[0.88rem] text-[var(--label-2)]">Pasien siap diperiksa setelah BC mengirim intake.</p>
+      <p className="m-0 text-xs text-[var(--label-2)]">Pasien siap diperiksa setelah BC mengirim intake.</p>
     </ListPage>
   );
 }

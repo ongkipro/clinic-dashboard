@@ -52,7 +52,7 @@ function PendingList({ id, title, rows, empty }: { id: string; title: string; ro
 }
 
 export function AdminHome(p: AdminHomeProps) {
-  const title = "Ringkasan";
+  const title = "Ringkasan Admin Pusat"; // the menu label and 19:33 page name (F1-24)
   if (p.state.kind !== "ready") return <ListPage as={p.as} title={title} state={p.state} />;
   const d = p.state.data;
   if (d.branches.length === 0) {

@@ -77,8 +77,11 @@ function Section({ id, title, children }: { id: string; title: string; children:
   );
 }
 
+const ZONE: Record<string, string> = { "Asia/Jakarta": "WIB", "Asia/Makassar": "WITA", "Asia/Jayapura": "WIT" };
+
 export function RuangSayaView(p: RuangSayaViewProps) {
-  const time = new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: p.timeZone });
+  const fmt = new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: p.timeZone });
+  const time = { format: (d: Date) => `${fmt.format(d)}${ZONE[p.timeZone] ? ` ${ZONE[p.timeZone]}` : ""}` }; // "13.15 WIB"
   const day = new Intl.DateTimeFormat("id-ID", { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${p.today}T12:00:00Z`));
   const slot = (s: RoomSlot) => (
     <Row

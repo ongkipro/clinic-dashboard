@@ -1,5 +1,5 @@
 // UX-30 ▸ Permintaan presentational views (PR-50; T-121).
-// Segments Privasi · Permintaan link /privasi and /privasi/permintaan. Rows show right,
+// One section bar for the privacy area (D-39): Persetujuan · Pemroses · Kebocoran (/privasi) · Permintaan. Rows show right,
 // requester + MRN only (never patient name or clinical content), 72h deadline, and state.
 import Link from "next/link";
 import { RowList } from "../../../../components/templates/templates";
@@ -25,6 +25,7 @@ import {
   type DsrDetail,
   type DsrListRow,
 } from "../../../../modules/privacy/requests";
+import { type Section, SECTIONS } from "../labels";
 import { counts, type Filter, OUTCOME, REQUESTER, shapeList, STATE, timeLeft, URGENCY } from "./model";
 
 const at = (d: Date) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(d);
@@ -39,14 +40,18 @@ const q = (f: Filter, o: Partial<{ status: string; hak: string | null }> = {}) =
   return `/privasi/permintaan${s ? `?${s}` : ""}`;
 };
 
-export function Segments({ active }: { active: "privasi" | "permintaan" }) {
+export function Segments({ active }: { active: Section | "permintaan" }) {
   return (
     <LinkTabs
       as="nav"
-      label="Privasi dan permintaan"
+      label="Bagian"
       ariaCurrent="page"
       items={[
-        { label: "Privasi", href: "/privasi", active: active === "privasi" },
+        ...(Object.keys(SECTIONS) as Section[]).map((s) => ({
+          label: SECTIONS[s],
+          href: s === "persetujuan" ? "/privasi" : `/privasi?bagian=${s}`,
+          active: active === s,
+        })),
         { label: "Permintaan", href: "/privasi/permintaan", active: active === "permintaan" },
       ]}
     />
@@ -59,8 +64,10 @@ export function RequestListView({ rows, filter, now }: { rows: DsrListRow[]; fil
   return (
     <div className="grid min-w-0 gap-4">
       <Segments active="permintaan" />
-      <p className="m-0 text-sm text-muted-foreground" data-counts="">
-        {`${c.open} terbuka · ${c.overdue} lewat tenggat · ${c.unverified} belum diverifikasi`}
+      <p className="m-0 flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground" data-counts="">
+        <span>{`${c.open} terbuka · ${c.unverified} belum diverifikasi`}</span>
+        {/* The number that needs action stands out once it is not zero. */}
+        <StatusBadge tone={c.overdue > 0 ? "danger" : "neutral"}>{`${c.overdue} lewat tenggat`}</StatusBadge>
       </p>
       <nav aria-label="Saring permintaan" className="flex flex-wrap items-center gap-1.5">
         {(["open", "closed", "all"] as const).map((s) => (
@@ -127,10 +134,10 @@ export function RequestListView({ rows, filter, now }: { rows: DsrListRow[]; fil
               >
                 <span className="grid gap-1">
                   <span className="font-semibold">{r.right}</span>
-                  <span className="text-[0.88rem] text-[var(--label-2)]">
+                  <span className="text-xs text-[var(--label-2)]">
                     {`${r.who} · tenggat ${at(r.due)} WIB${r.assignee ? ` · ${r.assignee}` : ""}`}
                   </span>
-                  {r.state !== "closed" && <span className="text-[0.88rem]">{`Batas 3×24 jam: ${timeLeft(r.left)}`}</span>}
+                  {r.state !== "closed" && <span className="text-xs">{`Batas 3×24 jam: ${timeLeft(r.left)}`}</span>}
                 </span>
                 <span className="flex flex-wrap gap-2">
                   <StatusBadge tone={STATE[r.state].tone}>{STATE[r.state].label}</StatusBadge>

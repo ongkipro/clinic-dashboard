@@ -132,7 +132,7 @@ try {
   await fo.p.goto(`${BASE}/piutang`);
   await fo.p.getByText(/Total piutang terbuka/).waitFor();
   const l0 = await main(fo.p);
-  flow.push(["Piutang lists Sari's two open receivables, total Rp550.000", /Total piutang terbuka Rp550\.000/.test(l0) && (l0.match(/Sari Wulandari/g) ?? []).length === 2 && /45 hari/.test(l0)]);
+  flow.push(["Piutang lists Sari's two open receivables, total Rp550.000", /Total piutang terbuka\s*Rp550\.000/.test(l0) && (l0.match(/Sari Wulandari/g) ?? []).length === 2 && /45 hari/.test(l0)]);
   await layouts(fo.p, "/piutang", "piutang");
   await fo.p.goto(`${BASE}/piutang?umur=31-60`);
   await fo.p.getByText(/45 hari/).waitFor();

@@ -34,7 +34,8 @@ export const COUNT_STATE: Record<string, { label: string; tone: StatusTone }> = 
 export const ROLE_LABEL: Record<string, string> = {
   pharmacist: "Apoteker", purchasing: "Pembelian", manager: "Manajer", owner: "Owner", admin_pusat: "Admin Pusat",
 };
+export const CLASS_LABEL: Record<string, string> = { bulk: "Curah", standard: "Standar", precise: "Presisi" };
 const num = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 4 });
 export const qty = (n: number | null | undefined, unit?: string) => (n === null || n === undefined ? "—" : `${num.format(n)}${unit ? ` ${unit}` : ""}`);
 export const date = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${iso.slice(0, 10)}T00:00:00Z`));
-export const when = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso));
+export const when = (iso: string) => `${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso))} WIB`;

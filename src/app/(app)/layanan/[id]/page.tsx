@@ -2,7 +2,7 @@
 // Durasi & Sumber Daya · Staf & Delegasi · Harga Cabang · Pajak · Resep BHP · Persetujuan Tindakan ·
 // Aftercare · Situs · Booking Online), the change waiting for review (which review, Tarik Ajuan for its
 // requester, Persetujuan for reviewers) and the version history. Harga Cabang shows the price per
-// branch (T-035); Situs (the public-site task) says plainly that it is not available yet. A pharmacist never sees unpublished
+// branch (T-035); Situs shows the service's public web field state and links to Situs Klinik (T-123). A pharmacist never sees unpublished
 // clinical content here (DEC-047 (2)): RLS gives it no pending version; its review is in Persetujuan.
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -48,7 +48,7 @@ function Clinical({ v, names }: { v: Version; names: Record<string, string> }) {
       ["Staf yang boleh", eligText(v, names)],
       ["Indikasi", v.indications ?? "—"],
       ["Kontraindikasi", v.contraindications ?? "—"],
-      ["Persetujuan tindakan", v.consentTemplate ?? "—"],
+      ["Teks persetujuan (dicetak di lembar persetujuan)", v.consentTemplate ?? "Memakai teks standar"],
       ["Catatan delegasi", v.delegation ?? "—"],
       ["Aftercare", v.aftercareText ?? "—"],
     ]} />
@@ -65,7 +65,22 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   const a = p.versions.find((v) => v.state === "active");
   const pending = p.versions.find((v) => v.state === "pending_review");
   const title = c?.name ?? pending?.name ?? p.versions[0]?.name ?? p.item.code;
-  const soon = (what: string) => <p className="m-0">{what} belum tersedia. Fitur ini menyusul di tahap berikutnya.</p>;
+  const yes = (b: boolean) => (b ? "Ya" : "Tidak");
+  const situs = p.web === undefined ? (
+    <p className="m-0">Data situs layanan ini diatur di Situs Klinik oleh Owner, Admin Pusat, Marketing atau Penanggung Jawab Klinik.</p>
+  ) : (
+    <div className="grid min-w-0 gap-3">
+      {p.web ? (
+        <Facts rows={[
+          ["Alamat halaman", p.web.publicSlug],
+          ["Tampil di situs", yes(p.web.published)],
+          ["Harga ditampilkan", yes(p.web.publishPrice)],
+          ["Review klinis", p.web.clinicalReviewCurrent ? "Terkini" : p.web.clinicalReviewedAt ? "Perlu ditinjau ulang" : "Belum ditinjau"],
+        ]} />
+      ) : <p className="m-0">Layanan ini belum punya data situs publik.</p>}
+      <Link href="/situs" className="inline-flex min-h-[var(--target)] items-center justify-self-start font-semibold text-[var(--tint)]">Atur di Situs Klinik</Link>
+    </div>
+  );
   const sections: { id: string; label: string; content: React.ReactNode }[] = [];
   if (a && c) {
     sections.push(
@@ -85,12 +100,12 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         ["Alat", resText(a, "device")],
       ]} /> },
       { id: "staf", label: "Staf & Delegasi", content: <Facts rows={[["Staf yang boleh", eligText(a, p.staffNames)], ["Catatan delegasi", a.delegation ?? "—"]]} /> },
-      { id: "harga-cabang", label: "Harga Cabang", content: p.prices ? <BranchPriceTab itemId={p.item.id} prices={p.prices} canEdit={p.role === "owner"} /> : soon("Harga per cabang") },
+      { id: "harga-cabang", label: "Harga Cabang", content: p.prices ? <BranchPriceTab itemId={p.item.id} prices={p.prices} canEdit={p.role === "owner"} /> : <p className="m-0">Harga per cabang tampil setelah layanan punya versi aktif.</p> },
       { id: "pajak", label: "Pajak", content: <Facts rows={[["Kategori", TAX_LABEL[a.taxCategory]], ["Dasar", a.taxBasis]]} /> },
       { id: "bhp", label: "Resep BHP", content: <Facts rows={[["Bahan per tindakan", recipeText(a)]]} /> },
-      { id: "persetujuan-tindakan", label: "Persetujuan Tindakan", content: <Facts rows={[["Indikasi", a.indications ?? "—"], ["Kontraindikasi", a.contraindications ?? "—"], ["Templat", a.consentTemplate ?? "—"]]} /> },
+      { id: "persetujuan-tindakan", label: "Persetujuan Tindakan", content: <Facts rows={[["Indikasi", a.indications ?? "—"], ["Kontraindikasi", a.contraindications ?? "—"], ["Teks persetujuan (dicetak di lembar persetujuan)", a.consentTemplate ?? "Memakai teks standar"]]} /> },
       { id: "aftercare", label: "Aftercare", content: <Facts rows={[["Petunjuk", a.aftercareText ?? "—"]]} /> },
-      { id: "situs", label: "Situs", content: soon("Data untuk situs publik") },
+      { id: "situs", label: "Situs", content: situs },
       { id: "booking-online", label: "Booking Online", content: <Facts rows={[["Booking online", a.onlineBookable ? "Ya" : "Tidak"], ["DP booking", a.bookingDpEnabled ? rupiah(a.bookingDpAmount ?? 0) : "Tidak"]]} /> },
     );
   } else if (c) {

@@ -33,9 +33,46 @@ async function frame<T>(readers: Set<string>, fn: (db: Db) => Promise<T>): Promi
 export const loadInbox = (filter: string) => frame(INBOX_READERS, async (db) => ({ d: (await inboxList(db, filter)) as InboxList }));
 export async function loadThread(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
-  return frame(INBOX_READERS, async (db) => ({ t: (await inboxThread(db, id)) as Thread, d: (await inboxList(db, "all")) as InboxList,
-    // routing targets: the caller's allowed branches (every branch for central_cs, which routes tenant-wide)
-    branches: (await db.query(`select id, name from branches order by name`)).rows as { id: string; name: string }[] }));
+  return frame(INBOX_READERS, async (db) => {
+    const t = (await inboxThread(db, id)) as Thread;
+    // the inbox staff a manager may hand the conversation to (staff RLS: owner / Admin Pusat / manager read the staff list; the definer
+    // re-checks each is an active inbox member of the conversation's branch)
+    let staff: { id: string; name: string }[] = [];
+    await db.query("savepoint pesan_staff");
+    try {
+      staff = (await db.query(
+        `select distinct s.id, s.display_name as name from staff s
+           join memberships m on m.tenant_id = s.tenant_id and m.id = s.membership_id and (m.effective_to is null or m.effective_to > now())
+           left join staff_branches sb on sb.tenant_id = s.tenant_id and sb.staff_id = s.id and sb.role in ('manager','fo_cashier','bc')
+           left join staff_roles r on r.tenant_id = s.tenant_id and r.staff_id = s.id and r.role = 'central_cs'
+          where r.id is not null or ($1::uuid is not null and sb.branch_id = $1::uuid) order by 2, 1`, [t.conversation.branch_id])).rows;
+      await db.query("release savepoint pesan_staff");
+    } catch {
+      await db.query("rollback to savepoint pesan_staff");
+    }
+    return {
+      t, d: (await inboxList(db, "all")) as InboxList,
+      // routing targets: the caller's allowed branches (every branch for central_cs, which routes tenant-wide)
+      branches: (await db.query(`select id, name from branches order by name`)).rows as { id: string; name: string }[],
+      // the conversation's open lead (leads_read RLS: only a lead this role may read; one open lead per conversation, leads_open_conversation_key)
+      lead: ((await db.query(`select id, stage from leads where conversation_id = $1 and stage not in ('converted','lost') limit 1`, [id])).rows[0] ?? null) as
+        { id: string; stage: string } | null,
+      staff,
+    };
+  });
 }
-export const loadTemplates = () => frame(TEMPLATE_READERS, async (db) => ({ d: (await templateList(db)) as TemplateList }));
+// The templates and whether a WhatsApp Business account exists (waba_status admits the same readers; a refusal reads as "not known", never
+// as connected).
+export const loadTemplates = () => frame(TEMPLATE_READERS, async (db) => {
+  const d = (await templateList(db)) as TemplateList;
+  await db.query("savepoint pesan_waba");
+  let waba: WabaStatus["waba"] = null;
+  try {
+    waba = (await wabaStatus(db)).waba;
+    await db.query("release savepoint pesan_waba");
+  } catch {
+    await db.query("rollback to savepoint pesan_waba");
+  }
+  return { d, waba };
+});
 export const loadNumbers = () => frame(NUMBER_READERS, async (db) => ({ d: (await wabaStatus(db)) as WabaStatus }));

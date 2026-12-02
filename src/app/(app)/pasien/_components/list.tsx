@@ -16,6 +16,7 @@ import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 
 const input = FIELD_INPUT;
 const muted = "m-0 text-xs text-muted-foreground";
+// a calendar date only (no clock time, so no zone word is needed)
 const date = (d: Date) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(d));
 const LAST: Record<string, string> = { "30d": "Datang 30 hari terakhir", "90d": "Datang 90 hari terakhir", never: "Belum pernah berkunjung" };
 
@@ -68,9 +69,9 @@ export function PatientList({ ctx, branches, segments }: { ctx: RenderedContext;
         <ContextFields ctx={ctx} />
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={q} className="font-semibold">Cari nama, No. RM atau nomor HP</label>
-          <div className="flex min-w-0 flex-wrap gap-2">
-            <input id={q} name="q" className={`${input} flex-1 basis-56`} defaultValue={query} placeholder="Cari nama, No. RM, atau nomor HP" autoComplete="off" />
-            <Button type="submit" aria-disabled={pending}>Cari</Button>
+          <div className="flex w-full max-w-3xl min-w-0 flex-wrap gap-2">
+            <input id={q} name="q" className={`${input} flex-1 basis-56`} defaultValue={query} placeholder="Nama, No. RM atau nomor HP" autoComplete="off" />
+            <Button type="submit" variant="secondary" aria-disabled={pending}>Cari</Button>
           </div>
         </div>
         <FilterFields branches={branches} f={filters} />

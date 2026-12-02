@@ -30,11 +30,13 @@ const ABBR: Record<string, Role> = {
   PH: "pharmacist", F: "finance", MK: "marketing", PU: "purchasing", AU: "auditor",
 };
 
-export type NavPage = { id: string; label: string; href: string; roles: readonly Role[] };
+// `match`: other locations that are this page, for entries whose route redirects or shows a
+// segment ("/lead?segmen=tindak-lanjut": the path, plus a query pair when one is given).
+export type NavPage = { id: string; label: string; href: string; roles: readonly Role[]; match?: readonly string[] };
 export type NavGroup = { id: string; label: string; pages: readonly NavPage[] };
 
-type Row = [id: string, label: string, href: string, roles: string];
-const page = ([id, label, href, roles]: Row): NavPage => ({
+type Row = [id: string, label: string, href: string, roles: string, match?: string[]];
+const page = ([id, label, href, roles, match]: Row): NavPage => ({
   id,
   label,
   href,
@@ -43,6 +45,7 @@ const page = ([id, label, href, roles]: Row): NavPage => ({
     if (!role) throw new Error(`unknown role ${r} on ${id}`);
     return role;
   }),
+  ...(match ? { match } : {}),
 });
 const group = (id: string, label: string, rows: Row[]): NavGroup => ({ id, label, pages: rows.map(page) });
 
@@ -70,9 +73,9 @@ export const NAV: readonly NavGroup[] = [
   ]),
   group("jadwal", "Jadwal & Reservasi", [
     ["kalender", "Kalender", "/jadwal", "O AP M FO CS BC D N T"],
-    ["daftar-reservasi", "Daftar Reservasi", "/jadwal/daftar", "FO CS"],
-    ["booking-online", "Booking Online Masuk", "/jadwal/online", "FO CS"],
-    ["daftar-tunggu", "Daftar Tunggu", "/jadwal/tunggu", "FO CS"],
+    ["daftar-reservasi", "Daftar Reservasi", "/jadwal/daftar", "FO CS O AP M"],
+    ["booking-online", "Booking Online Masuk", "/jadwal/online", "FO CS O AP M"],
+    ["daftar-tunggu", "Daftar Tunggu", "/jadwal/tunggu", "FO CS O AP M"],
     ["jadwal-praktik", "Jadwal Praktik", "/jadwal-staf", "O AP M"],
     ["jam-operasional", "Jam Operasional & Libur", "/pengaturan/cabang/jam", "O AP M"],
     ["ruang-alat", "Ruang, Bed & Alat", "/pengaturan/cabang/ruang", "O AP M"],
@@ -87,22 +90,23 @@ export const NAV: readonly NavGroup[] = [
     ["antrean-dokter", "Antrean Dokter", "/pemeriksaan", "D"],
     ["pendampingan", "Pendampingan", "/pendampingan", "BC"],
     ["persetujuan-tindakan", "Persetujuan Tindakan", "/persetujuan-tindakan", "D"],
-    ["permintaan-klinis", "Permintaan Klinis", "/permintaan", "D N T"],
-    ["keluhan", "Keluhan", "/keluhan", "D N T PH FH M"],
-    ["koreksi-rm", "Koreksi Rekam Medis", "/persetujuan/koreksi", "RO FH"],
-    ["insiden", "Insiden Keselamatan Pasien", "/keluhan/insiden", "FH"],
+    ["permintaan-klinis", "Permintaan Klinis", "/permintaan", "D N T FH"],
+    // No therapist: 07 "Complaint tasks" gives the therapist "–" (DEC-066, FLAGGERS).
+    ["keluhan", "Keluhan", "/keluhan", "D N PH FH M FO CS BC"],
+    ["koreksi-rm", "Koreksi Rekam Medis", "/persetujuan/koreksi", "RO FH", ["/persetujuan?jenis=record_late_correction"]],
+    ["insiden", "Insiden Keselamatan Pasien", "/keluhan/insiden", "FH D N PH BC M"],
   ]),
   group("ruang", "Ruang Tindakan", [
     ["ruang", "Ruang", "/ruang", "N T D"],
-    ["logbook", "Logbook Alat, Sterilisasi & Limbah", "/logbook", "N M"],
+    ["logbook", "Logbook Alat, Sterilisasi & Limbah", "/logbook", "N M D T O AP AU"],
   ]),
   group("kasir", "Kasir", [
     ["kasir", "Kasir", "/kasir", "FO M O F AU"],
-    ["jual-cepat", "Jual Cepat", "/kasir/jual-cepat", "FO"],
-    ["tagihan-terbuka", "Tagihan Terbuka", "/kasir/terbuka", "FO"],
-    ["paket-saldo", "Paket & Saldo", "/kasir/paket-saldo", "FO"],
-    ["piutang", "Piutang & Refund", "/piutang", "FO O F"],
-    ["tutup-kasir", "Tutup Kasir", "/kasir/tutup", "FO M"],
+    ["jual-cepat", "Jual Cepat", "/kasir/jual-cepat", "FO M O F"],
+    ["tagihan-terbuka", "Tagihan Terbuka", "/kasir/terbuka", "FO M O F AU"],
+    ["paket-saldo", "Paket & Saldo", "/kasir/paket-saldo", "FO M O"],
+    ["piutang", "Piutang & Refund", "/piutang", "FO O F M AU"],
+    ["tutup-kasir", "Tutup Kasir", "/kasir/tutup", "FO M O F AU"],
   ]),
   group("paket", "Paket & Promo", [
     ["master-layanan", "Master Layanan", "/layanan", "AP O M FH PH"],
@@ -126,18 +130,18 @@ export const NAV: readonly NavGroup[] = [
   ]),
   group("staf", "Staf", [
     ["data-staf", "Data Staf", "/staf", "O AP FH M"],
-    ["undangan", "Undangan", "/staf?segmen=undangan", "O AP"],
+    ["undangan", "Undangan", "/staf?segmen=undangan", "O AP", ["/staf?segmen=undangan"]],
     ["aturan-komisi", "Aturan Komisi", "/komisi/aturan", "O F M"],
     ["rekap-komisi", "Rekap Komisi & Batch", "/komisi", "O F"],
     ["target-staf", "Target & Scorecard Staf", "/staf/target", "O M"],
   ]),
   group("marketing", "Marketing & CRM", [
     ["pesan", "Pesan", "/pesan", "CS FO BC M O"],
-    ["lead", "Lead & Pipeline", "/lead", "CS BC MK"],
-    ["tindak-lanjut", "Tindak Lanjut", "/lead/tindak-lanjut", "CS BC"],
-    ["otomasi", "Otomasi, Pengingat & Aftercare", "/otomasi", "AP MK FH M CS"],
+    ["lead", "Lead & Pipeline", "/lead", "CS BC MK M"],
+    ["tindak-lanjut", "Tindak Lanjut", "/lead/tindak-lanjut", "CS BC M", ["/lead?segmen=tindak-lanjut"]],
+    ["otomasi", "Otomasi, Pengingat & Aftercare", "/otomasi", "AP MK FH M CS O"],
     ["templat-wa", "Templat WhatsApp", "/pesan/templat", "AP MK"],
-    ["kampanye", "Kampanye & Segmen", "/kampanye", "MK"],
+    ["kampanye", "Kampanye & Segmen", "/kampanye", "MK O AP"],
     ["survei", "Survei Kepuasan & Ulasan", "/lead/survei", "M MK"],
     ["atribusi", "Atribusi & Sumber Rujukan", "/laporan/atribusi", "MK O"],
     ["situs", "Situs Klinik", "/situs", "MK AP O"],
@@ -183,24 +187,26 @@ export const NAV: readonly NavGroup[] = [
     ["pembayaran", "Pembayaran", "/kasir/pengaturan-bayar", "O"],
     ["email-google", "Email & Google Business", "/pengaturan/cabang/integrasi", "AP"],
   ]),
-  // §2.17: one page per §5 group, for the roles that change or draft a SET row in it
-  // (§5 "Changed by"; Admin Pusat drafts money and clinical groups for Owner/PJ, 07).
+  // §2.17: one page per §5 group, for exactly the roles that change or draft a SET row in it:
+  // the settings registry (owner on every row but SET-48; the pharmacist drafts SET-48). The
+  // page gate (pengaturan/data.ts groupsFor) reads the registry; tests/ui/nav-sweep.spec.ts
+  // fails when a row here differs from it. Kept as text so the shell bundle stays registry-free.
   group("pengaturan", "Pengaturan", [
     ["set-klinik", "Klinik & Cabang", "/pengaturan/klinik", "O AP M"],
     ["set-layanan", "Layanan & Harga", "/pengaturan/layanan", "O AP"],
     ["set-uang", "Uang & Kasir", "/pengaturan/uang", "O AP"],
-    ["set-pajak", "Pajak", "/pengaturan/pajak", "O AP"],
-    ["set-jadwal", "Jadwal & Booking", "/pengaturan/jadwal", "M AP"],
-    ["set-antrean", "Antrean", "/pengaturan/antrean", "M"],
+    ["set-pajak", "Pajak", "/pengaturan/pajak", "O"],
+    ["set-jadwal", "Jadwal & Booking", "/pengaturan/jadwal", "O AP M"],
+    ["set-antrean", "Antrean", "/pengaturan/antrean", "O M"],
     ["set-komunikasi", "Komunikasi & Otomasi", "/pengaturan/komunikasi", "O AP"],
     ["set-crm", "CRM", "/pengaturan/crm", "O AP"],
     ["set-komisi", "Komisi", "/pengaturan/komisi", "O AP"],
-    ["set-stok", "Stok", "/pengaturan/stok", "PH PU M"],
-    ["set-klinis", "Klinis", "/pengaturan/klinis", "FH O AP"],
+    ["set-stok", "Stok", "/pengaturan/stok", "O M PH PU"],
+    ["set-klinis", "Klinis", "/pengaturan/klinis", "O FH PH"],
     ["set-dokumen", "Dokumen", "/pengaturan/dokumen", "O AP FH"],
     ["set-akses", "Pengguna & Akses", "/pengaturan/akses", "O AP"],
     ["set-privasi", "Privasi", "/pengaturan/privasi", "O"],
-    ["set-situs", "Situs Klinik", "/pengaturan/situs", "AP MK"],
+    ["set-situs", "Situs Klinik", "/pengaturan/situs", "O AP MK"],
     ["set-laporan", "Laporan", "/pengaturan/laporan", "O"],
   ]),
 ];
@@ -241,7 +247,8 @@ const TABS: Record<Role, [label: string, id: string][]> = {
   bc: [["Pasienku", "pasienku"], ["Tindak Lanjut", "tindak-lanjut"], ["Pesan", "pesan"], ["Target", "target-saya"]],
   doctor: [["Antrean", "antrean-dokter"], ["Pasien", "daftar-pasien"], ["Permintaan", "permintaan-klinis"], ["Keluhan", "keluhan"]],
   nurse: [["Ruang", "ruang"], ["Permintaan", "permintaan-klinis"], ["Keluhan", "keluhan"], ["Jadwal", "kalender"]],
-  therapist: [["Ruang", "ruang"], ["Permintaan", "permintaan-klinis"], ["Keluhan", "keluhan"], ["Jadwal", "kalender"]],
+  // The therapist has no complaint tasks (07 "–", DEC-066): its third tab is its own commission.
+  therapist: [["Ruang", "ruang"], ["Permintaan", "permintaan-klinis"], ["Komisi", "komisi-saya"], ["Jadwal", "kalender"]],
   pharmacist: [["Siapkan", "siapkan"], ["Serahkan", "serahkan"], ["Stok", "kartu-stok"], ["Keluhan", "keluhan"]],
   finance: [["Keuangan", "ringkasan-keuangan"], ["Komisi", "rekap-komisi"], ["Laporan", "laporan-penjualan"], ["Pajak", "pajak"]],
   marketing: [["Situs", "situs"], ["Lead", "lead"], ["Promo", "kode-promo"], ["Laporan", "laporan-marketing"]],
@@ -272,20 +279,43 @@ const BY_ID = new Map<string, NavPage>([...NAV.flatMap((g) => g.pages), ...SAYA]
 
 export type Tab = { id: string; label: string; href: string; group: string };
 
-// The one current page for a path: the longest matching href among the role's pages
-// (ties: first in menu order, so Keuangan › Tagihan Server wins over Saya's copy).
-export function currentPageId(path: string, pages: readonly NavPage[]): string | undefined {
-  let best: NavPage | undefined;
+// The one current page for a location: the longest matching path among the role's pages
+// (ties: first in menu order, so Keuangan › Tagihan Server wins over Saya's copy). A page's
+// `match` entries count too; one with a query pair matches only when the location carries
+// that pair, and then beats every path-only match ("/lead?segmen=tindak-lanjut" is Tindak
+// Lanjut, not Lead & Pipeline). The href itself matches on its path.
+export function currentPageId(path: string, pages: readonly NavPage[], query?: URLSearchParams): string | undefined {
+  let best: { id: string; score: number } | undefined;
   for (const p of pages) {
-    const href = p.href.split("?")[0];
-    if ((path === href || path.startsWith(`${href}/`)) && (!best || href.length > best.href.split("?")[0].length)) best = p;
+    for (const [i, loc] of [p.href.split("?")[0], ...(p.match ?? [])].entries()) {
+      const [base, q] = loc.split("?");
+      if (path !== base && !path.startsWith(`${base}/`)) continue;
+      const pair = i > 0 && q ? [...new URLSearchParams(q)] : [];
+      if (!pair.every(([k, v]) => query?.get(k) === v)) continue;
+      const score = (pair.length ? 10_000 : 0) + base.length;
+      if (!best || score > best.score) best = { id: p.id, score };
+    }
   }
   return best?.id;
 }
 
+// Entries whose route sends a role on to another page (ringkasan/cabang/load.ts ROUTE_FOR):
+// for that role the entry stays the current page at the target (UI-11), so the Owner's and
+// Admin Pusat's "Cabang" tab stays lit where it lands.
+const ROUTED: Partial<Record<Role, Record<string, string>>> = {
+  owner: { "ringkasan-cabang": "/ringkasan/owner/cabang" },
+  admin_pusat: { "ringkasan-cabang": "/pengaturan/cabang" },
+};
+
 // The role's menu: groups with at least one page the role may use, pages filtered.
 export function menuFor(role: Role): NavGroup[] {
-  return NAV.map((g) => ({ ...g, pages: g.pages.filter((p) => p.roles.includes(role)) })).filter((g) => g.pages.length > 0);
+  const routed = ROUTED[role] ?? {};
+  return NAV.map((g) => ({
+    ...g,
+    pages: g.pages
+      .filter((p) => p.roles.includes(role))
+      .map((p) => (routed[p.id] ? { ...p, match: [...(p.match ?? []), routed[p.id]] } : p)),
+  })).filter((g) => g.pages.length > 0);
 }
 
 export type SwitchOptions = { roles: boolean; branches: boolean; clinics: boolean };

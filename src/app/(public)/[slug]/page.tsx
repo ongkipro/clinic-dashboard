@@ -52,7 +52,7 @@ export default async function ClinicHomePage({
   };
 
   return (
-    <PublicShell site={dto} active="home">
+    <PublicShell site={dto} active="home" cta={{ page: "beranda" }}>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLd(ld) }}
@@ -67,6 +67,20 @@ export default async function ClinicHomePage({
             <p className="m-0 text-[1.125rem] leading-relaxed text-[var(--label-2)] [overflow-wrap:anywhere]">
               {dto.oneLine}
             </p>
+          )}
+          {/* UX-51 first screen: branch chips (concern chips wait for a concern field, Phase 4 "Masalah Kulit"). */}
+          {dto.sections.branches && dto.branches.length > 1 && (
+            <nav aria-label="Cabang" className="flex flex-wrap gap-2 pt-1">
+              {dto.branches.map((b) => (
+                <a
+                  key={b.slug}
+                  href={`${base}/cabang/${b.slug}`}
+                  className="inline-flex min-h-[var(--target)] items-center rounded-full border border-[var(--separator)] bg-[var(--surface)] px-3.5 text-[0.875rem] font-medium text-[var(--label)] no-underline [overflow-wrap:anywhere] hover:border-[var(--tint)]"
+                >
+                  {b.name}
+                </a>
+              ))}
+            </nav>
           )}
           <div className="flex flex-wrap gap-3 pt-2">
             <a
@@ -100,7 +114,7 @@ export default async function ClinicHomePage({
             <img
               src={dto.heroPhoto}
               alt={dto.brand}
-              className="aspect-[16/9] w-full object-cover"
+              className="aspect-[3/2] w-full object-cover"
             />
           </div>
         )}
@@ -128,6 +142,11 @@ export default async function ClinicHomePage({
                   href={`${base}/perawatan/${t.slug}`}
                   className="grid min-w-0 content-between gap-3 rounded-[var(--radius-group)] border border-[var(--separator)] bg-[var(--surface)] p-5 text-[var(--label)] no-underline transition hover:border-[var(--tint)]"
                 >
+                  {t.heroPhoto && (
+                    // Decorative thumbnail (UX-51 card image 1:1): the heading names the link.
+                    // eslint-disable-next-line @next/next/no-img-element -- first-party /media/public ref (CSP img-src 'self')
+                    <img src={t.heroPhoto} alt="" className="aspect-square w-full rounded-[var(--radius-field)] bg-[var(--surface-2)] object-cover" />
+                  )}
                   <div className="grid min-w-0 gap-1.5">
                     <h3 className="m-0 text-[1.0625rem] font-semibold leading-snug [overflow-wrap:anywhere]">{t.name}</h3>
                     <p className="m-0 text-[0.9375rem] leading-relaxed text-[var(--label-2)] [overflow-wrap:anywhere]">{t.purpose}</p>

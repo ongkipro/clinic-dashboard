@@ -1,15 +1,17 @@
 // Konsol Vendor › Keamanan (DEC-033): the same self-service as the clinic app's Profil &
 // Keamanan, on the vendor surface (its own auth API, cookies and sessions). Every vendor
 // account requires TOTP, so the authenticator can be replaced but never turned off.
+import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { deviceLabel } from "../../../auth/policy";
+import { sessionSince } from "../../(auth)/session-since";
 import { consoleGate, vendorAuth } from "../_lib/server";
 import { ConsoleShell, RefusedScreen } from "../_lib/shell";
 import { VendorSecurity } from "./vendor-security";
 import s from "../_lib/console.module.css";
 
-const when = new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Jakarta" });
+export const metadata: Metadata = { title: "Keamanan Akun" };
 
 export default async function VendorKeamananPage() {
   const gate = await consoleGate();
@@ -26,7 +28,7 @@ export default async function VendorKeamananPage() {
         <VendorSecurity
           email={me.email}
           totpEnabled={me.totpEnabled}
-          sessions={me.sessions.map((x) => ({ id: x.id, device: deviceLabel(x.userAgent), ip: x.ipAddress, since: when.format(x.createdAt), current: x.current }))}
+          sessions={me.sessions.map((x) => ({ id: x.id, device: deviceLabel(x.userAgent), ip: x.ipAddress, since: sessionSince(x.createdAt), current: x.current }))}
         />
       </div>
     </ConsoleShell>

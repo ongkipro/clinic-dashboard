@@ -20,21 +20,34 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   return (
     <>
       <PageTitle title={s.name} />
-      <p className={muted}>{[`Syarat bayar ${s.payment_terms_days} hari`, s.npwp && `NPWP ${s.npwp}`, s.contact_name, s.phone, s.email, s.address, !s.active && "Nonaktif"].filter(Boolean).join(" · ")}</p>
+      {/* Audit V3 P2: labelled supplier facts; phone and email tappable. */}
+      <dl className={`${card} m-0 grid-cols-[minmax(0,8rem)_minmax(0,1fr)] gap-x-4`}>
+        {([
+          ["Syarat bayar", `${s.payment_terms_days} hari`],
+          ["Kontak", s.contact_name],
+          ["Telepon", s.phone && <a href={`tel:${s.phone}`} className="font-semibold text-[var(--tint)]">{s.phone}</a>],
+          ["Email", s.email && <a href={`mailto:${s.email}`} className="font-semibold text-[var(--tint)]">{s.email}</a>],
+          ["Alamat", s.address],
+          ["NPWP", s.npwp],
+          ["Status", s.active ? null : "Nonaktif"],
+        ] as [string, React.ReactNode][]).filter(([, v]) => v).map(([k, v]) => (
+          <div key={k} className="contents"><dt className="text-[var(--label-2)]">{k}</dt><dd className="m-0 min-w-0 [overflow-wrap:anywhere]">{v}</dd></div>
+        ))}
+      </dl>
       {d.p.can_supplier && <SupplierForm ctx={d.ctx} s0={s} />}
       <section aria-label="Penerimaan" className={card}>
         <h2 className="m-0 text-base font-semibold text-foreground">Penerimaan</h2>
         {s.receipts.length === 0 ? <p className={muted}>Belum ada penerimaan.</p> : (
-          <ul className="m-0 grid gap-1 pl-5">
-            {s.receipts.slice(0, 30).map((r) => <li key={r.id} className="[overflow-wrap:anywhere]">{`${date(r.received_at)} · ${r.item} · ${r.batch_no} · ${qty(r.quantity)} ${r.unit}${r.unit_cost != null ? ` · ${rp(r.unit_cost)}/${r.unit}` : ""}`}</li>)}
+          <ul className="m-0 grid list-none gap-1 p-0">
+            {s.receipts.slice(0, 30).map((r) => <li key={r.id} className="[overflow-wrap:anywhere]">{`${date(r.received_at)} · ${r.item} · batch ${r.batch_no} · ${qty(r.quantity)} ${r.unit}${r.unit_cost != null ? ` · ${rp(r.unit_cost)}/${r.unit}` : ""}`}</li>)}
           </ul>
         )}
       </section>
       <section aria-label="Retur" className={card}>
         <h2 className="m-0 text-base font-semibold text-foreground">Retur</h2>
         {s.returns.length === 0 ? <p className={muted}>Belum ada retur.</p> : (
-          <ul className="m-0 grid gap-1 pl-5">
-            {s.returns.slice(0, 30).map((r) => <li key={r.id} className="[overflow-wrap:anywhere]">{`${date(r.returned_at)} · ${r.item} · ${r.batch_no} · ${qty(r.quantity)} ${r.unit} · ${RETURN_REASON[r.reason]}`}</li>)}
+          <ul className="m-0 grid list-none gap-1 p-0">
+            {s.returns.slice(0, 30).map((r) => <li key={r.id} className="[overflow-wrap:anywhere]">{`${date(r.returned_at)} · ${r.item} · batch ${r.batch_no} · ${qty(r.quantity)} ${r.unit} · ${RETURN_REASON[r.reason]}`}</li>)}
           </ul>
         )}
       </section>

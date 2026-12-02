@@ -214,7 +214,10 @@ try {
   const ap = await open("ap", "203.0.113.243", true);
   await ap.p.goto(`${BASE}/kampanye`);
   const promo = camps(ap.p).locator("li").filter({ hasText: "Promo Akhir Tahun" });
-  await promo.getByRole("button", { name: "Batalkan" }).click();
+  await promo.getByRole("button", { name: "Batalkan", exact: true }).click();
+  // Batalkan asks first ("Batalkan kampanye X? …"); the destructive confirm ends the campaign.
+  await promo.getByRole("form", { name: "Batalkan kampanye" }).getByText("Batalkan kampanye Promo Akhir Tahun?").waitFor();
+  await promo.getByRole("form", { name: "Batalkan kampanye" }).getByRole("button", { name: "Batalkan Kampanye" }).click();
   await ap.p.waitForURL(/\/kampanye\?ok=dibatalkan/);
   await ap.p.getByText("Kampanye dibatalkan.").first().waitFor();
   flow.push(["Admin Pusat cancels a scheduled campaign: Dibatalkan, no forms on it", /Promo Akhir Tahun\s*Dibatalkan/.test(await camps(ap.p).innerText())

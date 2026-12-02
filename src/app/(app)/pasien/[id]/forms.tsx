@@ -51,7 +51,8 @@ function Channel({ value }: { value?: string }) {
 // Catat Persetujuan: the purposes not active now; the text in force is shown and posted with the grant.
 export function GrantConsent({ ctx, patient, texts, active }: { ctx: RenderedContext; patient: string; texts: Texts; active: string[] }) {
   const [s, act, pending] = useActionState<ConsentState, FormData>(grantAction, {});
-  const open = Object.keys(PURPOSE).filter((p) => !active.includes(p));
+  // Purposes whose text is published first (they can be recorded now); an unpublished one stays listed, marked, and last.
+  const open = Object.keys(PURPOSE).filter((p) => !active.includes(p)).sort((a, b) => Number(!texts[a]) - Number(!texts[b]));
   const [picked, setPurpose] = useState(s.values?.purpose ?? open[0] ?? "");
   if (open.length === 0) return <><p className={hintCls}>Semua jenis persetujuan sudah aktif.</p><Notice s={s} /></>;
   // A purpose just recorded leaves the list: fall back to the first open one, so the text shown is
@@ -66,7 +67,7 @@ export function GrantConsent({ ctx, patient, texts, active }: { ctx: RenderedCon
       <Field label="Jenis persetujuan">
         {(id) => (
           <FormSelect id={id} name="purpose" value={purpose} onChange={(e) => setPurpose(e.target.value)}>
-            {open.map((p) => <option key={p} value={p}>{PURPOSE[p]}</option>)}
+            {open.map((p) => <option key={p} value={p}>{texts[p] ? PURPOSE[p] : `${PURPOSE[p]} — teks belum terbit`}</option>)}
           </FormSelect>
         )}
       </Field>
@@ -91,7 +92,7 @@ export function WithdrawConsent({ ctx, patient, consent, label }: { ctx: Rendere
   const [open, setOpen] = useState(false);
   return (
     <div className="grid min-w-0 gap-2">
-      {!open && <div><Button type="button" variant="plain" aria-expanded={false} onClick={() => setOpen(true)}>Tarik Persetujuan</Button></div>}
+      {!open && <div><Button type="button" variant="plain" className="px-0" aria-expanded={false} onClick={() => setOpen(true)}>Tarik Persetujuan</Button></div>}
       {!open && <Notice s={s} />}
       {open && (
         <form action={act} key={`w${s.n ?? 0}`} aria-label={`Tarik persetujuan ${label}`} className="grid min-w-0 gap-2 rounded-[var(--radius-field)] border border-[var(--separator)] p-3">

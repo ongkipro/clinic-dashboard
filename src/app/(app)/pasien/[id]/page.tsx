@@ -1,37 +1,61 @@
 // Profil Pasien (UX-29, PR-49, T-040; 19:76): inset grouped sections for the acting role. Identity,
 // guardians and consents for every identity reader; clinical sections (Rekam Medis, Foto & Dokumen,
 // Resep) for clinical roles only, never for the cashier or other non-clinical roles (scenario PR-49).
-// The identity number is never shown (no masked column yet, DEC-056); sections owned by later tasks say
-// so instead of looking empty. Salinan Rekam Medis arrives with signed records (the signing task).
+// The identity number is never shown (no masked column yet, DEC-056). The visit, package and clinical sections are not shown on the
+// profile yet (C-06, R3): each says where that data lives today, with a link for the roles that may open it, never "setelah fitur … aktif".
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { DetailPage, PageTitle } from "../../../../components/templates/templates";
 import { LoadingList, PermissionState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import type { SectionId } from "../../../../modules/patients/profile";
+import { READERS as KASIR_READERS } from "../../kasir/labels";
+import { WRITERS as BOOKERS } from "../../jadwal/data";
+import { INBOX_READERS } from "../../pesan/data";
 import { loadPatientProfile } from "./data";
 import { GrantConsent, WithdrawConsent } from "./forms";
 import { CHANNEL, EDUCATION, IDENTITY, MARITAL, PURPOSE, RELATION, RELIGION, SEX } from "./labels";
 
 export const metadata: Metadata = { title: "Profil Pasien — Clinic Dashboard" };
 const muted = "m-0 text-sm text-muted-foreground";
+const tint = "inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]";
 const day = (d: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${d.slice(0, 10)}T00:00:00Z`));
-const at = (d: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(d));
+// lazy: the profile carries no branch zone; Jakarta clock labelled WIB (upgrade: the registered branch's timezone from data.ts).
+const at = (d: string) => `${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(d))} WIB`;
+// "+6281100002009" → "+62 811-0000-2009" (display only).
+const grouped = (p: string) => {
+  const m = /^\+62(\d{3})(\d{4})(\d{1,5})$/.exec(p);
+  return m ? `+62 ${m[1]}-${m[2]}-${m[3]}` : p;
+};
+// Where the record behind each section lives today, per role (the section ids are already the role projection, profile.ts).
+const DOCTOR_DESK = ["doctor", "facility_head", "records_officer"];
 
+// The container query sits on the wrapper, the grid query on the inner <dl> (an element cannot query its own size): the label column
+// turns on at 30 rem of card width, as /pasien/gabung does.
 function Facts({ rows }: { rows: [string, string][] }) {
   return (
-    <dl className="@container m-0 grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 @[30rem]:grid-cols-[minmax(0,11rem)_minmax(0,1fr)] @[30rem]:gap-y-2">
-      {rows.map(([k, v]) => (
-        <div key={k} className="contents">
-          <dt className="text-[var(--label-2)]">{k}</dt>
-          <dd className="m-0 min-w-0 [overflow-wrap:anywhere]">{v}</dd>
-        </div>
-      ))}
-    </dl>
+    <div className="@container min-w-0">
+      <dl className="m-0 grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 @[30rem]:grid-cols-[minmax(0,11rem)_minmax(0,1fr)] @[30rem]:gap-y-2">
+        {rows.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-[var(--label-2)]">{k}</dt>
+            <dd className="m-0 min-w-0 [overflow-wrap:anywhere]">{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
-const Later = ({ text }: { text: string }) => <p className={muted}>{text}</p>;
+function Elsewhere({ text, href, label }: { text: string; href?: string; label?: string }) {
+  return (
+    <div className="grid min-w-0 gap-1">
+      <p className={muted}>{text}</p>
+      {href && label && <Link href={href} className={`${tint} justify-self-start`}>{label}</Link>}
+    </div>
+  );
+}
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -47,6 +71,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   }
   if (d.kind === "not-found") notFound();
   const { patient: p, consents, sections, canRecordConsent } = d.profile;
+  const role = d.ctx.r;
   const active = consents.filter((c) => c.withdrawnAt === null).map((c) => c.purpose);
   const content: Record<SectionId, { label: string; node: React.ReactNode }> = {
     ringkasan: {
@@ -54,8 +79,8 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       node: (
         <Facts rows={[
           ["No. RM", p.mrn], ["Tanggal lahir", `${day(p.birthDate)} (${d.age} tahun)`], ["Jenis kelamin", SEX[p.sex] ?? p.sex],
-          ["Identitas", p.identityType === "newborn_via_guardian" ? "Belum punya nomor identitas (lewat wali)" : `${IDENTITY[p.identityType] ?? p.identityType} · nomor tersimpan terenkripsi`],
-          ["No. HP", p.phone ?? "—"], ["Alamat", p.address ?? "—"], ["Agama", RELIGION[p.religion] ?? p.religion], ["Pekerjaan", p.occupation],
+          ["Identitas", p.identityType === "newborn_via_guardian" ? "Belum punya nomor identitas (lewat wali)" : `${IDENTITY[p.identityType] ?? p.identityType} tercatat`],
+          ["No. HP", p.phone ? grouped(p.phone) : "—"], ["Alamat", p.address ?? "—"], ["Agama", RELIGION[p.religion] ?? p.religion], ["Pekerjaan", p.occupation],
           ["Pendidikan", EDUCATION[p.education] ?? p.education], ["Status perkawinan", MARITAL[p.maritalStatus] ?? p.maritalStatus],
           ["Cabang pendaftaran", d.branchName], ["Terdaftar", at(p.createdAt)],
         ]} />
@@ -104,16 +129,27 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         </div>
       ),
     },
-    kunjungan: { label: "Kunjungan", node: <Later text="Riwayat kunjungan tampil di sini setelah fitur check-in aktif." /> },
-    "paket-saldo": { label: "Paket & Saldo", node: <Later text="Paket, saldo dan piutang tampil di sini setelah modul kasir aktif." /> },
-    "rekam-medis": { label: "Rekam Medis", node: <Later text="Rekam medis tampil di sini setelah pemeriksaan pertama ditandatangani." /> },
-    foto: { label: "Foto & Dokumen", node: <Later text="Foto klinis tampil di sini setelah fitur intake aktif." /> },
-    resep: { label: "Resep", node: <Later text="Resep tampil di sini setelah fitur resep aktif." /> },
+    kunjungan: { label: "Kunjungan", node: <Elsewhere text="Riwayat kunjungan belum ditampilkan di profil. Kunjungan hari ini ada di papan Hari Ini dan Antrean."
+      {...(["owner", "admin_pusat", "manager", "fo_cashier"].includes(role) ? { href: "/hari-ini", label: "Buka Hari Ini" } : {})} /> },
+    "paket-saldo": { label: "Paket & Saldo", node: <Elsewhere text="Paket, saldo dan piutang belum ditampilkan di profil. Lihat di Kasir › Paket & Saldo."
+      {...(KASIR_READERS.has(role) ? { href: `/kasir/paket-saldo/${p.id}`, label: "Buka Paket & Saldo" } : {})} /> },
+    "rekam-medis": { label: "Rekam Medis", node: <Elsewhere text="Rekam medis belum ditampilkan di profil. Rekam medis kunjungan dibuka dari Antrean Dokter."
+      {...(DOCTOR_DESK.includes(role) ? { href: "/pemeriksaan", label: "Buka Antrean Dokter" } : {})} /> },
+    foto: { label: "Foto & Dokumen", node: <Elsewhere text="Foto klinis belum dapat disimpan: pengambilan foto aktif bersama penyimpanan foto klinis yang aman." /> },
+    resep: { label: "Resep", node: <Elsewhere text="Resep belum ditampilkan di profil. Resep kunjungan ada di lembar pemeriksaan dan di Apotek."
+      {...(role === "pharmacist" ? { href: "/apotek/siapkan", label: "Buka Apotek" } : DOCTOR_DESK.includes(role) ? { href: "/pemeriksaan", label: "Buka Antrean Dokter" } : {})} /> },
   };
+  // NAV-5 related records and the one prominent action (Buat Janji, 19:76 "aksi cepat") for the roles that may use each target.
+  const related = [
+    ...(INBOX_READERS.has(role) ? [{ label: "Pesan WhatsApp", href: "/pesan" }] : []),
+    ...(KASIR_READERS.has(role) ? [{ label: "Paket & Saldo di Kasir", href: `/kasir/paket-saldo/${p.id}` }] : []),
+  ];
   return (
     <DetailPage
       title={p.fullName}
       subtitle={`${p.mrn} · ${d.age} tahun · ${SEX[p.sex] ?? p.sex}`}
+      primaryAction={BOOKERS.includes(role) ? { label: "Buat Janji", href: `/jadwal?pasien=${p.id}` } : undefined}
+      related={related}
       sections={sections.map((s) => ({ id: s, label: content[s].label, content: content[s].node }))}
     />
   );
@@ -121,7 +157,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
 
 export default function Page({ params }: { params: Promise<{ id: string }> }) {
   return (
-    <Suspense fallback={<main className="mx-auto grid w-full max-w-[1200px] gap-5"><PageTitle title="Profil Pasien" /><LoadingList label="Memuat profil pasien" /></main>}>
+    <Suspense fallback={<main className="mx-auto grid w-full max-w-[1200px] min-w-0 gap-5"><PageTitle title="Profil Pasien" /><LoadingList label="Memuat profil pasien" /></main>}>
       <Body params={params} />
     </Suspense>
   );

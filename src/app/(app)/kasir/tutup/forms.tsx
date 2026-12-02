@@ -5,8 +5,9 @@ import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
+import { rp } from "../labels";
 import { countAction, openAction, type ShiftState } from "./actions";
-import { rp, signed } from "./labels";
+import { signed } from "./labels";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { FormInput } from "../../../../components/ui/form-input";
@@ -27,13 +28,14 @@ function Key() {
   return <input type="hidden" name="key" value={k} />;
 }
 
-// Buka Kasir: the float (Modal awal); a tenant-wide cashier names the branch.
+// Buka Kasir: the float (Modal awal) of the signed-in person's own drawer; a tenant-wide cashier names the branch.
 export function OpenForm({ ctx, branches }: { ctx: RenderedContext; branches: { id: string; name: string }[] | null }) {
   const [s, act, pending] = useActionState<ShiftState, FormData>(openAction, {});
   const id = useId();
   return (
-    <form action={act} key={`o${s.n ?? 0}`} aria-label="Buka kasir" className="grid w-full max-w-2xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+    <form action={act} key={`o${s.n ?? 0}`} aria-label="Buka kasir" className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       <ContextFields ctx={ctx} /><Key />
+      <h2 className="m-0 text-base font-semibold text-foreground">Buka shift Anda</h2>
       {branches && (
         <label htmlFor={`${id}-b`} className="grid min-w-0 content-start gap-1"><span>Cabang</span>
           <FormSelect id={`${id}-b`} name="branch" defaultValue={s.values?.branch ?? branches[0]?.id}>
@@ -41,10 +43,11 @@ export function OpenForm({ ctx, branches }: { ctx: RenderedContext; branches: { 
           </FormSelect>
         </label>
       )}
+      {/* Empty by default (the action reads an empty float as Rp0); thousand dots allowed while typing. */}
       <label htmlFor={`${id}-f`} className="grid min-w-0 content-start gap-1"><span>Modal awal (Rp)</span>
-        <FormInput id={`${id}-f`} lock="digits" name="opening_float" defaultValue={s.values?.opening_float ?? "0"} placeholder="0" />
+        <FormInput id={`${id}-f`} lock="rupiah" name="opening_float" defaultValue={s.values?.opening_float ?? ""} placeholder="Contoh: 500.000 (kosong = Rp0)" className="tabular-nums" />
       </label>
-      <p className={hint}>Pembayaran pertama tanpa Buka Kasir membuka kasir otomatis dengan modal awal Rp0.</p>
+      <p className={hint}>Jika kasir belum dibuka, pembayaran pertama akan membukanya dengan modal awal Rp0.</p>
       <Notice s={s} />
       <Button type="submit" aria-disabled={pending} className="justify-self-start">Buka Kasir</Button>
     </form>
@@ -62,7 +65,7 @@ export function CountForm({ ctx, shift, expected, threshold, recount }: { ctx: R
     <form action={act} key={`c${s.n ?? 0}`} aria-label={recount ? "Hitung ulang" : "Tutup kasir"} className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="shift" value={shift} />
       <label htmlFor={`${id}-c`} className="grid min-w-0 content-start gap-1"><span>Uang tunai di laci (Rp)</span>
-        <FormInput id={`${id}-c`} lock="rupiah" name="counted_cash" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="Masukkan total tunai di laci" aria-describedby={`${id}-d`} />
+        <FormInput id={`${id}-c`} lock="rupiah" name="counted_cash" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="Masukkan total tunai di laci" aria-describedby={`${id}-d`} className="tabular-nums" />
       </label>
       <p id={`${id}-d`} aria-live="polite" className="m-0 font-semibold tabular-nums">{diff === null ? `Tunai yang diharapkan ${rp(expected)}` : signed(diff)}</p>
       {diff !== null && diff !== 0 && (

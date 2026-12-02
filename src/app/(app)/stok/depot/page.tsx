@@ -8,7 +8,7 @@ import { ListPage } from "../../../../components/templates/templates";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { BranchChips, NotOkState, segments } from "../frame";
-import { UNFIT_LABEL } from "../labels";
+import { date, UNFIT_LABEL } from "../labels";
 import { loadDepots } from "./data";
 import { MoveForm, NewDepot } from "./forms";
 import { fitHoldings, KIND_LABEL, summary } from "./model";
@@ -48,7 +48,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                   {det.holdings.filter((h) => h.quantity > 0).map((h) => (
                     <li key={h.batch_id} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 border-b border-[var(--separator)] py-1 [border-bottom-width:0.5px]">
                       <Link href={`/stok/item/${h.item_id}${wide ? `?cabang=${d.branch.id}` : ""}`} className="inline-flex min-h-[var(--target)] items-center min-w-0 font-semibold text-[var(--label)] [overflow-wrap:anywhere]">{h.name}</Link>
-                      <span className={muted}>{h.batch_no} · ED {h.expiry} · {qf.format(h.quantity)} {h.unit}{h.unfit ? ` · ${UNFIT_LABEL[h.unfit] ?? h.unfit}` : ""}</span>
+                      <span className={muted}>{h.batch_no} · kedaluwarsa {date(h.expiry)} · {qf.format(h.quantity)} {h.unit}{h.unfit ? ` · ${UNFIT_LABEL[h.unfit] ?? h.unfit}` : ""}</span>
                     </li>
                   ))}
                 </ul>

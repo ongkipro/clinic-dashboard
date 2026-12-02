@@ -2,7 +2,9 @@
 // WhatsApp, Lokasi & Peta, Situs and Izin (SET-46), each with its own Simpan. Owner and Admin Pusat
 // change every section; the manager changes Jam, Libur and Ruang & Alat of their own branch and reads
 // the rest. The UX-2 blocked copy shows while the licence data is incomplete.
+import { TriangleAlert } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { DetailPage } from "../../../../../components/templates/templates";
@@ -82,7 +84,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       content: (
         <div className="grid min-w-0 gap-5">
           <div className="grid min-w-0 gap-3">
-            <h3 className="m-0 text-[1.05rem] font-semibold">Ruang</h3>
+            <h3 className="m-0 text-sm font-semibold">Ruang</h3>
             {p.rooms.length === 0 && <p className="m-0">Belum ada ruang.</p>}
             {p.rooms.map((r) => (
               <div key={r.id} className="grid min-w-0 gap-2 rounded-[var(--radius-field)] border border-[var(--separator)] p-3">
@@ -95,10 +97,14 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
                 <ActiveToggle ctx={p.ctx} branch={b.id} id={r.id} what="room" active={r.active} name={r.name} />
               </div>
             ))}
-            <RoomForm ctx={p.ctx} branch={b.id} />
+            {/* The add form gets its own frame and heading so it never reads as a further, unnamed room. */}
+            <div className="grid min-w-0 gap-2 rounded-[var(--radius-field)] border border-dashed border-[var(--separator)] p-3">
+              <h4 className="m-0 text-sm font-semibold">Tambah ruang</h4>
+              <RoomForm ctx={p.ctx} branch={b.id} />
+            </div>
           </div>
           <div className="grid min-w-0 gap-3">
-            <h3 className="m-0 text-[1.05rem] font-semibold">Alat</h3>
+            <h3 className="m-0 text-sm font-semibold">Alat</h3>
             {p.devices.length === 0 && <p className="m-0">Belum ada alat.</p>}
             {p.devices.map((d) => (
               <div key={d.id} className="grid min-w-0 gap-2 rounded-[var(--radius-field)] border border-[var(--separator)] p-3">
@@ -111,7 +117,16 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
                 <ActiveToggle ctx={p.ctx} branch={b.id} id={d.id} what="device" active={d.active} name={d.label} />
               </div>
             ))}
-            <DeviceForm ctx={p.ctx} branch={b.id} />
+            <div className="grid min-w-0 gap-2 rounded-[var(--radius-field)] border border-dashed border-[var(--separator)] p-3">
+              <h4 className="m-0 text-sm font-semibold">Tambah alat</h4>
+              <DeviceForm ctx={p.ctx} branch={b.id} />
+            </div>
+            {/* F2-11 (c): the maintenance schedule of each device is kept in Logbook › Kalibrasi & Perawatan. */}
+            {p.devices.length > 0 && LOGBOOK_READERS.has(p.role) && (
+              <Link href="/logbook?tab=calibration" className="inline-flex min-h-[var(--target)] items-center self-start text-sm font-semibold text-primary">
+                Jadwal kalibrasi dan perawatan alat di Logbook
+              </Link>
+            )}
           </div>
         </div>
       ),
@@ -129,24 +144,58 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
     },
     { id: "whatsapp", label: "Nomor WhatsApp", content: profile("kontak", [["WhatsApp", b.whatsappNumber ?? "—"]]) },
     { id: "lokasi", label: "Lokasi & Peta", content: profile("lokasi", [["Tautan peta", b.mapUrl ?? "—"]]) },
-    { id: "situs", label: "Situs", content: profile("situs", [["Tayang mulai", localDate(b.publishFrom, tz) || "—"], ["Tayang sampai", localDate(b.publishUntil, tz) || "—"]]) },
+    {
+      id: "situs", label: "Situs",
+      content: (
+        <div className="grid min-w-0 gap-3">
+          <p className={muted}>Halaman cabang ini tampil di situs klinik pada rentang tanggal ini.</p>
+          {profile("situs", [["Tayang mulai", localDate(b.publishFrom, tz) || "—"], ["Tayang sampai", localDate(b.publishUntil, tz) || "—"]])}
+        </div>
+      ),
+    },
     {
       id: "izin", label: "Izin",
       content: profile("izin", [["Nomor izin", b.licenceNumber ?? "—"], ["NIB", b.nib ?? "—"], ["Kode fasyankes", b.facilityCode ?? "—"], ["ID SATUSEHAT", b.satusehatOrgId ?? "—"]]),
     },
   ];
+  const gaps = [!b.licenceNumber && "nomor izin", !b.nib && "NIB", !b.responsibleStaffId && "penanggung jawab", !b.satusehatOrgId && "ID SATUSEHAT"].filter(Boolean);
   return (
     <DetailPage
       title={b.name}
       subtitle={`Cabang · ${b.code} · ${TZ_LABEL[tz]}`}
       status={licenceComplete(b) ? { tone: "success", label: "Data izin lengkap" } : { tone: "warning", label: "Data izin belum lengkap" }}
       sections={sections}
+      timeline={p.history?.map((h) => ({ at: h.at, label: `${SECTION_LABEL[h.section] ?? "Data cabang"} diubah`, detail: h.by ? `oleh ${h.by}` : undefined }))}
     >
-      {!licenceComplete(b) && <p role="note" className="m-0 font-semibold text-[var(--warning)]">Cabang belum punya kredensial SATUSEHAT</p>}
+      {/* One warning row (icon + words) naming what is missing and where it is filled; the UX-2 copy stays verbatim. */}
+      {!licenceComplete(b) && (
+        <div role="note" className="flex min-w-0 items-start gap-2 rounded-lg border border-warning/30 bg-warning-soft/55 px-3 py-2 text-sm">
+          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+          <p className="m-0 min-w-0 [overflow-wrap:anywhere]">
+            <span className="font-semibold text-[var(--warning)]">Cabang belum punya kredensial SATUSEHAT</span>
+            {` · belum diisi: ${gaps.join(", ")}. `}
+            {p.full && <a href="#izin" className="font-semibold text-primary">Lengkapi di bagian Izin</a>}
+          </p>
+        </div>
+      )}
+      {/* The section jump list is hidden below 700 px by the template; give compact screens the same anchors. */}
+      <nav aria-label="Bagian (ponsel)" className="flex min-w-0 gap-1 overflow-x-auto min-[700px]:hidden">
+        {sections.map((s) => (
+          <a key={s.id} href={`#${s.id}`} className="inline-flex min-h-[var(--target)] shrink-0 items-center rounded-md border border-border bg-muted/60 px-3 text-sm font-medium text-muted-foreground no-underline">
+            {s.label}
+          </a>
+        ))}
+      </nav>
       <p className={muted}>Hari ini di cabang: {dayLabel(p.today)} ({DAYS[new Date(`${p.today}T12:00:00Z`).getUTCDay()]}).</p>
     </DetailPage>
   );
 }
+
+// branch_changed sections (0058) as words for the Riwayat panel.
+const SECTION_LABEL: Record<string, string> = {
+  created: "Cabang dibuat", profile: "Profil cabang", hours: "Jam buka", closures: "Libur & tutup khusus", rooms: "Ruang", devices: "Alat", services: "Layanan tersedia",
+};
+const LOGBOOK_READERS = new Set(["doctor", "nurse", "therapist", "manager", "facility_head", "owner", "admin_pusat", "auditor"]);
 
 export default function Page({ params }: { params: Promise<{ id: string }> }) {
   return (

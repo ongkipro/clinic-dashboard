@@ -14,6 +14,8 @@ const panel = "grid min-w-0 content-start gap-2.5 rounded-[var(--radius-group)] 
 const muted = "m-0 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]";
 const h2 = "m-0 text-base font-semibold text-foreground";
 const link = "inline-flex min-h-[32px] max-md:min-h-[44px] items-center gap-1 self-start text-sm font-medium text-primary no-underline hover:underline";
+// A calendar date of a reminder ("1 Des 2026"); the reader answers YYYY-MM-DD.
+const dayText = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`)) : d);
 
 // One section. An unavailable list is "Belum tersedia" with its reason and NO count in the heading (a missing answer is not "0"); an incomplete one says "n+" and never claims
 // that nothing is left; a section note names a fact the reader does not carry, once, instead of on every row.
@@ -55,7 +57,7 @@ function Line({ href, title, subtitle, trailing }: { href: string | null; title:
 }
 
 function Unavailable({ reason }: { reason: string }) {
-  return <><span data-kpi="unavailable" className="text-[1.05rem] font-semibold text-[var(--label-2)]">{UNAVAILABLE}</span><p className={muted}>{reason}</p></>;
+  return <><span data-kpi="unavailable" className="text-base font-semibold text-[var(--label-2)]">{UNAVAILABLE}</span><p className={muted}>{reason}</p></>;
 }
 
 function TargetCard({ d }: { d: PasienkuData }) {
@@ -64,9 +66,9 @@ function TargetCard({ d }: { d: PasienkuData }) {
   const width = a.state === "value" ? Math.min(100, Math.max(0, a.pct)) : 0;
   return (
     <section aria-labelledby="kpi-k19" className={panel}>
-      <h2 id="kpi-k19" className="m-0 text-[0.94rem] font-normal text-[var(--label-2)]">{`Target ${t.period} (K19)`}</h2>
+      <h2 id="kpi-k19" className="m-0 text-sm font-normal text-[var(--label-2)]">{`Target ${t.period}`}</h2>
       {t.closing.state === "value"
-        ? <span data-kpi="value" className="tabular whitespace-nowrap text-[1.65rem] font-bold leading-tight @max-[22em]:text-[1.3rem]">{money(t.closing)}</span>
+        ? <span data-kpi="value" className="tabular whitespace-nowrap text-2xl font-bold leading-8 @max-[22em]:text-xl">{money(t.closing)}</span>
         : <Unavailable reason={t.closing.reason} />}
       {t.target !== null && <p className={muted}>{`Target ${money(t.target)}`}</p>}
       {a.state === "value" && (
@@ -86,27 +88,28 @@ function Side({ d }: { d: PasienkuData }) {
     <div className="grid min-w-0 content-start gap-3">
       <TargetCard d={d} />
       <section aria-labelledby="kpi-k17" className={panel}>
-        <h2 id="kpi-k17" className="m-0 text-[0.94rem] font-normal text-[var(--label-2)]">Komisi saya bulan ini (K17)</h2>
+        <h2 id="kpi-k17" className="m-0 text-sm font-normal text-[var(--label-2)]">Komisi saya bulan ini</h2>
         {d.commission.amount.state === "value"
-          ? <span data-kpi="value" className="tabular whitespace-nowrap text-[1.3rem] font-bold @max-[22em]:text-[1.1rem]">{money(d.commission.amount)}</span>
+          ? <span data-kpi="value" className="tabular whitespace-nowrap text-2xl font-bold leading-8 @max-[22em]:text-xl">{money(d.commission.amount)}</span>
           : <Unavailable reason={d.commission.amount.reason} />}
         <Go href={d.commission.href}>Komisi Saya</Go>
       </section>
-      <section aria-labelledby="kpi-k9" className={panel}>
-        <h2 id="kpi-k9" className="m-0 text-[0.94rem] font-normal text-[var(--label-2)]">Rencana dipilih (K9)</h2>
-        {"state" in d.k9 ? <Unavailable reason={d.k9.reason} /> : (
-          <>
-            <span data-kpi={d.k9.recommended > 0 ? "value" : "unavailable"} className="tabular text-[1.3rem] font-bold">{ratio(d.k9.selected, d.k9.recommended)}</span>
-            <p className={muted}>{`${count(d.k9.selected)} dari ${count(d.k9.recommended)} item dalam ${d.k9.window} hari`}</p>
-          </>
-        )}
-        <Go href={d.k9.href}>Lihat rincian<span className="sr-only"> Rencana dipilih</span></Go>
-      </section>
-      <section aria-labelledby="kpi-dormant" className={panel}>
-        <h2 id="kpi-dormant" className="m-0 text-[0.94rem] font-normal text-[var(--label-2)]">Pasien lama tidak datang</h2>
-        {"state" in d.dormant ? <Unavailable reason={d.dormant.reason} /> : <span data-kpi="value" className="tabular text-[1.3rem] font-bold">{count(d.dormant.count)}</span>}
-        <Go href={d.dormant.href}>Lihat pasien</Go>
-      </section>
+      {/* K9 and the dormant count have no reader a BC may call yet (load.ts REASONS): the cards appear when one exists, never as loud "Belum tersedia". */}
+      {!("state" in d.k9) && (
+        <section aria-labelledby="kpi-k9" className={panel}>
+          <h2 id="kpi-k9" className="m-0 text-sm font-normal text-[var(--label-2)]">Rencana dipilih</h2>
+          <span data-kpi={d.k9.recommended > 0 ? "value" : "unavailable"} className="tabular text-2xl font-bold leading-8">{ratio(d.k9.selected, d.k9.recommended)}</span>
+          <p className={muted}>{`${count(d.k9.selected)} dari ${count(d.k9.recommended)} item dalam ${d.k9.window} hari`}</p>
+          <Go href={d.k9.href}>Lihat rincian<span className="sr-only"> Rencana dipilih</span></Go>
+        </section>
+      )}
+      {!("state" in d.dormant) && (
+        <section aria-labelledby="kpi-dormant" className={panel}>
+          <h2 id="kpi-dormant" className="m-0 text-sm font-normal text-[var(--label-2)]">Pasien lama tidak datang</h2>
+          <span data-kpi="value" className="tabular text-2xl font-bold leading-8">{count(d.dormant.count)}</span>
+          <Go href={d.dormant.href}>Lihat pasien</Go>
+        </section>
+      )}
     </div>
   );
 }
@@ -117,7 +120,6 @@ export function Pasienku(p: PasienkuProps) {
   const d = p.state.data;
   return (
     <ListPage as={p.as} title={title} state={{ kind: "rows" }}>
-      <p className={muted}>{`${p.staff} · ${p.branch}`}</p>
       <div className="@container min-w-0">
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 @min-[64em]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] items-start">
         <div className="grid min-w-0 content-start gap-5">
@@ -125,7 +127,7 @@ export function Pasienku(p: PasienkuProps) {
             {(rows) => (
               <RowList label="Perlu Dihubungi">
                 {sortContact(rows).map((r) => (
-                  <Line key={r.id} href={r.href} title={`${r.patient} · ${r.mrn}`} subtitle={`${REASON[r.reason]} · jatuh tempo ${r.dueOn}`}
+                  <Line key={r.id} href={r.href} title={`${r.patient} · ${r.mrn}`} subtitle={`${REASON[r.reason]} · jatuh tempo ${dayText(r.dueOn)}`}
                     trailing={r.overdue ? <StatusBadge tone="warning">Terlambat</StatusBadge> : undefined} />
                 ))}
               </RowList>
@@ -143,7 +145,7 @@ export function Pasienku(p: PasienkuProps) {
               <RowList label="Belum Memilih">
                 {sortUnselected(rows).map((r) => (
                   <Line key={r.id} href={r.href} title={`${r.patient} · ${r.mrn}`}
-                    subtitle={[r.items && `${count(r.items.selected)} dari ${count(r.items.recommended)} item dipilih`, r.value !== null && money({ state: "value", rp: r.value }), `tindak lanjut ${r.dueOn}`, r.overdueDays > 0 && `terlambat ${count(r.overdueDays)} hari`].filter(Boolean).join(" · ")} />
+                    subtitle={[r.items && `${count(r.items.selected)} dari ${count(r.items.recommended)} item dipilih`, r.value !== null && money({ state: "value", rp: r.value }), `tindak lanjut ${dayText(r.dueOn)}`, r.overdueDays > 0 && `terlambat ${count(r.overdueDays)} hari`].filter(Boolean).join(" · ")} />
                 ))}
               </RowList>
             )}
@@ -153,7 +155,7 @@ export function Pasienku(p: PasienkuProps) {
               <RowList label="Paket Hampir Habis">
                 {sortPackages(rows).map((r) => (
                   <Line key={r.id} href={r.href} title={`${r.patient} · ${r.mrn}`}
-                    subtitle={[r.sessionsLeft !== null && `Sisa ${count(r.sessionsLeft)} sesi`, r.validUntil !== null && `berlaku sampai ${r.validUntil}`, `pengingat ${r.dueOn}`].filter(Boolean).join(" · ")} />
+                    subtitle={[r.sessionsLeft !== null && `Sisa ${count(r.sessionsLeft)} sesi`, r.validUntil !== null && `berlaku sampai ${dayText(r.validUntil)}`, `pengingat ${dayText(r.dueOn)}`].filter(Boolean).join(" · ")} />
                 ))}
               </RowList>
             )}

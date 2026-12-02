@@ -1,6 +1,6 @@
 // Booking Online Masuk (19 §2.3, UX-5 ▸ Online; HYG-NAV-2): online bookings of one branch for the next 30 days still waiting — for the DP
 // (Menunggu DP) or for the desk's confirmation (Terjadwal) — soonest first. Reads appointments_window; Konfirmasi lives on the Kalender day
-// view. Public online booking itself arrives with T-126; until then the list is honestly empty.
+// view. Bookings arrive from the clinic's public booking page (T-126).
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -28,12 +28,12 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
       {p.branches.length > 1 && <Chips label="Cabang" items={p.branches.map((b) => ({ label: b.name, href: `/jadwal/online?cabang=${b.id}`, active: b.id === p.branch.id }))} />}
       <p className={muted}>{p.branch.name} · 30 hari ke depan · menunggu DP atau konfirmasi</p>
       {rows.length === 0
-        ? <Empty message="Belum ada booking online yang menunggu." />
+        ? <Empty message="Belum ada booking online yang menunggu. Booking dari halaman booking klinik muncul di sini untuk dikonfirmasi." />
         : <ul aria-label="Booking online menunggu" className="m-0 grid min-w-0 list-none gap-2 p-0">{rows.map((a) => <AppointmentRow key={a.id} a={a} tz={p.branch.timezone} branchId={p.branch.id} write={WRITERS.includes(p.role)} />)}</ul>}
     </Main>
   );
 }
 
 export default function BookingOnlinePage({ searchParams }: { searchParams: Promise<Q> }) {
-  return <Suspense fallback={<Main><LoadingList rows={4} label="Memuat booking online" /></Main>}><Body searchParams={searchParams} /></Suspense>;
+  return <Suspense fallback={<Main><PageTitle title="Booking Online Masuk" /><LoadingList rows={4} label="Memuat booking online" /></Main>}><Body searchParams={searchParams} /></Suspense>;
 }

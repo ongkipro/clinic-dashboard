@@ -19,7 +19,7 @@ if (!process.env.RUN_UI) {
 async function run() {
   const { chromium } = await import(process.env.PLAYWRIGHT_CORE ? `${process.env.PLAYWRIGHT_CORE}/index.mjs` : "playwright-core");
   type Locator = {
-    first(): Locator; getByText(t: string | RegExp, o?: object): Locator; waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>;
+    first(): Locator; getByRole(r: string, o?: object): Locator; getByText(t: string | RegExp, o?: object): Locator; waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>;
     innerText(): Promise<string>; count(): Promise<number>; check(): Promise<void>;
   };
   type Page = {
@@ -203,6 +203,7 @@ async function run() {
     await layouts(a.p, "/vendor/tim", "Tim Vendor", "tim-full");
     await a.p.goto(`${VENDOR}/vendor/tim`);
     await a.p.getByRole("button", { name: "Nonaktifkan" }).first().click();
+    await a.p.getByRole("group", { name: "Nonaktifkan" }).getByRole("button", { name: "Nonaktifkan" }).click(); // G-15 confirm
     await a.p.getByRole("button", { name: "Aktifkan Kembali" }).first().waitFor();
     flow.push(["Nonaktifkan shows Aktifkan Kembali", true]);
     await a.p.getByRole("button", { name: "Aktifkan Kembali" }).first().click();

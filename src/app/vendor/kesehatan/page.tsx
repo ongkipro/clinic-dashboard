@@ -1,12 +1,15 @@
 // Konsol Vendor › Kesehatan Platform (UX-45, PR-62, 19 §3; T-118). Platform owner and support (IAM-10); other vendor roles see the
 // permission state (the database refuses and logs them too). Read only. Scenario PR-62: counts and ages are shown and no patient name or
 // message text appears (the reader returns aggregates; model.ts projects an allowlist).
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { consoleGate } from "../_lib/server";
 import { ConsoleShell, RefusedScreen } from "../_lib/shell";
 import { readHealth } from "./data";
 import { HEALTH_ROLES, parseFilter, resolveView } from "./model";
 import { HealthView } from "./view";
+
+export const metadata: Metadata = { title: "Kesehatan Platform" };
 
 export default async function KesehatanPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const gate = await consoleGate();

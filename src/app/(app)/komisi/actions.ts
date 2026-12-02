@@ -11,6 +11,7 @@ import {
   type ContributionType, createRule, decideRuleVersion, decideStaffReceivable, markBatchPaid, newRuleVersion, openBatch, type RuleValue, type Simulation,
   simulateRule, submitBatch,
 } from "../../../modules/commission/commission";
+import { CATEGORIES as SERVICE_CATEGORIES } from "../../../modules/catalog/service/floor";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
@@ -20,6 +21,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const TYPES = ["closing_bc", "guiding_bc", "new_patient", "performer"];
+// The service categories a rule may scope (the pure copy of SERVICE_CATEGORIES, kept equal by tests/catalog/service.test.ts).
+const CATEGORIES: readonly string[] = SERVICE_CATEGORIES;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Peran ini tidak dapat melakukan aksi ini.",
   ERR_NOT_FOUND: "Data tidak ditemukan. Muat ulang halaman.",
@@ -128,16 +131,20 @@ export async function createRuleAction(p: KomisiState, f: FormData): Promise<Kom
   const role = str(f, "role");
   const staff = str(f, "staff");
   const item = str(f, "item");
+  const category = str(f, "category");
   const priority = str(f, "priority");
   const bad = (error: string) => next(p, { error, values: keep(f) });
   if (!TYPES.includes(type)) return bad("Pilih jenis kontribusi.");
   if (name.length < 2 || name.length > 80) return bad("Tulis nama aturan (2–80 karakter).");
   if ((staff && !UUID.test(staff)) || (item && !UUID.test(item))) return bad(COPY.ERR_INVALID_INPUT);
-  if (priority && !/^-?\d{1,3}$/.test(priority)) return bad("Prioritas -100 sampai 100.");
+  // A rule scopes an item or a category, never both (DEC-099 (1) precedence item > category > rule-wide; SQL check).
+  if (category && !CATEGORIES.includes(category)) return bad("Pilih kategori layanan.");
+  if (category && item) return bad("Pilih item atau kategori, tidak keduanya.");
+  if (priority && (!/^-?\d{1,3}$/.test(priority) || Math.abs(Number(priority)) > 100)) return bad("Prioritas -100 sampai 100.");
   const v = ruleValue(f);
   if (typeof v === "string") return bad(v);
   return run(p, f, (db, key) => createRule(db, key, { ...v, contributionType: type as ContributionType, name, role: role || null, staffId: staff || null,
-    catalogItemId: item || null, priority: priority ? Number(priority) : undefined }), () => ({ ok: "Draf aturan disimpan. Owner memberlakukannya." }));
+    catalogItemId: item || null, category: category || null, priority: priority ? Number(priority) : undefined }), () => ({ ok: "Draf aturan disimpan. Owner memberlakukannya." }));
 }
 export async function newVersionAction(p: KomisiState, f: FormData): Promise<KomisiState> {
   const rule = str(f, "rule");

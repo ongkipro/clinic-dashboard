@@ -9,7 +9,7 @@ import { Button } from "../../../components/ui/button";
 import { allowedModes, type Category, CATEGORIES, MODE_RANK, type Profession, PROFESSIONS } from "../../../modules/catalog/service/floor";
 import { CATEGORY_LABEL, DEVICE_LABEL, MODE_LABEL, PROFESSION_LABEL, ROOM_LABEL } from "../../../modules/catalog/service/labels";
 import type { RenderedContext } from "../../../modules/org/context/context";
-import { SCOPE_LABEL, TAX_LABEL } from "../katalog/labels";
+import { CONSENT_HINT, CONSENT_LABEL, CONSENT_STANDARD, SCOPE_LABEL, TAX_LABEL } from "../katalog/labels";
 import { type LayananState, publishServiceAction, withdrawServiceAction } from "./actions";
 import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
@@ -59,7 +59,7 @@ function Field({ label, hint, children }: { label: React.ReactNode; hint?: strin
 function Group({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
   return (
     <fieldset className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-      <legend className="float-left mb-1 w-full text-sm font-semibold text-foreground">{title}</legend>
+      <legend className="float-left mb-1 w-full text-base font-semibold text-foreground">{title}</legend>
       {note && <p className={`m-0 ${hintCls}`}>{note}</p>}
       {children}
     </fieldset>
@@ -74,6 +74,7 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
   const v = (k: keyof ServiceInitial) => (sv?.[k] ?? String(initial[k] ?? ""));
   const on = (k: string, init: boolean) => (sv ? sv[k] === "1" : init);
   const [category, setCategory] = useState<string>(sv?.category ?? initial.category);
+  const [dp, setDp] = useState(on("booking_dp_enabled", initial.booking_dp_enabled));
   const [clinical, setClinical] = useState<Record<string, string>>(() => Object.fromEntries(CLINICAL.map((k) => [k, sv?.[k] ?? initial[k]])));
   const initialElig = useMemo(() => {
     if (!sv) return initial.eligibility;
@@ -130,7 +131,7 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
       <Group title="Umum">
         {!itemId && <Text name="code" label="Kode" lock="uppercaseCode" value={sv?.code ?? ""} placeholder="Contoh: LASER-TONING" hint="Huruf besar, angka, tanda hubung; tidak bisa diubah." />}
         <Text name="name" label="Nama layanan" value={v("name")} placeholder="Masukkan nama layanan" />
-        <Field label="Kategori" hint="Kategori menentukan batas delegasi yang diizinkan hukum.">
+        <Field label="Kategori" hint="Kategori menentukan siapa yang boleh melakukan tindakan ini (batas delegasi menurut hukum), di bagian Staf & Delegasi.">
           {(id, h) => (
             <FormSelect id={id} aria-describedby={h} name="category" value={category} onChange={(e) => setCategory(e.target.value)}>
               <option value="">Pilih kategori</option>
@@ -139,7 +140,7 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
           )}
         </Field>
         <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
-          <Text name="normal_price" label="Harga normal (Rp)" value={v("normal_price")} placeholder="Contoh: 500000" numeric hint="Harga per cabang diatur di Harga Cabang (segera)." />
+          <Text name="normal_price" label="Harga normal (Rp)" value={v("normal_price")} placeholder="Contoh: 500000" numeric hint="Harga per cabang diatur di Harga Cabang." />
           <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
             <Text name="control_count" label="Kontrol gratis (kali)" value={v("control_count")} placeholder="0" numeric />
             <Text name="control_validity_days" label="Berlaku kontrol (hari)" value={v("control_validity_days")} placeholder="0" numeric />
@@ -249,10 +250,11 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
       </Group>
 
       <Group title="Persetujuan Tindakan" note="Data klinis aktif setelah direview Penanggung Jawab Klinik. Versi aktif tetap berlaku sampai disetujui.">
-        {([["indications", "Indikasi"], ["contraindications", "Kontraindikasi"], ["consent_template", "Templat persetujuan tindakan"], ["delegation", "Catatan delegasi"]] as const).map(([k, l]) => (
+        {([["indications", "Indikasi"], ["contraindications", "Kontraindikasi"], ["consent_template", CONSENT_LABEL], ["delegation", "Catatan delegasi"]] as const).map(([k, l]) => (
           <label key={k} className="grid min-w-0 content-start gap-1">
             <span className="font-semibold">{l}</span>
-            <textarea className={area} name={k} value={clinical[k]} placeholder={`Tulis ${l.toLowerCase()}`} onChange={(e) => setClinical((c) => ({ ...c, [k]: e.target.value }))} />
+            <textarea className={area} name={k} value={clinical[k]} placeholder={k === "consent_template" ? CONSENT_STANDARD : `Tulis ${l.toLowerCase()}`} onChange={(e) => setClinical((c) => ({ ...c, [k]: e.target.value }))} />
+            {k === "consent_template" && <span className={hintCls}>{CONSENT_HINT}</span>}
           </label>
         ))}
       </Group>
@@ -269,12 +271,13 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
           <input type="checkbox" name="online_bookable" value="1" className="size-5" defaultChecked={on("online_bookable", initial.online_bookable)} />
           <span className="font-semibold">Bisa dibooking online</span>
         </label>
-        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
+        {/* The amount follows its checkbox (audit V-R2 P2): shown, indented, only while DP booking is on (ignored when off). */}
+        <div className="grid min-w-0 gap-2">
           <label className="flex min-h-[var(--target)] items-center gap-3">
-            <input type="checkbox" name="booking_dp_enabled" value="1" className="size-5" defaultChecked={on("booking_dp_enabled", initial.booking_dp_enabled)} />
+            <input type="checkbox" name="booking_dp_enabled" value="1" className="size-5" checked={dp} onChange={(e) => setDp(e.target.checked)} />
             <span className="font-semibold">DP booking</span>
           </label>
-          <Text name="booking_dp_amount" label="Nominal DP booking (Rp)" value={v("booking_dp_amount")} placeholder="Contoh: 100000" numeric />
+          <div hidden={!dp} className="pl-8"><Text name="booking_dp_amount" label="Nominal DP booking (Rp)" value={v("booking_dp_amount")} placeholder="Contoh: 100000" numeric /></div>
         </div>
       </Group>
 
@@ -297,7 +300,7 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff }: {
 
       <label className="grid min-w-0 content-start gap-1">
         <span className="font-semibold">Alasan perubahan</span>
-        <input className={input} name="reason" defaultValue={sv?.reason ?? ""} placeholder="Tulis alasan perubahan" />
+        <input className={input} name="reason" defaultValue={sv?.reason ?? (itemId ? "" : "Layanan baru")} placeholder="Tulis alasan perubahan" />
       </label>
       {(clinicalChanged || recipeChanged) && (
         <p className={`m-0 ${hintCls}`} aria-live="polite">

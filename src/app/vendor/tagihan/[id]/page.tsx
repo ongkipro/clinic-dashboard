@@ -1,14 +1,20 @@
 // Konsol Vendor › Tagihan Server › Klinik (UX-43; T-103 increment 2): fee versions, invoices (proration, VAT, outstanding), AutoLaris
 // attempts (state, rc, Advice interpretations — never the provider's text, body or payment instruction), credits, review items and the
 // billing requests with their actions. No patient data (PR-60); vendor- and tenant-entered strings are React text only.
-import Link from "next/link";
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { LinkTabs } from "../../../../components/ui/link-tabs";
+import { StatusBadge } from "../../../../components/ui/status-badge";
 import { billingDetail } from "../../../../modules/vendor/billing/console";
 import { consoleGate, vendorPool } from "../../_lib/server";
-import { ConsoleShell, RefusedScreen } from "../../_lib/shell";
+import { ConsoleShell, mayOpen, PermissionState, RefusedScreen, tenantViews } from "../../_lib/shell";
 import s from "../../_lib/console.module.css";
 import { FeeChangeForm, IssueButton, NoteForm, RequestActions, WaiverForm } from "../billing-actions";
-import { ADVICE, ATTEMPT, CREDIT, day, INVOICE, period, REMINDER, REQUEST, REQUEST_STATE, REVIEW, rupiah, when } from "../labels";
+import { ADVICE, ATTEMPT, CREDIT, day, DEFAULT_MONTHLY_FEE, INVOICE, period, REMINDER, REQUEST, REQUEST_STATE, REVIEW, rupiah, when } from "../labels";
+
+export const metadata: Metadata = { title: "Tagihan Klinik" };
+
+const HREF = "/vendor/tagihan";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 type SP = Record<string, string | string[] | undefined>;
@@ -30,20 +36,30 @@ export default async function TagihanDetailPage({ params, searchParams }: { para
   if (gate.kind === "signed-out") redirect("/vendor/masuk");
   if (gate.kind === "enrol-totp") redirect("/vendor/aktifkan-2fa");
   if (gate.kind === "refused") return <RefusedScreen reason={gate.reason} />;
+  // The page rule is the menu rule (19 §3): a role without Tagihan Server gets the permission state inside the console, before the
+  // reader runs; RefusedScreen stays for gate-level refusals.
+  const permission = () => (
+    <ConsoleShell user={gate.user} current={HREF}>
+      <PermissionState title="Tagihan Server" href={HREF} />
+    </ConsoleShell>
+  );
+  if (!mayOpen(gate.user.roles, HREF)) return permission();
   const r = await billingDetail(await vendorPool(), gate.caller, id);
   if (!r.ok && r.code === "ERR_NOT_FOUND") notFound();
-  if (!r.ok) return <RefusedScreen reason={r.reason ?? "role_not_held"} />;
+  if (!r.ok && r.reason === "role_not_held") return permission();
+  if (!r.ok) return <RefusedScreen reason={r.reason ?? "forbidden"} />;
   const d = r.data;
   const roles = gate.user.roles;
   const finance = roles.includes("vendor_finance");
   const po = roles.includes("platform_owner");
   const done = typeof sp.ok === "string" && (DONE.has(sp.ok) || ISSUE.test(sp.ok)) ? sp.ok : undefined;
   const open = d.invoices.filter((i) => i.state === "issued" && i.outstanding > 0);
+  const name = d.tenant.name ?? "Belum ada nama badan usaha";
   return (
-    <ConsoleShell user={gate.user} current="/vendor/tagihan">
+    <ConsoleShell user={gate.user} current={HREF} leaf={name}>
       <div className={s.page}>
-        <Link prefetch={false} className={`${s.plain} ${s.back}`} href="/vendor/tagihan">‹ Tagihan Server</Link>
-        <div className={s.header}><h1 className={s.title}>{d.tenant.name ?? "Belum ada nama badan usaha"}</h1></div>
+        <div className={s.titleRow}><h1 className={s.title}>{name}</h1></div>
+        <LinkTabs label="Data tenant" items={tenantViews(roles, d.tenant.id, HREF)} variant="pills" />
         {done && <p className={s.notice} role="status">{done}</p>}
 
         {d.reviews.length > 0 && (
@@ -72,7 +88,7 @@ export default async function TagihanDetailPage({ params, searchParams }: { para
                 const st = INVOICE[i.state] ?? INVOICE.issued;
                 return (
                   <li key={i.id} className={s.card}>
-                    <div className={s.header}><p className={s.cardTitle}>{`${period(i.period)} · ${i.number}`}</p><span className={`${s.badge} ${st.tone}`}>{st.label}</span></div>
+                    <div className={s.header}><p className={s.cardTitle}>{`${period(i.period)} · ${i.number}`}</p><StatusBadge tone={st.badgeTone}>{st.label}</StatusBadge></div>
                     <dl className={s.facts}>
                       <div><dt>Terbit / jatuh tempo</dt><dd>{`${day(i.issue_date)} / ${day(i.due_date)}`}</dd></div>
                       <div><dt>Biaya bulanan</dt><dd>{`${rupiah(i.fee_amount)}${i.fee_source === "default" ? " (standar)" : ""}`}</dd></div>
@@ -89,7 +105,7 @@ export default async function TagihanDetailPage({ params, searchParams }: { para
                           <li key={a.id} className={s.box}>
                             <p className={s.boxText}>{`${a.reff_id} · ${a.channel} · ${rupiah(a.amount)} · ${ATTEMPT[a.state] ?? a.state}${a.rc ? ` · rc ${a.rc}` : ""}`}</p>
                             {a.observations.length > 0 && (
-                              <ul className={s.cardsAlways} aria-label="Jawaban Advice">
+                              <ul className={s.cardsAlways} aria-label="Jawaban rekonsiliasi AutoLaris">
                                 {a.observations.map((o, k) => <li key={k} className={s.boxMuted}>{`${when(o.at)} · ${ADVICE[o.interpreted] ?? o.interpreted}${o.rc ? ` · rc ${o.rc}` : ""}${o.status ? ` · ${o.status}` : ""}`}</li>)}
                               </ul>
                             )}
@@ -116,7 +132,7 @@ export default async function TagihanDetailPage({ params, searchParams }: { para
                 const inv = d.invoices.find((i) => i.id === p.invoice_id);
                 return (
                   <li key={q.id} className={s.card}>
-                    <div className={s.header}><p className={s.cardTitle}>{REQUEST[q.kind] ?? q.kind}</p><span className={`${s.badge} ${st.tone}`}>{st.label}</span></div>
+                    <div className={s.header}><p className={s.cardTitle}>{REQUEST[q.kind] ?? q.kind}</p><StatusBadge tone={st.badgeTone}>{st.label}</StatusBadge></div>
                     <p className={s.boxText}>{q.kind === "server_fee_change" ? `${rupiah(p.amount_rupiah ?? 0)} mulai ${period(p.effective_month ?? "2000-01")}`
                       : `${rupiah(p.amount_rupiah ?? 0)} untuk ${inv ? inv.number : "tagihan"}`}</p>
                     <p className={s.boxMuted}>{`${q.reason} — oleh ${q.requested_by ?? "—"}, ${when(q.requested_at)}${q.decided_by ? `; diputuskan ${q.decided_by}` : ""}${q.state === "approved" ? (q.consumed ? "; sudah diterapkan" : "; menunggu diterapkan sistem") : ""}`}</p>
@@ -143,7 +159,7 @@ export default async function TagihanDetailPage({ params, searchParams }: { para
         <section className={s.section} aria-labelledby="biaya">
           <h2 id="biaya" className={s.sectionTitle}>Versi Biaya dan Kredit</h2>
           <dl className={s.facts}>
-            {d.fee_versions.length === 0 ? <div><dt>Biaya bulanan</dt><dd>Standar Rp1.000.000</dd></div>
+            {d.fee_versions.length === 0 ? <div><dt>Biaya bulanan</dt><dd>{`Standar ${rupiah(DEFAULT_MONTHLY_FEE)}`}</dd></div>
               : d.fee_versions.map((f, k) => <div key={k}><dt>{`Mulai ${period(f.effective_month)}`}</dt><dd>{rupiah(f.amount)}</dd></div>)}
             {d.credits.map((c, k) => <div key={`c${k}`}><dt>{CREDIT[c.kind] ?? c.kind}</dt><dd>{`${rupiah(c.amount)} (sisa ${rupiah(c.remaining)})`}</dd></div>)}
           </dl>

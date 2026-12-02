@@ -132,6 +132,8 @@ try {
   const before = await fin.p.locator("main").innerText();
   const count = (t: string) => (t.match(/VND-\d{6}-\d{4,}/g) ?? []).length;
   await fin.p.getByRole("button", { name: "Terbitkan Tagihan" }).click();
+  // G-15: two-step action; the first click asks, the confirm inside the group runs it.
+  await fin.p.getByRole("group", { name: "Terbitkan Tagihan" }).getByRole("button", { name: "Terbitkan Tagihan" }).click();
   await fin.p.getByText("Tidak ada tagihan yang jatuh waktu terbit.").first().waitFor();
   const afterIssue = await fin.p.locator("main").innerText();
   flow.push(["Terbitkan Tagihan with nothing due says so (no false issued); the invoice count is unchanged", !/tagihan diterbitkan/.test(afterIssue)
@@ -166,6 +168,7 @@ try {
   await fin.p.getByText("Pengajuan pembebasan dikirim.").first().waitFor();
   const w = fin.p.locator("main li").filter({ hasText: "Pembebasan / kredit tagihan" }).first();
   await w.getByRole("button", { name: "Batalkan Pengajuan" }).click();
+  await w.getByRole("group", { name: "Batalkan Pengajuan" }).getByRole("button", { name: "Batalkan Pengajuan" }).click(); // G-15 confirm
   await fin.p.getByText("Pengajuan dibatalkan.").first().waitFor();
   flow.push(["the requester cancels own waiver request (Dibatalkan)", /Dibatalkan/.test(await fin.p.locator("main li").filter({ hasText: "Pembebasan / kredit tagihan" }).first().innerText())]);
   await fin.c.close();

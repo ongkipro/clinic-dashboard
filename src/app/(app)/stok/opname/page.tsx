@@ -12,6 +12,7 @@ import { StartCountForm } from "../forms";
 import { COUNT_STATE, ROLE_LABEL, when } from "../labels";
 
 export const metadata: Metadata = { title: "Hitung Stok — Clinic Dashboard" };
+const APPROVERS = new Set(["owner", "manager"]);
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
@@ -32,13 +33,17 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                   <StatusBadge tone={COUNT_STATE[c.state].tone}>{COUNT_STATE[c.state].label}</StatusBadge>
                   {c.blind && <StatusBadge tone="neutral">Buta</StatusBadge>}
                 </span>
-                <span className="text-[0.94rem] tabular-nums">{`${c.counted}/${c.lines} batch terhitung · ${c.started_by_name ?? "—"} (${ROLE_LABEL[c.started_as] ?? c.started_as})`}</span>
+                <span className="text-[0.94rem] tabular-nums">{`${c.counted}/${c.lines} batch terhitung${c.exceeds ? " · selisih di atas ambang" : ""} · ${c.started_by_name ?? "—"} (${ROLE_LABEL[c.started_as] ?? c.started_as})`}</span>
               </Link>
+              {/* Audit V-R5 P2: the approver's path from the row (Owner or Manager decide in Persetujuan). */}
+              {c.state === "pending_approval" && c.approval_id && APPROVERS.has(d.stock.role) && (
+                <Link href={`/persetujuan/${c.approval_id}`} className="mx-4 mb-3 inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Tinjau di Persetujuan</Link>
+              )}
             </li>
           ))}
         </ul>
       </ListPage>
-      {d.stock.can_count && stocked.length > 0 && <StartCountForm ctx={d.ctx} items={stocked.map((i) => ({ id: i.id, name: i.name, unit: i.unit }))} />}
+      {d.stock.can_count && stocked.length > 0 && <StartCountForm ctx={d.ctx} items={stocked.map((i) => ({ id: i.id, name: i.name, unit: i.unit }))} depots={d.depots} />}
       {wide && <BranchChips path="/stok/opname" branches={d.stock.branches} active={d.branch.id} />}
     </>
   );

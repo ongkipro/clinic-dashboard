@@ -62,7 +62,7 @@ function Table({ d, p }: { d: ReconReport; p: RekonProps }) {
   return (
     <section aria-labelledby="harian" className="@container grid min-w-0 gap-2">
       <h2 id="harian" className={h2}>Per hari dan cabang</h2>
-      <p className={muted}>Angka operasional / buku besar; satu angka berarti keduanya sama.</p>
+      <p className={muted}>Satu angka: operasional dan buku besar sama. Dua angka: operasional / buku besar.</p>
       {rows.length === 0 ? <p role="status" className={cn(panel, "text-[var(--label-2)]")}>Belum ada transaksi pada periode ini.</p> : (
         <>
           <div tabIndex={0} role="region" aria-label="Rekonsiliasi per hari dan cabang" className="hidden min-w-0 overflow-x-auto rounded-[var(--radius-group)] @min-[48em]:block border border-border bg-card focus-visible:outline focus-visible:outline-3 focus-visible:outline-[var(--tint)] shadow-xs">
@@ -128,7 +128,7 @@ export function Rekon(p: RekonProps) {
         </div>
         {counts.length > 0 && <ul className="m-0 grid list-none gap-1 p-0">{counts.map(([k, n]) => <li key={k} className="tabular">{`${n} · ${KIND[k]}`}</li>)}</ul>}
         {d.unavailable.map((u) => <p key={`${u.metric}-${u.branchId}`} className={muted}>{`${METRIC_LABEL[u.metric]}${u.branchId ? ` · ${name(u.branchId)}` : ""}: ${u.reason}`}</p>)}
-        <p className={muted}>Pembukuan masih pratinjau sampai peta posting ditandatangani.</p>
+        <p className={muted}>Angka buku besar masih sementara (pratinjau) sampai pemetaan akun disetujui akuntan.</p>
         <Link href={p.ledgerHref} className={link}>Jurnal & Buku Besar<ChevronRight aria-hidden="true" className="size-4" /></Link>
       </section>
 
@@ -151,14 +151,17 @@ export function Rekon(p: RekonProps) {
         </section>
         <section aria-labelledby="penyerahan" className={panel}>
           <h2 id="penyerahan" className={h2}>Selisih penyerahan produk</h2>
-          {d.exceptions.length === 0 ? <p className={muted}>Tidak ada penyerahan tanpa tautan baris invoice.</p> : (
-            <ul className="m-0 grid list-none gap-1 p-0">
-              {d.exceptions.map((h) => (
-                <li key={h.branchId} data-handover={h.branchId}>{`${name(h.branchId)} · ${h.unlinked} tanpa tautan · ${h.fractional} pecahan`}</li>
-              ))}
-            </ul>
+          {/* the rule only when there is something to act on; the all-clear is one line (V3 P2) */}
+          {d.exceptions.length === 0 ? <p className={muted}>Semua penyerahan produk sudah tertaut ke tagihan.</p> : (
+            <>
+              <ul className="m-0 grid list-none gap-1 p-0">
+                {d.exceptions.map((h) => (
+                  <li key={h.branchId} data-handover={h.branchId}>{`${name(h.branchId)} · ${h.unlinked} tanpa tautan · ${h.fractional} pecahan`}</li>
+                ))}
+              </ul>
+              <p className={muted}>Belum dihitung di layanan selesai maupun buku besar; tautkan ke baris tagihan.</p>
+            </>
           )}
-          <p className={muted}>Tidak dinilai di K2 maupun buku besar; perlu ditautkan ke baris invoice.</p>
         </section>
       </div>
 

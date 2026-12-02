@@ -1,15 +1,18 @@
 // Undangan staf (UX-3): the invite link. Shows the clinic and the person invited; nothing
-// else about the tenant. An invalid, used or expired token shows one message.
+// else about the tenant. An invalid, used or expired token shows one message and the way to
+// sign in.
 import type { Metadata } from "next";
+import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { ROLE_LABEL } from "../../../../components/shell/nav";
 import { appPool } from "../../../../modules/org/context/store";
 import { lookupInvite, lookupOwnerInvite } from "../../../../modules/org/staff/staff";
+import { AuthHeader } from "../../auth-header";
 import { AcceptForm } from "./accept-form";
 import s from "../../auth.module.css";
 
-export const metadata: Metadata = { title: "Undangan Staf — Clinic Dashboard", robots: { index: false, follow: false }, referrer: "no-referrer" };
+export const metadata: Metadata = { title: "Undangan Staf", robots: { index: false, follow: false }, referrer: "no-referrer" };
 
 async function Invitation({ params }: { params: Promise<{ token: string }> }) {
   await connection();
@@ -30,9 +33,12 @@ async function Invitation({ params }: { params: Promise<{ token: string }> }) {
   }
   if (!info) {
     return (
-      <p className={s.lead} role="status">
-        Undangan sudah tidak berlaku. Minta undangan baru ke klinik Anda.
-      </p>
+      <div className={s.group} role="status">
+        <p className={s.lead}>Undangan sudah tidak berlaku. Minta undangan baru ke klinik Anda.</p>
+        <Link prefetch={false} className={s.secondary} href="/masuk">
+          Ke halaman Masuk
+        </Link>
+      </div>
     );
   }
   return (
@@ -49,7 +55,7 @@ export default function UndanganPage({ params }: { params: Promise<{ token: stri
   return (
     <main className={s.screen}>
       <div className={s.panel}>
-        <h1 className={s.title}>Undangan Staf</h1>
+        <AuthHeader title="Undangan Staf" />
         <Suspense fallback={<p className={s.lead} aria-busy="true" />}>
           <Invitation params={params} />
         </Suspense>

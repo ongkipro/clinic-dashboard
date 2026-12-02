@@ -8,11 +8,12 @@ import type { WaitlistRow } from "../../../../modules/scheduling/waitlist/waitli
 // counts as dibuat. In-treatment and finished are visit states (Hari Ini), not appointment states.
 export const STATUS_FILTERS = [
   { id: "semua", label: "Semua", states: null },
-  { id: "dibuat", label: "Dibuat", states: ["held", "booked"] },
+  // labels are the badge words of the states (jadwal/labels.ts STATE), so a chip and the cards it filters read the same
+  { id: "dibuat", label: "Terjadwal", states: ["held", "booked"] },
   { id: "dikonfirmasi", label: "Dikonfirmasi", states: ["confirmed"] },
   { id: "datang", label: "Datang", states: ["arrived"] },
   { id: "tidak-datang", label: "Tidak Datang", states: ["no_show"] },
-  { id: "batal", label: "Batal", states: ["cancelled"] },
+  { id: "batal", label: "Dibatalkan", states: ["cancelled"] },
   { id: "dijadwal-ulang", label: "Dijadwal Ulang", states: ["rescheduled"] },
 ] as const satisfies readonly { id: string; label: string; states: readonly AppointmentState[] | null }[];
 export type StatusId = (typeof STATUS_FILTERS)[number]["id"];

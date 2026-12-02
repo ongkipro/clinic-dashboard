@@ -4,25 +4,26 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ListPage, Row, RowList } from "../../../../components/templates/templates";
-import { LoadingList, PermissionState } from "../../../../components/ui/states";
+import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { loadLetters } from "../data";
 import { LETTER_TYPE_LABEL } from "../labels";
 
 export const metadata: Metadata = { title: "Surat — Clinic Dashboard" };
 
-const when = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso));
+const when = (iso: string) => `${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso))} WIB`;
 
 async function Body() {
   const d = await loadLetters();
   if (d.kind === "redirect") redirect(d.to);
-  if (d.kind === "forbidden") return <PermissionState object="surat" />;
+  if (d.kind === "forbidden") return <ListPage as="section" title="Surat" state={{ kind: "permission", object: "surat" }} />;
   if (d.kind === "no-branch") return <ListPage as="section" title="Surat" state={{ kind: "empty", message: "Pilih cabang aktif di Saya › Ganti Cabang." }} />;
   const doctor = d.role === "doctor";
   return (
     <ListPage as="section" title="Surat" primaryAction={doctor ? { label: "Buat Surat", href: "/templat/surat/baru" } : undefined}
-      state={d.letters.length === 0 ? { kind: "empty", message: doctor ? "Belum ada surat yang Anda buat dalam 30 hari terakhir." : "Belum ada surat dalam 30 hari terakhir.",
-        ...(doctor ? { action: "Buat Surat", actionHref: "/templat/surat/baru" } : {}) } : { kind: "rows" }}>
+      // "Buat Surat" stays the one tinted action in the header; the empty state does not repeat it.
+      state={d.letters.length === 0 ? { kind: "empty", message: doctor ? "Belum ada surat yang Anda buat dalam 30 hari terakhir." : "Belum ada surat dalam 30 hari terakhir." } : { kind: "rows" }}>
+      <p className="m-0 text-sm text-[var(--label-2)]">{doctor ? "Surat yang Anda buat dalam 30 hari terakhir." : "Surat di cabang ini dalam 30 hari terakhir."}</p>
       <RowList label="Surat">
         {d.letters.map((l) => (
           <Row key={l.id} href={`/templat/surat/${l.id}`} title={l.patient_name}

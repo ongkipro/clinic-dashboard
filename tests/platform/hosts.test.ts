@@ -11,6 +11,7 @@ import {
 const cfg = { app: "app.example.test", booking: "booking.example.test", vendor: "vendor.example.test" };
 const allowed = (host: string, path: string) => resolveRequest(cfg, host, path).allow;
 
+// Host-routing probes: paths need not exist. "/api/v1/staff/visits" is synthetic (no such route, DEC-137); it stands for any staff API path.
 const STAFF = ["/", "/saya", "/persetujuan", "/pasien/123", "/kasir", "/api/v1/staff/visits", "/api/v1/webhooks/meta",
   "/masuk", "/verifikasi", "/aktifkan-2fa", "/terkunci", "/api/auth/sign-in/email", "/api/auth/two-factor/verify-totp"];
 const PUBLIC = ["/klinik-a", "/klinik-a/perawatan", "/klinik-a/perawatan/facial-dasar", "/klinik-a/booking", "/aftercare/abc", "/api/v1/public/otp", "/api/v1/webhooks/payment", "/api/v1/webhooks/payment/mock"];

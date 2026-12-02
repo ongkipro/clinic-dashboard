@@ -1,0 +1,29 @@
+"use client";
+// Error state of every Konsol Vendor page (10 State Copy Patterns: message + "Coba Lagi"; UI-5). One boundary for the console instead
+// of one copy per page, so a reader failure on any page (Onboarding, Tagihan, Keamanan …) never falls to the framework's English
+// screen. Next 16 passes `retry` (stable since 16.3). The error itself is not shown. The console shell is rendered by each page (it
+// needs the gate's user), so this panel is a full-screen state with a way back to Tenant.
+import Link from "next/link";
+import s from "./_lib/console.module.css";
+
+export default function VendorError({ retry }: { error: unknown; retry: () => void }) {
+  return (
+    <main className={s.screen}>
+      <div className={s.panel}>
+        <p className={s.eyebrow}>Konsol Vendor</p>
+        <h1 className={s.title}>Halaman belum dapat ditampilkan</h1>
+        <div className={s.box} role="alert">
+          <p className={s.boxText}>Data halaman ini belum dapat dimuat.</p>
+          <div className={s.actions}>
+            <button type="button" className={s.retry} onClick={retry}>
+              Coba Lagi
+            </button>
+            <Link prefetch={false} className={s.plain} href="/vendor/tenant">
+              Buka Tenant
+            </Link>
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}
