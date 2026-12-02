@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
-    "docs:check": "python3 scripts/check-traceability.py docs/spec --tasks TASKS.md",
+    "docs:check": "node scripts/check-docs.mjs",
     "docs:promotion": "for f in README.md AGENTS.md PRD.md TASKS.md PLAN.md STATUS.md DECISIONS.md ARCHITECTURE.md BUILD-LOG.md RELEASE.md OBSERVABILITY.md DESIGN.md design/brief.md; do test -s \"$f\" || { echo \"missing or empty: $f\"; exit 1; }; done; test -d .delivery || { echo 'missing: .delivery/'; exit 1; }; echo 'PASS promotion documents'",
     "db:migrate": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/db/migrate.ts",
     "db:migrate:local": "DB_LOCAL=1 pnpm db:migrate",

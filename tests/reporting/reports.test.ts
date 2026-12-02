@@ -63,7 +63,7 @@ const NONE: Metric = { kind: "unavailable", reason: "no_data" };
 
 // ── dictionary ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 describe("KPI dictionary K1–K27 (UX-59)", () => {
-  const prd = readFileSync(join(__dirname, "../../docs/spec/02-PRD.md"), "utf8");
+  const prd = readFileSync(join(__dirname, "../../tests/contracts/02-prd-contracts.md"), "utf8");
   const appendix = prd.split("## Appendix A — KPI Dictionary (K1–K27)")[1].split("\n## ")[0];
   const rows = new Map(appendix.split("\n").filter((l) => /^\| K\d+ \|/.test(l)).map((l) => {
     const c = l.split(" | ").map((x) => x.replace(/^\| /, "").replace(/ \|$/, ""));

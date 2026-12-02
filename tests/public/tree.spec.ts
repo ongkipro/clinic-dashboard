@@ -41,7 +41,7 @@ function collectPageFiles(dir: string, rel = ""): string[] {
 
 describe("PR-87 public site page set (19 §4 Release 1, read-only)", () => {
   it("parses 19 §4 Release 1 and confirms every listed page is mounted under src/app/(public)/[slug]/", () => {
-    const spec = readFileSync(join(ROOT, "docs/spec/19-NAVIGATION-PAGE-CATALOGUE.md"), "utf8");
+    const spec = readFileSync(join(ROOT, "tests/contracts/19-navigation-catalogue.md"), "utf8");
     const sec4 = /^## 4\. [\s\S]*?(?=^## 5\. )/m.exec(spec)?.[0] ?? "";
     const r1Line = /^Release 1 \([^)]+\):\s*([^.]+)\./m.exec(sec4)?.[1];
     expect(r1Line).toBeTruthy();

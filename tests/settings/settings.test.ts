@@ -117,7 +117,7 @@ describe("registry (19 §5)", () => {
   it("every SET-1–SET-49 row exists with its default, bounds and changers; the database equals the registry", async () => {
     const keys = new Set(SETTINGS.map((s) => s.key.split(".")[0]));
     expect([...Array(49)].map((_, i) => `SET-${i + 1}`).filter((k) => !keys.has(k))).toEqual([]);
-    const spec19 = readFileSync("docs/spec/19-NAVIGATION-PAGE-CATALOGUE.md", "utf8");
+    const spec19 = readFileSync("tests/contracts/19-navigation-catalogue.md", "utf8");
     const rows19 = [...spec19.matchAll(/^\| (SET-\d+) \| ([^|]+) \|/gm)].map((m) => [m[1], m[2].trim()]);
     expect(rows19).toHaveLength(49);
     for (const [key, group] of rows19) {
@@ -138,7 +138,7 @@ describe("registry (19 §5)", () => {
   });
 
   it("changers follow 19 §5 'Changed by' (plus the owner, 07 ●) — checked against the spec text", () => {
-    const spec19 = readFileSync("docs/spec/19-NAVIGATION-PAGE-CATALOGUE.md", "utf8");
+    const spec19 = readFileSync("tests/contracts/19-navigation-catalogue.md", "utf8");
     const changedBy = Object.fromEntries([...spec19.matchAll(/^\| (SET-\d+) \|(?:[^|]*\|){5}([^|]+)\|/gm)].map((m) => [m[1], m[2].trim()]));
     // How each 19 §5 phrase maps to roles (direct changers, drafters).
     const ROLE_WORDS: [RegExp, Role][] = [

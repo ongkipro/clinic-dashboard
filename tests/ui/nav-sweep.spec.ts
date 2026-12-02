@@ -162,8 +162,8 @@ async function structural() {
   const { describe, expect, it } = await import("vitest");
   const nav = await import("../../src/components/shell/nav");
   const { GROUPS } = await import("../../src/modules/settings/registry");
-  const doc19 = readFileSync(join(ROOT, "docs/spec/19-NAVIGATION-PAGE-CATALOGUE.md"), "utf8");
-  const m07 = matrix07(readFileSync(join(ROOT, "docs/spec/07-IAM-RBAC-ABAC.md"), "utf8"));
+  const doc19 = readFileSync(join(ROOT, "tests/contracts/19-navigation-catalogue.md"), "utf8");
+  const m07 = matrix07(readFileSync(join(ROOT, "tests/contracts/07-role-matrix.md"), "utf8"));
   const rows = catalogRows(doc19);
   const menuPages = nav.NAV.filter((g) => g.id !== "pengaturan").flatMap((g) => g.pages);
   const allPages = [...nav.NAV.flatMap((g) => g.pages), ...nav.SAYA];

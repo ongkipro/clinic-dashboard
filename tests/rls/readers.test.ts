@@ -15,7 +15,7 @@ import { LEVEL3_ROLES } from "../../src/modules/org/schema";
 import { createHarness, type Harness, testPool } from "./harness";
 
 const ROOT = join(import.meta.dirname, "../..");
-const matrix = parseMatrix(readFileSync(join(ROOT, "docs/spec/07-IAM-RBAC-ABAC.md"), "utf8"));
+const matrix = parseMatrix(readFileSync(join(ROOT, "tests/contracts/07-role-matrix.md"), "utf8"));
 const readers = readersByTable(matrix);
 
 let h: Harness;

@@ -135,7 +135,7 @@ describe("scenario PR-87 vendor console tree", () => {
   };
   // The role lists as PRD §8 states them (amended 2026-11-25: one list per vendor role instead of one all-pages list for the platform owner).
   function scenario(): { lists: Record<Role, string[]>; rest: string } {
-    const prd = readFileSync(join(ROOT, "docs/spec/02-PRD.md"), "utf8");
+    const prd = readFileSync(join(ROOT, "tests/contracts/02-prd-contracts.md"), "utf8");
     const blocks = [...prd.matchAll(/^Scenario: PR-87 vendor console tree\n((?:  .+\n)+)/gm)];
     expect(blocks).toHaveLength(1);
     const lines = blocks[0][1].trimEnd().split("\n").map((l) => l.trim());
@@ -196,7 +196,7 @@ describe("scenario PR-87 vendor console tree", () => {
   });
 
   it("the tree is 19 §3: the same pages in the same order, matching the 19 §3 Roles column, each mounted", () => {
-    const spec = readFileSync(join(ROOT, "docs/spec/19-NAVIGATION-PAGE-CATALOGUE.md"), "utf8");
+    const spec = readFileSync(join(ROOT, "tests/contracts/19-navigation-catalogue.md"), "utf8");
     const section = /^## 3\. [\s\S]*?(?=^## 4\. )/m.exec(spec)![0];
     const parsed = [...section.matchAll(/^\| ([^|]+?) \| [^|]*\| ([^|]+?) \| [^|]*\| [^|]*\|$/gm)]
       .map((m) => ({ page: m[1].trim(), rolesCell: m[2].trim() }))

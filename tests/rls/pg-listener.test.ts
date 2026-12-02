@@ -16,7 +16,7 @@ import { createHarness, type Harness, testClient, testPool } from "./harness";
 const ROOT = join(import.meta.dirname, "../..");
 // The harness defines the helpers. The M1/M2 exit flow tests are committed milestone evidence,
 // kept byte-identical; they attach their own listeners (asserted below).
-const EXEMPT = new Set(["tests/rls/harness.ts", "docs/evidence/m1/m1-flow.test.ts", "docs/evidence/m2/m2-flow.test.ts"]);
+const EXEMPT = new Set(["tests/rls/harness.ts", "tests/milestones/m1/m1-flow.test.ts", "tests/milestones/m2/m2-flow.test.ts"]);
 
 // Raw constructions in one source text: `new X.Pool|Client(` where X is bound to the pg module, and
 // `new Pool|Client(` where the name is imported or destructured from "pg" or "pg-pool".
@@ -80,8 +80,8 @@ function rawConstructions(text: string, file = "scan.ts"): string[] {
 }
 
 describe("HYG-015 structure: no raw pg pool or client in tests", () => {
-  it("every file under tests/ and docs/evidence/ uses testPool/testClient", () => {
-    const files = globSync(["tests/**/*.ts", "docs/evidence/**/*.ts"], { cwd: ROOT }).sort();
+  it("every file under tests/ uses testPool/testClient", () => {
+    const files = globSync(["tests/**/*.ts"], { cwd: ROOT }).sort();
     expect(files.length).toBeGreaterThan(100);
     const raw = files.filter((f) => !EXEMPT.has(f)).flatMap((f) => rawConstructions(readFileSync(join(ROOT, f), "utf8"), f));
     expect(raw).toEqual([]);
@@ -107,8 +107,8 @@ describe("HYG-015 structure: no raw pg pool or client in tests", () => {
   });
 
   it("the exempt milestone flow tests still attach their own listeners", () => {
-    expect(readFileSync(join(ROOT, "docs/evidence/m1/m1-flow.test.ts"), "utf8")).toContain('owner.on("error", () => {});');
-    const m2 = readFileSync(join(ROOT, "docs/evidence/m2/m2-flow.test.ts"), "utf8");
+    expect(readFileSync(join(ROOT, "tests/milestones/m1/m1-flow.test.ts"), "utf8")).toContain('owner.on("error", () => {});');
+    const m2 = readFileSync(join(ROOT, "tests/milestones/m2/m2-flow.test.ts"), "utf8");
     expect(m2).toContain('owner.on("error", () => {});');
     expect(m2).toContain('app.on("error", () => {});');
   });

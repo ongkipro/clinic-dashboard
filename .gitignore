@@ -39,12 +39,3 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
-
-# research raw captures: kept locally for evidence, not versioned
-# (third-party bundles and screenshots; size and licensing). Archive: /data/backups/clinic-dashboard-kit/
-/docs/research/bundles/
-/docs/research/rea/
-/docs/research/rea-2026-11/
-/docs/research/shots/
-/docs/research/vendor-img/
-/docs/research/video-frames/

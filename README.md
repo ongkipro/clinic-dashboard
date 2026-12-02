@@ -14,15 +14,14 @@ Multi-tenant SaaS for Indonesian beauty and aesthetic clinics. One platform runs
 | `STATUS.md` | Current state and next action (delivery state machine) |
 | `TASKS.md` | Execution queue: 131 tasks T-001–T-131 across M0–M9, one primary requirement each |
 | `PLAN.md` | Milestones, gates G0–G3, money scenario suite, default policy register |
-| `PRD.md` → `docs/spec/02-PRD.md` | Requirements PR-1–PR-98, NFRs, acceptance scenarios |
-| `docs/spec/` | Specification pack (kit v0.7): architecture, data, tenancy, roles, API, UI, money, security, privacy, ops, screens, integrations, navigation. Start at `docs/spec/README.md`; the plain-language owner summary is `docs/spec/00-OVERVIEW.md` |
-| `docs/spec/DECISION-REGISTER.md` | Product decisions (P-, B-, A-, W-, S-, H-, D-) |
+| `PRD.md` → [`clinic-dashboard-docs/spec/02-PRD.md`](https://github.com/ongkipro/clinic-dashboard-docs/blob/main/spec/02-PRD.md) | Requirements PR-1–PR-98, NFRs, acceptance scenarios (maintained in private docs repo) |
+| `docs/README.md` → [`ongkipro/clinic-dashboard-docs`](https://github.com/ongkipro/clinic-dashboard-docs) | Pointer hub to the private companion repository holding the full specification pack (`spec/`), task plans (`tasks/`), milestone evidence (`evidence/`), and research (`research/`) |
+| `tests/milestones/`, `tests/contracts/` | Executable milestone integration suites (`m1`–`m9`) and extracted machine-readable test contracts synced via `scripts/sync-contracts.mjs` |
 | `DECISIONS.md` | Decision index plus repository decisions (DEC-*) |
 | `DESIGN.md`, `design/brief.md` | Design tokens, **shadcn/ui × Apple System** primitives (selection, Indonesian date/24h GMT+7 time pickers, input locking), and brief (light only) |
 | `AGENTS.md` | Rules for AI coding agents |
-| `ARCHITECTURE.md` | What the code actually does today (System Map, modules, boundaries, data, ops). Target design is in `docs/spec/03`, `04` |
-| `docs/research/` | Research, review reports, reverse-engineering evidence (evidence only; raw captures git-ignored) |
-| `scripts/` | `check-traceability.py` (docs check), `gen-tasks.py` (regenerates `TASKS.md`) |
+| `ARCHITECTURE.md` | What the code actually does today (System Map, modules, boundaries, data, ops). Target design is in [`clinic-dashboard-docs/spec/`](https://github.com/ongkipro/clinic-dashboard-docs/tree/main/spec) |
+| `scripts/` | `check-docs.mjs` & `check-traceability.py` (docs & contract check), `sync-contracts.mjs` (syncs `tests/contracts/` from sibling docs repo), `gen-tasks.py` |
 | `RELEASE.md`, `OBSERVABILITY.md`, `BUILD-LOG.md`, `.delivery/` | Release boundary, post-deploy probes, durable notes, run ledger |
 
 ## Quickstart
@@ -54,4 +53,4 @@ These are added by their tasks: `pnpm db:migrate` (T-002), `pnpm test` / `pnpm t
 - No real patient data outside production. Production itself is gated by the residency evidence (ARCH-10, H-02d).
 - Do not commit, push or deploy without an explicit instruction from the owner.
 
-Research, review reports and planning history: `docs/research/` (evidence only, not instructions; see `docs/research/README.md`).
+Full specification pack, task plans, milestone evidence reports, and research: private companion repository [`ongkipro/clinic-dashboard-docs`](https://github.com/ongkipro/clinic-dashboard-docs) (see [`docs/README.md`](docs/README.md)).

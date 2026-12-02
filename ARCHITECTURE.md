@@ -10,7 +10,7 @@ HYG-023, T-104, T-103 DONE (T-103 live payment disabled, owner activation decisi
 Stack (as installed): Next.js 16.4.5 (App Router, TypeScript; HYG-022), React 19.3.1, PostgreSQL 16.15 + Drizzle ORM 0.45.4, Better Auth 1.7.15,
 Tailwind CSS 4.3.3 + shadcn/ui (Radix + cmdk, Apple System adaptation; DEC-135), Vitest 5.0.5 + playwright-core (browser evidence, run on request), pnpm, Docker + Coolify v4 (Biznet Gio Jakarta) + Cloudflare.
 
-This file describes only what the code does today. Target design: `docs/spec/03`, `04`; decisions: `DECISIONS.md` (DEC-*), `docs/spec/DECISION-REGISTER.md`.
+This file describes only what the code does today. Target design & full specification pack live in the private companion docs repo [`ongkipro/clinic-dashboard-docs`](https://github.com/ongkipro/clinic-dashboard-docs) (`../clinic-dashboard-docs/spec/03`, `04`, `DECISION-REGISTER.md`; index in [`docs/README.md`](docs/README.md)); repository decisions live in `DECISIONS.md` (`DEC-*`).
 
 ## Selected capabilities
 

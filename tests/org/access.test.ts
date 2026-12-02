@@ -513,7 +513,7 @@ describe("Pengguna & Akses views", () => {
   it("the permission matrix is the 07 matrix, read-only (the bundled copy equals the spec)", async () => {
     const { readFileSync } = await import("node:fs");
     const { parseMatrix } = await import("../../src/modules/org/roles/matrix");
-    const spec = parseMatrix(readFileSync("docs/spec/07-IAM-RBAC-ABAC.md", "utf8"));
+    const spec = parseMatrix(readFileSync("tests/contracts/07-role-matrix.md", "utf8"));
     const m = permissionMatrix();
     expect(m.cells).toEqual(spec); // regenerate src/modules/org/access/matrix.generated.json when 07 changes
     // Every row has an Indonesian label for the screen.
