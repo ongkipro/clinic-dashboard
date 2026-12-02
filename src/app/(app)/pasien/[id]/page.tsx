@@ -1,8 +1,10 @@
 // Profil Pasien (UX-29, PR-49, T-040; 19:76): inset grouped sections for the acting role. Identity,
 // guardians and consents for every identity reader; clinical sections (Rekam Medis, Foto & Dokumen,
 // Resep) for clinical roles only, never for the cashier or other non-clinical roles (scenario PR-49).
-// The identity number is never shown (no masked column yet, DEC-056). The visit, package and clinical sections are not shown on the
-// profile yet (C-06, R3): each says where that data lives today, with a link for the roles that may open it, never "setelah fitur … aktif".
+// The identity number is never shown (no masked column yet, DEC-056). HYG-AUDIT-34 (NEEDS-REVIEW #3): Kunjungan, Rekam Medis, Resep,
+// Paket & Saldo, Tagihan and Komunikasi show real rows from the readers in tabs.ts, each only for the roles its reader admits; every
+// other role gets a truthful line instead. Every tab covers the merge cluster (survivor + active duplicates, PR-85). Contact data
+// (phone, address, guardian phone) is masked for the ◐ identity roles (DEC-138 (7)).
 // Ubah Data (patient_update, revisioned) sits under Ringkasan for its editors; Salinan Rekam Medis is its own section for the
 // copy roles (HYG-AUDIT-22, 17:235).
 import type { Metadata } from "next";
@@ -14,12 +16,13 @@ import { LoadingList, PermissionState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { editSnapshot, PATIENT_EDITORS } from "../../../../modules/patients/patients";
 import type { SectionId } from "../../../../modules/patients/profile";
-import { READERS as KASIR_READERS } from "../../kasir/labels";
+import { READERS as KASIR_READERS, rp } from "../../kasir/labels";
 import { WRITERS as BOOKERS } from "../../jadwal/data";
 import { INBOX_READERS } from "../../pesan/data";
 import { loadPatientProfile } from "./data";
 import { EditPatient, GrantConsent, RecordCopy, WithdrawConsent } from "./forms";
 import { CHANNEL, EDUCATION, IDENTITY, MARITAL, PURPOSE, RELATION, RELIGION, SEX } from "./labels";
+import { contactView, MONEY_READERS, type Tab, type Tabs } from "./tabs";
 
 export const metadata: Metadata = { title: "Profil Pasien — Clinic Dashboard" };
 const muted = "m-0 text-sm text-muted-foreground";
@@ -27,15 +30,180 @@ const tint = "inline-flex min-h-[var(--target)] items-center font-semibold text-
 const day = (d: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${d.slice(0, 10)}T00:00:00Z`));
 // lazy: the profile carries no branch zone; Jakarta clock labelled WIB (upgrade: the registered branch's timezone from data.ts).
 const at = (d: string) => `${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(d))} WIB`;
-// "+6281100002009" → "+62 811-0000-2009" (display only).
-const grouped = (p: string) => {
-  const m = /^\+62(\d{3})(\d{4})(\d{1,5})$/.exec(p);
-  return m ? `+62 ${m[1]}-${m[2]}-${m[3]}` : p;
-};
-// Where the record behind each section lives today, per role (the section ids are already the role projection, profile.ts).
-const DOCTOR_DESK = ["doctor", "facility_head", "records_officer"];
 // Salinan Rekam Medis (PR-49): the roles record_copy_actor admits (0158, 07 clinical-content rule); the database decides again.
 const RECORD_COPIERS = ["doctor", "records_officer", "facility_head"];
+const row = "grid min-w-0 gap-1 border-b border-[var(--separator)] py-3 first:pt-0 last:border-b-0 last:pb-0 [border-bottom-width:0.5px]";
+const list = "m-0 grid list-none gap-0 p-0";
+const VISIT_KIND: Record<string, string> = { booked: "Booking", walk_in: "Datang langsung" };
+const CONVERSATION: Record<string, string> = { open: "Terbuka", closed: "Selesai" };
+
+// One tab body: "none" = the role has no reader for it (07), "unavailable" = the reader refused now (no active branch, suspended).
+function TabBody<T>({ tab, none, unavailable, children }: { tab: Tab<T>; none: string; unavailable: string; children: (d: T) => React.ReactNode }) {
+  if (tab.kind === "none") return <p className={muted}>{none}</p>;
+  if (tab.kind === "unavailable") return <p className={muted}>{unavailable}</p>;
+  return <>{children(tab.data)}</>;
+}
+const NO_BRANCH = "Tidak dapat dimuat sekarang. Pastikan cabang aktif sudah dipilih di Saya › Ganti Cabang.";
+
+function Visits({ tab }: { tab: Tabs["visits"] }) {
+  return (
+    <TabBody tab={tab} unavailable={NO_BRANCH}
+      none="Riwayat kunjungan tidak ditampilkan untuk peran Anda. Kunjungan dengan rekam medis tercantum di bagian Rekam Medis.">
+      {(rows) => rows.length === 0 ? <p className={muted}>Belum ada kunjungan di cabang yang dapat Anda lihat.</p> : (
+        <ul aria-label="Riwayat kunjungan" className={list}>
+          {rows.map((v) => (
+            <li key={v.id} className={row}>
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <span className="font-semibold">{at(v.checkedInAt)}</span>
+                {v.closed ? <StatusBadge tone="neutral">Selesai</StatusBadge> : <StatusBadge tone="warning">Berjalan</StatusBadge>}
+              </div>
+              <span className={muted}>{`${v.branch} · ${VISIT_KIND[v.kind] ?? v.kind}`}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </TabBody>
+  );
+}
+
+function Records({ tab }: { tab: Tabs["records"] }) {
+  return (
+    <TabBody tab={tab} unavailable={NO_BRANCH}
+      none="Isi rekam medis hanya dibuka oleh dokter, penanggung jawab klinik dan petugas rekam medis. Rencana tindakan kunjungan yang ditugaskan ada di Ruang Tindakan.">
+      {(rows) => rows.length === 0 ? <p className={muted}>Belum ada rekam medis di cabang yang dapat Anda lihat.</p> : (
+        <div className="grid min-w-0 gap-3">
+          <ul aria-label="Rekam medis" className={list}>
+            {rows.map((r) => (
+              <li key={r.id} className={row}>
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="font-semibold">{at(r.at)}</span>
+                  {r.state === "signed" ? <StatusBadge tone="success">Ditandatangani</StatusBadge> : <StatusBadge tone="neutral">Draf</StatusBadge>}
+                </div>
+                <span className={muted}>{r.branch}</span>
+                {r.summary && (
+                  <Facts rows={[
+                    ["Asesmen", r.summary.assessment ?? "—"], ["ICD-10", r.summary.icd10.length ? r.summary.icd10.join(", ") : "—"], ["Rencana", r.summary.plan ?? "—"],
+                  ]} />
+                )}
+                {r.activeBranch && <Link href={`/pemeriksaan/${r.visitId}`} className={`${tint} justify-self-start`}>Buka Lembar Pemeriksaan</Link>}
+              </li>
+            ))}
+          </ul>
+          <p className={muted}>Ringkasan dibuka untuk tiga rekam tertanda terbaru di cabang aktif; setiap pembukaan tercatat di log audit. Rekam di cabang lain dibuka dari cabang tersebut.</p>
+        </div>
+      )}
+    </TabBody>
+  );
+}
+
+function Prescriptions({ tab }: { tab: Tabs["prescriptions"] }) {
+  return (
+    <TabBody tab={tab} unavailable={NO_BRANCH} none="Resep hanya dibuka oleh apoteker, dokter, penanggung jawab klinik dan petugas rekam medis.">
+      {(rows) => rows.length === 0 ? <p className={muted}>Belum ada resep tertanda di cabang yang dapat Anda lihat. Draf resep ada di lembar pemeriksaan.</p> : (
+        <div className="grid min-w-0 gap-3">
+          <ul aria-label="Resep" className={list}>
+            {rows.map((r) => (
+              <li key={r.id} className={row}>
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="font-semibold">{at(r.at)}</span>
+                  {r.state === "signed" ? <StatusBadge tone="success">Ditandatangani</StatusBadge> : <StatusBadge tone="neutral">Draf</StatusBadge>}
+                </div>
+                <span className={muted}>{r.branch}</span>
+                {r.items && (r.items.length === 0 ? <span className={muted}>Belum ada obat.</span> : (
+                  <ul className="m-0 grid list-none gap-0.5 p-0">
+                    {r.items.map((i, n) => <li key={n} className="[overflow-wrap:anywhere]">{`${i.name} · ${i.quantity} · ${i.signa}`}</li>)}
+                  </ul>
+                ))}
+              </li>
+            ))}
+          </ul>
+          <p className={muted}>Isi resep dibuka untuk tiga resep tertanda terbaru di cabang aktif; setiap pembukaan tercatat di log audit.</p>
+        </div>
+      )}
+    </TabBody>
+  );
+}
+
+function Packages({ tab, patient }: { tab: Tabs["packages"]; patient: string }) {
+  return (
+    <TabBody tab={tab} unavailable={NO_BRANCH}
+      none="Paket dan saldo dibaca oleh pemilik, manajer, kasir dan keuangan. Tanyakan sisa sesi ke kasir.">
+      {(p) => {
+        const active = p.packages.filter((x) => x.state === "active");
+        return (
+          <div className="grid min-w-0 gap-3">
+            <Facts rows={[["Saldo", rp(p.balance)], ["Paket aktif", `${active.length} paket`], ...(p.shared_packages.length ? [["Paket dibagi ke pasien ini", `${p.shared_packages.length} paket`] as [string, string]] : [])]} />
+            {active.length === 0 ? <p className={muted}>Belum ada paket aktif.</p> : (
+              <ul aria-label="Paket aktif" className={list}>
+                {active.map((x) => (
+                  <li key={x.id} className={row}>
+                    <span className="font-semibold [overflow-wrap:anywhere]">{x.name}</span>
+                    <span className={`${muted} tabular-nums`}>
+                      {`Sisa ${x.sessions.filter((s) => s.state === "available").length} dari ${x.sessions.length} sesi · ${x.paid >= x.price ? `Lunas ${rp(x.price)}` : `dibayar ${rp(x.paid)} dari ${rp(x.price)}`} · berlaku s.d. ${day(x.validity_end)}`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <Link href={`/kasir/paket-saldo/${patient}`} className={`${tint} justify-self-start`}>Buka Paket & Saldo di Kasir</Link>
+          </div>
+        );
+      }}
+    </TabBody>
+  );
+}
+
+function Invoices({ tab }: { tab: Tabs["invoices"] }) {
+  return (
+    <TabBody tab={tab} none="" unavailable={NO_BRANCH}>
+      {(d) => (
+        <div className="grid min-w-0 gap-3">
+          {d.rows.length === 0
+            ? <p className={muted}>{d.scope === "tenant" ? "Belum ada tagihan terbit untuk pasien ini." : "Tidak ada tagihan belum lunas di cabang aktif."}</p>
+            : (
+              <ul aria-label="Tagihan" className={list}>
+                {d.rows.map((x) => (
+                  <li key={x.id} className={row}>
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <Link href={`/kasir/${x.id}`} className={tint}>{x.number ?? "Tagihan"}</Link>
+                      {x.state === "void" ? <StatusBadge tone="neutral">Dibatalkan</StatusBadge>
+                        : x.outstanding === null ? null : x.outstanding > 0 ? <StatusBadge tone="warning">Belum lunas</StatusBadge> : <StatusBadge tone="success">Lunas</StatusBadge>}
+                    </div>
+                    <span className={`${muted} tabular-nums`}>
+                      {`${at(x.at)} · ${x.branch} · total ${rp(x.total)}${x.outstanding !== null && x.outstanding > 0 ? ` · sisa ${rp(x.outstanding)}` : ""}`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          {d.scope === "branch" && <p className={muted}>Riwayat tagihan lengkap dibaca pemilik dan keuangan; di sini tagihan belum lunas di cabang aktif.</p>}
+          {d.capped && <p className={muted}>Daftar tagihan belum lunas cabang ini panjang dan mungkin tidak lengkap. Cek juga di Kasir.</p>}
+          {d.rows.some((x) => x.state === "issued" && x.outstanding === null) && <p className={muted}>Status lunas sebagian tagihan tidak dapat dimuat sekarang. Cek di Kasir.</p>}
+        </div>
+      )}
+    </TabBody>
+  );
+}
+
+function Conversations({ tab }: { tab: Tabs["conversations"] }) {
+  return (
+    <TabBody tab={tab} none="" unavailable={NO_BRANCH}>
+      {(rows) => rows.length === 0 ? <p className={muted}>Belum ada percakapan WhatsApp yang tertaut ke pasien ini.</p> : (
+        <ul aria-label="Percakapan WhatsApp" className={list}>
+          {rows.map((c) => (
+            <li key={c.id} className={row}>
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <Link href={`/pesan/${c.id}`} className={tint}>{c.lastInboundAt ? `Pesan terakhir ${at(c.lastInboundAt)}` : "Percakapan"}</Link>
+                <StatusBadge tone={c.state === "open" ? "success" : "neutral"}>{CONVERSATION[c.state] ?? c.state}</StatusBadge>
+              </div>
+              <span className={muted}>{`${c.branch ?? "Belum diarahkan ke cabang"}${c.state === "open" ? (c.windowOpen ? " · jendela 24 jam terbuka" : " · jendela 24 jam tertutup (hanya templat)") : ""}`}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </TabBody>
+  );
+}
 
 // The container query sits on the wrapper, the grid query on the inner <dl> (an element cannot query its own size): the label column
 // turns on at 30 rem of card width, as /pasien/gabung does.
@@ -53,13 +221,8 @@ function Facts({ rows }: { rows: [string, string][] }) {
     </div>
   );
 }
-function Elsewhere({ text, href, label }: { text: string; href?: string; label?: string }) {
-  return (
-    <div className="grid min-w-0 gap-1">
-      <p className={muted}>{text}</p>
-      {href && label && <Link href={href} className={`${tint} justify-self-start`}>{label}</Link>}
-    </div>
-  );
+function Elsewhere({ text }: { text: string }) {
+  return <p className={muted}>{text}</p>;
 }
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
@@ -78,6 +241,8 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { patient: p, consents, sections, canRecordConsent } = d.profile;
   const role = d.ctx.r;
   const active = consents.filter((c) => c.withdrawnAt === null).map((c) => c.purpose);
+  const contact = contactView(role, p.phone, p.address);
+  const phone = (v: string | null) => contactView(role, v).phone;
   const content: Record<SectionId, { label: string; node: React.ReactNode }> = {
     ringkasan: {
       label: "Ringkasan",
@@ -86,7 +251,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         <Facts rows={[
           ["No. RM", p.mrn], ["Tanggal lahir", `${day(p.birthDate)} (${d.age} tahun)`], ["Jenis kelamin", SEX[p.sex] ?? p.sex],
           ["Identitas", p.identityType === "newborn_via_guardian" ? "Belum punya nomor identitas (lewat wali)" : `${IDENTITY[p.identityType] ?? p.identityType} tercatat`],
-          ["No. HP", p.phone ? grouped(p.phone) : "—"], ["Alamat", p.address ?? "—"], ["Agama", RELIGION[p.religion] ?? p.religion], ["Pekerjaan", p.occupation],
+          ["No. HP", contact.phone], ["Alamat", contact.address], ["Agama", RELIGION[p.religion] ?? p.religion], ["Pekerjaan", p.occupation],
           ["Pendidikan", EDUCATION[p.education] ?? p.education], ["Status perkawinan", MARITAL[p.maritalStatus] ?? p.maritalStatus],
           ["Cabang pendaftaran", d.branchName], ["Terdaftar", at(p.createdAt)],
         ]} />
@@ -103,7 +268,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
             {p.guardians.map((g, i) => (
               <li key={i} className="grid gap-0.5">
                 <span className="font-semibold [overflow-wrap:anywhere]">{g.name}</span>
-                <span className={muted}>{RELATION[g.relation] ?? g.relation}{g.phone ? ` · ${g.phone}` : ""}</span>
+                <span className={muted}>{RELATION[g.relation] ?? g.relation}{g.phone ? ` · ${phone(g.phone)}` : ""}</span>
               </li>
             ))}
           </ul>
@@ -137,15 +302,11 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         </div>
       ),
     },
-    kunjungan: { label: "Kunjungan", node: <Elsewhere text="Riwayat kunjungan belum ditampilkan di profil. Kunjungan hari ini ada di papan Hari Ini dan Antrean."
-      {...(["owner", "admin_pusat", "manager", "fo_cashier"].includes(role) ? { href: "/hari-ini", label: "Buka Hari Ini" } : {})} /> },
-    "paket-saldo": { label: "Paket & Saldo", node: <Elsewhere text="Paket, saldo dan piutang belum ditampilkan di profil. Lihat di Kasir › Paket & Saldo."
-      {...(KASIR_READERS.has(role) ? { href: `/kasir/paket-saldo/${p.id}`, label: "Buka Paket & Saldo" } : {})} /> },
-    "rekam-medis": { label: "Rekam Medis", node: <Elsewhere text="Rekam medis belum ditampilkan di profil. Rekam medis kunjungan dibuka dari Antrean Dokter."
-      {...(DOCTOR_DESK.includes(role) ? { href: "/pemeriksaan", label: "Buka Antrean Dokter" } : {})} /> },
+    kunjungan: { label: "Kunjungan", node: <Visits tab={d.tabs.visits} /> },
+    "paket-saldo": { label: "Paket & Saldo", node: <Packages tab={d.tabs.packages} patient={p.id} /> },
+    "rekam-medis": { label: "Rekam Medis", node: <Records tab={d.tabs.records} /> },
     foto: { label: "Foto & Dokumen", node: <Elsewhere text="Foto klinis belum dapat disimpan: pengambilan foto aktif bersama penyimpanan foto klinis yang aman." /> },
-    resep: { label: "Resep", node: <Elsewhere text="Resep belum ditampilkan di profil. Resep kunjungan ada di lembar pemeriksaan dan di Apotek."
-      {...(role === "pharmacist" ? { href: "/apotek/siapkan", label: "Buka Apotek" } : DOCTOR_DESK.includes(role) ? { href: "/pemeriksaan", label: "Buka Antrean Dokter" } : {})} /> },
+    resep: { label: "Resep", node: <Prescriptions tab={d.tabs.prescriptions} /> },
   };
   // NAV-5 related records and the one prominent action (Buat Janji, 19:76 "aksi cepat") for the roles that may use each target.
   const related = [
@@ -160,6 +321,9 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       related={related}
       sections={[
         ...sections.map((s) => ({ id: s, label: content[s].label, content: content[s].node })),
+        // Tagihan (07 "Cashier & receipts": owner, manager, FO/cashier, finance) and Komunikasi (07 "WhatsApp inbox") only for their readers.
+        ...(MONEY_READERS.includes(role) ? [{ id: "tagihan", label: "Tagihan", content: <Invoices tab={d.tabs.invoices} /> }] : []),
+        ...(d.tabs.conversations.kind !== "none" ? [{ id: "komunikasi", label: "Komunikasi", content: <Conversations tab={d.tabs.conversations} /> }] : []),
         ...(RECORD_COPIERS.includes(role) ? [{ id: "salinan", label: "Salinan Rekam Medis", content: <RecordCopy ctx={d.ctx} patient={p.id} /> }] : []),
       ]}
     />

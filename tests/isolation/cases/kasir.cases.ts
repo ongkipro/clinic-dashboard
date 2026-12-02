@@ -304,6 +304,8 @@ export default defineCases(
         })),
         pay: await outcome(asMine(env, "fo_cashier", (db) => receivePayment(db as never, k(), v.invoice, [{ method: "cash", amount: 1, cashTendered: 1 }]))),
         payOwner: await outcome(asMine(env, "owner", (db) => receivePayment(db as never, k(), v.invoice, [{ method: "edc", amount: 1 }]))),
+        // HYG-AUDIT-35: the manual QRIS tender on B's tagihan (a fresh reference each run)
+        payQris: await outcome(asMine(env, "fo_cashier", (db) => receivePayment(db as never, k(), v.invoice, [{ method: "qris_manual", amount: 1, details: { reference: `ISO-${k()}` } }]))),
         // T-073: the port actions on B's tagihan and B's pending charge (both tenants have the mock port); before the
         // void request, which would leave the unpaid tagihan waiting for a decision.
         portCharge: await outcome(asMine(env, "fo_cashier", (db) => createCharge(db as never, k(), v.unpaid, { channel: "qris" }))),

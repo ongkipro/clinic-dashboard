@@ -63,7 +63,8 @@ export async function issueKasirInvoice(db: pg.ClientBase, key: string, invoiceI
   return { ...out.result, replayed: out.replayed };
 }
 
-export const TENDER_METHODS = ["cash", "edc", "transfer", "qris", "va", "payment_link", "balance"] as const;
+// qris_manual (HYG-AUDIT-35, 0161): a counter tender like EDC — no port; details.reference (RRN / transaction id) required, once per tenant.
+export const TENDER_METHODS = ["cash", "edc", "transfer", "qris", "qris_manual", "va", "payment_link", "balance"] as const;
 export type TenderMethod = (typeof TENDER_METHODS)[number];
 export type Tender = {
   method: TenderMethod;

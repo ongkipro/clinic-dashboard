@@ -169,7 +169,7 @@ try {
   flow.push(["the tagihan: frozen price, tax badge, remaining amount, unavailable tenders named",
     /Serum Vitamin C[\s\S]*Rp333\.000/.test(t0) && /PPN/.test(t0) && /Sisa Rp333\.000/.test(t0) && /QRIS: Belum tersedia — menunggu pembayaran online diaktifkan/.test(t0) && /Saldo: Pasien ini belum punya saldo/.test(t0)]);
   flow.push(["QRIS, Link and Saldo chips are disabled",
-    (await fo.p.getByRole("button", { name: "QRIS" }).getAttribute("disabled")) !== null && (await fo.p.getByRole("button", { name: "Saldo" }).getAttribute("disabled")) !== null]);
+    (await fo.p.getByRole("button", { name: "QRIS", exact: true }).getAttribute("disabled")) !== null && (await fo.p.getByRole("button", { name: "Saldo" }).getAttribute("disabled")) !== null]);
   await layouts(fo.p, inv, "tagihan");
   const tf = fo.p.getByRole("form", { name: "Terima pembayaran" });
   await tf.getByLabel("Jumlah Tunai").fill("200000");
@@ -207,8 +207,29 @@ try {
   await fo.p.getByRole("link", { name: "Lanjut ke Pembayaran" }).click();
   await fo.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor();
   flow.push(["the counter tagihan waits for the pharmacist", /Menunggu penyerahan apoteker/.test(await main(fo.p))]);
-  await fo.p.getByRole("form", { name: "Terima pembayaran" }).getByRole("button", { name: "Terima Rp222.000" }).click();
-  await ok(fo.p, /Pembayaran diterima/);
+  // HYG-AUDIT-35: the counter sale is paid by manual QRIS (static sticker) with its reference; the struk names it.
+  const qf = fo.p.getByRole("form", { name: "Terima pembayaran" });
+  // The chip works once the form has hydrated: click until the reference field shows.
+  const pickQris = async () => {
+    for (let i = 0; i < 20 && (await qf.getByLabel("Nomor referensi QRIS").count()) === 0; i++) {
+      await qf.getByRole("group", { name: "Metode bayar 1" }).getByRole("button", { name: "QRIS Manual" }).click();
+      await fo.p.waitForTimeout(250);
+    }
+  };
+  await pickQris();
+  flow.push(["QRIS Manual is offered without a payment port and asks for the reference", (await qf.getByLabel("Nomor referensi QRIS").count()) === 1]);
+  const qinv = fo.p.url().replace(BASE, "");
+  await layouts(fo.p, qinv, "tagihan-qris-manual", pickQris);
+  await fo.p.goto(`${BASE}${qinv}`);
+  await fo.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor();
+  await pickQris();
+  await qf.getByLabel("Nomor referensi QRIS").fill("412345678901");
+  await qf.getByRole("button", { name: "Terima Rp222.000" }).click();
+  await ok(fo.p, /Pembayaran diterima\. Struk KW-KMG-\d{6}-0002/);
+  await fo.p.getByRole("link", { name: "Lihat Struk" }).click();
+  await fo.p.getByRole("heading", { name: /^Struk KW-KMG-/, level: 1 }).waitFor();
+  flow.push(["the struk names the manual QRIS reference and amount", /QRIS \(Ref 412345678901\)\s*Rp222\.000/.test(await main(fo.p))]);
+  report.qrisStruk = fo.p.url().replace(BASE, "");
 
   // E1-17 / HYG-AUDIT-17: Jual Paket for Dewi (no visit on the tagihan) with Maya BC as the closing BC, at 390 and 1440.
   const paket = `/kasir/paket-saldo/${seed.dewi}`;

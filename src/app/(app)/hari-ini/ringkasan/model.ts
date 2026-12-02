@@ -9,7 +9,7 @@ import { TENDER } from "../../kasir/tutup/labels";
 export type Amount = { state: "value"; rp: number } | { state: "unavailable"; reason: string };
 export type Count = { state: "value"; n: number } | { state: "unavailable"; reason: string };
 
-export type TenderMethod = "cash" | "qris" | "edc" | "transfer" | "va" | "payment_link" | "balance";
+export type TenderMethod = "cash" | "qris" | "qris_manual" | "edc" | "transfer" | "va" | "payment_link" | "balance";
 export type TenderRow = { method: TenderMethod; payments: number; received: Amount; paidOut: Amount; href: string };
 // The per-tender expectation as one block: the shift reader answers every tender together, so when it cannot be read there is no row to show — never a row of Rp0.
 export type TenderBlock = { state: "value"; rows: TenderRow[] } | { state: "unavailable"; reason: string };
@@ -31,7 +31,7 @@ export type ScreenState<D> = Exclude<ListState, { kind: "rows" }> | { kind: "rea
 export type ShiftSummaryProps = { branch: string; day: string; zone: string; state: ScreenState<ShiftSummaryData>; as?: "main" | "section" };
 
 // Display order: drawer cash first, then the other real tenders, balance last.
-export const TENDER_ORDER: TenderMethod[] = ["cash", "qris", "edc", "transfer", "va", "payment_link", "balance"];
+export const TENDER_ORDER: TenderMethod[] = ["cash", "qris", "qris_manual", "edc", "transfer", "va", "payment_link", "balance"];
 export const tenderLabel = (m: TenderMethod) => TENDER[m] ?? m;
 export const SHIFT_STATE: Record<ShiftState, string> = { open: "Terbuka", pending_approval: "Menunggu persetujuan", recount: "Hitung ulang", closed: "Selesai" };
 export const UNAVAILABLE = "Belum tersedia";

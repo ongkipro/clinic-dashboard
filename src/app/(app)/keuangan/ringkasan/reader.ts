@@ -46,7 +46,7 @@ const value = (rp: number): Amount => ({ state: "value", rp });
 const off = (reason: string): Amount => ({ state: "unavailable", reason });
 const n = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && /^-?\d+$/.test(v) ? Number(v) : 0);
 const ROLLS: RollLedger[] = ["paid_not_delivered", "package_liability", "patient_balance", "booking_dp", "receivables", "commission_payable"];
-const METHODS = new Set<Method>(["cash", "petty_cash", "bank", "qris", "edc", "va", "payment_link", "transfer"]);
+const METHODS = new Set<Method>(["cash", "petty_cash", "bank", "qris", "qris_manual", "edc", "va", "payment_link", "transfer"]);
 
 async function part<T>(db: pg.ClientBase, fn: () => Promise<T>): Promise<T | "forbidden"> {
   await db.query("savepoint ringkasan_keuangan");

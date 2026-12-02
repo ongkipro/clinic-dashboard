@@ -233,6 +233,10 @@ describe("hidden links to unbuilt destinations (Panel 2)", () => {
     const k1 = k1From({ by_dim: { cash: 3_900_000, qris: 600_000, cash_refund: -400_000, dp_refund: -100_000, balance: 999 } });
     expect(k1).toEqual({ methods: [{ method: "cash", amount: v(3_900_000) }, { method: "qris", amount: v(600_000) }], refundsCash: v(500_000) });
     expect(k1Total(k1)).toEqual(v(4_000_000));
+    // HYG-AUDIT-35: a manual QRIS payment counts in K1 and keeps its own labelled row.
+    const withManual = k1From({ by_dim: { cash: 100_000, qris_manual: 300_000 } });
+    expect(withManual.methods).toEqual([{ method: "cash", amount: v(100_000) }, { method: "qris_manual", amount: v(300_000) }]);
+    expect(k1Total(withManual)).toEqual(v(400_000));
     expect(k1From("forbidden").refundsCash).toEqual(na(FORBIDDEN));
   });
   it("a roll-forward side the reader does not vouch complete is unavailable, so the card says 'Belum dapat dicocokkan'", () => {

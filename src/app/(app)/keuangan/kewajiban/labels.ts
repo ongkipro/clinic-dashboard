@@ -29,7 +29,7 @@ export const TERM: Record<string, string> = {
   top_up: "Isi saldo", use: "Dipakai", from_expiry: "Dari paket kedaluwarsa", from_cancel: "Dari paket dibatalkan", from_interrupted_treatment: "Dari tindakan terhenti",
   from_substitution: "Dari substitusi", from_refund: "Dari refund", dp_transfer: "Dari DP", cash_refund: "Refund tunai", opening_balance: "Saldo awal",
 };
-export const DIM: Record<string, string> = { cash: "Tunai", petty_cash: "Kas kecil", bank: "Bank", qris: "QRIS", edc: "EDC", va: "Virtual account", payment_link: "Tautan bayar" };
+export const DIM: Record<string, string> = { cash: "Tunai", petty_cash: "Kas kecil", bank: "Bank", qris: "QRIS", qris_manual: "QRIS Manual", edc: "EDC", va: "Virtual account", payment_link: "Tautan bayar" };
 export const CHECK: Record<string, string> = { stored_stock: "dicocokkan dengan saldo tercatat", object: "dicocokkan per objek", identity: "tanpa saldo pembanding" };
 // the liabilities' VAT component terms ("vat_" + the VAT term)
 export const termLabel = (t: string) => TERM[t] ?? (t.startsWith("vat_") ? `PPN: ${TERM[t.slice(4)] ?? t.slice(4)}` : t);

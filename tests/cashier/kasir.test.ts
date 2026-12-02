@@ -189,7 +189,7 @@ describe("scenario PR-19: proportional allocation after discount", () => {
     expect(await why(as(FO, (db) => receivePayment(db, key(), invoiceId, [{ method: "balance", amount: 1_000 }])))).toBe("ERR_NOT_AVAILABLE:balance");
     const inv = await as(FO, (db) => kasirInvoice(db, invoiceId));
     expect(inv.tenders.map((t) => [t.method, t.available, t.blocked])).toEqual([
-      ["cash", true, null], ["qris", false, "payment_port"], ["edc", true, null], ["transfer", true, null], ["payment_link", false, "payment_port"], ["balance", false, "balance"]]);
+      ["cash", true, null], ["qris", false, "payment_port"], ["qris_manual", true, null], ["edc", true, null], ["transfer", true, null], ["payment_link", false, "payment_port"], ["balance", false, "balance"]]);
     // SET-14 without EDC, then restored (the owner's settings writer, T-017).
     await as(OWN, (db) => changeSetting(db, { key: "SET-14", branchId: null, value: { metode: ["tunai", "transfer"], provider: "mock", link_jam: 24 }, reason: "Uji tanpa EDC" }));
     expect(await why(as(FO, (db) => receivePayment(db, key(), invoiceId, [{ method: "edc", amount: 1_000 }])))).toBe("ERR_NOT_AVAILABLE:method_disabled");

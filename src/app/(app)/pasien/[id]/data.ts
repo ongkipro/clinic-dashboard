@@ -1,19 +1,20 @@
 // Profil Pasien data (UX-29, PR-49, T-040): one request in the active context. The database decides who
 // reads the patient (patient_get: 13 identity roles, tenant-bound, unknown ids audited); the module's
-// role projection decides the sections. Current consent texts are loaded for recorders only.
+// role projection decides the sections. Current consent texts are loaded for recorders only; the 360° tabs come from tabs.ts.
 import "server-only";
 import { withTenantContext } from "../../../../db/rls/context";
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { currentText } from "../../../../modules/patients/consents/consents";
 import { loadProfile, type Profile, PROFILE_READERS } from "../../../../modules/patients/profile";
+import { loadTabs, type Tabs } from "./tabs";
 
 export type Texts = Record<string, { id: string; version: number; body: string } | null>;
 export type ProfileData =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden" }
   | { kind: "not-found" }
-  | { kind: "ok"; profile: Profile; texts: Texts; branchName: string; age: number; ctx: RenderedContext };
+  | { kind: "ok"; profile: Profile; texts: Texts; branchName: string; age: number; ctx: RenderedContext; tabs: Tabs };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const GRANTABLE = ["care_notice", "clinical_photo", "marketing_wa", "publication"] as const;
@@ -39,6 +40,8 @@ export async function loadPatientProfile(id: string): Promise<ProfileData> {
       `select b.name, extract(year from age((clock_timestamp() at time zone b.timezone)::date, $2::date))::int as age from branches b where b.id = $1`,
       [profile.patient.registeredBranchId, profile.patient.birthDate],
     )).rows[0];
-    return { kind: "ok" as const, profile, texts, branchName: (r?.name as string) ?? "—", age: (r?.age as number) ?? 0, ctx: renderedContext(c) };
+    // The 360° tabs (HYG-AUDIT-34) after patient_get admitted the read: each from its own reader for the roles it admits.
+    const tabs = await loadTabs(db, c.actingRole, profile.patient.id, c.activeBranchId ?? null);
+    return { kind: "ok" as const, profile, texts, branchName: (r?.name as string) ?? "—", age: (r?.age as number) ?? 0, ctx: renderedContext(c), tabs };
   });
 }

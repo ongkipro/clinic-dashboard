@@ -1,7 +1,7 @@
 "use client";
 // Kasir forms (UX-12; T-072). Every write form posts its rendered context (HYG-009 B2-1) and a fresh idempotency key
 // (remounted after every answer: n). The tender sheet: method chips (unavailable ones say why), the amount, cash
-// tendered and change, EDC/transfer details, the remaining amount in Title 1, one prominent "Terima Rp…".
+// tendered and change, EDC/transfer details, the manual QRIS reference (HYG-AUDIT-35), the remaining amount in Title 1, one prominent "Terima Rp…".
 import { AlertTriangle } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useId, useMemo, useState } from "react";
@@ -264,6 +264,14 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient
                 <label className={field}><span>Bank</span><FormInput lock="letters" name={`d:${i}:bank`} placeholder="Contoh: BCA" /></label>
                 <label className={field}><span>Referensi</span><FormInput name={`d:${i}:reference`} maxLength={60} placeholder="Masukkan nomor referensi transfer" /></label>
               </>
+            )}
+            {r.method === "qris_manual" && (
+              // HYG-AUDIT-35: static QRIS confirmed in the merchant app; the reference is required and pays once.
+              <label htmlFor={`${id}-q${r.k}`} className={field}>
+                <span>Nomor referensi QRIS</span>
+                <FormInput id={`${id}-q${r.k}`} lock="uppercaseCode" name={`d:${i}:reference`} required minLength={6} maxLength={60} placeholder="Contoh: 412345678901" />
+                <span className={hint}>RRN atau ID transaksi dari aplikasi bank/e-wallet, setelah dana masuk.</span>
+              </label>
             )}
           </div>
           {rows.length > 1 && <Button type="button" variant="plain" className="justify-self-start" onClick={() => setRows((x) => x.filter((y) => y.k !== r.k))}>Hapus metode ini</Button>}

@@ -284,6 +284,7 @@ describe("loader: Scenario PR-33c on the reader's answers — cash and QRIS tota
   it("a tender block the view cannot type is unavailable as a whole: unknown method, repeated method, not a list", async () => {
     const block = async (expected: unknown) => okOf(await run(fake({ get: { [S1]: detail({ expected }) }, mine: S1 }), "fo_cashier", A1.id));
     expect((await block([cashLine, { ...qrisLine, method: "crypto" }])).data.tenders).toEqual({ state: "unavailable", reason: UNKNOWN_METHOD });
+    expect((await block([cashLine, { ...qrisLine, method: "qris_manual" }])).data.tenders).toMatchObject({ state: "value" }); // HYG-AUDIT-35
     expect((await block([cashLine, cashLine])).data.tenders).toEqual({ state: "unavailable", reason: REPEATED_METHOD });
     const none = await block(null);
     expect(none.data.tenders).toEqual({ state: "unavailable", reason: TENDERS_DOWN });

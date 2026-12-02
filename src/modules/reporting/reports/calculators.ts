@@ -108,7 +108,7 @@ export function k22(invoices: readonly Invoice[], reductions: readonly SaleReduc
 // "tanpa shift" row so nothing disappears. A shift is a row when it OPENED in the period or carries an in-period fact (an overnight
 // shift opened the day before, R3 161ff9b9 F1) — each shift once, so every in-period fact counts exactly once. `day` is the opening day.
 export type ShiftFact = { id: string; branch: string; day: string };
-export type PaymentFact = { branch: string; day: string; shift: string | null; amount: number; method: "cash" | "transfer" | "qris" | "edc" | "balance"; simulated: boolean };
+export type PaymentFact = { branch: string; day: string; shift: string | null; amount: number; method: "cash" | "transfer" | "qris" | "qris_manual" | "edc" | "balance"; simulated: boolean };
 export type CashRefundFact = { branch: string; day: string; shift: string | null; amount: number };
 export function k23(shifts: readonly ShiftFact[], invoices: readonly Invoice[], payments: readonly PaymentFact[], refunds: readonly CashRefundFact[], p: Period) {
   const row = (shift: string | null, branch: string) => {

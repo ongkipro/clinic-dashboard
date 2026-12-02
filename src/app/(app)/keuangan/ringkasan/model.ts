@@ -8,7 +8,7 @@ import { DIM, LEDGER, termLabel } from "../kewajiban/labels";
 
 export type Amount = { state: "value"; rp: number } | { state: "unavailable"; reason: string };
 
-export type Method = "cash" | "petty_cash" | "bank" | "qris" | "edc" | "va" | "payment_link" | "transfer";
+export type Method = "cash" | "petty_cash" | "bank" | "qris" | "qris_manual" | "edc" | "va" | "payment_link" | "transfer";
 // slice 2: an href is omitted (undefined) while its destination page is not built (Panel 2: Mutasi, Rekon, Laporan, Refund list)
 export type MethodRow = { method: Method; amount: Amount; href?: string };
 

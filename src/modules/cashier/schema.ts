@@ -156,7 +156,8 @@ export const invoiceLines = pgTable(
 );
 
 // T-072. A Terima: one receipt, its 1–6 tenders (payments, seq), their allocations to invoice lines.
-export const PATIENT_PAYMENT_METHODS = ["cash", "edc", "transfer", "qris", "va", "payment_link", "balance"] as const;
+// HYG-AUDIT-35 (migration 0161): qris_manual — a static QRIS sticker confirmed in the merchant app, recorded with its reference.
+export const PATIENT_PAYMENT_METHODS = ["cash", "edc", "transfer", "qris", "qris_manual", "va", "payment_link", "balance"] as const;
 export const PAYMENT_ENVIRONMENTS = ["production", "staging", "demo", "local"] as const;
 
 export const receipts = pgTable(
@@ -238,6 +239,11 @@ export const payments = pgTable(
       and (${t.details} is null or jsonb_typeof(${t.details}) = 'object')
       and (${t.provider} is null or length(${t.provider}) between 1 and 40) and (${t.providerAccount} is null or length(${t.providerAccount}) between 1 and 80)
       and ${t.receivedAs} in ('owner','manager','fo_cashier','finance')`),
+    // HYG-AUDIT-35 (0161): a manual QRIS payment carries only its reference (RRN / transaction id), which pays once per tenant.
+    check("payments_qris_manual_check", sql`${t.method} <> 'qris_manual'
+      or coalesce(${t.details} ->> 'reference', '') ~ '^[A-Za-z0-9][A-Za-z0-9_./-]{5,59}$' and coalesce(${t.details} - 'reference' = '{}'::jsonb, false)
+         and ${t.chargeId} is null and not ${t.isSimulated}`),
+    uniqueIndex("payments_qris_manual_reference_key").on(t.tenantId, sql`upper(${t.details} ->> 'reference')`).where(sql`${t.method} = 'qris_manual'`),
   ],
 );
 

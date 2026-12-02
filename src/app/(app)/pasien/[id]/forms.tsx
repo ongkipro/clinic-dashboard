@@ -84,7 +84,7 @@ export function GrantConsent({ ctx, patient, texts, active }: { ctx: RenderedCon
       )}
       <Channel value={s.values?.channel} />
       <Notice s={s} />
-      <div><Button type="submit" aria-disabled={pending || !text} disabled={!text}>Catat Persetujuan</Button></div>
+      <div><Button type="submit" variant="secondary" aria-disabled={pending || !text} disabled={!text}>Catat Persetujuan</Button></div>
     </form>
   );
 }

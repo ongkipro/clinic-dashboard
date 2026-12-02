@@ -28,6 +28,7 @@ export type FindState = { error?: string; n?: number; q?: string; hits?: Patient
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MONEY = /^\d{1,13}$/;
+const QRIS_REF = /^[A-Za-z0-9][A-Za-z0-9_./-]{5,59}$/; // the 0161 payments_qris_manual_check format
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Peran ini tidak dapat melakukan aksi kasir ini.",
   ERR_NOT_FOUND: "Tagihan tidak ditemukan di cabang ini. Muat ulang halaman.",
@@ -53,6 +54,8 @@ const REASON: Record<string, string> = {
   balance: "Pasien ini belum punya saldo.",
   insufficient: "Saldo pasien tidak cukup untuk jumlah ini.",
   method_disabled: "Metode ini dimatikan di Pengaturan › Uang & Kasir.",
+  qris_reference: "Isi nomor referensi QRIS (RRN atau ID transaksi dari aplikasi bank/e-wallet), 6–60 huruf atau angka.",
+  qris_reference_used: "Nomor referensi QRIS ini sudah tercatat untuk pembayaran lain. Periksa lagi di aplikasi bank/e-wallet.",
   patient_merged: "Pasien ini sudah digabung. Pilih rekam utama.",
   reason: "Tulis alasan void (3–500 karakter).",
   discount: "Diskon melebihi harga.",
@@ -236,6 +239,13 @@ export async function receiveAction(p: KasirFormState, f: FormData): Promise<Kas
         if (v) d[k] = v.slice(0, 60);
       }
       if (Object.keys(d).length) t.details = d;
+    }
+    // HYG-AUDIT-35: manual QRIS needs the reference shown in the merchant app (spaces removed; the database checks the format and
+    // that the tenant never used it before).
+    if (m === "qris_manual") {
+      const ref = str(f, `d:${i}:reference`).replace(/\s+/g, "");
+      if (!QRIS_REF.test(ref)) return next(p, { error: REASON.qris_reference });
+      t.details = { reference: ref };
     }
     tenders.push(t);
   }

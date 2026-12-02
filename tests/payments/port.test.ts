@@ -177,14 +177,14 @@ describe("scenario PR-68 and money scenario 18", () => {
     expect(await why(as(FO, (db) => cancelCharge(db, c.charge_id)))).toBe("ERR_VERSION_CONFLICT:charge paid");
   });
 
-  it("mock hidden in production: QRIS, VA and link not offered; no charge; the webhook 404; the simulator refused", async () => {
+  it("mock hidden in production: gateway QRIS, VA and link not offered (manual QRIS stays); no charge; the webhook 404; the simulator refused", async () => {
     const { invoiceId } = await invoiceFor(A, FO, [{ itemId: serum, quantity: 1 }], false);
     const c = await charge(FO, invoiceId);
     const w = await sim(FO, c.charge_id, "paid");
     process.env.DEPLOY_ENV = "production";
     try {
       const inv = await as(FO, (db) => kasirInvoice(db, invoiceId));
-      expect(inv.tenders.map((t) => t.method)).toEqual(["cash", "edc", "transfer", "balance"]);
+      expect(inv.tenders.map((t) => t.method)).toEqual(["cash", "qris_manual", "edc", "transfer", "balance"]);
       expect(inv.port).toBeNull();
       // The writer refuses in production twice over: the go-live gate (TypeScript) and the database's own check.
       expect(await why(as(FO, (db) => createCharge(db, key(), invoiceId, { channel: "qris" })))).toMatch(/production go-live blocked|ERR_NOT_AVAILABLE:payment_port/);
@@ -211,9 +211,9 @@ describe("scenario PR-68 and money scenario 18", () => {
     const it = (await as(cown, (db) => publish(db, { kind: "product", code: "PC-1" }, { name: "Produk C", tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Baru"))).itemId;
     const { invoiceId: ci } = await invoiceFor(C, cfo, [{ itemId: it, quantity: 1 }], false);
     expect((await as(cfo, (db) => kasirInvoice(db, ci))).tenders.map((t) => [t.method, t.available, t.blocked])).toEqual([
-      ["cash", true, null], ["qris", false, "payment_port"], ["edc", true, null], ["transfer", true, null], ["payment_link", false, "payment_port"], ["balance", false, "balance"]]);
+      ["cash", true, null], ["qris", false, "payment_port"], ["qris_manual", true, null], ["edc", true, null], ["transfer", true, null], ["payment_link", false, "payment_port"], ["balance", false, "balance"]]);
     // Provisioned: QRIS, VA and link available.
-    expect((await as(FO, (db) => kasirInvoice(db, invoiceId))).tenders.filter((t) => t.available).map((t) => t.method)).toEqual(["cash", "qris", "edc", "transfer", "va", "payment_link"]);
+    expect((await as(FO, (db) => kasirInvoice(db, invoiceId))).tenders.filter((t) => t.available).map((t) => t.method)).toEqual(["cash", "qris", "qris_manual", "edc", "transfer", "va", "payment_link"]);
   });
 });
 

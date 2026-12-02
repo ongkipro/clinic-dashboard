@@ -31,7 +31,7 @@ export const when = (iso: string) => `${dt.format(new Date(iso))} WIB`;
 export const day = (iso: string) => d.format(new Date(iso));
 export const time = (iso: string) => `${t.format(new Date(iso))} WIB`;
 
-export const TENDER: Record<TenderMethod, string> = { cash: "Tunai", qris: "QRIS", edc: "EDC", transfer: "Transfer", va: "VA", payment_link: "Link", balance: "Saldo" };
+export const TENDER: Record<TenderMethod, string> = { cash: "Tunai", qris: "QRIS", qris_manual: "QRIS Manual", edc: "EDC", transfer: "Transfer", va: "VA", payment_link: "Link", balance: "Saldo" };
 export const TENDER_BLOCKED: Record<string, { reason: string; unblock: string }> = {
   payment_port: { reason: "Belum tersedia — menunggu pembayaran online diaktifkan", unblock: "Owner dapat mengaktifkannya di Integrasi › Pembayaran" },
   balance: { reason: "Pasien ini belum punya saldo", unblock: "Gunakan Tunai, EDC, atau Transfer" },

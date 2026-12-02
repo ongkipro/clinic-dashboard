@@ -1,6 +1,6 @@
 # Status — clinic-dashboard
 
-Checked: 2026-12-03 (HYG-AUDIT-22 hand-off); earlier 2026-12-02 against `main` `11c7a4df` (+ uncommitted `HYG-AUDIT-1`). Read this block first; everything below "Earlier status lines" is history
+Checked: 2026-12-03 (wave 6 HYG-AUDIT-34/35/36 hand-off; HYG-AUDIT-22 hand-off); earlier 2026-12-02 against `main` `11c7a4df` (+ uncommitted `HYG-AUDIT-1`). Read this block first; everything below "Earlier status lines" is history
 kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). The ledger fields (`State`, `Review-Risk`,
 `Independent-Review*`) stay below, unchanged, because `delivery-ledger` and `production-gate` read them.
 
@@ -34,14 +34,21 @@ kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). T
   cases for every new action and route (`/pasien/[id]/salinan`, `/laporan/unduh/[report]`), the doctor's Tukar Sesi Paket decision on
   Permintaan, tests moved to the new rules, `DEC-146`–`DEC-149`. Typecheck, lint, `docs:check` and the focused DB suites pass; build,
   full `pnpm test` and browser evidence (390/820/1180/1440) are not run yet.
+- Wave 6 (run `RUN-20261202T213150Z-df7ceff8`, uncommitted on `audit-fixes`): `HYG-AUDIT-34` Patient 360 tabs (merge cluster,
+  cross-branch test), `-35` manual QRIS tender `qris_manual` (migration `0161`, `DEC-150`, spec 11 BILL-17/BILL-29; Keuangan K1,
+  Hari Ini tenders and labels include it; independent review F1–F7 closed), `-36` receipt print CSS (`data-print="struk"`,
+  `?lebar=58|80`, "Cetak di Printer Struk") and the DR-3 paper SOP draft. Typecheck, lint, `docs:check`, build and the focused DB
+  suites (payments, cashier, reporting, patients, rls, isolation, migrations) pass; browser specs `pasien-360` (390/1440),
+  `struk-print` (58/80/A4) and `kasir` (pays by QRIS Manual, the struk shows the reference) pass on build `OmdU3QKQCcC3W3njUFiJ7`.
 
 ## Next
 
 1. `HYG-AUDIT-22` integration gate (lead): build, full `pnpm test`, browser evidence at 390/820/1180/1440 for the new screens (exam
    sheet Kirim ke Kasir, Persetujuan "Isi koreksi", Ruang and Siapkan material requests, Stok special item, Profil Pasien Ubah Data and
    Salinan, Paket & Saldo Tukar Sesi, Permintaan Tukar Sesi Paket, Utang Batalkan, Jadwal Batalkan, Laporan Unduh, Catat Survei,
-   booking step 3), then commit on the owner's instruction (wave 4 is committed on `audit-fixes` as `0fbd68f4`).
-2. Owner answers (`HYG-AUDIT-23`–`-33`): "tanpa BC" check-in flag, break-glass (IAM-6), special-item removal and scope, requester-only
+   booking step 3), then commit on the owner's instruction (wave 4 is committed on `audit-fixes` as `0fbd68f4`). Wave 6
+   (`HYG-AUDIT-34`–`-36`) is ready to commit with it; Patient 360 at 820/1180 and 200 % text is not yet captured.
+2. Owner answers (`HYG-AUDIT-23`–`-33`, `-37` QRIS MDR fees / separate switch, `-38` DR-3 SOP approval and drill): "tanpa BC" check-in flag, break-glass (IAM-6), special-item removal and scope, requester-only
    material cancel, doctor editing patient data, Salinan roles (`DEC-147`), owner access to the Operasional / Stok / Marketing reports,
    WhatsApp OTP sender, Google review link and review replies, Admin Pusat role removal by request. Earlier: accountant A-02 for
    `DEC-143`; still open `HYG-AUDIT-9` Foto, `-10` public media, `-14` legal republish, `-21` `StockAdjusted` GL rule.

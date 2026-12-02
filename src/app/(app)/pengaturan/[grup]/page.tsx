@@ -78,7 +78,7 @@ const NOTE: Record<string, string | null> = {
   "SET-12": "Persen dan rupiah dihitung, yang lebih kecil berlaku. Owner tanpa batas.",
   "SET-13": "Setiap selisih kas selalu perlu persetujuan manajer.",
   // 0090 kasir tenders: with the mock provider, QRIS / VA / payment links are simulated and never offered in production.
-  "SET-14": "Biaya per metode (MDR) ditanggung klinik. Penyedia pembayaran online belum ada: QRIS dan tautan pembayaran hanya simulasi dan tidak tersedia di klinik yang sudah beroperasi.",
+  "SET-14": "Biaya per metode (MDR) ditanggung klinik. Penyedia pembayaran online belum ada: QRIS dan tautan pembayaran hanya simulasi dan tidak tersedia di klinik yang sudah beroperasi. QRIS Manual (stiker QRIS statis, dicatat dengan nomor referensi) ikut pilihan QRIS di sini.",
   "SET-6": "Aturan pembebasan biaya konsultasi tetap.",
   "SET-10": null, // the per-service link below says it
   "SET-4": null, // "Durasi per layanan diatur di Master Layanan" — said by the link below

@@ -26,6 +26,7 @@ export const METHOD_LABELS: Record<string, string> = {
   cash: "Tunai",
   transfer: "Transfer Bank",
   qris: "QRIS",
+  qris_manual: "QRIS Manual",
   edc: "EDC",
   card: "Kartu",
   va: "Virtual Account",
