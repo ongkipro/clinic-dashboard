@@ -1,15 +1,23 @@
 # Status — clinic-dashboard
 
-Checked: 2026-12-03 (wave 6 HYG-AUDIT-34/35/36 hand-off; HYG-AUDIT-22 hand-off); earlier 2026-12-02 against `main` `11c7a4df` (+ uncommitted `HYG-AUDIT-1`). Read this block first; everything below "Earlier status lines" is history
+Checked: 2026-12-03 (audit port: waves 1–6 of `audit-fixes` cherry-picked onto the rewritten `main` `50ecb157` as branch `audit-port`, docs edits moved to `clinic-dashboard-docs` branch `audit-port`); earlier 2026-12-03 (wave 6 HYG-AUDIT-34/35/36 hand-off; HYG-AUDIT-22 hand-off) and 2026-12-02 against `main` `11c7a4df` (+ uncommitted `HYG-AUDIT-1`). Read this block first; everything below "Earlier status lines" is history
 kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). The ledger fields (`State`, `Review-Risk`,
 `Independent-Review*`) stay below, unchanged, because `delivery-ledger` and `production-gate` read them.
 
 ## Now
 
-- `main` = `11c7a4df` (2026-12-01; CI run `46484774851` green). Built: M0–M9, 131 tasks `T-001`–`T-131`, 144 migrations
+- `main` = `origin/main` `50ecb157` (2026-12-02): history rewritten and development docs split out (`DEC-151`, renumbered from
+  `DEC-136` by the audit port): `docs/spec`, `docs/tasks`, `docs/evidence` reports and `docs/research` live in the private
+  `clinic-dashboard-docs` repository; this repo keeps `docs/README.md`, `tests/contracts/` and `tests/milestones/`. Content
+  before the split equals old `11c7a4df` (now `ee2c7153`). Built: M0–M9, 131 tasks `T-001`–`T-131`, 144 migrations
   (`0000`–`0143`), consolidated `DEC-117` hardening, platform readiness `f4b27f82` (health probes, nonce CSP, worker
   scheduler), the Hybrid shadcn/ui Admin UI (`594b2f95`, owner pick 2026-11-28, `DEC-136`) and its form primitives
   (`06c1f04c`, `4a2cce46`, `0f4192f9`, `DEC-135`).
+- Audit waves 1–6 (below) are integrated on local branch `audit-port` (base `50ecb157`, not pushed, not on `main`), with the
+  matching spec / task / `TASKS.md` / DR-3 SOP edits on `clinic-dashboard-docs` branch `audit-port` (not pushed). Port checks
+  2026-12-03: typecheck, lint, `docs:check` (full traceability with the docs branch), build PASS; full `pnpm test` PASS on the
+  second run (272 files passed, 61 skipped; 4,355 tests passed). The first run failed only `tests/platform/hosts.spec.ts` on its
+  180 s `next build` hook timeout under suite load; that file passed alone (14/14) and in the second run. The `audit-fixes` hashes named below are the pre-port commits.
 - Staging: synthetic data only (`MIG-2`), live on Biznet Gio Jakarta (`klinikmu-indo`, Coolify v4 + Cloudflare, `DEC-134`
   `OD-I10` / `OD-I9`). The last staging deploy recorded in the repository is the dropdown wave (`4a2cce46`,
   `BUILD-LOG.md`); whether `0f4192f9` and `11c7a4df` are deployed is not recorded. Demo data: `HYG-DEMO-1`
@@ -43,16 +51,16 @@ kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). T
 
 ## Next
 
-1. `HYG-AUDIT-22` integration gate (lead): build, full `pnpm test`, browser evidence at 390/820/1180/1440 for the new screens (exam
+1. `HYG-AUDIT-22` integration gate (lead): build and full `pnpm test` ran on `audit-port` (see Now); still open: browser evidence at 390/820/1180/1440 for the new screens (exam
    sheet Kirim ke Kasir, Persetujuan "Isi koreksi", Ruang and Siapkan material requests, Stok special item, Profil Pasien Ubah Data and
    Salinan, Paket & Saldo Tukar Sesi, Permintaan Tukar Sesi Paket, Utang Batalkan, Jadwal Batalkan, Laporan Unduh, Catat Survei,
-   booking step 3), then commit on the owner's instruction (wave 4 is committed on `audit-fixes` as `0fbd68f4`). Wave 6
-   (`HYG-AUDIT-34`–`-36`) is ready to commit with it; Patient 360 at 820/1180 and 200 % text is not yet captured.
+   booking step 3). Every wave is committed (on `audit-port` since the 2026-12-03 port); Patient 360 at 820/1180 and
+   200 % text is not yet captured.
 2. Owner answers (`HYG-AUDIT-23`–`-33`, `-37` QRIS MDR fees / separate switch, `-38` DR-3 SOP approval and drill): "tanpa BC" check-in flag, break-glass (IAM-6), special-item removal and scope, requester-only
    material cancel, doctor editing patient data, Salinan roles (`DEC-147`), owner access to the Operasional / Stok / Marketing reports,
    WhatsApp OTP sender, Google review link and review replies, Admin Pusat role removal by request. Earlier: accountant A-02 for
    `DEC-143`; still open `HYG-AUDIT-9` Foto, `-10` public media, `-14` legal republish, `-21` `StockAdjusted` GL rule.
-3. Owner: instruct push and staging deploy of `audit-fixes` (staging needs `EXECUTOR_DATABASE_URL` for the worker and the app, a
+3. Owner: instruct push and staging deploy of `audit-port` (replaces `audit-fixes`; push the docs-repo `audit-port` branch with it) (staging needs `EXECUTOR_DATABASE_URL` for the worker and the app, a
    `clinic_executor` login that `roles.sh` does not create yet, `IMPORT_HMAC_SECRET`, optional `TURNSTILE_SITE_KEY` /
    `TURNSTILE_SECRET_KEY`; see `deploy/staging/README.md`).
 4. Production stays gated by `RELEASE.md`, `production-gate` and the server hardening checklist (TSK-083).
@@ -60,7 +68,7 @@ kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). T
 ## Blockers (open before production; none is claimed passed)
 
 - Manual owner walkthroughs `J1–J8`, `J10` (`M8-AMEND-4-WALKTHROUGH-STAGING`, `DEC-034`) and `J9`, `J11` (M9): sign-off blank.
-- NFR probes without a result file in `docs/evidence/m9/nfr/`: `NFR-1` (availability), `NFR-2` (p95 latency, load probe),
+- NFR probes without a result file in `clinic-dashboard-docs` `evidence/m9/nfr/`: `NFR-1` (availability), `NFR-2` (p95 latency, load probe),
   `NFR-4` (full axe + 200 % text on the current UI: the 2026-11-27 checks predate the 36 px / 14 px change of `594b2f95`),
   `NFR-7` (provider migration rehearsal; what it must prove after `DEC-134` is an owner question, audit A-05).
 - `T-102` TD-31 / TD-34 SATUSEHAT sandbox fixtures (`M8-AMEND-3-TD31-SATUSEHAT`; M7 exit open).
