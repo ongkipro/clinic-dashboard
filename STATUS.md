@@ -13,15 +13,12 @@ kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). T
   (`0000`–`0143`), consolidated `DEC-117` hardening, platform readiness `f4b27f82` (health probes, nonce CSP, worker
   scheduler), the Hybrid shadcn/ui Admin UI (`594b2f95`, owner pick 2026-11-28, `DEC-136`) and its form primitives
   (`06c1f04c`, `4a2cce46`, `0f4192f9`, `DEC-135`).
-- Audit waves 1–6 (below) are integrated on local branch `audit-port` (base `50ecb157`, not pushed, not on `main`), with the
-  matching spec / task / `TASKS.md` / DR-3 SOP edits on `clinic-dashboard-docs` branch `audit-port` (not pushed). Port checks
-  2026-12-03: typecheck, lint, `docs:check` (full traceability with the docs branch), build PASS; full `pnpm test` PASS on the
-  second run (272 files passed, 61 skipped; 4,355 tests passed). The first run failed only `tests/platform/hosts.spec.ts` on its
-  180 s `next build` hook timeout under suite load; that file passed alone (14/14) and in the second run. The `audit-fixes` hashes named below are the pre-port commits.
+- Audit waves 1–6 are on `main` `cb1fb518` (PR #1 merged by fast-forward 2026-12-03; PR CI `46998263462` and `main` CI
+  `47002311251` green; migrations `0144`–`0161`), with the matching spec / task / DR-3 SOP edits on `clinic-dashboard-docs` `main`
+  `29e99d2`. The `audit-fixes` hashes named below are the pre-port commits.
 - Staging: synthetic data only (`MIG-2`), live on Biznet Gio Jakarta (`klinikmu-indo`, Coolify v4 + Cloudflare, `DEC-134`
-  `OD-I10` / `OD-I9`). The last staging deploy recorded in the repository is the dropdown wave (`4a2cce46`,
-  `BUILD-LOG.md`); whether `0f4192f9` and `11c7a4df` are deployed is not recorded. Demo data: `HYG-DEMO-1`
-  (`scripts/demo/`, `pnpm demo:reset` / `pnpm demo:seed` from `HYG-AUDIT-1`); no seed run against staging is recorded.
+  `OD-I10` / `OD-I9`). Deployed 2026-12-03: `cb1fb518` (Coolify deployment `ni5ajjvykohuzr2cv9rebkdn`, healthy; smoke in
+  `BUILD-LOG.md`). `EXECUTOR_DATABASE_URL` is still empty on staging, so the lifecycle executor and import stage/apply skip.
 - Production: nothing deployed; no real patient data. `RELEASE.md` `Status: DRAFT`, `Release-ID: UNSET`.
 - Branch `audit-fixes` (local, not pushed): `HYG-AUDIT-1` (`cafc2a62`, R1 fix wave) and `HYG-AUDIT-2` (R3 wave, owner
   decisions `DEC-138`): clinical signing with TOTP step-up, versioned correction, letter signing, structured no-allergy (`DEC-139`);

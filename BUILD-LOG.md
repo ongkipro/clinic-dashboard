@@ -1292,3 +1292,10 @@ commit's diff and message; review verdicts are quoted from the commit message or
 - Relocated executable milestone integration suites (`m1`, `m2`, `m3`, `m6`, `m8`, `m9`, `wib-anchor`, `nfr-probes`, `nfr8-locale`) from `docs/evidence/` to `tests/milestones/` and updated `tests/rls/pg-listener.test.ts` and `tests/milestones/m9/m9-flow.test.ts`.
 - Extracted minimal machine-readable test contract tables (`02-prd-contracts.md`, `07-role-matrix.md`, `19-navigation-catalogue.md`) into `tests/contracts/` via deterministic `scripts/sync-contracts.mjs`, updated the 7 contract-reading test files, and replaced `pnpm docs:check` with `scripts/check-docs.mjs` (always validates pointer docs & contracts; runs full traceability + drift check + M9 evidence check whenever `../clinic-dashboard-docs` is present locally).
 - Replaced `docs/` in the main repo with `docs/README.md` pointer hub and wired two-way links across `README.md`, `PRD.md`, `AGENTS.md`, `ARCHITECTURE.md`, `STATUS.md`, and `DECISIONS.md` (`DEC-151`) while preserving all status/log/history documents in the main repo.
+
+## 2026-12-03 — staging deploy of the system-audit waves (`cb1fb518`)
+
+- PR #1 (`audit-port`, system audit waves 1–6 ported onto the post-split main) CI `46998263462` green; fast-forwarded to `main` `cb1fb518`; `main` CI `47002311251` green.
+- Coolify `klinikmu-staging` deployment `ni5ajjvykohuzr2cv9rebkdn` finished (commit `cb1fb518`); `migrate` completed (app and worker depend on it), migrations `0144`–`0161` applied; status running:healthy.
+- Smoke: stg-app `/api/health` 200, `/api/health/db` 200, `/masuk` 200 with nonce CSP, HSTS and `x-robots-tag: noindex, nofollow`; stg-vendor `/vendor/masuk` 200 and `/` 308 → `/vendor` (G-23); booking host `/masuk` and `/api/health` 404 (host policy).
+- Not active on staging yet: `EXECUTOR_DATABASE_URL` empty (no `clinic_executor` login in `roles.sh`), so the lifecycle executor job and import stage/apply skip; Turnstile keys unset; live WhatsApp/SATUSEHAT/payment adapters remain mock. Synthetic data only.
