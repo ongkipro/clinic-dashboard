@@ -5,7 +5,8 @@
 // per point; plans in parallel with live prices and their consent state. A signed examination (T-053) is
 // read-only with the locked badge and its version; Tanda Tangani asks for the TOTP step-up (D-01, DEC-138); the author
 // corrects a signed record as a new version, and every version stays readable (D-03, PR-13). Later parts are shown
-// with their state, not dead buttons: Foto & Bandingkan (T-055). Kirim ke Kasir (HYG-AUDIT-22): on a visit without a BC
+// with their state, not dead buttons. Foto & Bandingkan (HYG-AUDIT-43): the patient's photos by angle across visits, Ambil Foto for the
+// doctor on this open visit, Bandingkan with plain warnings (_media/panel.tsx). Kirim ke Kasir (HYG-AUDIT-22): on a visit without a BC
 // the examining doctor confirms the selection after signing (selection_confirm, as the BC does). Resep (D-06): the examining doctor
 // drafts and signs the visit's prescription with the same step-up; a signed one is locked.
 import type { Metadata } from "next";
@@ -22,6 +23,7 @@ import { CHIP_LABEL } from "../../pendampingan/labels";
 import { CONSENT_STATE } from "../../persetujuan-tindakan/labels";
 import { loadSheet } from "../data";
 import { FaceMap, NewPlan, OpenExam, PlanCard, SendToKasir, SignExam, SoapForm, VerifyFact } from "../forms";
+import { MediaPanel } from "../_media/panel";
 import { ResepPanel } from "../resep";
 import { ageAt, FACT_LABEL, formatDose, formatVital, ICD10, isNegated, SECTION_LABEL, TEMPLATE_FIELDS, TEMPLATE_LABEL, UNIT_LABEL, VITALS } from "../labels";
 
@@ -212,7 +214,9 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
           </section>
           <section aria-labelledby="foto-h" className="grid min-w-0 gap-2">
             <h2 id="foto-h" className={h2}>Foto & Bandingkan</h2>
-            <p className={muted}>Foto klinis belum tersedia. Pengambilan dan perbandingan foto aktif bersama penyimpanan foto klinis yang aman.</p>
+            <Suspense fallback={<LoadingList rows={2} label="Memuat foto" />}>
+              <MediaPanel patientId={patient.id} visit={{ id: visit.id, branchId: visit.branch_id, open: !visit.closed }} path={`/pemeriksaan/${visit.id}`} />
+            </Suspense>
           </section>
           <section aria-labelledby="periksa-h" className="grid min-w-0 gap-3">
             <h2 id="periksa-h" className={h2}>Pemeriksaan</h2>

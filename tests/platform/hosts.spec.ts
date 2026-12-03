@@ -259,6 +259,7 @@ describe("host isolation over HTTP (ARCH-3, SEC-21)", { timeout: 60_000 }, () =>
       "/keuangan/biaya/bukti/00000000-0000-0000-0000-000000000000",
       "/privasi/bukti/00000000-0000-0000-0000-000000000000",
       "/kepatuhan/berkas/00000000-0000-0000-0000-000000000000",
+      "/pasien/foto/00000000-0000-0000-0000-000000000000",
     ]) {
       const r = await fetchRaw(HOSTS.app, path);
       expect(r.headers["content-security-policy"], path).toBe("default-src 'none'; sandbox");

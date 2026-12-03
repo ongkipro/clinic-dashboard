@@ -400,10 +400,13 @@ export const recordCopyRequests = pgTable(
 // minutes, bound to the staff and acting role). Never deleted: a mistaken upload is hidden with a reason.
 const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
 export const MEDIA_KINDS = ["photo", "document"] as const;
-export const MEDIA_TYPES = ["image/jpeg", "image/png", "application/pdf"] as const;
+export const MEDIA_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"] as const;
 export const PHOTO_ANGLES = ["depan", "serong_45", "samping", "atas", "bawah", "dekat"] as const;
 export const TOKEN_PURPOSES = ["view", "download"] as const;
 export const MEDIA_MAX_BYTES = 5_242_880;
+// The browser-made thumbnail of a photo (DEC-153, migration 0164): its own content-addressed blob, sides ≤ 512, ≤ 256 KiB.
+export const THUMB_MAX_SIDE = 512;
+export const THUMB_MAX_BYTES = 262_144;
 
 export const clinicalMedia = pgTable(
   "clinical_media",
@@ -431,6 +434,9 @@ export const clinicalMedia = pgTable(
     removedBy: uuid("removed_by"),
     removedAs: text("removed_as"),
     removedReason: text("removed_reason"),
+    thumbSha256: text("thumb_sha256"),
+    thumbWidth: integer("thumb_width"),
+    thumbHeight: integer("thumb_height"),
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -444,7 +450,7 @@ export const clinicalMedia = pgTable(
     index("clinical_media_patient_idx").on(t.tenantId, t.patientId, t.takenAt),
     index("clinical_media_visit_idx").on(t.tenantId, t.visitId),
     check("clinical_media_kind_check", sql`${t.kind} in (${inList(MEDIA_KINDS)}) and ${t.contentType} in (${inList(MEDIA_TYPES)})
-      and (${t.kind} <> 'photo' or ${t.contentType} in ('image/jpeg','image/png'))
+      and (${t.kind} <> 'photo' or ${t.contentType} in ('image/jpeg','image/png','image/webp'))
       and ((${t.kind} = 'photo') = (${t.angle} is not null and ${t.width} is not null and ${t.height} is not null))
       and (${t.angle} is null or ${t.angle} in (${inList(PHOTO_ANGLES)}))
       and ((${t.width} is null and ${t.height} is null) or (${t.width} between 1 and 20000 and ${t.height} between 1 and 20000))`),
@@ -454,6 +460,9 @@ export const clinicalMedia = pgTable(
     check("clinical_media_uploader_check", sql`${t.uploadedAs} in ('bc','doctor','nurse') and (${t.uploadedAs} <> 'bc' or ${t.kind} = 'photo')`),
     check("clinical_media_removed_check", sql`num_nonnulls(${t.removedAt}, ${t.removedBy}, ${t.removedAs}, ${t.removedReason}) in (0, 4)
       and (${t.removedReason} is null or length(btrim(${t.removedReason})) between 3 and 500)`),
+    check("clinical_media_thumb_check", sql`num_nonnulls(${t.thumbSha256}, ${t.thumbWidth}, ${t.thumbHeight}) in (0, 3)
+      and (${t.thumbSha256} is null or (${t.kind} = 'photo' and ${t.thumbSha256} ~ '^[0-9a-f]{64}$'
+        and ${t.thumbWidth} between 1 and ${sql.raw(String(THUMB_MAX_SIDE))} and ${t.thumbHeight} between 1 and ${sql.raw(String(THUMB_MAX_SIDE))}))`),
   ],
 );
 

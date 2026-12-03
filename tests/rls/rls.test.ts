@@ -424,6 +424,7 @@ describe("functions (TEN-16)", () => {
     "retention_until(uuid)",
     "media_blob_put(text,text,bytea)", // T-055: private clinical media and tokens (PR-32)
     "media_blob_get(text)",
+    "media_blob_get(text,boolean)", // HYG-AUDIT-43 (0164): the thumbnail, under the same token rules
     "media_add(uuid,jsonb)",
     "media_remove(uuid,text)",
     "media_token_issue(uuid,text,text,integer)",

@@ -21,6 +21,7 @@ import { captureConsent, checkTreatmentStart, consentText, reviewContraindicatio
 import { addPlanItem, createPlan, examSheet, openExam, saveExam, setMark, verifyFact } from "../../../src/modules/clinical/exam/exam";
 import { openIntake, patientCautions, saveIntake, sendIntake } from "../../../src/modules/clinical/intake/intake";
 import { addMedia, issueToken, redeemToken } from "../../../src/modules/clinical/media/media";
+import { grantPhotoConsent } from "../../support/photo-consent";
 import { correctRecord, getRecord, requestRecordCopy, signRecord, type StepUp } from "../../../src/modules/clinical/records/records";
 import { createRequest, decideRequest } from "../../../src/modules/clinical/requests/requests";
 import { correctLetter, createLetter, getLetter, saveTemplate, signLetter } from "../../../src/modules/documents/documents";
@@ -114,6 +115,7 @@ describe("M2 exit flow", () => {
       [tenantId, branch, `v1.1.${id}.${id}.${id}`, (id + id).slice(0, 43), FO.staffId])).rows[0].id as string;
     const visit = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`,
       [tenantId, branch, patient, FO.staffId])).rows[0].id as string;
+    await grantPhotoConsent(h.admin, tenantId, patient); // 0164: the T-055 photo below needs the clinical_photo consent
 
     // ── T-051: the BC's intake with an allergy; sent, it is a caution for the clinicians (unverified, BC-captured).
     const { intakeId } = await as(BC, (db) => openIntake(db, key(), visit));

@@ -66,6 +66,7 @@ const SANDBOXED_APP_PREFIXES = [
   "/keuangan/biaya/bukti/",
   "/privasi/bukti/",
   "/kepatuhan/berkas/",
+  "/pasien/foto/", // HYG-AUDIT-43: clinical photos and documents (per-load audited)
 ];
 
 export function appCsp(nonce: string): string {

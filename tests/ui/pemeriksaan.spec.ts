@@ -145,9 +145,11 @@ try {
   await d.getByRole("link", { name: /Sari Berulang/ }).click();
   await d.waitForURL(`${BASE}/pemeriksaan/${seed.visits.sari}`);
   await d.getByRole("heading", { name: "Sari Berulang", level: 1 }).waitFor();
+  // The photo panel streams in under Suspense (HYG-AUDIT-43): wait for its state before reading the sheet.
+  await d.getByText(/Belum ada foto klinis|persetujuan foto klinis/).first().waitFor();
   const sheet = await main(d);
   flow.push(["PR-10: two earlier visits, photos state and the active plan on one screen", sheet.includes("Akne vulgaris ringan") && sheet.includes("Kontrol jerawat")
-    && sheet.includes("Foto klinis belum tersedia") && sheet.includes("Rencana aktif: Program Jerawat") && sheet.includes("Serum Cerah × 2")]);
+    && (sheet.includes("Belum ada foto klinis") || sheet.includes("persetujuan foto klinis")) && sheet.includes("Rencana aktif: Program Jerawat") && sheet.includes("Serum Cerah × 2")]);
   flow.push(["header: the unverified allergy caution", sheet.includes("Alergi: Amoksisilin (belum diverifikasi)")]);
   await d.getByRole("form", { name: "Mulai pemeriksaan Sari Berulang" }).getByRole("button", { name: "Mulai Pemeriksaan" }).click();
   await d.getByRole("form", { name: "Pemeriksaan SOAP" }).waitFor();

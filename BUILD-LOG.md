@@ -1341,3 +1341,30 @@ commit's diff and message; review verdicts are quoted from the commit message or
 - Browser (synthetic, `/data/tmp/clinic-dashboard/system-audit/w8-ui/`): kasir 26, komisi 18, permintaan 10, pendampingan 12
   flows pass, console clean; satusehat: the relabel flows pass, then the spec stops at the TD-31 "Terapis Rina" lookup card that
   the increment-3 seed never creates (seed drift, not this change).
+
+## 2026-12-04 — staging deploy of wave 8 (`9af38903`)
+
+- PR #3 (`audit-w8`, `HYG-AUDIT-42`) CI `47203167958` green; fast-forwarded to `main` `9af38903`. `clinic-dashboard-docs` `main`
+  fast-forwarded to `b8156fd` (TASKS rows, spec 07 Manager cell).
+- Coolify `klinikmu-staging` deployment `hrhlwpb5koecdxb07rkgo185` finished (commit `9af38903`, migration `0163`).
+- Smoke: stg-app `/api/health` 200, `/api/health/db` 200, `/masuk` 200 with nonce CSP, HSTS and `x-robots-tag: noindex, nofollow`;
+  stg-vendor `/vendor/masuk` 200; booking host `stg.klinikmu.id` `/masuk` and `/api/health` 404 (host policy). Synthetic data only.
+
+## 2026-12-04 — audit follow-up wave 9: clinical photos (`HYG-AUDIT-43`, `DEC-153`, migration `0164`)
+
+- Foto & Bandingkan (child lane `w9-foto`, independent review `REVIEW-W9-foto` APPROVED in two rounds): photo route
+  `/pasien/foto/[mediaId]` issues and redeems a 60 s token per load (no token in HTML; `private, no-store`, `nosniff`, sandbox CSP,
+  any refusal a bare 404; `?ukuran=kecil` thumbnail, `?unduh=1` download), every load audited; shared panel on the doctor sheet
+  (upload + compare), Pendampingan (BC upload + view) and Profil Pasien "Foto & Dokumen" (view, compare across visits, documents).
+- Browser re-encode: `createImageBitmap` with EXIF orientation, always re-encoded (no EXIF/GPS stored), ≤ 2048 px WebP 0.82 or JPEG
+  0.85 when the canvas returns another type; the server also refuses a photo that still carries EXIF or XMP (`hasExif`,
+  REVIEW-W9-final m2); 480 px thumbnail in the same pass; angle series preselects the next angle; unknown
+  outcome keeps the key and prepared bytes.
+- `0164`: `media_sniff` and `sniff` learn WebP (VP8/VP8L/VP8X, bounds-checked); content-type CHECKs admit `image/webp` (blob CHECK
+  re-added `NOT VALID` + `VALIDATE`); `clinical_media.thumb_*`; `media_add` requires an active `clinical_photo` consent for photos
+  and a same-tenant thumbnail blob; `media_blob_get(text, boolean)`; `/pasien/foto/` added to the proxy's sandboxed prefixes.
+- Known ceiling (`// lazy:`): each image load takes the tenant `staff_access` advisory lock; batch token issue is the upgrade.
+- Browser (synthetic, `/data/tmp/clinic-dashboard/system-audit/w9-ui/`): foto 14 flows (stored bytes WebP/JPEG with no Exif,
+  portrait after Orientation 6, lazy thumbnails with width/height, no token in the page, consent refusal, compare reasons without
+  a score) at 390/820/1180/1440 and 200 %, photo-panel controls ≥ 44 px; pemeriksaan 22 (the PR-10 read now waits for the photo panel,
+  which streams under Suspense), pendampingan 12, pasien-360 96 flows pass. The opened Hapus form is not measured (REVIEW-W9-final m1).

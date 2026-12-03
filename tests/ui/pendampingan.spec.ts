@@ -1,6 +1,6 @@
 // T-051 browser evidence (Pendampingan, UX-7 step 1, 19:86, PR-9, CLIN-001) at 390/820/1180/1440 and 200 % text.
 // The BC's queue with intake states and a status filter (filtered-empty with reset); Mulai Pendampingan on a
-// repeat visit shows the four steps, the blocked Foto panel and the history; the intake saves as a draft and
+// repeat visit shows the four steps, the Foto panel and the history; the intake saves as a draft and
 // is sent: locked, only the changed fact listed, the unchanged prior confirmed; another BC's draft is
 // read-only; at 390 the Riwayat Singkat disclosure keeps the typed complaint; chips toggle by keyboard; the
 // doctor has no Pendampingan page. No console error.
@@ -138,7 +138,7 @@ try {
   await b.getByRole("form", { name: "Mulai pendampingan Rina Kembali" }).getByRole("button", { name: "Mulai Pendampingan" }).click();
   await b.getByRole("form", { name: "Intake pasien" }).waitFor();
   const page = await main(b);
-  flow.push(["flow: four steps, step 1 in progress, Foto blocked with the reason", page.includes("1. Intake & Foto") && page.includes("4. Konfirmasi") && page.includes("Foto klinis belum tersedia")]);
+  flow.push(["flow: four steps, step 1 in progress, the Foto panel (HYG-AUDIT-43)", page.includes("1. Intake & Foto") && page.includes("4. Konfirmasi") && (page.includes("Belum ada foto klinis") || page.includes("persetujuan foto klinis"))]);
   flow.push(["flow: history shows the prior allergy and skincare (CLIN-001)", page.includes("Amoksisilin") && page.includes("Sabun wajah X")]);
   await layouts(b, `/pendampingan/${seed.visits.rina}`, "alur");
   // Fill: complaint; allergy same; skincare changed; one chip; send.

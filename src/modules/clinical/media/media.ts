@@ -7,8 +7,8 @@ import { createHash, randomBytes } from "node:crypto";
 import type pg from "pg";
 import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
-import { MEDIA_MAX_BYTES, type MEDIA_KINDS, type PHOTO_ANGLES } from "../schema";
-import { sniff } from "./image";
+import { MEDIA_MAX_BYTES, type MEDIA_KINDS, type PHOTO_ANGLES, THUMB_MAX_BYTES, THUMB_MAX_SIDE } from "../schema";
+import { hasExif, sniff } from "./image";
 import { dbMediaStore, type MediaStore } from "./store";
 
 const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
@@ -45,22 +45,42 @@ const sha256 = (b: Buffer | string) => createHash("sha256").update(b).digest("he
 // ── Upload ───────────────────────────────────────────────────────────────────────────────────────
 export type MediaInput = {
   visitId: string; kind: MediaKind; angle?: PhotoAngle; fileName: string; bytes: Buffer; takenAt?: Date; examinationId?: string;
+  /** The browser-made thumbnail of a photo (DEC-153): an image, sides ≤ 512, ≤ 256 KiB, the full image's orientation and aspect (± 2 %). */
+  thumb?: Buffer;
 };
-// The type and pixel size come from the bytes; a photo must be a PNG or JPEG. The bytes are stored first (the
-// same bytes twice are stored once), then the metadata names them.
+type Image = { contentType: string; width: number; height: number };
+// The thumbnail must look like the photo it stands for: same orientation, aspect within 2 % (cross-multiplied, integers).
+function thumbFits(t: Image, full: Image): boolean {
+  if (t.width > THUMB_MAX_SIDE || t.height > THUMB_MAX_SIDE) return false;
+  if ((t.width > t.height && full.width < full.height) || (t.width < t.height && full.width > full.height)) return false;
+  const a = t.width * full.height;
+  const b = full.width * t.height;
+  return Math.abs(a - b) * 50 <= Math.max(a, b);
+}
+// The type and pixel size come from the bytes; a photo must be a PNG, JPEG or WebP. The bytes are stored first (the
+// same bytes twice are stored once), then the metadata names them; a thumbnail is stored as its own blob.
 export async function addMedia(db: pg.ClientBase, key: string, m: MediaInput, store: MediaStore = dbMediaStore) {
   if (!Buffer.isBuffer(m.bytes) || m.bytes.length < 1 || m.bytes.length > MEDIA_MAX_BYTES) throw new MediaError("ERR_INVALID_INPUT", "size");
   const s = sniff(m.bytes);
   if (!s || (m.kind === "photo" && s.contentType === "application/pdf")) throw new MediaError("ERR_INVALID_INPUT", "type");
+  if (m.kind === "photo" && (hasExif(m.bytes) || (Buffer.isBuffer(m.thumb) && hasExif(m.thumb)))) throw new MediaError("ERR_INVALID_INPUT", "exif");
+  let thumb: (Image & { bytes: Buffer; sha256: string }) | null = null;
+  if (m.thumb !== undefined) {
+    const t = Buffer.isBuffer(m.thumb) && m.thumb.length >= 1 && m.thumb.length <= THUMB_MAX_BYTES ? sniff(m.thumb) : null;
+    if (m.kind !== "photo" || !t || !("width" in t) || !("width" in s) || !thumbFits(t, s)) throw new MediaError("ERR_INVALID_INPUT", "thumb");
+    thumb = { ...t, bytes: m.thumb, sha256: sha256(m.thumb) };
+  }
   const hash = sha256(m.bytes);
   const meta: Record<string, Json> = {
     kind: m.kind, sha256: hash, content_type: s.contentType, size_bytes: m.bytes.length, file_name: m.fileName,
     ...(m.kind === "photo" && "width" in s ? { angle: m.angle ?? null, width: s.width, height: s.height } : {}),
     ...(m.takenAt ? { taken_at: m.takenAt.toISOString() } : {}),
     ...(m.examinationId ? { examination_id: m.examinationId } : {}),
+    ...(thumb ? { thumb_sha256: thumb.sha256, thumb_width: thumb.width, thumb_height: thumb.height } : {}),
   };
   const out = await command<{ media_id: string; sha256: string; object_key: string }>(db, "media_add", key, { visit_id: m.visitId, media: meta }, async (c) => {
     const { objectKey } = await store.put(c, { sha256: hash, contentType: s.contentType, bytes: m.bytes });
+    if (thumb) await store.put(c, { sha256: thumb.sha256, contentType: thumb.contentType, bytes: thumb.bytes });
     const id = (await c.query(`select media_add($1, $2::jsonb) as r`, [m.visitId, JSON.stringify(meta)])).rows[0].r as string;
     return { media_id: id, sha256: hash, object_key: objectKey };
   });
@@ -86,22 +106,28 @@ export async function issueToken(db: pg.ClientBase, key: string, mediaId: string
   return { token, tokenId: out.result.token_id, expiresAt: new Date(out.result.expires_at) };
 }
 
-export type Served = { mediaId: string; purpose: "view" | "download"; contentType: string; fileName: string; bytes: Buffer };
+export type Served = { mediaId: string; purpose: "view" | "download"; contentType: string; fileName: string; bytes: Buffer; thumb: boolean };
 // Opens a link: the caller's own live token, access re-checked now; audited view or download. Not idempotent
-// by design (every opening is a use and an audit row).
-export async function redeemToken(db: pg.ClientBase, token: string, store: MediaStore = dbMediaStore): Promise<Served> {
+// by design (every opening is a use and an audit row). `thumb`: the photo's thumbnail when it has one, else the full
+// image (`Served.thumb` says which was served); the same redeem, checks and audit either way.
+export async function redeemToken(db: pg.ClientBase, token: string, store: MediaStore = dbMediaStore, opts: { thumb?: boolean } = {}): Promise<Served> {
   if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw new MediaError("ERR_NOT_FOUND", "link");
   const tokenHash = sha256(token);
-  const r = (await call(() => db.query(`select media_token_redeem($1) as r`, [tokenHash]))).rows[0].r as Record<string, string | number>;
-  const bytes = await call(() => store.get(db, { tokenHash, objectKey: r.object_key as string }));
-  if (sha256(bytes) !== r.sha256) throw new MediaError("ERR_NOT_FOUND", "integrity");
-  return { mediaId: r.media_id as string, purpose: r.purpose as Served["purpose"], contentType: r.content_type as string, fileName: r.file_name as string, bytes };
+  const r = (await call(() => db.query(`select media_token_redeem($1) as r`, [tokenHash]))).rows[0].r as Record<string, string | number | null>;
+  const thumb = !!opts.thumb && typeof r.thumb_sha256 === "string";
+  const sha = (thumb ? r.thumb_sha256 : r.sha256) as string;
+  const objectKey = thumb ? (r.object_key as string).replace(/[0-9a-f]{64}$/, sha) : (r.object_key as string);
+  const bytes = await call(() => store.get(db, { tokenHash, objectKey, thumb }));
+  if (sha256(bytes) !== sha) throw new MediaError("ERR_NOT_FOUND", "integrity");
+  return { mediaId: r.media_id as string, purpose: r.purpose as Served["purpose"], contentType: (thumb ? r.thumb_content_type : r.content_type) as string,
+    fileName: r.file_name as string, bytes, thumb };
 }
 
 // ── Readers ──────────────────────────────────────────────────────────────────────────────────────
 export type MediaRow = {
   id: string; visit_id: string; branch_id: string; examination_id?: string; kind: MediaKind; angle?: PhotoAngle; content_type: string;
   size_bytes: number; width?: number; height?: number; file_name: string; taken_at: string; uploaded_by: string; uploaded_as: "bc" | "doctor" | "nurse";
+  thumb_width?: number; thumb_height?: number;
 };
 export async function listMedia(db: pg.ClientBase, patientId: string, visitId: string | null = null): Promise<MediaRow[]> {
   return (await call(() => db.query(`select media_list($1, $2) as r`, [patientId, visitId]))).rows[0].r as MediaRow[];

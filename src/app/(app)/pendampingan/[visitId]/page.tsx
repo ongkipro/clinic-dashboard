@@ -1,7 +1,7 @@
 // Pendampingan flow (UX-7, 17:115, PR-9, CLIN-001; T-051): one visit. Step header Intake & Foto → Dokter →
 // Diskusi Pilihan → Konfirmasi from the visit's own step columns. Once the doctor is done, steps 3–4: the plan items
 // with live prices, chosen by toggle, confirmed once and sent to Kasir ▸ Siap ditagih (C-01). Step 1: the intake form (draft, BC Pembimbing only) or the locked view once sent; the Foto
-// panel is blocked until private clinical media (T-055). History: a column at ≥ 1180 px, "Riwayat Singkat"
+// panel (HYG-AUDIT-43): the BC takes photos by angle on this open visit and sees the patient's photos (_media/panel.tsx). History: a column at ≥ 1180 px, "Riwayat Singkat"
 // disclosure below that (the form stays mounted, so edits are kept).
 import type { Metadata } from "next";
 import { Check, Info } from "lucide-react";
@@ -10,9 +10,10 @@ import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { FocusMode } from "../../../../components/shell/shell";
 import { PageTitle } from "../../../../components/templates/templates";
-import { BlockedState, LoadingList, PermissionState } from "../../../../components/ui/states";
+import { LoadingList, PermissionState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { type Fact, NO_ALLERGY } from "../../../../modules/clinical/intake/intake";
+import { MediaPanel } from "../../pemeriksaan/_media/panel";
 import { loadVisit } from "../data";
 import { GuidingForm, IntakeForm, OpenIntake, SelectionForm } from "../forms";
 import { CHIP_LABEL, FACT_LABEL, FACT_ORDER, STEP_STATE } from "../labels";
@@ -155,7 +156,9 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
           )}
           <section aria-labelledby="foto-h" className="grid min-w-0 gap-2">
             <h2 id="foto-h" className="m-0 text-base font-semibold text-foreground">Foto</h2>
-            <BlockedState reason="Foto klinis belum tersedia" unblock="Pengambilan dan perbandingan foto aktif bersama penyimpanan foto klinis yang aman" />
+            <Suspense fallback={<LoadingList rows={2} label="Memuat foto" />}>
+              <MediaPanel patientId={patient.id} visit={{ id: visit.id, branchId: visit.branchId, open: !visit.closed }} path={`/pendampingan/${visit.id}`} compare={false} />
+            </Suspense>
           </section>
           <Link href="/pendampingan" className="inline-flex min-h-[44px] items-center text-[var(--tint)]">Kembali ke daftar pasien</Link>
         </div>

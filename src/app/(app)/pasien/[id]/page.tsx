@@ -5,6 +5,7 @@
 // Paket & Saldo, Tagihan and Komunikasi show real rows from the readers in tabs.ts, each only for the roles its reader admits; every
 // other role gets a truthful line instead. Every tab covers the merge cluster (survivor + active duplicates, PR-85). Contact data
 // (phone, address, guardian phone) is masked for the ◐ identity roles (DEC-138 (7)).
+// Foto & Dokumen (HYG-AUDIT-43): the photos by angle across visits with Bandingkan, documents as download links (_media/panel.tsx).
 // Ubah Data (patient_update, revisioned) sits under Ringkasan for its editors; Salinan Rekam Medis is its own section for the
 // copy roles (HYG-AUDIT-22, 17:235).
 import type { Metadata } from "next";
@@ -19,6 +20,7 @@ import type { SectionId } from "../../../../modules/patients/profile";
 import { READERS as KASIR_READERS, rp } from "../../kasir/labels";
 import { WRITERS as BOOKERS } from "../../jadwal/data";
 import { INBOX_READERS } from "../../pesan/data";
+import { MediaPanel } from "../../pemeriksaan/_media/panel";
 import { loadPatientProfile } from "./data";
 import { EditPatient, GrantConsent, RecordCopy, WithdrawConsent } from "./forms";
 import { CHANNEL, EDUCATION, IDENTITY, MARITAL, PURPOSE, RELATION, RELIGION, SEX } from "./labels";
@@ -221,9 +223,6 @@ function Facts({ rows }: { rows: [string, string][] }) {
     </div>
   );
 }
-function Elsewhere({ text }: { text: string }) {
-  return <p className={muted}>{text}</p>;
-}
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -305,7 +304,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
     kunjungan: { label: "Kunjungan", node: <Visits tab={d.tabs.visits} /> },
     "paket-saldo": { label: "Paket & Saldo", node: <Packages tab={d.tabs.packages} patient={p.id} /> },
     "rekam-medis": { label: "Rekam Medis", node: <Records tab={d.tabs.records} /> },
-    foto: { label: "Foto & Dokumen", node: <Elsewhere text="Foto klinis belum dapat disimpan: pengambilan foto aktif bersama penyimpanan foto klinis yang aman." /> },
+    foto: { label: "Foto & Dokumen", node: <Suspense fallback={<LoadingList rows={2} label="Memuat foto" />}><MediaPanel patientId={p.id} visit={null} path={`/pasien/${p.id}`} /></Suspense> },
     resep: { label: "Resep", node: <Prescriptions tab={d.tabs.prescriptions} /> },
   };
   // NAV-5 related records and the one prominent action (Buat Janji, 19:76 "aksi cepat") for the roles that may use each target.

@@ -17,6 +17,7 @@ import { signRecord } from "../../src/modules/clinical/records/records";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { mergePatients } from "../../src/modules/patients/merge/merge";
 import { createHarness, type Harness, testPool } from "../rls/harness";
+import { grantPhotoConsent } from "../support/photo-consent";
 import { stepUpForTests } from "../support/step-up";
 
 process.env.DEPLOY_ENV = "local"; // synthetic data (MIG-2)
@@ -69,13 +70,16 @@ const code = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof Co
 const reason = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e as { reason?: string }).reason ?? (e as Error).message);
 const key = () => crypto.randomUUID();
 
+// 0164: a photo needs the patient's clinical_photo consent; every fixture patient has it (refusal tested in media-webp.test.ts).
 async function patient(t: T, name = "Pasien Media"): Promise<string> {
-  return (await h.admin.query(
+  const id = (await h.admin.query(
     `insert into patients (tenant_id, mrn, full_name, birth_date, sex, identity_type, no_identity_reason, religion, occupation, education, marital_status, registered_branch_id, created_by, created_as)
      select $1, 'RM-' || lpad((count(*) + 1)::text, 6, '0'), $2, '1990-01-01', 'female', 'newborn_via_guardian', 'Fixture sintetis', 'islam', 'Karyawan', 's1', 'kawin', $3,
             (select s.id from staff s where s.tenant_id = $1 limit 1), 'fo_cashier' from patients where tenant_id = $1 returning id`,
     [t.tenantId, name, t.b1],
   )).rows[0].id as string;
+  await grantPhotoConsent(h.admin, t.tenantId, id);
+  return id;
 }
 async function visit(t: T, patientId: string, branch = t.b1, ago = 0): Promise<string> {
   return (await h.admin.query(
