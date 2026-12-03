@@ -19,7 +19,7 @@ import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/contex
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { addPrescriptionItem, confirmSelection, createPrescription, removePrescriptionItem, type SelectionItem, signPrescription } from "../../../modules/pharmacy/pharmacy";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
-import { parseC10, parseDose, SECTION_LABEL, TEMPLATE_FIELDS, VITALS } from "./labels";
+import { ICD10_MAX, parseC10, parseDose, parseIcd10List, SECTION_LABEL, TEMPLATE_FIELDS, VITALS } from "./labels";
 
 export type ExamState = { error?: string; ok?: string; n?: number };
 
@@ -80,7 +80,8 @@ export async function openAction(p: ExamState, f: FormData): Promise<ExamState> 
 }
 
 // The SOAP form: four sections, the template and its fields (`tv_<field>`), vitals (`vital_<key>`, whole
-// numbers; temperature typed in °C with one decimal and stored in tenths), ICD-10 codes (`icd`, repeated).
+// numbers; temperature typed in °C with one decimal and stored in tenths), ICD-10 codes (`icd`, repeated, plus free
+// codes in `icd_lain`).
 // Empty values are left out; the database validates the rest (ranges included). The same fields make a correction.
 function examPayload(f: FormData): { payload: Record<string, unknown> } | { error: string } {
   const payload: Record<string, unknown> = {};
@@ -107,7 +108,11 @@ function examPayload(f: FormData): { payload: Record<string, unknown> } | { erro
     vitals[v.key] = Number(raw);
   }
   payload.vitals = vitals;
-  payload.icd10_codes = f.getAll("icd").filter((c): c is string => typeof c === "string" && c !== "");
+  const extra = parseIcd10List(str(f, "icd_lain"));
+  if ("bad" in extra) return { error: `Kode ICD-10 "${extra.bad}" tidak sesuai format, contoh: L70.0 atau Z41.1.` };
+  const codes = [...new Set([...f.getAll("icd").filter((c): c is string => typeof c === "string" && c !== ""), ...extra.codes])];
+  if (codes.length > ICD10_MAX) return { error: `Diagnosis paling banyak ${ICD10_MAX} kode ICD-10.` };
+  payload.icd10_codes = codes;
   return { payload };
 }
 export async function saveAction(p: ExamState, f: FormData): Promise<ExamState> {

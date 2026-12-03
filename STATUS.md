@@ -16,6 +16,13 @@ kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). T
 - Audit waves 1–6 are on `main` `cb1fb518` (PR #1 merged by fast-forward 2026-12-03; PR CI `46998263462` and `main` CI
   `47002311251` green; migrations `0144`–`0161`), with the matching spec / task / DR-3 SOP edits on `clinic-dashboard-docs` `main`
   `29e99d2`. The `audit-fixes` hashes named below are the pre-port commits.
+- Wave 7 (`HYG-AUDIT-39`, R3, run `RUN-20261203T153921Z-e4c95733`, branch `audit-next`): button-sweep P2 of the kasir / money
+  area (confirm step on irreversible money writes with Enter and picker edits guarded, unknown-outcome and idempotency-conflict key
+  replay in piutang / keuangan / kasir tutup / komisi, Isi Paket and owner cash-refund role gating, complaint-based consultation waiver,
+  `interruptedToBalance` and `cancelInstalmentSchedule` wired), commission CSV with a Periode column (PPh 21 input), ICD-10 free code
+  entry beside a 23-code aesthetic short list, migration `0162`; Patient 360 browser evidence at 820/1180/200 %. Independent review
+  `REVIEW-W7-kasir` rounds 1–3 approved. Owner questions added: `HYG-AUDIT-40` (full ICD-10 table, deferred: beauty clinics, not
+  hospitals) and `HYG-AUDIT-41` (manager on commission batches).
 - Staging: synthetic data only (`MIG-2`), live on Biznet Gio Jakarta (`klinikmu-indo`, Coolify v4 + Cloudflare, `DEC-134`
   `OD-I10` / `OD-I9`). Deployed 2026-12-03: `cb1fb518` (Coolify deployment `ni5ajjvykohuzr2cv9rebkdn`, healthy; smoke in
   `BUILD-LOG.md`). `EXECUTOR_DATABASE_URL` is still empty on staging, so the lifecycle executor and import stage/apply skip.

@@ -35,11 +35,11 @@ function totp(secret: string): string {
 }
 type Locator = {
   first(): Locator; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: { exact?: boolean }): Locator; uncheck(): Promise<void>;
-  waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
+  waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; press(k: string): Promise<void>; inputValue(): Promise<string>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
   check(): Promise<void>; getAttribute(n: string): Promise<string | null>; selectOption(v: string | object): Promise<unknown>; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator;
 };
 type Page = {
-  goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp): Promise<void>; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
+  url(): string; goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp): Promise<void>; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
   getByLabel(t: string, o?: { exact?: boolean }): Locator; getByRole(r: string, o?: object): Locator; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator; locator(s: string): Locator;
   evaluate<T>(f: () => T): Promise<T>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>; addStyleTag(o: { content: string }): Promise<unknown>; reload(): Promise<unknown>;
   on(e: "console", f: (m: { type(): string; text(): string }) => void): void;
@@ -160,8 +160,20 @@ try {
   const rf = fo.p.getByRole("form", { name: "Ajukan refund" });
   flow.push(["Tujuan defaults to Saldo pasien; Tunai names who approves", (await rf.getByRole("button", { name: "Refund ke Saldo" }).count()) === 1
     && await (async () => { await rf.getByLabel("Tunai").check(); const t = await rf.innerText(); await rf.getByLabel("Saldo pasien").check(); return /Refund tunai perlu persetujuan Owner\./.test(t); })()]);
+  // HYG-AUDIT-39 (REVIEW-W7 B1/M1): Enter in Jumlah only opens the question (no refund posted); an edit closes it again.
+  await rf.getByLabel("Alasan").fill("Pasien batal perawatan"); // a valid form, so an un-intercepted Enter would post
+  const amt = rf.getByLabel("Jumlah", { exact: true });
+  const yes = rf.getByRole("button", { name: "Ya, Refund ke Saldo" });
+  await amt.press("Enter");
+  const asked = await yes.waitFor({ timeout: 5000 }).then(() => true, () => false);
+  const v0 = await amt.inputValue();
+  await amt.fill(`${v0}0`);
+  await amt.fill(v0);
+  flow.push(["Refund ke Saldo: Enter in Jumlah only asks; editing closes the question", asked && (await yes.count()) === 0
+    && new URL(fo.p.url()).pathname === "/piutang/refund/baru"]);
   await rf.getByLabel("Alasan").fill("Pasien batal perawatan");
   await rf.getByRole("button", { name: "Refund ke Saldo" }).click();
+  await rf.getByRole("button", { name: "Ya, Refund ke Saldo" }).click(); // HYG-AUDIT-39 confirm step
   await fo.p.getByRole("heading", { name: "Refund Rp600.000", level: 1 }).waitFor();
   const rd = await main(fo.p);
   flow.push(["the balance refund is Dibayar at once (Ke saldo pasien)", /Dibayar/.test(rd) && /Ke saldo pasien/.test(rd) && /Alasan: Pasien batal perawatan/.test(rd)]);
@@ -213,10 +225,12 @@ try {
   const of = own.p.getByRole("form", { name: "Hapus buku piutang" });
   await of.getByLabel(/Alasan/).fill("Hilang");
   await of.getByRole("button", { name: "Hapus Buku Rp300.000" }).click();
+  await of.getByRole("button", { name: "Ya, Hapus Buku Rp300.000" }).click(); // HYG-AUDIT-39 confirm step
   await own.p.getByRole("alert").filter({ hasText: "Tulis alasan minimal 10 karakter." }).waitFor();
   const refused = true;
   await own.p.getByRole("form", { name: "Hapus buku piutang" }).getByLabel(/Alasan/).fill("Pasien tidak dapat dihubungi tiga bulan");
   await own.p.getByRole("form", { name: "Hapus buku piutang" }).getByRole("button", { name: "Hapus Buku Rp300.000" }).click();
+  await own.p.getByRole("form", { name: "Hapus buku piutang" }).getByRole("button", { name: "Ya, Hapus Buku Rp300.000" }).click();
   await own.p.getByRole("region", { name: "Terima pembayaran" }).waitFor({ state: "detached" });
   await own.p.goto(`${BASE}/piutang/${seed.rcv}`);
   await own.p.getByRole("heading", { name: /^Piutang Sari Wulandari/, level: 1 }).waitFor();

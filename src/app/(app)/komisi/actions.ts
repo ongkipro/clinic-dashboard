@@ -15,6 +15,7 @@ import { CATEGORIES as SERVICE_CATEGORIES } from "../../../modules/catalog/servi
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
+import { known } from "../kasir/retry";
 
 export type KomisiState = { error?: string; ok?: string; n?: number; values?: Record<string, string>; go?: string; sim?: Simulation };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -49,7 +50,6 @@ const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k
 const money = (s: string) => Number(s.replace(/[.\s]/g, "").replace(/^Rp/i, ""));
 const next = (p: KomisiState, s: KomisiState): KomisiState => ({ ...s, n: (p.n ?? 0) + 1 });
 const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$") && k !== "key")) as Record<string, string>;
-const known = (e: unknown) => e instanceof GoLiveBlockedError || e instanceof CommandError;
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) {

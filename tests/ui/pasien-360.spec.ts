@@ -1,5 +1,5 @@
 // HYG-AUDIT-34 browser evidence (PR-49, UX-29, NEEDS-REVIEW #3): the Profil Pasien 360° tabs for the doctor, FO/cashier and owner at
-// 390 (touch) and 1440 (mouse). Done when: every tab shows rows or a truthful empty line (no "belum ditampilkan" placeholder); the
+// 390 (touch), 820, 1180 and 1440 (mouse), each also at 200 % text (HYG-AUDIT-39, REVIEW-Q6 M2: no horizontal scroll). Done when: every tab shows rows or a truthful empty line (no "belum ditampilkan" placeholder); the
 // doctor gets Rekam Medis and Resep but no Tagihan or Komunikasi; FO and owner get Tagihan and Komunikasi but no Rekam Medis, Resep
 // or any clinical label (Asesmen, ICD-10, Rencana); one prominent (filled) action at most; no horizontal scroll; at 390 touch every
 // control in <main> is at least 44 px tall (inline links in running text exempt, WCAG 2.5.8); no console error.
@@ -17,7 +17,7 @@ if (!process.env.RUN_UI) {
 }
 
 type Page = {
-  goto(u: string, o?: object): Promise<unknown>; waitForURL(u: RegExp | ((u: URL) => boolean), o?: object): Promise<void>; waitForTimeout(ms: number): Promise<void>;
+  goto(u: string, o?: object): Promise<unknown>; waitForURL(u: RegExp | ((u: URL) => boolean), o?: object): Promise<void>; waitForTimeout(ms: number): Promise<void>; addStyleTag(o: { content: string }): Promise<unknown>;
   url(): string; fill(s: string, v: string): Promise<void>; click(s: string): Promise<void>; waitForLoadState(s: string): Promise<void>;
   waitForSelector(s: string): Promise<unknown>;
   evaluate<T, A>(f: (a: A) => T, a: A): Promise<T>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>;
@@ -134,7 +134,7 @@ async function run() {
       owner: { has: ["Kunjungan", "Paket & Saldo", "Tagihan", "Komunikasi"], not: ["Rekam Medis", "Resep", "Foto & Dokumen"], clinical: false },
     };
     for (const role of Object.keys(want)) {
-      for (const width of [390, 1440]) {
+      for (const width of [390, 820, 1180, 1440]) {
         const page = role === "owner" && width === 1440 ? ownerWide : await ctx(role, width);
         await page.goto(`${BASE}/pasien/${id}`, { waitUntil: "load" });
         await settle(page);
@@ -149,6 +149,12 @@ async function run() {
         flow.push([`${role}@${width}: no horizontal scroll`, r.overflowX === 0]);
         if (width === 390) flow.push([`${role}@390 touch: controls ≥ 44 px`, r.small.length === 0]);
         await page.screenshot({ path: `${OUT}/pasien-360-${role}-${width}.png`, fullPage: true });
+        await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+        await page.waitForTimeout(150);
+        const z = await inspect(page);
+        (report.pages as Record<string, unknown>)[`${role}@${width}@200%`] = { overflowX: z.overflowX };
+        flow.push([`${role}@${width}@200%: no horizontal scroll`, z.overflowX === 0]);
+        if (width === 390 || width === 820) await page.screenshot({ path: `${OUT}/pasien-360-${role}-${width}-200.png`, fullPage: true });
       }
     }
   } catch (e) {

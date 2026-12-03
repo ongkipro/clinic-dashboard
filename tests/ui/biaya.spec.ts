@@ -225,6 +225,7 @@ try {
   await fin.p.getByRole("form", { name: "Batalkan biaya" }).waitFor();
   await fin.p.getByRole("form", { name: "Batalkan biaya" }).getByLabel("Alasan").fill("Salah pemasok, dicatat ulang");
   await fin.p.getByRole("button", { name: "Batalkan Biaya Rp430.000" }).click();
+  await fin.p.getByRole("button", { name: "Ya, Batalkan Biaya Rp430.000" }).click(); // HYG-AUDIT-39 confirm step
   await fin.p.getByRole("form", { name: "Batalkan biaya" }).waitFor({ state: "detached" });
   await fin.p.goto(unpaidUrl);
   await fin.p.getByRole("heading", { level: 1 }).waitFor();
@@ -296,7 +297,9 @@ try {
   await o2.p.getByRole("button", { name: "Catat Biaya" }).waitFor();
   const n1 = await main(o2.p);
   flow.push(["no category: blocked state, the owner adds Listrik & Air, Catat Biaya appears, the empty state reads Belum ada biaya di periode ini",
-    /Belum ada biaya di periode ini/.test(n1) && /Listrik & Air/.test(n1)]);
+    // The category list edits names in place (an input's value is not in innerText), so the new one is found by its input.
+    /Belum ada biaya di periode ini/.test(n1) && /Kategori ditambahkan\./.test(n1)
+      && (await o2.p.locator("main input[value='Listrik & Air']").count()) === 1]);
   await o2.c.close();
 } catch (e) {
   report.error = String(e).slice(0, 400);

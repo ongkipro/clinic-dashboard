@@ -54,7 +54,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         {q.consultation_due.length > 0 && (
           <section aria-label="Biaya konsultasi" className="grid min-w-0 gap-2">
             <h2 className="m-0 text-base font-semibold text-foreground">{`Biaya konsultasi (${q.consultation_due.length})`}</h2>
-            <p className="m-0 text-xs text-muted-foreground">Kunjungan konsultasi tanpa pembelian. Tagih biaya konsultasi atau bebaskan dengan kontrol gratis sebelum kunjungan ditutup.</p>
+            <p className="m-0 text-xs text-muted-foreground">Kunjungan konsultasi tanpa pembelian. Tagih biaya konsultasi atau bebaskan dengan kontrol gratis atau keluhan kontrol gratis sebelum kunjungan ditutup.</p>
             <ul aria-label="Biaya konsultasi" className="m-0 grid min-w-0 list-none gap-2 p-0">
               {q.consultation_due.map((r) => (
                 <li key={r.visit_id} className="grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
@@ -62,7 +62,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                     <span className="font-semibold [overflow-wrap:anywhere]">{patientLabel(r.patient)}</span>
                     <span className="text-sm tabular-nums">{`${rp(r.amount)} · datang ${time(r.checked_in_at)}`}</span>
                   </div>
-                  {PAYERS.has(d.role) && <ConsultationForms ctx={d.ctx} visit={r.visit_id} controls={d.controls[r.visit_id] ?? []} />}
+                  {PAYERS.has(d.role) && <ConsultationForms ctx={d.ctx} visit={r.visit_id} controls={d.controls[r.visit_id] ?? []} complaints={d.complaints[r.visit_id] ?? []} />}
                 </li>
               ))}
             </ul>

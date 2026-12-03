@@ -10,6 +10,7 @@ import { FormSelect, FormCombobox } from "../../../../components/ui/form-select"
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { FormDatePicker, FormMonthPicker } from "../../../../components/ui/form-date";
 import { FormInput } from "../../../../components/ui/form-input";
+import { ConfirmSubmit } from "../../kasir/confirm";
 
 const input = FIELD_INPUT;
 
@@ -83,6 +84,9 @@ export function ManualJournalForm({ ctx, accounts, branches, today }: {
   );
 }
 
+// Locking is append-only and the picker defaults to last month, so the lock asks first, naming the month (HYG-AUDIT-39 W7).
+const longMonth = (ym: string) => (/^\d{4}-\d{2}$/.test(ym)
+  ? new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${ym}-01T00:00:00Z`)) : "bulan ini");
 export function LockPeriodForm({ ctx, maxPeriod }: { ctx: RenderedContext; maxPeriod: string }) {
   const [s, act, pending] = useActionState<FormState, FormData>(lockAction, {});
   const id = useId();
@@ -92,7 +96,8 @@ export function LockPeriodForm({ ctx, maxPeriod }: { ctx: RenderedContext; maxPe
       <div className="flex min-w-0 flex-wrap items-end gap-2">
         <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-p`}>Bulan yang dikunci</label>
           <FormMonthPicker id={`${id}-p`} name="period" max={maxPeriod} defaultValue={maxPeriod} required  /></div>
-        <Button type="submit" variant="secondary" aria-disabled={pending}>Kunci Periode</Button>
+        <ConfirmSubmit label="Kunci Periode" variant="secondary" pending={pending}
+          ask={(f) => `Kunci ${longMonth(String(f.get("period") ?? ""))}? Periode yang dikunci tidak dapat dibuka lagi.`} />
       </div>
       <Result s={s} />
     </form>

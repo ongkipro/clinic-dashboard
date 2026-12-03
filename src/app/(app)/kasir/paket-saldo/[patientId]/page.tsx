@@ -15,7 +15,7 @@ import { DepositReceiveForm, DepositRefundForm, PackageSaleForm } from "../../fo
 import { Main, muted, NotOkState } from "../../frame";
 import { day, DP_REFUNDERS, PAYERS, rp, when } from "../../labels";
 import { loadPatient } from "../data";
-import { AddBeneficiaryForm, CancelForm, ReleaseForm, RemoveBeneficiaryForm, ReserveForm, ScheduleBlock, SubstitutionBillForm, SubstitutionForm, TopUpForm } from "../forms";
+import { AddBeneficiaryForm, CancelForm, InterruptedForm, ReleaseForm, RemoveBeneficiaryForm, ReserveForm, ScheduleBlock, SubstitutionBillForm, SubstitutionForm, TopUpForm } from "../forms";
 
 export const metadata: Metadata = { title: "Paket & Saldo — Kasir — Clinic Dashboard" };
 
@@ -205,6 +205,21 @@ async function Body({ params }: { params: Promise<{ patientId: string }> }) {
             </li>
           ))}
         </ul>
+      )}
+      {(p.interrupted ?? []).length > 0 && (
+        <section aria-label="Tindakan terhenti" className="grid min-w-0 gap-2 border-t border-[var(--separator)] pt-3">
+          <h3 className="m-0 text-base font-semibold">Tindakan terhenti</h3>
+          <p className={muted}>Tindakan yang dihentikan klinik atau atas pertimbangan medis: nilai yang sudah dibayar dapat dipindah ke saldo pasien.</p>
+          <ul aria-label="Tindakan terhenti" className="m-0 grid min-w-0 list-none gap-2 p-0">
+            {p.interrupted.map((x) => (
+              <li key={x.id} className="grid min-w-0 gap-1 border-b border-[var(--separator)] pb-2">
+                <span className="font-semibold [overflow-wrap:anywhere]">{x.service ?? "Tindakan"}</span>
+                <span className={muted}>{`Terhenti ${when(x.finished_at)} · ${x.branch.name}`}</span>
+                {p.can_move_interrupted && <InterruptedForm ctx={d.ctx} execution={x.id} service={x.service ?? "tindakan ini"} />}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       {p.can_top_up && <TopUpForm ctx={d.ctx} patient={patientId} branch={d.ctx.b || null} prominent={primary === "topup"} />}
     </div>

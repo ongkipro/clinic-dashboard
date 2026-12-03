@@ -175,6 +175,14 @@ try {
   await soap.getByLabel("Asesmen", { exact: true }).fill("Akne vulgaris sedang, kambuh");
   await soap.getByLabel("Nadi").fill("82");
   await soap.getByLabel(/L70\.0/).check();
+  // HYG-AUDIT-39 (REVIEW-W7-final M1/m1): a malformed free code is blocked in the browser and the unsaved SOAP stays; a valid one is saved.
+  const lain = soap.getByLabel("Kode ICD-10 lain");
+  await lain.fill("L70.0, jerawat");
+  await soap.getByRole("button", { name: "Simpan Pemeriksaan" }).click();
+  await d.waitForTimeout(600);
+  const blocked = (await d.getByText("Pemeriksaan tersimpan.").count()) === 0
+    && (await soap.getByLabel("Asesmen", { exact: true }).inputValue()) === "Akne vulgaris sedang, kambuh";
+  await lain.fill("l65.9");
   await soap.getByRole("button", { name: "Simpan Pemeriksaan" }).click();
   await d.getByText("Pemeriksaan tersimpan.").waitFor();
   await d.goto(`${BASE}/pemeriksaan/${seed.visits.sari}`);
@@ -182,6 +190,8 @@ try {
   const s2 = d.getByRole("form", { name: "Pemeriksaan SOAP" });
   flow.push(["SOAP: template value, assessment, vital and code are kept", (await selectedValue(s2.getByLabel("Fitzpatrick"))) === "IV"
     && (await s2.getByLabel("Asesmen", { exact: true }).inputValue()) === "Akne vulgaris sedang, kambuh" && (await s2.getByLabel(/L70\.0/).isChecked())]);
+  flow.push(["ICD-10 lain: a malformed code is blocked before submit (SOAP kept); l65.9 is saved as L65.9", blocked
+    && (await s2.getByLabel("Kode ICD-10 lain").inputValue()) === "L65.9"]);
 
   // Face map: a tap places a point; the keyboard form adds a tindakan point with a dose.
   const map = d.getByRole("img", { name: /Peta Wajah depan/ });
@@ -199,7 +209,8 @@ try {
   await mf2.getByLabel("Dosis titik").fill("0,5");
   await pickOption(mf2.getByLabel("Satuan"), "ml");
   await mf2.getByRole("button", { name: "Tambah Titik" }).click();
-  await d.getByText("Titik tersimpan.").waitFor();
+  // The first point's "Titik tersimpan." may still be on screen: wait for the map itself to count the second point before reloading.
+  await d.getByRole("img", { name: /Peta Wajah depan: 2 titik/ }).waitFor();
   await d.goto(`${BASE}/pemeriksaan/${seed.visits.sari}`);
   await d.getByRole("img", { name: /Peta Wajah depan: 2 titik/ }).waitFor();
   const marks = await d.locator("main:visible table").first().innerText();

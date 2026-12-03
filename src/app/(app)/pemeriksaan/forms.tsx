@@ -14,7 +14,7 @@ import {
 } from "./actions";
 import type { CatalogOption } from "./data";
 import {
-  formatDose, formatVital, ICD10, LAYER_LABEL, MAP_LABEL, rupiah, SECTION_LABEL, TEMPLATE_FIELDS, TEMPLATE_LABEL, UNIT_LABEL, VITALS,
+  formatDose, formatVital, ICD10, ICD10_LIST_PATTERN, ICD10_MAX, LAYER_LABEL, MAP_LABEL, rupiah, SECTION_LABEL, TEMPLATE_FIELDS, TEMPLATE_LABEL, UNIT_LABEL, VITALS,
 } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FormSegmented } from "../../../components/ui/form-segmented";
@@ -138,7 +138,7 @@ export function SoapForm({ ids, exam, correct = false }: { ids: Ids; exam: Exam;
       </fieldset>
       <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0">
         <legend className="mb-1 font-semibold">Diagnosis (ICD-10)</legend>
-        <p className={hintCls}>Daftar singkat; kode lengkap tersedia bersama integrasi SATUSEHAT.</p>
+        <p className={hintCls}>Pilih dari daftar singkat, atau ketik kode lain di bawah. Paling banyak {ICD10_MAX} kode.</p>
         <div className="flex min-w-0 flex-wrap gap-2">
           {ICD10.map(([c, name]) => (
             <label key={c} className="inline-flex min-h-[var(--target)] max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-3 py-1.5 text-sm shadow-xs transition-colors hover:bg-muted/50 has-[:checked]:border-primary has-[:checked]:bg-accent has-[:checked]:text-accent-foreground">
@@ -146,6 +146,15 @@ export function SoapForm({ ids, exam, correct = false }: { ids: Ids; exam: Exam;
               <span className="min-w-0 [overflow-wrap:anywhere]"><span className="font-semibold">{c}</span> {name}</span>
             </label>
           ))}
+        </div>
+        <div className="grid min-w-0 content-start gap-1.5">
+          <label htmlFor={`${id}-icd-lain`} className="font-semibold">Kode ICD-10 lain</label>
+          {/* The browser blocks a malformed list before submit: a server refusal would reset the form and lose unsaved SOAP text
+              (React form actions reset uncontrolled fields; REVIEW-W7-final M1). The server keeps the same check (parseIcd10List). */}
+          <input id={`${id}-icd-lain`} name="icd_lain" maxLength={120} autoCapitalize="characters" spellCheck={false} aria-describedby={`${id}-icd-lain-hint`}
+            pattern={ICD10_LIST_PATTERN} title="Kode ICD-10 dipisah koma, contoh: L65.9, Z41.1"
+            defaultValue={exam.icd10_codes.filter((c) => !ICD10.some(([k]) => k === c)).join(", ")} placeholder="Contoh: L65.9, L60.0" className={input} />
+          <p id={`${id}-icd-lain-hint`} className={hintCls}>Pisahkan dengan koma. Nama diagnosis untuk kode di luar daftar singkat tidak ditampilkan.</p>
         </div>
       </fieldset>
       {correct && (

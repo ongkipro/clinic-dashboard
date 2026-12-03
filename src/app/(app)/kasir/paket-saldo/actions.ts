@@ -10,8 +10,8 @@ import { CommandError } from "../../../../lib/command";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { issueKasirInvoice, openKasirInvoice } from "../../../../modules/cashier/kasir/kasir";
-import { cancelPackage, releaseSession, requestSubstitution, reserveSession, setPackageContents, topUpBalance } from "../../../../modules/packages/packages";
-import { setInstalmentSchedule } from "../../../../modules/packages/schedules/schedules";
+import { cancelPackage, interruptedToBalance, releaseSession, requestSubstitution, reserveSession, setPackageContents, topUpBalance } from "../../../../modules/packages/packages";
+import { cancelInstalmentSchedule, setInstalmentSchedule } from "../../../../modules/packages/schedules/schedules";
 import { addBeneficiary, removeBeneficiary } from "../../../../modules/packages/sharing/sharing";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
 import { rp } from "../labels";
@@ -54,6 +54,12 @@ const REASON: Record<string, string> = {
   instalments_not_allowed: "Paket ini harus dibayar penuh: tidak ada jadwal cicilan.",
   target_closed: "Paket atau piutang sudah ditutup.",
   target_paid: "Sudah lunas: tidak perlu jadwal pengingat.",
+  schedule_closed: "Jadwal ini sudah tidak aktif. Muat ulang halaman.",
+  "schedule not found": "Jadwal tidak ditemukan. Muat ulang halaman.",
+  // HYG-AUDIT-39 W7 tindakan terhenti → saldo (BILL-14, BILL-25)
+  already_moved: "Nilai tindakan ini sudah dipindah ke saldo.",
+  not_movable: "Nilai tindakan ini tidak dapat dipindah: belum dibayar penuh, ditanggung sesi paket, atau tindakan tidak terhenti oleh klinik/medis.",
+  "execution not found": "Tindakan tidak ditemukan di cabang ini. Muat ulang halaman.",
   // HYG-AUDIT-22 Tukar Sesi (BILL-11)
   substitution: "Pilih layanan pengganti dan tulis alasan (3–500 karakter).",
   substitution_pending: "Sesi ini sudah punya pengajuan tukar yang menunggu dokter.",
@@ -214,4 +220,23 @@ export async function substitutionBillAction(p: PaketState, f: FormData): Promis
     const { invoiceId } = await openKasirInvoice(db, key, { branchId: branch || null, patientId: patient });
     return issueKasirInvoice(db, `${key}:i`, invoiceId, [{ itemId: service, quantity: 1, substitutionId: substitution }]);
   }, (r) => ({ ok: `Tagihan selisih ${r.number} diterbitkan: ${rp(r.total)}. Bayar sebelum tindakan dimulai.`, invoice: r.invoice_id }));
+}
+
+// ── HYG-AUDIT-39 W7 ──────────────────────────────────────────────────────────────────────────────────────────────────
+// Tindakan terhenti → Saldo (BILL-14, BILL-25): an interrupted treatment (medical or clinic stop) moves its paid value to the patient's
+// balance once (interrupted_to_balance: owner, manager, FO/cashier at the visit's branch; the database finds the paid line and refuses a
+// second move). Confirmed in the form; keyed like every money command.
+export async function interruptedAction(p: PaketState, f: FormData): Promise<PaketState> {
+  const execution = str(f, "execution");
+  if (!UUID.test(execution)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  return run(p, f, (db, key) => interruptedToBalance(db, key, execution), (r) => ({ ok: `${rp(r.amount)} masuk saldo pasien.` }));
+}
+// Batalkan Jadwal (PR-96): the active reminder schedule of a package or receivable ends (cancel_reason manual); reminders stop. The payments
+// and the debt are untouched (a schedule is a reminder only). Owner, manager, FO/cashier, finance (instalment_schedule_cancel).
+export async function cancelScheduleAction(p: PaketState, f: FormData): Promise<PaketState> {
+  const schedule = str(f, "schedule");
+  if (!UUID.test(schedule)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  const out = await run(p, f, async (db, key) => { await cancelInstalmentSchedule(db, key, schedule); return null; }, () => ({ ok: "Jadwal pengingat dibatalkan." }));
+  if (out.ok) revalidatePath("/piutang", "layout");
+  return out;
 }

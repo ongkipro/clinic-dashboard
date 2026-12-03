@@ -73,5 +73,7 @@ export type Control = {
   id: string; invoice_line_id: string; item: string; seq: number; control_date: string; valid_until: string; state: "scheduled" | "used" | "cancelled";
   used_visit_id: string | null; branch_id: string;
 };
+// complaints (0162): the patient's kontrol_gratis complaints not yet used for a waiver (id and dates only).
+export type WaiverComplaint = { id: string; resolved_at: string; branch_id: string };
 export const listControls = (db: pg.ClientBase, patientId: string) =>
-  call(async () => (await db.query(`select control_list($1) as r`, [patientId])).rows[0].r as { patient_id: string; controls: Control[] });
+  call(async () => (await db.query(`select control_list($1) as r`, [patientId])).rows[0].r as { patient_id: string; controls: Control[]; complaints: WaiverComplaint[] });

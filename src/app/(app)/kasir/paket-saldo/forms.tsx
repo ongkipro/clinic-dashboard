@@ -10,9 +10,10 @@ import type { InstalmentSchedules } from "../../../../modules/packages/schedules
 import { findPatientAction, type FindState } from "../actions";
 import { day, rp } from "../labels";
 import {
-  addBeneficiaryAction, cancelAction, contentsAction, type PaketState, releaseAction, removeBeneficiaryAction, reserveAction, scheduleAction,
-  substitutionAction, substitutionBillAction, topUpAction,
+  addBeneficiaryAction, cancelAction, cancelScheduleAction, contentsAction, interruptedAction, type PaketState, releaseAction, removeBeneficiaryAction,
+  reserveAction, scheduleAction, substitutionAction, substitutionBillAction, topUpAction,
 } from "./actions";
+import { ConfirmSubmit } from "../confirm";
 import { FormCombobox } from "../../../../components/ui/form-select";
 import { FormSegmented } from "../../../../components/ui/form-segmented";
 import { FormDatePicker } from "../../../../components/ui/form-date";
@@ -246,6 +247,7 @@ export function ScheduleBlock({ ctx, target, data, prominent = true }: { ctx: Re
           ))}
         </ol>
       ) : <p className={hint}>Belum ada jadwal pengingat.</p>}
+      {active && data.can_set && <CancelScheduleForm ctx={ctx} schedule={active.id} />}
       {!active && data.schedules[0]?.cancel_reason && <p className={hint}>{`Jadwal terakhir ${SCHEDULE_CANCEL[data.schedules[0].cancel_reason] ?? "berakhir"}.`}</p>}
       {data.can_set && data.open > 0 && (!open ? (
         <Button type="button" variant="secondary" className="justify-self-start" onClick={() => setOpen(true)}>{active ? "Ganti Jadwal" : "Buat Jadwal Pengingat"}</Button>
@@ -333,6 +335,34 @@ export function SubstitutionBillForm({ ctx, substitution, patient, service, bran
       {branch && <input type="hidden" name="branch" value={branch} />}
       <Notice s={s} />
       <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start tabular-nums">{`Tagih Selisih ${rp(amount)}`}</Button>
+    </form>
+  );
+}
+
+// ── HYG-AUDIT-39 W7 ──────────────────────────────────────────────────────────────────────────────────────────────────
+// Batalkan Jadwal (PR-96): two steps beside the active schedule; reminders stop, payments and the debt stay.
+function CancelScheduleForm({ ctx, schedule }: { ctx: RenderedContext; schedule: string }) {
+  const [s, act, pending] = useActionState<PaketState, FormData>(cancelScheduleAction, {});
+  if (s.ok) return <Notice s={s} />;
+  return (
+    <form action={act} key={`j${s.n ?? 0}`} aria-label="Batalkan jadwal pengingat" className="grid min-w-0 gap-2">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="schedule" value={schedule} />
+      <Notice s={s} />
+      <ConfirmSubmit label="Batalkan Jadwal" variant="plain" pending={pending}
+        ask="Batalkan jadwal pengingat ini? Pengingat berhenti; pembayaran dan sisa tagihan tidak berubah." />
+    </form>
+  );
+}
+// Tindakan terhenti → Saldo (BILL-14, BILL-25): one interrupted treatment's paid value to the patient's balance, once, after a confirm.
+export function InterruptedForm({ ctx, execution, service }: { ctx: RenderedContext; execution: string; service: string }) {
+  const [s, act, pending] = useActionState<PaketState, FormData>(interruptedAction, {});
+  if (s.ok) return <Notice s={s} />;
+  return (
+    <form action={act} key={`i${s.n ?? 0}`} aria-label={`Pindahkan ${service} ke saldo`} className="grid min-w-0 gap-2">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="execution" value={execution} />
+      <Notice s={s} />
+      <ConfirmSubmit label="Pindahkan ke Saldo" variant="secondary" pending={pending}
+        ask={`Pindahkan nilai ${service} yang sudah dibayar ke saldo pasien? Hanya sekali dan tidak dapat dibatalkan.`} />
     </form>
   );
 }

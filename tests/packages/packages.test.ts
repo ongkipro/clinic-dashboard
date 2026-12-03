@@ -411,7 +411,16 @@ describe("money scenarios 2 and 7: interrupted single treatment (BILL-14, BILL-2
     const a = await paidVisit(pid);
     const ea = await start(a.v, a.item);
     await finish(ea.executionId, "medical_stop");
+    // HYG-AUDIT-39 W7: Paket & Saldo lists the interrupted treatment (service and time, no stop reason) until its value moves; another
+    // tenant neither reads nor moves it
+    const listed = await as(FO, (db) => patientPackages(db, pid));
+    expect([listed.can_move_interrupted, listed.interrupted.map((x) => x.id)]).toEqual([true, [ea.executionId]]);
+    expect(Object.keys(listed.interrupted[0]).sort()).toEqual(["branch", "finished_at", "id", "service"]);
+    expect((await as(FIN, (db) => patientPackages(db, pid))).can_move_interrupted).toBe(false);
+    expect(await code(as(BFO, (db) => patientPackages(db, pid)))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(BFO, (db) => interruptedToBalance(db, key(), ea.executionId)))).toBe("ERR_NOT_FOUND");
     expect((await as(FO, (db) => interruptedToBalance(db, key(), ea.executionId))).amount).toBe(600_000);
+    expect((await as(FO, (db) => patientPackages(db, pid))).interrupted).toEqual([]);
     expect(await balance(pid)).toBe(600_000);
     expect(await why(as(FO, (db) => interruptedToBalance(db, key(), ea.executionId)))).toBe("ERR_VERSION_CONFLICT:already_moved");
     expect(Number((await h.admin.query(`select moved_to_balance from invoice_lines where invoice_id = $1`, [a.invoiceId])).rows[0].moved_to_balance)).toBe(600_000);

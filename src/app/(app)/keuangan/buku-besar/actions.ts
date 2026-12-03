@@ -9,6 +9,7 @@ import { CommandError } from "../../../../lib/command";
 import { isCalendarDate, lockPeriod, postManual } from "../../../../modules/accounting/ledger/ledger";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
+import { nAfter } from "../../kasir/retry";
 
 export type FormState = { error?: string; ok?: string; n?: number; values?: Record<string, string> };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -62,7 +63,8 @@ export async function manualAction(p: FormState, f: FormData): Promise<FormState
   try {
     await withTenantContext(await appPool(), ctx.c, (db) => postManual(db, key, { date, memo, lines }));
   } catch (e) {
-    return bad(message(e));
+    // An unknown outcome keeps n (the form keeps its key, a retry replays); a refusal rotates it (kasir/retry.ts).
+    return { error: message(e), values: keep(f), n: nAfter(p, e) };
   }
   revalidatePath("/keuangan/buku-besar");
   return next(p, { ok: "Jurnal manual dicatat (pratinjau)." });
@@ -78,7 +80,7 @@ export async function lockAction(p: FormState, f: FormData): Promise<FormState> 
   try {
     await withTenantContext(await appPool(), ctx.c, (db) => lockPeriod(db, key, period));
   } catch (e) {
-    return next(p, { error: message(e) });
+    return { error: message(e), n: nAfter(p, e) };
   }
   revalidatePath("/keuangan/buku-besar");
   return next(p, { ok: `Periode ${period} dikunci.` });

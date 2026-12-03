@@ -494,6 +494,8 @@ describe("PR-37: write-offs", () => {
   it("requested by FO, decided by the owner; a manager may not request or decide; rejected clears the link; a pending request sends the owner to Persetujuan", async () => {
     const { rc } = await openReceivable("Pasien Hapus Ajuan");
     expect(await code(as(MGR, (db) => requestWriteOff(db, key(), rc.receivable_id, "Manajer ajukan")))).toBe("ERR_FORBIDDEN");
+    // 07 "Write-off approval": request = FO/cashier and finance only (approval_rules write_off requesters, 0022); the owner writes off directly
+    expect(await code(as(OWN, (db) => requestWriteOff(db, key(), rc.receivable_id, "Owner ajukan")))).toBe("ERR_FORBIDDEN");
     expect(await code(as(FO, (db) => requestWriteOff(db, key(), rc.receivable_id, "x")))).toBe("ERR_INVALID_INPUT");
     expect(await code(as(DOC, (db) => requestWriteOff(db, key(), rc.receivable_id, "Dokter ajukan")))).toBe("ERR_FORBIDDEN");
     const a1 = await as(FO, (db) => requestWriteOff(db, key(), rc.receivable_id, "Tidak tertagih"));

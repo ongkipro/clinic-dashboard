@@ -105,6 +105,8 @@ export type SharedPackageRow = {
 export type PatientPackages = {
   patient: { id: string; name: string | null; mrn: string } | null; role: string; can_reserve: boolean; can_cancel: boolean; can_top_up: boolean;
   balance: number; packages: PackageRow[]; shared_packages: SharedPackageRow[]; visits: { id: string; checked_in_at: string }[];
+  // 0162: interrupted treatments whose paid value can still move to the balance (interrupted_to_balance), and whether the role may move it.
+  can_move_interrupted: boolean; interrupted: { id: string; finished_at: string; service: string | null; branch: { id: string; name: string } }[];
 };
 export const patientPackages = (db: pg.ClientBase, patientId: string) =>
   call(async () => (await db.query(`select package_patient_get($1) as r`, [patientId])).rows[0].r as PatientPackages);

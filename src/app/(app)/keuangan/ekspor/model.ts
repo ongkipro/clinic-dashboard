@@ -27,7 +27,11 @@ export function journalGate(s: { map_signed: boolean; activated: boolean } | nul
     return { kind: "blocked", reason: "Ekspor jurnal terkunci sampai pemetaan akun disetujui akuntan", unblock: "Owner mengunggah persetujuan akuntan di Kepatuhan",
       href: "/kepatuhan/posting_map_signoff" };
   }
-  if (!s.activated) return { kind: "blocked", reason: "Ekspor jurnal terkunci: buku besar belum diaktifkan", unblock: "Keuangan mengaktifkan buku di Buku Besar" };
+  // No in-app activation exists (ledger_activations has no writer: open gate G-ACT), so the copy names who decides, not a button.
+  if (!s.activated) {
+    return { kind: "blocked", reason: "Ekspor jurnal terkunci: buku besar belum diaktifkan",
+      unblock: "Aktivasi buku besar diputuskan owner bersama vendor (gerbang G-ACT); belum ada tombol aktivasi di aplikasi" };
+  }
   return { kind: "open" };
 }
 // Commission batches export per recipient once submitted (pending approval, approved or paid; 0102).

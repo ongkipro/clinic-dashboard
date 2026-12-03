@@ -778,6 +778,9 @@ describe("money scenario 10 over three months: payout, deduction after payout, c
     expect((await h.admin.query(`select state, paid_method from payout_batches where id = $1`, [b1])).rows[0]).toEqual({ state: "paid", paid_method: "transfer" });
     const ex = await as(FIN, (db) => exportBatch(db, b1));
     expect(ex.map((r) => [who(r.staff_id), r.net_payable]).sort()).toEqual([["C", 100_000], ["G", 40_000], ["P", 50_000], ["R", 20_000]]);
+    // PPh 21 input (NEEDS-REVIEW L9): every row carries the batch month
+    const b1Period = (await h.admin.query(`select period_key from payout_batches where id = $1`, [b1])).rows[0].period_key as string;
+    expect(new Set(ex.map((r) => r.period))).toEqual(new Set([b1Period]));
     expect((await h.admin.query(`select type from domain_events where aggregate_id = $1 order by occurred_at, id`, [b1])).rows.map((r) => r.type)).toEqual(["PayoutBatchApproved", "CommissionPaid"]);
     // month 2: the refund after payout
     await as(FO, (db) => requestRefund(db, key(), s.line, { amount: 2_000_000, reason: "Pasien tidak puas" }));
@@ -863,8 +866,8 @@ describe("readers (r1 P2-3): own rows only, the batch roles, Admin Pusat none, t
     expect((await as(BOWN, (db) => db.query(`select count(*)::int n from commission_entitlements`))).rows[0].n).toBe(0);
     expect((await as(BOWN, (db) => listRules(db))).rules).toEqual([]);
     // export: a submitted batch only; CSV escapes a formula-leading name
-    expect(exportCsv([{ staff_id: "x", staff_name: "=SUM(A1)", gross: 1, adjustments: 0, carry_forward_in: 0, net_payable: 1, carry_forward_out: 0 }]))
-      .toBe("Penerima,Kotor,Penyesuaian,Bawaan Masuk,Dibayar,Bawaan Keluar\r\n'=SUM(A1),1,0,0,1,0\r\n");
+    expect(exportCsv([{ period: "2026-01", staff_id: "x", staff_name: "=SUM(A1)", gross: 1, adjustments: 0, carry_forward_in: 0, net_payable: 1, carry_forward_out: 0 }]))
+      .toBe("Periode,Penerima,Kotor,Penyesuaian,Bawaan Masuk,Dibayar,Bawaan Keluar\r\n2026-01,'=SUM(A1),1,0,0,1,0\r\n");
   });
 });
 

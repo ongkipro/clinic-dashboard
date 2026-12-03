@@ -488,8 +488,14 @@ describe("explicit exemptions before close: a control, a kontrol_gratis complain
     expect(await close(c0.v)).toBe("ok");
     const other = await consultVisit("Pasien Lain");
     expect(await why(as(FO, (db) => exemptConsultationFee(db, key(), other.v, { waiver: "complaint", complaintTaskId: taskId })))).toBe("ERR_NOT_FOUND:complaint not found");
+    // HYG-AUDIT-39 W7: control_list offers the unused kontrol_gratis complaint (id and dates only) to Kasir; another tenant reads nothing
+    const offered = (await as(FO, (db) => listControls(db, c0.pid))).complaints;
+    expect(offered.map((x) => x.id)).toEqual([taskId]);
+    expect(Object.keys(offered[0]).sort()).toEqual(["branch_id", "id", "resolved_at"]);
+    expect(await code(as(BFO, (db) => listControls(db, c0.pid)))).toBe("ERR_NOT_FOUND");
     const c1 = await consultVisit("", c0.pid);
     await as(FO, (db) => exemptConsultationFee(db, key(), c1.v, { waiver: "complaint", complaintTaskId: taskId }));
+    expect((await as(FO, (db) => listControls(db, c0.pid))).complaints).toEqual([]);
     expect(await close(c1.v)).toBe("ok");
     expect([(await fee(c1.v)).waiver, (await fee(c1.v)).complaint_task_id]).toEqual(["complaint", taskId]);
     const c2 = await consultVisit("", c0.pid);
@@ -499,6 +505,7 @@ describe("explicit exemptions before close: a control, a kontrol_gratis complain
     await as(DOC, (db) => takeComplaint(db, key(), t2));
     await as(DOC, (db) => resolveComplaint(db, key(), t2, "edukasi", "Edukasi diberikan"));
     expect(await why(as(FO, (db) => exemptConsultationFee(db, key(), c2.v, { waiver: "complaint", complaintTaskId: t2 })))).toBe("ERR_NOT_FOUND:complaint not found");
+    expect((await as(FO, (db) => listControls(db, c0.pid))).complaints).toEqual([]);
   });
 });
 

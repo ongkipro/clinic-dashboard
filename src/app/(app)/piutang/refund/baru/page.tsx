@@ -48,7 +48,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           {o.lines.map((l) => <li key={l.id} className="flex flex-wrap justify-between gap-2 tabular-nums"><span className="[overflow-wrap:anywhere]">{l.name}</span><span>{l.blocked ? BLOCKED[l.blocked] ?? "Tidak dapat direfund" : `dapat direfund ${rp(l.room)}`}</span></li>)}
         </ul>
       </section>
-      <section className={`${card} max-w-3xl`} aria-label="Refund"><RefundForm ctx={d.ctx} lines={o.lines} cashApprover={d.cashApprover} /></section>
+      <section className={`${card} max-w-3xl`} aria-label="Refund"><RefundForm ctx={d.ctx} lines={o.lines} cashApprover={d.cashApprover} owner={d.role === "owner"} /></section>
     </>
   );
 }

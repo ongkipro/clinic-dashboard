@@ -138,10 +138,13 @@ export type BatchLine = { staff_id: string; staff: string; gross: number; adjust
 export type BatchDetail = { role: string; can_submit: boolean; can_approve: boolean; can_pay: boolean; lines: BatchLine[];
   batch: Omit<BatchSummary, "submitted_by" | "recipients" | "net_payable"> & { submitted_by_me: boolean; approval_state: string | null } };
 export const getBatch = (db: pg.ClientBase, batchId: string) => call(async () => (await db.query(`select commission_batch_get($1) as r`, [batchId])).rows[0].r as BatchDetail);
-export type ExportRow = { staff_id: string; staff_name: string; gross: number; adjustments: number; carry_forward_in: number; net_payable: number; carry_forward_out: number };
+// period: the batch's month (YYYY-MM, payout_batches.period_key read under RLS, the export's own readers), so the file stands alone as the
+// monthly PPh 21 input (NEEDS-REVIEW L9, HYG-AUDIT-39 W7).
+export type ExportRow = { period: string; staff_id: string; staff_name: string; gross: number; adjustments: number; carry_forward_in: number; net_payable: number; carry_forward_out: number };
 export const exportBatch = (db: pg.ClientBase, batchId: string) =>
-  call(async () => (await db.query(`select staff_id, staff_name, gross::int8 gross, adjustments::int8 adjustments, carry_forward_in::int8 carry_forward_in,
-    net_payable::int8 net_payable, carry_forward_out::int8 carry_forward_out from commission_batch_export($1)`, [batchId])).rows.map((r) => ({
+  call(async () => (await db.query(`select (select b.period_key from payout_batches b where b.id = $1 and b.tenant_id = app_tenant_id()) period, staff_id, staff_name, gross::int8 gross,
+    adjustments::int8 adjustments, carry_forward_in::int8 carry_forward_in, net_payable::int8 net_payable, carry_forward_out::int8 carry_forward_out
+    from commission_batch_export($1)`, [batchId])).rows.map((r) => ({
     ...r, gross: Number(r.gross), adjustments: Number(r.adjustments), carry_forward_in: Number(r.carry_forward_in), net_payable: Number(r.net_payable), carry_forward_out: Number(r.carry_forward_out),
   })) as ExportRow[]);
 // CSV of the export (RFC 4180; a formula-leading name is prefixed with ' so a spreadsheet never evaluates it).
@@ -151,8 +154,8 @@ export function exportCsv(rows: ExportRow[]) {
     const safe = /^[=+\-@\t\r]/.test(s) && typeof v === "string" ? `'${s}` : s;
     return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
   };
-  const head = ["Penerima", "Kotor", "Penyesuaian", "Bawaan Masuk", "Dibayar", "Bawaan Keluar"];
-  return [head, ...rows.map((r) => [r.staff_name, r.gross, r.adjustments, r.carry_forward_in, r.net_payable, r.carry_forward_out])].map((l) => l.map(cell).join(",")).join("\r\n") + "\r\n";
+  const head = ["Periode", "Penerima", "Kotor", "Penyesuaian", "Bawaan Masuk", "Dibayar", "Bawaan Keluar"];
+  return [head, ...rows.map((r) => [r.period, r.staff_name, r.gross, r.adjustments, r.carry_forward_in, r.net_payable, r.carry_forward_out])].map((l) => l.map(cell).join(",")).join("\r\n") + "\r\n";
 }
 export type MineRow = { id: string; kind: "entitlement" | "adjustment"; at: string; type: ContributionType; amount: number; basis?: number; cause?: string;
   after_payout?: boolean; item: string | null; invoice: string | null; branch: string | null;

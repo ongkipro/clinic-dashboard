@@ -16,6 +16,7 @@ import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormDatePicker, FormMonthPicker } from "../../../components/ui/form-date";
 import { FormInput } from "../../../components/ui/form-input";
+import { ConfirmSubmit } from "../kasir/confirm";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -108,7 +109,8 @@ export function MarkPaidForm({ ctx, batch, total }: { ctx: RenderedContext; batc
         />
       </div>
       <Notice s={s} />
-      <Button type="submit" aria-disabled={pending} className="justify-self-start">{`Tandai Dibayar ${rp(total)}`}</Button>
+      <ConfirmSubmit label={`Tandai Dibayar ${rp(total)}`} variant="default" pending={pending}
+        ask={(f) => `Tandai batch ini dibayar ${rp(total)} lewat ${f.get("method") === "cash" ? "tunai" : "transfer"}? Status dibayar tidak dapat dibatalkan.`} />
     </form>
   );
 }
@@ -122,7 +124,8 @@ export function ReceivableForm({ ctx, id: rid, staff, amount }: { ctx: RenderedC
       <Notice s={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" name="state" value="settled" aria-disabled={pending}>{`Tandai Lunas ${rp(amount)}`}</Button>
-        <Button type="submit" name="state" value="waived" variant="secondary" aria-disabled={pending}>Hapuskan</Button>
+        <ConfirmSubmit label="Hapuskan" variant="secondary" name="state" value="waived" pending={pending}
+          ask={`Hapuskan piutang ${staff} ${rp(amount)}? Piutang staf ini tidak ditagih lagi dan keputusan ini final.`} />
       </div>
     </form>
   );

@@ -1135,6 +1135,13 @@
       "when": 1795713600000,
       "tag": "0161_qris_manual",
       "breakpoints": true
+    },
+    {
+      "idx": 162,
+      "version": "7",
+      "when": 1795713601000,
+      "tag": "0162_sweep_kasir_p2",
+      "breakpoints": true
     }
   ]
 }

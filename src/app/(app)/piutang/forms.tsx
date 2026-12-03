@@ -13,6 +13,7 @@ import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
 import { rp, thousands } from "../kasir/labels";
+import { ConfirmSubmit } from "../kasir/confirm";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -32,8 +33,10 @@ function Key() {
 }
 
 // Ajukan Refund: a line, the amount (default the room), Tujuan (Saldo pasien preselected, or Tunai), the reason, and for a
-// delivered product the units back to stock.
-export function RefundForm({ ctx, lines, cashApprover }: { ctx: RenderedContext; lines: RefundLine[]; cashApprover: string }) {
+// delivered product the units back to stock. A refund to the balance settles at once, so it asks first (HYG-AUDIT-39 W7); the owner
+// refunds to the balance only (refund_request refuses an owner's cash refund), so Tunai is not offered to the owner.
+const amountOf = (f: FormData) => { const v = String(f.get("amount") ?? "").replace(/\D/g, ""); return v ? rp(Number(v)) : "Rp0"; };
+export function RefundForm({ ctx, lines, cashApprover, owner }: { ctx: RenderedContext; lines: RefundLine[]; cashApprover: string; owner: boolean }) {
   const [s, act, pending] = useActionState<PiutangState, FormData>(refundAction, {});
   const open = lines.filter((l) => !l.blocked);
   const [line, setLine] = useState(open[0]?.id ?? "");
@@ -56,7 +59,9 @@ export function RefundForm({ ctx, lines, cashApprover }: { ctx: RenderedContext;
       <fieldset className="grid min-w-0 gap-2 border-0 p-0">
         <legend className="mb-1">Tujuan</legend>
         <label className="flex min-h-[44px] items-center gap-2"><input type="radio" name="destination" value="balance" checked={dest === "balance"} onChange={() => setDest("balance")} />Saldo pasien</label>
-        <label className="flex min-h-[44px] items-center gap-2"><input type="radio" name="destination" value="cash" checked={dest === "cash"} onChange={() => setDest("cash")} />Tunai</label>
+        {owner
+          ? <p className={hint}>Owner merefund ke saldo pasien; refund tunai diajukan FO/kasir atau keuangan.</p>
+          : <label className="flex min-h-[44px] items-center gap-2"><input type="radio" name="destination" value="cash" checked={dest === "cash"} onChange={() => setDest("cash")} />Tunai</label>}
         {dest === "cash" && <p className={hint}>{`Refund tunai perlu persetujuan ${cashApprover}.`}</p>}
       </fieldset>
       <label htmlFor={`${id}-r`} className={field}><span>Alasan</span>
@@ -69,7 +74,10 @@ export function RefundForm({ ctx, lines, cashApprover }: { ctx: RenderedContext;
         </div>
       )}
       <Notice s={s} />
-      <Button type="submit" aria-disabled={pending} className="justify-self-start">{dest === "balance" ? "Refund ke Saldo" : "Ajukan Refund Tunai"}</Button>
+      {dest === "balance"
+        ? <ConfirmSubmit label="Refund ke Saldo" variant="default" pending={pending}
+            ask={(f) => `Refund ${amountOf(f)} untuk ${open.find((l) => l.id === f.get("line"))?.name ?? "baris tagihan ini"} langsung masuk saldo pasien dan tidak dapat dibatalkan. Lanjutkan?`} />
+        : <Button type="submit" aria-disabled={pending} className="justify-self-start">Ajukan Refund Tunai</Button>}
     </form>
   );
 }
@@ -142,9 +150,10 @@ export function WriteOffForm({ ctx, receivable, open, owner }: { ctx: RenderedCo
       </label>
       <Notice s={s} />
       {/* H-12: Terima Pembayaran is the page's one tinted action; the request to write off is a section action (outline). */}
-      <Button type="submit" variant={owner ? "destructive" : "outline"} aria-disabled={pending} className="justify-self-start">
-        {owner ? `Hapus Buku ${rp(open)}` : "Ajukan Hapus Buku"}
-      </Button>
+      {owner
+        ? <ConfirmSubmit label={`Hapus Buku ${rp(open)}`} pending={pending}
+            ask={`Yakin hapus buku piutang ${rp(open)}? Piutang ditutup dan tidak dapat dibuka lagi.`} />
+        : <Button type="submit" variant="outline" aria-disabled={pending} className="justify-self-start">Ajukan Hapus Buku</Button>}
     </form>
   );
 }

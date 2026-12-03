@@ -18,6 +18,7 @@ import { FormCombobox } from "../../../components/ui/form-select";
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
+import { ConfirmSubmit } from "./confirm";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -357,7 +358,9 @@ export function PortPanel({ ctx, invoice, outstanding, channels, pending, simula
             </form>
             <form action={cact} key={`c${cs.n ?? 0}`} aria-label="Batalkan tagihan pembayaran online">
               <ContextFields ctx={ctx} /><Key /><input type="hidden" name="charge" value={pending.id} />
-              <Button type="submit" variant="outline" aria-disabled={cbusy}>Batalkan</Button>
+              {/* A mis-tap while the patient is paying would force a new charge: ask first (HYG-AUDIT-39 W7). */}
+              <ConfirmSubmit label="Batalkan" variant="outline" pending={cbusy}
+                ask={`Batalkan tagihan ${PORT_LABEL[pending.channel]} ${rp(pending.amount)}? Pastikan pasien belum membayar; pembayaran berikutnya perlu tagihan baru.`} />
             </form>
           </div>
           <Notice s={ps} /><Notice s={cs} />
@@ -413,10 +416,20 @@ export function ReleaseAdditionForm({ ctx, plan, name, collectors }: { ctx: Rend
   );
 }
 
-// E1-08 Biaya Konsultasi: Tagih Konsultasi (then the ordinary Terima on the returned tagihan) or Bebaskan with a valid free control.
-export function ConsultationForms({ ctx, visit, controls }: { ctx: RenderedContext; visit: string; controls: { id: string; item: string; control_date: string }[] }) {
+// E1-08 Biaya Konsultasi: Tagih Konsultasi (then the ordinary Terima on the returned tagihan) or Bebaskan with a valid free control or an
+// unused kontrol_gratis complaint (PR-43, B-02; waiver=complaint with the complaint id — HYG-AUDIT-39 W7).
+const dateOnly = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(iso));
+export function ConsultationForms({ ctx, visit, controls, complaints = [] }: {
+  ctx: RenderedContext; visit: string; controls: { id: string; item: string; control_date: string }[]; complaints?: { id: string; resolved_at: string }[];
+}) {
   const [s, act, pending] = useActionState<KasirFormState, FormData>(chargeConsultationAction, {});
   const [es, eact, epending] = useActionState<KasirFormState, FormData>(exemptConsultationAction, {});
+  const options = [
+    ...controls.map((c) => ({ value: `control:${c.id}`, label: `Kontrol gratis · ${c.item} · ${c.control_date}` })),
+    ...complaints.map((c) => ({ value: `complaint:${c.id}`, label: `Keluhan kontrol gratis · selesai ${dateOnly(c.resolved_at)}` })),
+  ];
+  const [basis, setBasis] = useState(options[0]?.value ?? "");
+  const [waiver, ref] = basis.split(":");
   const id = useId();
   if (s.id) {
     return (
@@ -434,20 +447,21 @@ export function ConsultationForms({ ctx, visit, controls }: { ctx: RenderedConte
           <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} />
           <Button type="submit" aria-disabled={pending}>Tagih Konsultasi</Button>
         </form>
-        {controls.length > 0 && (
+        {options.length > 0 && (
           <form action={eact} key={`e${es.n ?? 0}`} aria-label="Bebaskan biaya konsultasi" className="flex min-w-0 flex-wrap items-end gap-2">
-            <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} /><input type="hidden" name="waiver" value="control" />
+            <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} />
+            <input type="hidden" name="waiver" value={waiver ?? ""} /><input type="hidden" name="ref" value={ref ?? ""} />
             <label htmlFor={`${id}-k`} className={field}>
-              <span className="text-xs text-muted-foreground">Kontrol gratis</span>
-              <FormCombobox id={`${id}-k`} name="ref" searchPlaceholder="Cari kontrol…">
-                {controls.map((c) => <option key={c.id} value={c.id}>{`${c.item} · ${c.control_date}`}</option>)}
+              <span className="text-xs text-muted-foreground">Dasar pembebasan</span>
+              <FormCombobox id={`${id}-k`} value={basis} onChange={(e) => setBasis(e.target.value)} searchPlaceholder="Cari kontrol atau keluhan…">
+                {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </FormCombobox>
             </label>
             <Button type="submit" variant="outline" aria-disabled={epending}>Bebaskan</Button>
           </form>
         )}
       </div>
-      {controls.length === 0 && <p className={hint}>Tidak ada kontrol gratis yang berlaku untuk pasien ini.</p>}
+      {options.length === 0 && <p className={hint}>Tidak ada kontrol gratis atau keluhan kontrol gratis yang berlaku untuk pasien ini.</p>}
       <Notice s={s} /><Notice s={es} />
     </div>
   );

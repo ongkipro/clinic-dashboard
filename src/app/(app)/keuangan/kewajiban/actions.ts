@@ -10,6 +10,7 @@ import { isCalendarDate, recordVatInputCredit, recordVatPayment } from "../../..
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
+import { nAfter } from "../../kasir/retry";
 
 export type VatState = { error?: string; ok?: string; n?: number; values?: Record<string, string> };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -64,7 +65,8 @@ async function save(p: VatState, f: FormData, kind: "input" | "paid"): Promise<V
   try {
     await withTenantContext(await appPool(), rc.active.context, (db) => (kind === "input" ? recordVatInputCredit(db, key, fact) : recordVatPayment(db, key, fact)));
   } catch (e) {
-    return bad(message(e));
+    // An unknown outcome keeps n (the form keeps its key, a retry replays); a refusal rotates it (kasir/retry.ts).
+    return { error: message(e), values: keep(f), n: nAfter(p, e) };
   }
   revalidatePath("/keuangan/kewajiban");
   return next(p, { ok: kind === "input" ? "PPN masukan dicatat." : "Setoran PPN dicatat." });

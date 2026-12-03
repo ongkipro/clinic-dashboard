@@ -148,7 +148,7 @@ try {
   await layouts(fin.p, B(seed.batches.paid), "batch-paid");
   const csv = await fin.p.evaluate(async (u: string) => { const r = await fetch(u); return `${r.status}|${r.headers.get("content-type")}|${await r.text()}`; }, `${B(seed.batches.paid)}/ekspor`);
   flow.push(["Ekspor per penerima: a CSV of staff and amounts only (no patient data)",
-    csv.startsWith("200|text/csv") && csv.includes("Penerima,Kotor,Penyesuaian,Bawaan Masuk,Dibayar,Bawaan Keluar") && csv.includes("Ayu BC,100000,0,0,100000,0") && !/Pasien/.test(csv)]);
+    csv.startsWith("200|text/csv") && csv.includes("Periode,Penerima,Kotor,Penyesuaian,Bawaan Masuk,Dibayar,Bawaan Keluar") && /\d{4}-\d{2},Ayu BC,100000,0,0,100000,0/.test(csv) && !/Pasien/.test(csv)]);
   await fin.p.goto(`${BASE}${B(seed.batches.waiting)}`);
   await fin.p.getByRole("heading", { name: "Langkah berikutnya" }).waitFor();
   flow.push(["the waiting batch for finance: Menunggu persetujuan Owner, no Tandai Dibayar", /Menunggu persetujuan Owner/.test(await main(fin.p))
@@ -183,6 +183,7 @@ try {
   // Finance: marks the batch paid; prepares a rule (validation first); the simulator.
   await fin.p.goto(`${BASE}${B(seed.batches.waiting)}`);
   await fin.p.getByRole("form", { name: "Tandai dibayar" }).getByRole("button", { name: "Tandai Dibayar Rp210.000" }).click();
+  await fin.p.getByRole("form", { name: "Tandai dibayar" }).getByRole("button", { name: "Ya, Tandai Dibayar Rp210.000" }).click(); // HYG-AUDIT-39
   await fin.p.getByText("Batch ditandai dibayar.").first().waitFor();
   flow.push(["finance marks the approved batch paid (Rp210.000): Dibayar", /Dibayar .* Transfer/.test(await main(fin.p))]);
   await fin.p.goto(`${BASE}/komisi/aturan`);

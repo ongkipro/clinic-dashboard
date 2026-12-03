@@ -11,6 +11,7 @@ import { FormSelect, FormCombobox } from "../../../../components/ui/form-select"
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { FormDatePicker } from "../../../../components/ui/form-date";
 import { FormInput } from "../../../../components/ui/form-input";
+import { ConfirmSubmit } from "../../kasir/confirm";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -123,7 +124,8 @@ export function ReverseForm({ ctx, expense, amount }: { ctx: RenderedContext; ex
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="expense" value={expense} />
       <F id={`${id}-r`} label="Alasan"><textarea id={`${id}-r`} name="reason" rows={2} maxLength={300} placeholder="Tulis alasan pembatalan biaya" className={`${input} py-2`} /></F>
       <Notice s={s} />
-      <Button type="submit" variant="destructive" aria-disabled={pending} className="justify-self-start">{`Batalkan Biaya ${rp(amount)}`}</Button>
+      <ConfirmSubmit label={`Batalkan Biaya ${rp(amount)}`} pending={pending}
+        ask={`Batalkan biaya ${rp(amount)}? Utang pemasoknya ikut dibatalkan bila ada, dan pembatalan tidak dapat diurungkan.`} />
     </form>
   );
 }

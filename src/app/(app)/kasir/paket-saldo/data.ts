@@ -17,14 +17,15 @@ export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 export const READERS = new Set(["owner", "manager", "fo_cashier", "finance", "auditor"]);
 export const EDITORS = new Set(["owner", "admin_pusat"]);
 type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
-export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "no-branch" } | { kind: "not-found" };
+export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden"; editor?: boolean } | { kind: "no-branch" } | { kind: "not-found" };
 const missing = (e: unknown) => e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN");
 
 async function frame<T>(allowed: Set<string>, fn: (db: Db, role: string, branch: string | null) => Promise<T>): Promise<NotOk | ({ kind: "ok"; ctx: RenderedContext; role: string } & T)> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
   const c = rc.kind === "ok" ? rc.active.context : null;
-  if (!c || !allowed.has(c.actingRole)) return { kind: "forbidden" };
+  // editor: a role that may open Isi Paket (owner, admin pusat) though it may not read here (HYG-AUDIT-39 W7).
+  if (!c || !allowed.has(c.actingRole)) return { kind: "forbidden", editor: !!c && EDITORS.has(c.actingRole) };
   if ((c.actingRole === "manager" || c.actingRole === "fo_cashier") && !c.activeBranchId) return { kind: "no-branch" };
   try {
     return await withTenantContext(await appPool(), c, async (db) => ({ kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, ...(await fn(db, c.actingRole, c.activeBranchId ?? null)) }));

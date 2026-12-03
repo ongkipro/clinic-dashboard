@@ -11,6 +11,7 @@ import { openShift, submitShiftCount } from "../../../../modules/cashier/shifts/
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
+import { nAfter } from "../retry";
 
 export type ShiftState = { error?: string; ok?: string; n?: number; values?: Record<string, string>; go?: string }; // go: a server redirect
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -58,7 +59,8 @@ async function run<R>(p: ShiftState, f: FormData, fn: (db: Db, key: string) => P
   try {
     r = await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
   } catch (e) {
-    return next(p, { error: message(e), values: keep(f) });
+    // An unknown outcome keeps n (the form keeps its key, a retry replays); a refusal rotates it (kasir/retry.ts).
+    return { error: message(e), values: keep(f), n: nAfter(p, e) };
   }
   revalidatePath("/kasir/tutup", "layout");
   const out = done(r);

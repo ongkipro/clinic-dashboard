@@ -14,7 +14,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const sp = await searchParams;
   const cari = typeof sp.cari === "string" ? sp.cari : undefined;
   const d = await loadSearch(cari);
-  if (d.kind === "forbidden") {
+  // Only a role that may edit package contents gets the Isi Paket way out; any other role sees the plain permission state.
+  if (d.kind === "forbidden" && d.editor) {
     return (
       <ListPage as="section" title="Paket & Saldo" state={{ kind: "empty", message: "Kelola isi paket di Isi Paket." }}
         primaryAction={{ label: "Isi Paket", href: "/kasir/paket-saldo/isi-paket" }} />

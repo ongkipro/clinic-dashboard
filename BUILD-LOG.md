@@ -1299,3 +1299,18 @@ commit's diff and message; review verdicts are quoted from the commit message or
 - Coolify `klinikmu-staging` deployment `ni5ajjvykohuzr2cv9rebkdn` finished (commit `cb1fb518`); `migrate` completed (app and worker depend on it), migrations `0144`–`0161` applied; status running:healthy.
 - Smoke: stg-app `/api/health` 200, `/api/health/db` 200, `/masuk` 200 with nonce CSP, HSTS and `x-robots-tag: noindex, nofollow`; stg-vendor `/vendor/masuk` 200 and `/` 308 → `/vendor` (G-23); booking host `/masuk` and `/api/health` 404 (host policy).
 - Not active on staging yet: `EXECUTOR_DATABASE_URL` empty (no `clinic_executor` login in `roles.sh`), so the lifecycle executor job and import stage/apply skip; Turnstile keys unset; live WhatsApp/SATUSEHAT/payment adapters remain mock. Synthetic data only.
+
+## 2026-12-03 — audit follow-up wave 7 (`HYG-AUDIT-39`, migration `0162`)
+
+- Kasir / money P2 sweep (child lane `w7-kasir`, independently reviewed in three rounds): `ConfirmSubmit` two-step confirm on Refund ke
+  Saldo, Hapus Buku, Kunci Periode, Batalkan Biaya, Tandai Dibayar, Hapuskan and the gateway charge cancel (step 1 is the default
+  submit with its activation cancelled, so Enter only asks; typed edits close the question and "Ya" re-reads the form); shared
+  `kasir/retry.ts` key rule (unknown outcome and `ERR_IDEMPOTENCY_CONFLICT` keep the key); `0162` re-creates `control_list`
+  (unused kontrol_gratis complaints) and `package_patient_get` (interrupted treatments, `can_move_interrupted`) with unchanged guards.
+- Commission batch CSV: first column `Periode` (YYYY-MM), filename `komisi-YYYY-MM-<id8>.csv`, as the monthly PPh 21 input.
+- Pemeriksaan: `icd_lain` free ICD-10 codes (format-checked in the browser by `pattern` so a typo never resets unsaved SOAP text, and
+  again on the server; 10-code cap) and a 23-code aesthetic-dermatology short list. Final review `REVIEW-W7-final` M1/m1–m3 fixed.
+- Browser (synthetic, `/data/tmp/clinic-dashboard/system-audit/w7-ui/`): pasien-360 96 flows at 390/820/1180/1440 + 200 %,
+  pemeriksaan 22 (a malformed free code is blocked and the SOAP text kept; `l65.9` saved as `L65.9`; face-map wait hardened), kasir 26, piutang 16 (Enter in Jumlah only asks; an edit closes the question), biaya 12 (assertion now reads the
+  category input), komisi 18, paket-saldo 13; all flows pass, console clean. Known baseline: `buat-tagihan-390@200%` overflows 6 px.
+

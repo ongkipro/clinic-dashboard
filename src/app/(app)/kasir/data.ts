@@ -4,7 +4,7 @@ import "server-only";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { kasirAdditionQueue, visitAdditions, type AdditionQueueRow, type VisitAdditions } from "../../../modules/cashier/additions/additions";
-import { listControls, type Control } from "../../../modules/cashier/consultation/consultation";
+import { listControls, type Control, type WaiverComplaint } from "../../../modules/cashier/consultation/consultation";
 import {
   getReceipt, kasirBranchStaff, kasirCounterItems, kasirInvoice, kasirQueue, kasirSaleAttribution, kasirVisitLines, type BranchStaff, type CounterItem, type KasirInvoice,
   type KasirQueue, type Receipt, type SaleAttribution, type VisitLines,
@@ -36,18 +36,21 @@ async function frame<T>(fn: (db: Db, role: string) => Promise<T>): Promise<NotOk
   }
 }
 const pick = (cabang: string | undefined) => (cabang && UUID.test(cabang) ? cabang : null);
-// E1-08: a consultation row owing the fee may be exempted by a free control of the patient still valid (control_list, Kasir readers).
+// E1-08: a consultation row owing the fee may be exempted by a free control of the patient still valid, or by an unused kontrol_gratis
+// complaint (control_list, Kasir readers; 0162 'complaints').
 export type FreeControl = Pick<Control, "id" | "item" | "control_date" | "valid_until">;
 export const loadQueue = (cabang?: string) => frame(async (db) => {
   const q = (await kasirQueue(db, pick(cabang))) as KasirQueue;
   const controls: Record<string, FreeControl[]> = {};
+  const complaints: Record<string, WaiverComplaint[]> = {};
   for (const r of (q.consultation_due ?? []).slice(0, 20)) {
     if (!r.patient) continue;
-    const list = (await listControls(db, r.patient.id)).controls;
-    controls[r.visit_id] = list.filter((c) => c.state === "scheduled").map(({ id, item, control_date, valid_until }) => ({ id, item, control_date, valid_until }));
+    const list = await listControls(db, r.patient.id);
+    controls[r.visit_id] = list.controls.filter((c) => c.state === "scheduled").map(({ id, item, control_date, valid_until }) => ({ id, item, control_date, valid_until }));
+    complaints[r.visit_id] = list.complaints ?? [];
   }
   const additions = (await kasirAdditionQueue(db, q.branch.id)) as AdditionQueueRow[];
-  return { q, controls, additions };
+  return { q, controls, complaints, additions };
 });
 export async function loadInvoice(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };

@@ -20,11 +20,35 @@ export const VITALS: { key: string; label: string; unit: string }[] = [
   { key: "td_sistolik", label: "Tekanan darah sistolik", unit: "mmHg" }, { key: "td_diastolik", label: "Tekanan darah diastolik", unit: "mmHg" },
   { key: "nadi", label: "Nadi", unit: "x/menit" }, { key: "suhu_c10", label: "Suhu", unit: "°C" }, { key: "berat_kg", label: "Berat badan", unit: "kg" },
 ];
-// A small seeded picker (plan r1 point 2); the closed code system arrives with SATUSEHAT (T-102).
+// A short picker of common aesthetic-dermatology codes (plan r1 point 2) plus free entry of any other ICD-10 code
+// (NEEDS-REVIEW L4, HYG-AUDIT-39). Only the format is checked here and in the database (examinations_icd10_check);
+// a licensed full code table with display names is an owner decision (terminology register, 18 §Terminology).
 export const ICD10: [string, string][] = [
-  ["L70.0", "Akne vulgaris"], ["L70.1", "Akne konglobata"], ["L71.9", "Rosasea"], ["L81.1", "Kloasma / melasma"], ["L81.4", "Hiperpigmentasi melanin lain"],
-  ["L90.5", "Jaringan parut"], ["L57.4", "Kulit menua (elastosis)"], ["L30.9", "Dermatitis"], ["L20.9", "Dermatitis atopik"], ["B35.1", "Tinea unguium"],
+  ["L70.0", "Akne vulgaris"], ["L70.1", "Akne konglobata"], ["L71.9", "Rosasea"], ["L81.1", "Kloasma / melasma"],
+  ["L81.0", "Hiperpigmentasi pascainflamasi"], ["L81.4", "Hiperpigmentasi melanin lain"], ["L80", "Vitiligo"],
+  ["L90.5", "Jaringan parut"], ["L91.0", "Keloid / parut hipertrofik"], ["L57.4", "Kulit menua (elastosis)"],
+  ["L82", "Keratosis seboroik"], ["D22.9", "Nevus melanositik"], ["L72.0", "Kista epidermal"],
+  ["L30.9", "Dermatitis"], ["L20.9", "Dermatitis atopik"], ["L21.9", "Dermatitis seboroik"],
+  ["L63.9", "Alopesia areata"], ["L64.9", "Alopesia androgenik"], ["L68.0", "Hirsutisme"],
+  ["B35.1", "Tinea unguium"], ["E66.9", "Obesitas"], ["I83.9", "Varises tungkai"],
+  ["Z41.1", "Tindakan estetik atas indikasi kosmetik"],
 ];
+export const ICD10_MAX = 10;
+// The same list as an HTML `pattern` (whole value, case-insensitive letters; empty is allowed by the browser).
+export const ICD10_LIST_PATTERN = String.raw`\s*[A-Za-z]\d{2}(\.[0-9A-Za-z]{1,4})?([\s,;]+[A-Za-z]\d{2}(\.[0-9A-Za-z]{1,4})?)*[\s,;]*`;
+const ICD10_CODE = /^[A-Z][0-9]{2}(\.[0-9A-Z]{1,4})?$/;
+// "l63.9, z41.1" → ["L63.9", "Z41.1"]; separators: comma, semicolon or whitespace. Returns the first bad token instead
+// when one does not look like an ICD-10 code (the database applies the same pattern).
+export function parseIcd10List(raw: string): { codes: string[] } | { bad: string } {
+  const codes: string[] = [];
+  for (const t of raw.split(/[\s,;]+/)) {
+    if (!t) continue;
+    const c = t.toUpperCase();
+    if (!ICD10_CODE.test(c)) return { bad: t.slice(0, 20) };
+    if (!codes.includes(c)) codes.push(c);
+  }
+  return { codes };
+}
 export const SECTION_LABEL = { subjective: "Subjektif", objective: "Objektif", assessment: "Asesmen", plan_note: "Catatan rencana" } as const;
 export const MAP_LABEL: Record<string, string> = { face_front: "Wajah depan", face_left: "Wajah kiri", face_right: "Wajah kanan", body: "Tubuh" };
 export const LAYER_LABEL: Record<string, string> = { keluhan: "Keluhan", pemeriksaan: "Pemeriksaan", tindakan: "Tindakan" };
