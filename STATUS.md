@@ -16,7 +16,7 @@ kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). T
 - Audit waves 1–6 are on `main` `cb1fb518` (PR #1 merged by fast-forward 2026-12-03; PR CI `46998263462` and `main` CI
   `47002311251` green; migrations `0144`–`0161`), with the matching spec / task / DR-3 SOP edits on `clinic-dashboard-docs` `main`
   `29e99d2`. The `audit-fixes` hashes named below are the pre-port commits.
-- Wave 7 (`HYG-AUDIT-39`, R3, run `RUN-20261203T153921Z-e4c95733`, branch `audit-next`): button-sweep P2 of the kasir / money
+- Wave 7 (`HYG-AUDIT-39`, R3, run `RUN-20261203T153921Z-e4c95733`, on `main` `e7bc4631` via PR #2, deployed to staging 2026-12-04, deployment `wafanegbjha2ncguhk7vftu5`): button-sweep P2 of the kasir / money
   area (confirm step on irreversible money writes with Enter and picker edits guarded, unknown-outcome and idempotency-conflict key
   replay in piutang / keuangan / kasir tutup / komisi, Isi Paket and owner cash-refund role gating, complaint-based consultation waiver,
   `interruptedToBalance` and `cancelInstalmentSchedule` wired), commission CSV with a Periode column (PPh 21 input), ICD-10 free code

@@ -1314,3 +1314,13 @@ commit's diff and message; review verdicts are quoted from the commit message or
   pemeriksaan 22 (a malformed free code is blocked and the SOAP text kept; `l65.9` saved as `L65.9`; face-map wait hardened), kasir 26, piutang 16 (Enter in Jumlah only asks; an edit closes the question), biaya 12 (assertion now reads the
   category input), komisi 18, paket-saldo 13; all flows pass, console clean. Known baseline: `buat-tagihan-390@200%` overflows 6 px.
 
+## 2026-12-04 — staging deploy of wave 7 (`e7bc4631`)
+
+- PR #2 (`audit-next`, `HYG-AUDIT-39`) CI `47161691233` green; fast-forwarded to `main` `e7bc4631`; `main` CI `47166367125` green.
+  `clinic-dashboard-docs` `main` fast-forwarded to `b354b52` (TASKS rows).
+- Coolify `klinikmu-staging` deployment `wafanegbjha2ncguhk7vftu5` finished (commit `e7bc4631`); `migrate` completed before app and
+  worker, migration `0162` applied; status running:healthy.
+- Smoke: stg-app `/api/health` 200 (`{"status":"ok"}`), `/api/health/db` 200, `/masuk` 200 with nonce CSP, HSTS and
+  `x-robots-tag: noindex, nofollow`; stg-vendor `/vendor/masuk` 200 and `/` 308; booking host `stg.klinikmu.id` `/masuk` and
+  `/api/health` 404 (host policy). Synthetic data only; the inactive items listed for `cb1fb518` are unchanged.
+
