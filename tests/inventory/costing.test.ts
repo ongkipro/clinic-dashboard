@@ -368,6 +368,16 @@ describe("costed receipt, guards, readers (open points 3, 6; P2-1, P3)", () => {
     await invariant();
   });
 
+  // HYG-AUDIT-46: Stok ▸ Terima Stok › Stok awal now posts through receiveCosted, so opening stock is valued (never uncosted).
+  it("Stok awal with its unit cost is valued at once (not uncosted); another tenant's pharmacist cannot receive into this item", async () => {
+    const op = await item("CST-OPN", "Stok Awal Bernilai");
+    await as(PH, (db) => receiveCosted(db, key(), null, { itemId: op, batchNo: "O-1", expiry: day(200), quantity: "3", reason: "stok_awal", unitCost: 4_000 }));
+    expect(await cost(A.b1, op)).toEqual({ q: 3, v: 12_000, u: 0, c: 4_000 });
+    const BPH = await person(B, "pharmacist", B.b1);
+    expect(await code(as(BPH, (db) => receiveCosted(db, key(), null, { itemId: op, batchNo: "O-2", expiry: day(200), quantity: "1", reason: "stok_awal", unitCost: 1 })))).toBe("ERR_NOT_FOUND");
+    await invariant();
+  });
+
   it("guards: values insert-only and only for the newest movement; cost rows move only by their newest value; receipt costs insert-only; truncate refused", async () => {
     const g = await item("CST-GRD", "Jaga Biaya");
     await costed(PH, g, "J-1", "2", 100);

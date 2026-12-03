@@ -10,7 +10,7 @@ import { StatusBadge } from "../../../../components/ui/status-badge";
 import { BranchChips, NotOkState, segments } from "../frame";
 import { date, UNFIT_LABEL } from "../labels";
 import { loadDepots } from "./data";
-import { MoveForm, NewDepot } from "./forms";
+import { EditDepot, MoveForm, NewDepot } from "./forms";
 import { fitHoldings, KIND_LABEL, summary } from "./model";
 
 export const metadata: Metadata = { title: "Gudang & Depot — Stok — Clinic Dashboard" };
@@ -42,6 +42,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                 {row.is_default && <StatusBadge tone="success">Utama</StatusBadge>}
                 {!row.active && <StatusBadge tone="locked">Nonaktif</StatusBadge>}
               </div>
+              {d.write && <EditDepot ctx={d.ctx} depot={row} rooms={d.rooms} />}
               {sm && <p className={muted}>{sm.items} item · {sm.batches} batch{sm.unfit ? ` · ${sm.unfit} tidak layak` : ""}{row.open_vials ? ` · ${row.open_vials} vial terbuka` : ""}</p>}
               {det && (det.holdings.filter((h) => h.quantity > 0).length === 0 ? <p className={muted}>Depot kosong.</p> : (
                 <ul aria-label={`Stok ${row.name}`} className="m-0 grid list-none gap-1 p-0">

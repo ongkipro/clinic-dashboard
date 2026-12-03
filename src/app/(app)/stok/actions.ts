@@ -8,17 +8,19 @@ import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import {
-  cancelCount, disposeBatch, holdBatch, openVial, receiveStock, recordCount, saveItem, setLevel, startCount, StockError, submitCount, type BatchState,
+  cancelCount, disposeBatch, disposeVial, holdBatch, recordCount, saveItem, setLevel, startCount, StockError, submitCount, type BatchState,
   type ReceiveReason, type Storage,
 } from "../../../modules/inventory/stock";
 import { receiveFromSupplier } from "../../../modules/purchasing/suppliers/suppliers";
 import { parseWhole } from "../../../modules/settings/spec";
-import { startDepotCount } from "../../../modules/inventory/depots/depots";
+import { openVialIn, startDepotCount } from "../../../modules/inventory/depots/depots";
+import { receiveCosted } from "../../../modules/inventory/costing/costing";
 import { type MaterialClass, setItemClass } from "../../../modules/inventory/materials/materials";
 import { addSpecialItem } from "../../../modules/pharmacy/pharmacy";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
+import { known } from "../kasir/retry";
 
 export type StockFormState = { error?: string; ok?: string; n?: number; id?: string };
 
@@ -41,7 +43,14 @@ const REASON: Record<string, string> = {
   "a batch without expiry cannot be received": "Batch tanpa tanggal kedaluwarsa tidak dapat diterima.",
   expired: "Batch sudah kedaluwarsa dan tidak dapat diterima.",
   recalled: "Batch ini sudah ditarik dan tidak dapat diterima lagi.",
-  "a vial of this batch is already open": "Masih ada vial terbuka dari batch ini.",
+  "a vial of this batch is already open": "Masih ada vial terbuka dari batch ini di depot itu.",
+  "depot not found": "Depot tidak ditemukan di cabang ini. Muat ulang halaman.",
+  "vial not found": "Vial tidak ditemukan di cabang ini. Muat ulang halaman.",
+  "the vial is closed": "Vial ini sudah habis atau ditutup. Muat ulang halaman.",
+  "the vial changed since the request": "Isi vial sudah berubah sejak diajukan. Muat ulang halaman.",
+  "the vial waits for its disposal decision": "Vial ini menunggu persetujuan untuk dibuang; vial baru dibuka setelah diputuskan.",
+  "the witness cannot approve this disposal": "Saksi tidak boleh Owner untuk nilai setinggi ini; pilih staf lain.",
+  "unit cost": "Isi harga satuan (rupiah, angka bulat).",
   "not a vial item": "Item ini bukan vial.",
   "the batch is empty": "Batch ini kosong.",
   "a batch is already in an open count": "Sebagian batch masih dalam hitungan lain yang belum selesai.",
@@ -68,7 +77,6 @@ const REASON: Record<string, string> = {
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const dec = (s: string) => s.replace(",", ".");
 const next = (p: StockFormState, s: StockFormState): StockFormState => ({ ...s, n: (p.n ?? 0) + 1 });
-const known = (e: unknown) => e instanceof GoLiveBlockedError || e instanceof CommandError;
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
@@ -130,19 +138,27 @@ export async function receiveAction(p: StockFormState, f: FormData): Promise<Sto
   if (!/^[A-Za-z0-9][A-Za-z0-9./-]{0,39}$/.test(batchNo)) return next(p, { error: "Tulis nomor batch (huruf, angka, titik, garis miring atau tanda hubung)." });
   if (!QTY.test(quantity) || Number(quantity) <= 0) return next(p, { error: "Jumlah harus lebih dari 0." });
   if (reason !== "stok_awal" && reason !== "penerimaan") return next(p, { error: COPY.ERR_INVALID_INPUT });
-  if (reason === "stok_awal") return run(p, f, "Stok diterima.", (db, key) => receiveStock(db, key, branchOf(f), { itemId: item, batchNo, expiry, quantity, reason }));
+  // Review L4: integer rupiah through the shared money parser (parseWhole, settings/spec.ts): plain digits or id-ID
+  // thousands ("12.500", "1.250.000"), an optional "Rp" prefix; a decimal ("12.50", "1,5") is refused, never shifted.
+  const cost = parseWhole(str(f, "unit_cost").replace(/^Rp\s*/i, ""), true);
+  const costOk = typeof cost === "number" && cost >= 0 && cost <= 1_000_000_000;
+  // HYG-AUDIT-46 (11: an uncosted receipt posts nothing; 0147 forces a second approval on uncosted disposals): Stok awal carries its
+  // unit cost too (stock_receive_costed, Dr inventory / Cr opening_balance_equity, 0150), so opening stock is valued.
+  if (reason === "stok_awal") {
+    return run(p, f, "Stok awal diterima dengan nilainya.", (db, key) => {
+      if (!costOk) throw new StockError("ERR_INVALID_INPUT", "unit_cost_required");
+      return receiveCosted(db, key, branchOf(f), { itemId: item, batchNo, expiry, quantity, reason, unitCost: cost as number });
+    });
+  }
   // DEC-145 (4) (BILL-34, 11 posting table: goods receipt → GRNI, always): a Penerimaan is a direct supplier receipt
   // (supplier_receive: the supplier, its unit cost, Dr inventory / Cr GRNI that the supplier invoice clears). Refused inside
   // run(), after the key and rendered-context checks, so a stale form is still reported as stale.
   const supplier = str(f, "supplier");
-  // Review L4: integer rupiah through the shared money parser (parseWhole, settings/spec.ts): plain digits or id-ID
-  // thousands ("12.500", "1.250.000"), an optional "Rp" prefix; a decimal ("12.50", "1,5") is refused, never shifted.
-  const cost = parseWhole(str(f, "unit_cost").replace(/^Rp\s*/i, ""), true);
   const note = str(f, "note");
   return run(p, f, "Stok diterima.", async (db, key) => {
     if (!UUID.test(supplier)) throw new StockError("ERR_INVALID_INPUT", "supplier_required");
-    if (typeof cost !== "number" || cost < 0 || cost > 1_000_000_000) throw new StockError("ERR_INVALID_INPUT", "unit_cost_required");
-    return receiveFromSupplier(db, key, branchOf(f), { supplierId: supplier, itemId: item, batchNo, expiry, quantity, unitCost: cost, reason, deliveryNote: note || null });
+    if (!costOk) throw new StockError("ERR_INVALID_INPUT", "unit_cost_required");
+    return receiveFromSupplier(db, key, branchOf(f), { supplierId: supplier, itemId: item, batchNo, expiry, quantity, unitCost: cost as number, reason, deliveryNote: note || null });
   });
 }
 
@@ -159,10 +175,29 @@ export async function holdAction(p: StockFormState, f: FormData): Promise<StockF
   return run(p, f, ok, (db, key) => holdBatch(db, key, batch, state, reason));
 }
 
+// Buka Vial in the depot that holds the batch (HYG-AUDIT-46: stock_vial_open always used the default gudang, so a vial held in a room
+// depot could not be opened there); the page offers the depots holding the batch without an open vial in use.
 export async function openVialAction(p: StockFormState, f: FormData): Promise<StockFormState> {
   const batch = str(f, "batch");
+  const depot = str(f, "depot");
   if (!UUID.test(batch)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  return run(p, f, "Vial dibuka; batas pakai mulai berjalan.", (db, key) => openVial(db, key, batch));
+  if (!UUID.test(depot)) return next(p, { error: "Pilih depot tempat vial dibuka." });
+  return run(p, f, "Vial dibuka; batas pakai mulai berjalan.", (db, key) => openVialIn(db, key, batch, depot));
+}
+
+// Buang Sisa Vial (HYG-AUDIT-45, PR-18): the pharmacist wastes an opened vial's remainder in its depot with a witness and a reason. CD-21:
+// always a second approval (owner from SET-43); the decision posts it and closes the vial.
+export async function disposeVialAction(p: StockFormState, f: FormData): Promise<StockFormState> {
+  const vial = str(f, "vial");
+  const witness = str(f, "witness");
+  const reason = str(f, "reason");
+  if (!UUID.test(vial)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(witness)) return next(p, { error: "Pilih saksi." });
+  if (reason.length < 3 || reason.length > 500) return next(p, { error: "Tulis alasan membuang sisa vial (3–500 huruf)." });
+  return run(p, f, "", (db, key) => disposeVial(db, key, { vialId: vial, witnessId: witness, reason }), (r) => ({
+    ok: r.level === "owner" ? "Diajukan; sisa vial dibuang setelah Owner menyetujui di Persetujuan."
+      : "Diajukan; sisa vial dibuang setelah persetujuan kedua di Persetujuan.",
+  }));
 }
 
 export async function levelAction(p: StockFormState, f: FormData): Promise<StockFormState> {

@@ -21,7 +21,7 @@ export const MOVE_LABEL: Record<string, string> = {
 };
 export const REASON_LABEL: Record<string, string> = { stok_awal: "Stok awal", penerimaan: "Penerimaan" };
 export const UNFIT_LABEL: Record<string, string> = {
-  expired: "Kedaluwarsa", recalled: "Ditarik", quarantined: "Karantina", temperature_excursion: "Suhu menyimpang", vial_lapsed: "Lewat batas pakai",
+  expired: "Kedaluwarsa", recalled: "Ditarik", quarantined: "Karantina", temperature_excursion: "Suhu menyimpang", vial_lapsed: "Lewat batas pakai", vial_unwanted: "Sisa vial tidak dipakai",
 };
 export const BATCH_STATE: Record<string, { label: string; tone: StatusTone }> = {
   active: { label: "Aktif", tone: "success" }, quarantined: { label: "Karantina", tone: "warning" },

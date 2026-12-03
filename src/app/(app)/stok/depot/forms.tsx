@@ -5,7 +5,7 @@ import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
-import { createDepotAction, type DepotState, moveAction } from "./actions";
+import { createDepotAction, type DepotState, moveAction, updateDepotAction } from "./actions";
 import { KIND_LABEL } from "./model";
 import { FormSelect, FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
@@ -66,6 +66,39 @@ export function MoveForm({ ctx, depots, batches }: { ctx: RenderedContext; depot
         </FormCombobox></label>
       <label htmlFor={ids.q} className="grid gap-1"><span>Jumlah</span><FormInput id={ids.q} lock="decimal" name="quantity" required pattern="\d{1,9}(\.\d{1,3})?" placeholder="Contoh: 5" /></label>
       <div className="grid gap-2 @min-[36em]:col-span-2"><Notice s={s} /><Button type="submit" aria-disabled={pending || mine.length === 0} className="justify-self-start">Pindahkan</Button></div>
+      </div>
+    </form>
+  );
+}
+
+// Ubah depot (HYG-AUDIT-46): a disclosure per depot for PH / PU: name, the treatment room of a ruang depot, Aktif. The default gudang
+// keeps Aktif (receipts land there).
+export function EditDepot({ ctx, depot, rooms }: {
+  ctx: RenderedContext; depot: { id: string; name: string; kind: string; room_id: string | null; active: boolean; is_default: boolean }; rooms: { id: string; name: string }[];
+}) {
+  const [s, act, pending] = useActionState<DepotState, FormData>(updateDepotAction, {});
+  const [open, setOpen] = useState(false);
+  const ids = { n: useId(), r: useId() };
+  if (!open) return <Button type="button" variant="plain" className="justify-self-start" aria-label={`Ubah ${depot.name}`} onClick={() => setOpen(true)}>Ubah</Button>;
+  return (
+    <form action={act} key={`e${s.n ?? 0}`} aria-label={`Ubah depot ${depot.name}`} className="grid min-w-0 gap-2 border-t border-[var(--separator)] pt-3">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="depot" value={depot.id} />
+      <label htmlFor={ids.n} className="grid gap-1"><span>Nama depot</span>
+        <input id={ids.n} name="name" required minLength={2} maxLength={60} defaultValue={depot.name} placeholder="Contoh: Depot Ruang 1" className={input} /></label>
+      {depot.kind === "ruang" && (
+        <label htmlFor={ids.r} className="grid gap-1"><span>Ruang tindakan</span>
+          <FormSelect id={ids.r} name="room" defaultValue={depot.room_id ?? ""}>
+            <option value="">Belum ditautkan</option>
+            {rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+          </FormSelect></label>
+      )}
+      {depot.is_default ? <input type="hidden" name="active" value="on" /> : (
+        <label className="flex min-h-[var(--target)] items-center gap-3"><input type="checkbox" name="active" defaultChecked={depot.active} className="size-5" /> Aktif</label>
+      )}
+      <Notice s={s} />
+      <div className="flex min-w-0 flex-wrap gap-2">
+        <Button type="submit" variant="secondary" aria-disabled={pending}>Simpan Depot</Button>
+        <Button type="button" variant="plain" onClick={() => setOpen(false)}>Tutup</Button>
       </div>
     </form>
   );

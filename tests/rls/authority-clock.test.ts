@@ -283,6 +283,8 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["branch_transfer_receive", async () => ["select branch_transfer_receive($1, null)", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
     ["branch_transfer_cancel", async () => ["select branch_transfer_cancel($1)", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
     ["stock_vial_open_in", async () => ["select stock_vial_open_in($1, $1)", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
+    // HYG-AUDIT-45 (0165): Buang Sisa Vial takes the actor lock first.
+    ["stock_vial_dispose", async () => ["select stock_vial_dispose('vial-dispose-1', $1, $1, 'alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
     ["stock_count_start_in", async () => ["select stock_count_start_in(false, null, $1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["depot_list", async () => ["select depot_list(null)", []], ["pharmacist"]],
     ["depot_get", async () => ["select depot_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],

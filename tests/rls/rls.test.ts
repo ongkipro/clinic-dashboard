@@ -508,6 +508,7 @@ describe("functions (TEN-16)", () => {
     "material_waste(text,uuid,jsonb)",
     "stock_dispose(text,uuid,numeric,uuid,text)", // HYG-AUDIT-2 R3 settings (0147): Pemusnahan Stok request
     "stock_disposal_view(uuid)", // HYG-AUDIT-2 R3 settings (0147): Pemusnahan Stok list
+    "stock_vial_dispose(text,uuid,uuid,text)", // HYG-AUDIT-45 (0165): Buang Sisa Vial
     "material_request_get(uuid)",
     "material_requests_for_visit(uuid)",
     "material_issue_queue()",

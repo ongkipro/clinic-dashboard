@@ -58,18 +58,18 @@ async function person(t: T, role: Role): Promise<P> {
 const ctxOf = async (p: P): Promise<ActingContext> => resolveContext(app, p.acc, { tenantId: p.tenantId, actingRole: p.role, activeBranchId: p.branch });
 const as = async <R>(p: P, fn: (db: pg.PoolClient) => Promise<R>) => withTenantContext(app, await ctxOf(p), fn);
 // The Terima Stok form as rendered for `p` on item `item` of branch `branch`.
-async function receive(p: P, fields: Record<string, string>, opts: { item?: string; branch?: string; stale?: boolean } = {}) {
+async function receive(p: P, fields: Record<string, string>, opts: { item?: string; branch?: string; stale?: boolean; prev?: { n?: number } } = {}) {
   io.rc = { kind: "ok", active: { context: await ctxOf(p) } };
   const c = renderedContext(await ctxOf(p));
   const f = new FormData();
   f.append("ctx_t", c.t); f.append("ctx_r", opts.stale ? "owner" : c.r); f.append("ctx_b", c.b);
-  f.append("key", crypto.randomUUID());
+  f.append("key", fields.key ?? crypto.randomUUID());
   f.append("item", opts.item ?? gel);
   f.append("branch", opts.branch ?? A.b1);
   f.append("expiry", day(200));
   f.append("quantity", "5");
-  for (const [k, v] of Object.entries(fields)) f.append(k, v);
-  return stok.receiveAction({}, f);
+  for (const [k, v] of Object.entries(fields)) if (k !== "key") f.append(k, v);
+  return stok.receiveAction(opts.prev ?? {}, f);
 }
 const batches = async (batchNo: string) => (await h.admin.query(`select count(*)::int c from stock_batches where batch_no = $1`, [batchNo])).rows[0].c as number;
 async function drain() {
@@ -143,12 +143,29 @@ describe("DEC-145 (4): a Penerimaan in Stok requires a supplier", () => {
     }
   });
 
-  it("Stok awal is unchanged: no supplier, credited to opening balance equity", async () => {
-    expect(await receive(PH, { reason: "stok_awal", batch_no: "AWAL-1" })).toMatchObject({ ok: "Stok diterima." });
+  // HYG-AUDIT-46: Stok awal carries its unit cost (receiveCosted), so opening stock is valued; without a cost it is refused.
+  it("Stok awal: no supplier, its unit cost required, credited to opening balance equity", async () => {
+    expect(await receive(PH, { reason: "stok_awal", batch_no: "AWAL-0" })).toMatchObject({ error: "Isi harga satuan (rupiah, angka bulat)." });
+    expect(await batches("AWAL-0")).toBe(0);
+    expect(await receive(PH, { reason: "stok_awal", batch_no: "AWAL-1", unit_cost: "Rp 12.500" })).toMatchObject({ ok: "Stok awal diterima dengan nilainya." });
+    expect(Number((await h.admin.query(`select c.unit_cost from stock_receipt_costs c join stock_movements m on m.source_kind = c.source_kind and m.source_id = c.source_id
+      join stock_batches b on b.id = m.batch_id where b.batch_no = 'AWAL-1'`)).rows[0].unit_cost)).toBe(12_500);
     expect((await h.admin.query(`select count(*)::int c from supplier_receipts r join stock_batches b on b.id = r.batch_id where b.batch_no = 'AWAL-1'`)).rows[0].c).toBe(0);
     expect(await batches("AWAL-1")).toBe(1);
     await drain();
-    expect((await journalOf("AWAL-1")).map(([k]) => k)).toEqual(["inventory", "opening_balance_equity"]);
+    // review m4: the amounts, not only the accounts: 5 × Rp12.500
+    expect(await journalOf("AWAL-1")).toEqual([["inventory", 62_500, 0], ["opening_balance_equity", 0, 62_500]]);
+  });
+
+  // review m3 (kasir/retry.ts `known`): the same key with another body is not a known answer: the key is kept (n unchanged), so a
+  // retry can never post a second time under a fresh key; a domain refusal rotates it.
+  it("key rule: ERR_IDEMPOTENCY_CONFLICT keeps n; a domain refusal rotates it", async () => {
+    const k = crypto.randomUUID();
+    expect(await receive(PH, { key: k, reason: "stok_awal", batch_no: "KEY-1", unit_cost: "1000" }, { prev: { n: 4 } })).toMatchObject({ ok: expect.any(String), n: 5 });
+    expect(await receive(PH, { key: k, reason: "stok_awal", batch_no: "KEY-2", unit_cost: "1000" }, { prev: { n: 5 } }))
+      .toMatchObject({ error: "Isian ini sudah dikirim dengan isi lain. Muat ulang halaman.", n: 5 });
+    expect(await receive(PH, { reason: "penerimaan", batch_no: "KEY-3", supplier: BSUP, unit_cost: "1000" }, { prev: { n: 5 } })).toMatchObject({ n: 6 });
+    expect(await batches("KEY-2")).toBe(0);
   });
 
   it("cross-tenant: another tenant's supplier is not found; another tenant's pharmacist cannot receive into this tenant's item", async () => {

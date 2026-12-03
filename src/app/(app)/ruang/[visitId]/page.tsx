@@ -155,10 +155,12 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
           <ul className="m-0 grid gap-1 pl-5">
             {v.open_vials.map((o) => (
               <li key={`${o.batch_id}:${o.depot_id}`} className="[overflow-wrap:anywhere]">
-                {`${o.item_name ?? "Vial"}${o.batch_no ? ` · batch ${o.batch_no}` : ""} · ${o.remaining}${o.unit ? ` ${o.unit}` : ""} tersisa · pakai sebelum ${when(o.use_by)}${o.lapsed ? " · lewat batas pakai" : ""}`}
+                {`${o.item_name ?? "Vial"}${o.batch_no ? ` · batch ${o.batch_no}` : ""} · ${o.remaining}${o.unit ? ` ${o.unit}` : ""} tersisa · pakai sebelum ${when(o.use_by)}${o.disposal_pending ? " · dibuang, menunggu persetujuan" : o.lapsed ? " · lewat batas pakai" : ""}`}
               </li>
             ))}
           </ul>
+          {/* HYG-AUDIT-45: the room roles cannot waste stock; the pharmacist does (Buang Sisa Vial on the item page of Stok). */}
+          <p className={muted}>Sisa vial yang lewat batas pakai atau tidak dipakai lagi dibuang oleh apoteker cabang ini dengan saksi di Stok › Item › Buang Sisa Vial, setelah persetujuan kedua. Beri tahu apoteker.</p>
         </section>
       )}
       <Link href="/ruang" className="inline-flex min-h-[var(--target-clinical)] items-center justify-self-start font-semibold text-[var(--tint)]">Kembali ke Ruang Tindakan</Link>

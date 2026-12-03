@@ -19,6 +19,7 @@ const MESSAGES: Record<string, string> = {
   ERR_FORBIDDEN: "Anda tidak punya akses untuk keputusan ini.",
   ERR_NOT_FOUND: "Permintaan tidak ditemukan.",
   ERR_VERSION_CONFLICT: "Permintaan ini sudah diputuskan. Muat ulang untuk melihat hasilnya.",
+  ERR_STOCK_INSUFFICIENT: "Stok sudah berubah sejak diajukan (misalnya isi vial). Tolak permintaan ini, lalu ajukan ulang bila perlu.",
 };
 const FALLBACK = "Keputusan belum tersimpan. Coba lagi.";
 

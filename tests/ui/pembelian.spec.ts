@@ -200,6 +200,14 @@ try {
   await fin.p.getByText(/sisa Rp\s?3\.000\.000/).first().waitFor();
   const ut = await main(fin.p);
   flow.push(["PR-90: the payable shows Rp3,000,000 outstanding", /INV\/FN\/0091[\s\S]*sisa Rp\s?3\.000\.000/.test(ut)]);
+  // HYG-AUDIT-46: finance may close an expected credit the supplier never issues; the first press only asks (two-step confirm).
+  const wo = fin.p.getByRole("button", { name: "Hapus Harapan Kredit…" }).first();
+  await wo.click();
+  const woForm = fin.p.getByRole("form", { name: /^Hapus harapan kredit/ }).first();
+  await woForm.getByLabel("Alasan").fill("Pemasok menolak menerbitkan nota kredit");
+  await woForm.getByRole("button", { name: "Hapus Harapan Kredit", exact: true }).click();
+  flow.push(["write-off asks before posting (names the amount)", await woForm.getByRole("alert").filter({ hasText: /Hapus harapan nota kredit[\s\S]*Rp/ }).isVisible()]);
+  await woForm.getByRole("button", { name: "Batal" }).click();
   await layouts(fin.p, `/pembelian/utang${q}`, "utang");
   await fin.c.close();
 

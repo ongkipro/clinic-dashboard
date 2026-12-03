@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
-import { createDepot, type DepotKind, transferBetweenDepots } from "../../../../modules/inventory/depots/depots";
+import { createDepot, type DepotKind, transferBetweenDepots, updateDepot } from "../../../../modules/inventory/depots/depots";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
@@ -25,6 +25,11 @@ const COPY: Record<string, string> = {
   ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mengubah ini.",
   ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
 };
+const REASON: Record<string, string> = {
+  name_in_use: "Nama depot sudah dipakai di cabang ini.",
+  "the depot holds stock": "Depot masih berisi stok atau vial terbuka; pindahkan dulu sebelum dinonaktifkan.",
+  room: "Pilih ruang tindakan di cabang ini.",
+};
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 
 async function run(prev: DepotState, f: FormData, ok: string, work: (db: Parameters<Parameters<typeof withTenantContext>[2]>[0], key: string) => Promise<unknown>): Promise<DepotState> {
@@ -42,7 +47,8 @@ async function run(prev: DepotState, f: FormData, ok: string, work: (db: Paramet
     await withTenantContext(await appPool(), rc.active.context, (db) => work(db, key));
   } catch (e) {
     if (e instanceof GoLiveBlockedError) return { error: "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).", n };
-    if (e instanceof CommandError) return { error: COPY[e.code] ?? COPY.ERR_FORBIDDEN, n };
+    // ERR_IDEMPOTENCY_CONFLICT keeps the key (kasir/retry.ts `known`): the first post may have committed.
+    if (e instanceof CommandError) return { error: REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN, n: e.code === "ERR_IDEMPOTENCY_CONFLICT" ? prev.n ?? 0 : n };
     console.error("depot: action failed", { error: e instanceof Error ? e.name : "unknown" });
     // An unknown outcome may have committed: keep n so the form keeps its key and a retry replays (HYG-AUDIT-2 MINOR-4).
     return { error: "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.", n: prev.n ?? 0 };
@@ -64,4 +70,15 @@ export async function moveAction(prev: DepotState, f: FormData): Promise<DepotSt
   const chk = checkMove(i, null);
   if (!chk.ok || !UUID.test(i.from) || !UUID.test(i.to) || !UUID.test(i.batch)) return { error: chk.ok ? COPY.ERR_INVALID_INPUT : chk.error, n: (prev.n ?? 0) + 1 };
   return run(prev, f, "Stok dipindahkan antar depot.", (db, key) => transferBetweenDepots(db, key, { fromDepotId: i.from, toDepotId: i.to, lines: [{ batchId: i.batch, quantity: i.quantity }] }));
+}
+
+// Ubah depot (HYG-AUDIT-46): name, the treatment room of a ruang depot, and Aktif (depot_save with an id; the database refuses
+// deactivating a depot that still holds stock or an open vial, and a room of another branch). The default gudang stays active.
+export async function updateDepotAction(prev: DepotState, f: FormData): Promise<DepotState> {
+  const depot = str(f, "depot");
+  const name = str(f, "name");
+  const room = str(f, "room");
+  if (!UUID.test(depot) || name.length < 2 || name.length > 60 || (room && !UUID.test(room))) return { error: "Isi nama depot (2–60 huruf).", n: (prev.n ?? 0) + 1 };
+  const active = f.get("active") === "on"; // an unchecked box is absent from the form
+  return run(prev, f, "Depot disimpan.", (db, key) => updateDepot(db, key, depot, { name, roomId: room || null, active }));
 }

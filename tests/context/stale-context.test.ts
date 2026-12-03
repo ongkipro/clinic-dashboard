@@ -173,6 +173,8 @@ const ACTIONS: [string, (f: FormData) => Promise<{ error?: string }>, () => Reco
   ["pembelian payAction", (f) => pembelian.payAction({}, f), () => ({ key: U(217), supplier: U(203), amount: "1000", method: "cash", date: "2026-11-12" })],
   ["pembelian creditNoteAction", (f) => pembelian.creditNoteAction({}, f), () => ({ key: U(218), supplier: U(203), return: U(219), number: "NK-1", amount: "1000", date: "2026-11-12" })],
   ["pembelian applyCreditAction", (f) => pembelian.applyCreditAction({}, f), () => ({ key: U(220), credit: U(221), invoice: U(222) })],
+  ["pembelian allocateAction", (f) => pembelian.allocateAction({}, f), () => ({ key: U(223), payment: U(224), invoice: U(222) })], // HYG-AUDIT-46
+  ["pembelian writeOffAction", (f) => pembelian.writeOffAction({}, f), () => ({ key: U(225), return: U(219), reason: "Uji konteks" })], // HYG-AUDIT-46
   ["logbook entryAction", (f) => logbook.entryAction({}, f), () => ({ key: U(230), branch: U(231), kind: "sterilization", performed_on: "2026-11-12", method: "uv", passed: "yes", items: "Gunting" })],
   ["logbook scheduleAction", (f) => logbook.scheduleAction({}, f), () => ({ key: U(232), branch: U(231), device: U(233), kind: "calibration", interval_days: "180", next_due_on: "2026-12-01" })],
   ["insiden reportAction", (f) => insiden.reportAction({}, f), () => ({ key: U(234), branch: U(231), classification: "knc", occurred_at: "2026-11-12T09:00", tz_offset: "-420", summary: "Uji konteks", immediate_response: "Uji konteks" })],
@@ -227,7 +229,8 @@ const ACTIONS: [string, (f: FormData) => Promise<{ error?: string }>, () => Reco
   ["simulasi simulateAction", (f) => simulasi.simulateAction({}, f), () => ({ charge: U(308), action: "paid" })],
   ["stok receiveAction", (f) => stok.receiveAction({}, f), () => ({ key: U(151), item: U(152), batch_no: "B-1", expiry: "2030-01-01", quantity: "1", reason: "penerimaan" })],
   ["stok holdAction", (f) => stok.holdAction({}, f), () => ({ key: U(153), batch: U(154), state: "quarantined", reason: "Uji konteks" })],
-  ["stok openVialAction", (f) => stok.openVialAction({}, f), () => ({ key: U(155), batch: U(154) })],
+  ["stok openVialAction", (f) => stok.openVialAction({}, f), () => ({ key: U(155), batch: U(154), depot: U(160) })],
+  ["stok disposeVialAction", (f) => stok.disposeVialAction({}, f), () => ({ key: U(158), vial: U(160), witness: U(159), reason: "Uji konteks" })], // HYG-AUDIT-45
   ["stok levelAction", (f) => stok.levelAction({}, f), () => ({ key: U(156), item: U(152), min: "1", target: "2" })],
   ["stok startCountAction", (f) => stok.startCountAction({}, f), () => ({ key: U(157) })],
   ["stok recordCountAction", (f) => stok.recordCountAction({}, f), () => ({ key: U(158), count: U(159), line: U(160), counted: "1" })],

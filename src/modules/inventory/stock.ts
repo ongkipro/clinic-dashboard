@@ -125,6 +125,14 @@ export async function disposeBatch(db: pg.ClientBase, key: string, d: { batchId:
     `select stock_dispose($1, $2, $3::numeric, $4, $5) as r`, [key, d.batchId, d.quantity, d.witnessId, d.reason]);
   return { ...out.result, replayed: out.replayed };
 }
+// Buang Sisa Vial (HYG-AUDIT-45, PR-18): the pharmacist wastes the remainder of one opened vial of the active branch, in its own depot,
+// with a witness and a reason. CD-21 (vials a fixed trigger): always a `disposal` approval (second, or owner from SET-43); the decision
+// posts it and closes the vial; until then the vial is unchanged.
+export async function disposeVial(db: pg.ClientBase, key: string, d: { vialId: string; witnessId: string; reason: string }) {
+  const out = await command<{ id: string; state: "posted" | "pending_approval"; level: DisposalLevel }>(db, "stock_vial_dispose", key,
+    { vial_id: d.vialId, witness_id: d.witnessId, reason: d.reason }, `select stock_vial_dispose($1, $2, $3, $4) as r`, [key, d.vialId, d.witnessId, d.reason]);
+  return { ...out.result, replayed: out.replayed };
+}
 
 // ── Readers (jsonb: quantities arrive as numbers) ──────────────────────────────────────────────────────────────────────────────────────────
 export type StockContext = {
@@ -140,6 +148,8 @@ export type BatchRow = {
   id: string; batch_no: string; expiry: string; quantity: number; state: BatchState; hold_reason: string | null; received_at: string;
   unfit: "expired" | "recalled" | "quarantined" | "temperature_excursion" | null; fit_quantity: number;
   vial: { id: string; remaining: number; opened_at: string; use_by: string; lapsed: boolean } | null;
+  vials: { id: string; depot_id: string; remaining: number; opened_at: string; use_by: string; lapsed: boolean }[];
+  holdings: { depot_id: string; quantity: number }[];
 };
 export type ItemDetail = Omit<ItemRow, "quantity" | "fit_quantity" | "near_expiry" | "unfit" | "min_qty" | "target_qty" | "low"> & {
   catalog_item_id: string; registration_no: string | null; branch_id: string; next_batch_id: string | null;
@@ -168,7 +178,7 @@ export type CountDetail = {
 export type DisposalView = {
   disposals: { id: string; batch_id: string; batch_no: string; name: string; unit: string; quantity: number; value: number; cause: string; reason: string;
     level: DisposalLevel; state: "posted" | "pending_approval" | "rejected" | "cancelled"; approval_id: string | null; requested_at: string;
-    requested_by_name: string | null; witness_name: string | null }[];
+    requested_by_name: string | null; witness_name: string | null; vial: boolean; depot_name: string | null }[];
   witnesses: { id: string; name: string }[];
 };
 export type ItemOption = { catalog_item_id: string; code: string; kind: "material" | "product"; name: string };

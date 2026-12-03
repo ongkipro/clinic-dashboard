@@ -32,6 +32,7 @@ const COPY: Record<string, string> = {
   ERR_STOCK_UNFIT: "Ada bahan yang kedaluwarsa, ditarik, atau melewati batas pakai.",
 };
 const REASON: Record<string, string> = {
+  vial_disposal_pending: "Sisa vial batch ini menunggu persetujuan untuk dibuang; pakai stok tersegel atau minta bahan ke apoteker.",
   material_request_open: "Masih ada permintaan bahan yang belum dikeluarkan apoteker. Minta apoteker mengeluarkannya atau batalkan permintaannya.",
   "request issued": "Apoteker sudah mengeluarkan bahan ini; permintaan tidak dapat dibatalkan lagi.",
   "request cancelled": "Permintaan bahan ini sudah dibatalkan.",

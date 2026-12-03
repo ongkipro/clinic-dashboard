@@ -9,7 +9,7 @@ import { LoadingList } from "../../../../../components/ui/states";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
 import { loadItem } from "../../data";
 import { NotOkState, RecallRecipients } from "../../frame";
-import { BatchActions, ClassForm, ItemForm, LevelForm, ReceiveForm, SpecialForm } from "../../forms";
+import { BatchActions, ClassForm, ItemForm, LevelForm, ReceiveForm, SpecialForm, VialDisposeForm } from "../../forms";
 import { BATCH_STATE, CLASS_LABEL, date, KIND_LABEL, MOVE_LABEL, qty, STORAGE_LABEL, UNFIT_LABEL, when } from "../../labels";
 
 export const metadata: Metadata = { title: "Item — Stok — Clinic Dashboard" };
@@ -25,6 +25,13 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
   // Audit V5: the item's total on hand in the header (the batch rows are per batch).
   const fit = i.batches.reduce((n, b) => n + b.fit_quantity, 0);
   const low = i.level !== null && fit < i.level.min_qty;
+  const depotName = (x: string) => d.depots.find((p) => p.id === x)?.name ?? "depot";
+  // Buka Vial (HYG-AUDIT-46): the active depots holding the batch with no open vial there. A lapsed vial is wasted first (Buang Sisa
+  // Vial): opening over it would close it without moving its remainder (stock_vial_open_do, 0078).
+  const openIn = (b: (typeof i.batches)[number]) => b.quantity > 0 && !b.unfit
+    ? b.holdings.filter((h) => h.quantity > 0 && d.depots.some((p) => p.id === h.depot_id && p.active) && !b.vials.some((v) => v.depot_id === h.depot_id))
+        .map((h) => ({ id: h.depot_id, name: depotName(h.depot_id) }))
+    : [];
   return (
     <DetailPage as="section" title={i.name}
       subtitle={`${KIND_LABEL[i.kind]} · ${i.code} · ${d.branch.name} · ${qty(fit, i.unit)} layak pakai${i.level ? ` · min ${qty(i.level.min_qty, i.unit)}` : ""}`}
@@ -45,19 +52,28 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
                     </span>
                     <span className="text-[0.94rem] tabular-nums">{`Kedaluwarsa ${date(b.expiry)} · ${qty(b.quantity, i.unit)} · layak ${qty(b.fit_quantity, i.unit)}`}</span>
                     {b.hold_reason && <span className="text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]">{b.hold_reason}</span>}
-                    {b.vial && (
-                      <span className="text-[0.88rem] [overflow-wrap:anywhere]">
-                        {`Vial terbuka: sisa ${qty(b.vial.remaining, i.unit)} · batas pakai ${when(b.vial.use_by)}`}
-                        {b.vial.lapsed && <> · <StatusBadge tone="danger">Lewat batas pakai</StatusBadge></>}
-                      </span>
-                    )}
+                    {/* Each open vial with its depot (a batch may have one per depot); the pharmacist wastes a remainder (HYG-AUDIT-45). */}
+                    {b.vials.map((v) => (
+                      <div key={v.id} data-vial={v.id} className="grid min-w-0 gap-2">
+                        <span className="text-[0.88rem] [overflow-wrap:anywhere]">
+                          {`Vial terbuka${d.depots.length > 0 ? ` di ${depotName(v.depot_id)}` : ""}: sisa ${qty(v.remaining, i.unit)} · batas pakai ${when(v.use_by)}`}
+                          {v.lapsed && !d.pendingVials.includes(v.id) && <> · <StatusBadge tone="danger">Lewat batas pakai</StatusBadge></>}
+                        </span>
+                        {d.pendingVials.includes(v.id) && <StatusBadge tone="warning">Buang sisa vial menunggu persetujuan</StatusBadge>}
+                        {/* Kept mounted once the request is pending so its answer stays on screen (round 4); it renders nothing else then. */}
+                        {d.stock.role === "pharmacist" && (d.witnesses.length > 0
+                          ? <VialDisposeForm ctx={d.ctx} vial={v.id} label={b.batch_no} remaining={qty(v.remaining, i.unit)} depot={depotName(v.depot_id)} lapsed={v.lapsed}
+                              witnesses={d.witnesses} pending={d.pendingVials.includes(v.id)} />
+                          : !d.pendingVials.includes(v.id) && <p className="m-0 text-[0.88rem] text-[var(--label-2)]">Belum ada staf lain di cabang ini yang bisa menjadi saksi.</p>)}
+                      </div>
+                    ))}
                     {d.recalls[b.id] ? <RecallRecipients trace={d.recalls[b.id]} linkDispensing />
                       : b.state === "recalled" && d.stock.role === "pharmacist" && (
                         <Link href={`/stok/item/${id}?${new URLSearchParams({ ...(typeof q.cabang === "string" ? { cabang: q.cabang } : {}), lacak: b.id })}`}
                           className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Lacak penerima</Link>
                       )}
                     <BatchActions ctx={d.ctx} batch={b.id} state={b.state} vialItem={i.vial_size !== null} canHold={d.stock.can_hold && b.quantity > 0}
-                      canOpen={d.stock.can_open_vial} vialOpenable={b.quantity > 0 && !b.unfit && (!b.vial || b.vial.lapsed)} label={b.batch_no} />
+                      canOpen={d.stock.can_open_vial} openIn={openIn(b)} label={b.batch_no} />
                   </li>
                 ))}
               </ul>

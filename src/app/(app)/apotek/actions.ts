@@ -14,6 +14,7 @@ import {
   cancelDispensing, CHECKS, type Check, handOver, mapRecipe, prepareDispensing, prepareMaterials, printLabel,
 } from "../../../modules/pharmacy/pharmacy";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
+import { known } from "../kasir/retry";
 import { BLOCKER_LABEL } from "./labels";
 
 export type PharmacyFormState = { error?: string; ok?: string; n?: number };
@@ -31,6 +32,7 @@ const COPY: Record<string, string> = {
   ERR_STOCK_UNFIT: "Batch kedaluwarsa, ditahan (karantina/suhu menyimpang), atau ditarik.",
 };
 const REASON: Record<string, string> = {
+  vial_disposal_pending: "Sisa vial batch ini menunggu persetujuan untuk dibuang; pakai stok tersegel.",
   ...BLOCKER_LABEL,
   checks_incomplete: "Centang ketujuh cek, atau tulis catatan pengecualian untuk cek yang tidak dicentang.",
   label_not_printed: "Cetak etiket biru (obat luar) sebelum menyerahkan.",
@@ -42,7 +44,6 @@ const REASON: Record<string, string> = {
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: PharmacyFormState, s: PharmacyFormState): PharmacyFormState => ({ ...s, n: (p.n ?? 0) + 1 });
-const known = (e: unknown) => e instanceof GoLiveBlockedError || e instanceof CommandError;
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;

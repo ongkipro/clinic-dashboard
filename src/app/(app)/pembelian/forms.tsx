@@ -6,9 +6,10 @@ import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import {
-  applyCreditAction, type BuyFormState, creditNoteAction, invoiceAction, payAction, poSaveAction, poTransitionAction, receiveAction, returnAction, reverseAction, supplierAction,
-  transferActAction, transferSendAction,
+  allocateAction, applyCreditAction, type BuyFormState, creditNoteAction, invoiceAction, payAction, poSaveAction, poTransitionAction, receiveAction, returnAction, reverseAction, supplierAction,
+  transferActAction, transferSendAction, writeOffAction,
 } from "./actions";
+import { ConfirmSubmit } from "../kasir/confirm";
 import { RETURN_REASON, rp } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FormSegmented } from "../../../components/ui/form-segmented";
@@ -199,7 +200,7 @@ export function ReceiveForm({ ctx, branch, supplier, suppliers, po, lines, items
 
 // ── Retur ──────────────────────────────────────────────────────────────────────────────────────────────
 export function ReturnForm({ ctx, branch, suppliers, batches }: { ctx: RenderedContext; branch: string | null; suppliers: Opt[];
-  batches: { supplier_id: string; batch_id: string; label: string; open: number }[] }) {
+  batches: { supplier_id: string; batch_id: string; label: string; open: number; unit: string }[] }) {
   const [s, act, pending] = useActionState<BuyFormState, FormData>(returnAction, {});
   const [sup, setSup] = useState("");
   const id = useId();
@@ -230,7 +231,14 @@ export function ReturnForm({ ctx, branch, suppliers, batches }: { ctx: RenderedC
         </div>
         <F id={`${id}-n`} label="Catatan"><input id={`${id}-n`} name="note" required minLength={3} maxLength={300} placeholder="Tulis catatan retur" className={input} /></F>
         <Notice s={s} />
-        <Button type="submit" aria-disabled={pending} className="justify-self-start">Catat Retur</Button>
+        {/* HYG-AUDIT-46: stock leaves and a credit expectation opens, so the first press names batch, quantity and supplier (UI-5). An
+            incomplete form posts at once so the refusal shows instead of a question. */}
+        <ConfirmSubmit label="Catat Retur" variant="default" pending={pending} ask={(f) => {
+          const sp = suppliers.find((x) => x.id === f.get("supplier"));
+          const b = batches.find((x) => x.batch_id === f.get("batch"));
+          const q = String(f.get("qty") ?? "").trim();
+          return sp && b && q ? `Retur ${q} ${b.unit} ${b.label} ke ${sp.name}? Stok keluar dari gudang dan nota kredit ditunggu dari pemasok.` : null;
+        }} />
       </form>
     </Sheet>
   );
@@ -272,7 +280,8 @@ export function TransferForm({ ctx, depots, branches, batches, fromBranch }: { c
     </Sheet>
   );
 }
-export function TransferActions({ ctx, transfer, canReceive, canCancel, depots }: { ctx: RenderedContext; transfer: string; canReceive: boolean; canCancel: boolean; depots: Opt[] }) {
+export function TransferActions({ ctx, transfer, canReceive, canCancel, depots, summary }: { ctx: RenderedContext; transfer: string; canReceive: boolean; canCancel: boolean;
+  depots: Opt[]; summary: string }) {
   const [s, act, pending] = useActionState<BuyFormState, FormData>(transferActAction, {});
   const id = useId();
   if (!canReceive && !canCancel) return null;
@@ -287,7 +296,9 @@ export function TransferActions({ ctx, transfer, canReceive, canCancel, depots }
       <Notice s={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         {canReceive && <Button type="submit" name="action" value="receive" variant="secondary" aria-disabled={pending}>Terima</Button>}
-        {canCancel && <Button type="submit" name="action" value="cancel" variant="plain" aria-disabled={pending}>Batalkan</Button>}
+        {/* HYG-AUDIT-46: a sent transfer's cancel returns the stock to the source depot, so it asks first (UI-5, as PO and count cancel). */}
+        {canCancel && <ConfirmSubmit label="Batalkan Transfer" name="action" value="cancel" pending={pending}
+          ask={`Batalkan transfer ${summary}? Stok kembali ke depot asal.`} />}
       </div>
     </form>
   );
@@ -416,6 +427,48 @@ export function ReverseForm({ ctx, kind, id, label, amount, effect }: {
       <Notice s={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" variant="destructive" aria-disabled={pending}>{`Batalkan ${REVERSE_NOUN[kind]}`}</Button>
+        <Button type="button" variant="plain" onClick={() => setOpen(false)}>Kembali</Button>
+      </div>
+    </form>
+  );
+}
+
+// Alokasikan (HYG-AUDIT-46): finance; the payment's unallocated remainder to one open invoice of the supplier, or the oldest due first.
+export function AllocateForm({ ctx, payment, unallocated, invoices }: { ctx: RenderedContext; payment: string; unallocated: number; invoices: { id: string; label: string }[] }) {
+  const [s, act, pending] = useActionState<BuyFormState, FormData>(allocateAction, {});
+  const id = useId();
+  if (s.ok) return <Notice s={s} />;
+  if (invoices.length === 0) return <p className={hint}>Belum ada faktur terbuka dari pemasok ini untuk dialokasikan.</p>;
+  return (
+    <form action={act} key={`l${s.n ?? 0}`} aria-label="Alokasikan pembayaran" className="grid min-w-0 gap-2">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="payment" value={payment} />
+      <F id={`${id}-i`} label={`Alokasikan ${rp(unallocated)} ke`}>
+        <FormSelect id={`${id}-i`} name="invoice" defaultValue="">
+          <option value="">Faktur jatuh tempo terlama dulu</option>
+          {invoices.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+        </FormSelect>
+      </F>
+      <Notice s={s} />
+      <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">Alokasikan</Button>
+    </form>
+  );
+}
+
+// Hapus Harapan Kredit (HYG-AUDIT-46): finance only; the supplier will not issue the credit note. Reason, then the shared two-step confirm.
+export function WriteOffForm({ ctx, ret, label, amount }: { ctx: RenderedContext; ret: string; label: string; amount: number }) {
+  const [s, act, pending] = useActionState<BuyFormState, FormData>(writeOffAction, {});
+  const [open, setOpen] = useState(false);
+  const fid = useId();
+  if (s.ok) return <Notice s={s} />;
+  if (!open && !s.error) return <Button type="button" variant="plain" className="justify-self-start text-[var(--danger)]" onClick={() => setOpen(true)}>Hapus Harapan Kredit…</Button>;
+  return (
+    <form action={act} key={`w${s.n ?? 0}`} aria-label={`Hapus harapan kredit ${label}`} className="grid min-w-0 gap-2 border-t border-[var(--separator)] pt-3">
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="return" value={ret} />
+      <F id={`${fid}-r`} label="Alasan"><input id={`${fid}-r`} name="reason" required minLength={3} maxLength={300} placeholder="Contoh: pemasok menolak menerbitkan nota kredit" className={input} /></F>
+      <Notice s={s} />
+      <div className="flex min-w-0 flex-wrap gap-2">
+        <ConfirmSubmit label="Hapus Harapan Kredit" pending={pending}
+          ask={(f) => String(f.get("reason") ?? "").trim().length < 3 ? null : `Hapus harapan nota kredit ${label} senilai ${rp(amount)}? Returnya tetap tercatat; kredit ini tidak lagi ditunggu.`} />
         <Button type="button" variant="plain" onClick={() => setOpen(false)}>Kembali</Button>
       </div>
     </form>

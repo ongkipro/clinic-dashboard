@@ -1368,3 +1368,27 @@ commit's diff and message; review verdicts are quoted from the commit message or
   portrait after Orientation 6, lazy thumbnails with width/height, no token in the page, consent refusal, compare reasons without
   a score) at 390/820/1180/1440 and 200 %, photo-panel controls ≥ 44 px; pemeriksaan 22 (the PR-10 read now waits for the photo panel,
   which streams under Suspense), pendampingan 12, pasien-360 96 flows pass. The opened Hapus form is not measured (REVIEW-W9-final m1).
+
+## 2026-12-04 — staging deploy of wave 9 (`42dd7523`)
+
+- PR #4 (`audit-w9`, `HYG-AUDIT-43`) CI `47215037523` green; fast-forwarded to `main` `42dd7523`. `clinic-dashboard-docs` `main`
+  fast-forwarded to `e0e7be90`.
+- Coolify `klinikmu-staging` deployment `wzydvlg8uaxt4itzegqseft3` finished (commit `42dd7523`, migration `0164`).
+- Smoke: stg-app `/api/health` 200, `/api/health/db` 200, `/masuk` 200; stg-vendor `/vendor/masuk` 200; booking host `/masuk` 404;
+  `/pasien/foto/<uuid>` 404 without a session on both the app and booking hosts. Synthetic data only.
+
+## 2026-12-04 — audit follow-up wave 10: stok / pembelian / apotek (`HYG-AUDIT-46` + `-45`, migration `0165`)
+
+- Stock P2 sweep (child lane `w10-stok`, independent review `REVIEW-W10-stok` APPROVED in two rounds): Retur and transfer
+  Batalkan ask first (naming item, batch, quantity, supplier / destination); Stok awal is valued (`receiveCosted`, unit cost required,
+  posted Dr inventory / Cr opening equity); Utang "Alokasikan" and "Hapus Harapan Kredit…" for finance; Depot "Ubah"; Buka Vial picks
+  the depot when the batch sits in more than one; stock, purchasing, pharmacy and depot actions keep the key on
+  `ERR_IDEMPOTENCY_CONFLICT`. Already fixed on `main`: Pemusnahan confirm, Apotek "Keluarkan", Tandai Obat Khusus, Utang Batalkan.
+- `HYG-AUDIT-45` Buang Sisa Vial under CD-21: pharmacist + witness, a second approval for every vial (owner tier from SET-43); the
+  vial is unfit (not drawn, consumed or replaced) while pending, posts one waste movement only on approval, and a vial that changed
+  meanwhile is refused without blocking the batch (`0165`: `stock_vial_dispose`, `stock_disposal_post` vial path, `stock_vial_unfit`,
+  `treatment_get` pending flag, disposal CHECK). Persetujuan maps `ERR_STOCK_INSUFFICIENT` to plain copy. Queued: `HYG-AUDIT-47`.
+- Browser (synthetic, `/data/tmp/clinic-dashboard/system-audit/w10-ui/`): stok 20 flows (incl. Buka Vial depot choice, Buang Sisa
+  Vial with witness and owner approval; the spec had drifted — no supplier in the seed, uncosted receipts), pembelian 12, apotek 10,
+  ruang 12; console clean; layout flags are the existing baseline. The out-of-repo browser seeds for apotek / ruang (audit notes, not in this
+  diff) were updated for step-up signing and the examination a prescription needs.

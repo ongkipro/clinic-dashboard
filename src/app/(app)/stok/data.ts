@@ -4,7 +4,7 @@ import "server-only";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import {
-  batchWatch, getCount, getItem, itemOptions, listCounts, listItems, stockCard, stockContext, type CardRow, type CountDetail, type CountRow,
+  batchWatch, disposalView, getCount, getItem, itemOptions, listCounts, listItems, stockCard, stockContext, type CardRow, type CountDetail, type CountRow,
   type ItemDetail, type ItemOption, type ItemRow, type StockContext, type Watch,
 } from "../../../modules/inventory/stock";
 import { type DepotRow, listDepots } from "../../../modules/inventory/depots/depots";
@@ -80,7 +80,13 @@ export async function loadItem(id: string, cabang?: string, lacak?: string) {
       // (pharmacy_special_items_read: the pharmacy config readers; other roles read no row and see nothing).
       const special = (await db.query<{ reason: string; added_at: string }>(
         `select reason, added_at::text from pharmacy_special_items where catalog_item_id = $1`, [item.catalog_item_id])).rows[0] ?? null;
-      return { item, card, cls, suppliers, special, recalls: await recalls(db, f.stock.role, item.batches.filter((b) => b.state === "recalled").map((b) => b.id), lacak) };
+      // HYG-AUDIT-45/46: the branch's depot names, for Buka Vial (which depot) and each open vial's Buang Sisa Vial (pharmacist only).
+      const depots = f.stock.can_open_vial ? ((await listDepots(db, f.branch.id)) as DepotRow[]).map((x) => ({ id: x.id, name: x.name, active: x.active })) : [];
+      // Buang Sisa Vial waiting for approval (stock_disposals_read: the stock readers of the branch), and the pharmacist's witnesses.
+      const pendingVials = (await db.query<{ vial_id: string }>(
+        `select vial_id from stock_disposals where branch_id = $1 and vial_id is not null and state = 'pending_approval'`, [f.branch.id])).rows.map((r) => r.vial_id);
+      const witnesses = f.stock.role === "pharmacist" ? (await disposalView(db, null)).witnesses : [];
+      return { item, card, cls, suppliers, special, depots, pendingVials, witnesses, recalls: await recalls(db, f.stock.role, item.batches.filter((b) => b.state === "recalled").map((b) => b.id), lacak) };
     });
   } catch (e) {
     if (notFound(e)) return { kind: "not-found" as const };

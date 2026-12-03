@@ -9,7 +9,7 @@ import { KpiRow, ListPage } from "../../../../components/templates/templates";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { loadPayables } from "../data";
-import { ApplyCreditForm, CreditNoteForm, InvoiceForm, PayForm, ReverseForm } from "../forms";
+import { AllocateForm, ApplyCreditForm, CreditNoteForm, InvoiceForm, PayForm, ReverseForm, WriteOffForm } from "../forms";
 import { BranchChips, card, Main, muted, NotOkState, branchQ, wideRole } from "../frame";
 import { canSee, date, INVOICE_STATE, METHOD, qty, rp, SEGMENTS } from "../labels";
 
@@ -72,6 +72,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                   <li key={e.return_id} className="grid min-w-0 gap-2">
                     <span className="[overflow-wrap:anywhere]">{`${e.supplier_name} · retur ${date(e.created_at)} · ${rp(e.amount)}${e.uncosted ? " (tanpa nilai pokok)" : ""}`}</span>
                     {d.p.can_invoice && <CreditNoteForm ctx={d.ctx} branch={branch} ret={e.return_id} supplier={e.supplier_id} amount={Number(e.amount)} today={o.today} />}
+                    {/* HYG-AUDIT-46: finance closes an expectation the supplier never answers (supplier_credit_expectation_write_off). */}
+                    {d.p.can_pay && <WriteOffForm ctx={d.ctx} ret={e.return_id} label={`${e.supplier_name} retur ${date(e.created_at)}`} amount={Number(e.amount)} />}
                   </li>
                 ))}
               </ul>
@@ -103,6 +105,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                 {o.payments.map((p) => (
                   <li key={p.id} className="grid min-w-0 gap-2">
                     <span className="[overflow-wrap:anywhere]">{`${date(p.paid_on)} · ${p.supplier_name} · ${METHOD[p.method]} · ${rp(p.amount)}${Number(p.unallocated) > 0 ? ` · belum dialokasikan ${rp(p.unallocated)}` : ""}${p.state === "reversed" ? " · dibatalkan" : ""}`}</span>
+                    {/* HYG-AUDIT-46: finance allocates the unallocated remainder (uang muka) to an open invoice of the supplier. */}
+                    {d.p.can_pay && p.state === "live" && Number(p.unallocated) > 0 && (
+                      <AllocateForm ctx={d.ctx} payment={p.id} unallocated={Number(p.unallocated)}
+                        invoices={open.filter((i) => i.supplier_id === p.supplier_id).map((i) => ({ id: i.id, label: `${i.number} · sisa ${rp(i.outstanding)}` }))} />
+                    )}
                     {d.p.can_pay && p.state === "live" && (
                       <ReverseForm ctx={d.ctx} kind="payment" id={p.id} label={`pembayaran ${p.supplier_name} ${date(p.paid_on)}`} amount={Number(p.amount)}
                         effect="Alokasinya ditarik dan faktur yang dibayar terbuka lagi." />

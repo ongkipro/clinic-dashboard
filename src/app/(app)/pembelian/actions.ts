@@ -11,11 +11,12 @@ import { cancelTransfer, receiveTransfer, sendToBranch } from "../../../modules/
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import {
-  applyCredit, cancelPurchaseOrder, recordCreditNote, recordInvoice, recordPayment, receiveGoods, reversePayable, savePurchaseOrder, sendPurchaseOrder, type PaymentMethod,
+  allocatePayment, applyCredit, cancelPurchaseOrder, recordCreditNote, recordInvoice, recordPayment, receiveGoods, reversePayable, savePurchaseOrder, sendPurchaseOrder, type PaymentMethod, writeOffExpectation,
   type ReceiptLine,
 } from "../../../modules/purchasing/payables/payables";
 import { returnToSupplier, saveSupplier, type ReturnReason } from "../../../modules/purchasing/suppliers/suppliers";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
+import { known } from "../kasir/retry";
 import { RETURN_REASON } from "./labels";
 
 export type BuyFormState = { error?: string; ok?: string; n?: number; id?: string };
@@ -57,12 +58,17 @@ const REASON: Record<string, string> = {
   expense_invoice: "Faktur ini milik catatan biaya. Batalkan dari Keuangan › Biaya.",
   "payment reversed": "Pembayaran ini sudah dibatalkan.",
   "credit note reversed": "Nota kredit ini sudah dibatalkan.",
+  // HYG-AUDIT-46 Alokasikan / Hapus Harapan Kredit
+  nothing_unallocated: "Pembayaran ini sudah teralokasi seluruhnya.",
+  allocations: "Pilih faktur yang dialokasikan.",
+  "return not found": "Retur tidak ditemukan. Muat ulang halaman.",
+  "expectation received": "Nota kredit untuk retur ini sudah dicatat.",
+  "expectation written_off": "Harapan kredit ini sudah dihapus.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const dec = (s: string) => s.replace(",", ".");
 const money = (s: string) => s.replace(/[.\s]/g, "");
 const next = (p: BuyFormState, s: BuyFormState): BuyFormState => ({ ...s, n: (p.n ?? 0) + 1 });
-const known = (e: unknown) => e instanceof GoLiveBlockedError || e instanceof CommandError;
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) {
@@ -261,4 +267,24 @@ export async function reverseAction(p: BuyFormState, f: FormData): Promise<BuyFo
   if (!(kind in REVERSED) || !UUID.test(id)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   if (reason.length < 3 || reason.length > 300) return next(p, { error: REASON.reversal });
   return run(p, f, REVERSED[kind], (db, key) => reversePayable(db, key, kind as "invoice" | "payment" | "credit_note", id, reason));
+}
+
+// ── Alokasikan (HYG-AUDIT-46): finance allocates a live payment's unallocated remainder to one open invoice of its supplier, or, without a
+// choice, to the oldest due first (supplier_payment_allocate). Money moves only between the payment and the invoices; nothing is posted twice.
+export async function allocateAction(p: BuyFormState, f: FormData): Promise<BuyFormState> {
+  const payment = str(f, "payment");
+  const invoice = str(f, "invoice");
+  if (!UUID.test(payment)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (invoice && !UUID.test(invoice)) return next(p, { error: REASON.allocations });
+  return run(p, f, "Pembayaran dialokasikan ke faktur.", (db, key) => allocatePayment(db, key, payment, invoice ? [{ invoiceId: invoice }] : null));
+}
+
+// ── Hapus Harapan Kredit (HYG-AUDIT-46): finance closes an expected credit note the supplier will never issue, with a reason
+// (supplier_credit_expectation_write_off; the return and its stock movement stay, nothing is deleted).
+export async function writeOffAction(p: BuyFormState, f: FormData): Promise<BuyFormState> {
+  const ret = str(f, "return");
+  const reason = str(f, "reason");
+  if (!UUID.test(ret)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (reason.length < 3 || reason.length > 300) return next(p, { error: "Tulis alasan (3–300 karakter)." });
+  return run(p, f, "Harapan nota kredit dihapus.", (db, key) => writeOffExpectation(db, key, ret, reason));
 }

@@ -7,7 +7,7 @@ import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import {
-  cancelCountAction, disposeAction, holdAction, levelAction, openVialAction, receiveAction, recordCountAction, saveItemAction, setClassAction, specialAction, startCountAction, submitCountAction,
+  cancelCountAction, disposeAction, disposeVialAction, holdAction, levelAction, openVialAction, receiveAction, recordCountAction, saveItemAction, setClassAction, specialAction, startCountAction, submitCountAction,
   type StockFormState,
 } from "./actions";
 import { CLASS_LABEL, STORAGE_LABEL } from "./labels";
@@ -16,6 +16,7 @@ import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormInput } from "../../../components/ui/form-input";
+import { ConfirmSubmit } from "../kasir/confirm";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground";
@@ -133,11 +134,14 @@ export function ReceiveForm({ ctx, item, branch, unit, suppliers, prominent }: {
           <div className={field}><label htmlFor={`${id}-b`}>Nomor batch</label><FormInput id={`${id}-b`} lock="uppercaseCode" name="batch_no" required maxLength={40} placeholder="Contoh: B260401" /></div>
           <div className={field}><label htmlFor={`${id}-e`}>Kedaluwarsa</label><FormDatePicker id={`${id}-e`} name="expiry" required  /></div>
           <div className={field}><label htmlFor={`${id}-q`}>{`Jumlah (${unit})`}</label><FormInput id={`${id}-q`} lock="decimal" name="quantity" required placeholder="Contoh: 10" /></div>
+          {/* HYG-AUDIT-46: Stok awal is valued too (opening stock at its unit cost, 11), so the price is asked for both origins. */}
+          <div className={field}>
+            <label htmlFor={`${id}-c`}>{`Harga satuan per ${unit} (Rp)`}</label>
+            <FormInput id={`${id}-c`} lock="digits" name="unit_cost" required placeholder="Contoh: 75000" />
+            {reason === "stok_awal" && <p className={hint}>Nilai pokok stok awal; dipakai untuk nilai persediaan dan pemusnahan.</p>}
+          </div>
           {reason === "penerimaan" && (
-            <>
-              <div className={field}><label htmlFor={`${id}-c`}>Harga satuan (Rp)</label><FormInput id={`${id}-c`} lock="digits" name="unit_cost" required placeholder="Contoh: 75000" /></div>
-              <div className={field}><label htmlFor={`${id}-n`}>Nomor surat jalan (opsional)</label><FormInput id={`${id}-n`} lock="none" name="note" maxLength={40} placeholder="Contoh: SJ-2026-001" /></div>
-            </>
+            <div className={field}><label htmlFor={`${id}-n`}>Nomor surat jalan (opsional)</label><FormInput id={`${id}-n`} lock="none" name="note" maxLength={40} placeholder="Contoh: SJ-2026-001" /></div>
           )}
         </div>
         <Notice s={s} />
@@ -170,8 +174,9 @@ export function LevelForm({ ctx, item, branch, min, target, unit }: { ctx: Rende
 // T-065 (PR-18): every hold and release asks for the reason.
 const HOLD_REASON = { quarantined: "Alasan karantina", temperature_excursion: "Catatan suhu menyimpang", recalled: "Alasan penarikan", active: "Alasan pelepasan" } as const;
 const HOLD_SUBMIT = { quarantined: "Karantina", temperature_excursion: "Tahan Batch", recalled: "Tarik Batch", active: "Lepas Batch" } as const;
-export function BatchActions({ ctx, batch, state, vialItem, canHold, canOpen, vialOpenable, label }: {
-  ctx: RenderedContext; batch: string; state: string; vialItem: boolean; canHold: boolean; canOpen: boolean; vialOpenable: boolean; label: string;
+// Buka Vial (HYG-AUDIT-46): `openIn` lists the depots holding the batch with no open vial still in use; a choice only when more than one.
+export function BatchActions({ ctx, batch, state, vialItem, canHold, canOpen, openIn, label }: {
+  ctx: RenderedContext; batch: string; state: string; vialItem: boolean; canHold: boolean; canOpen: boolean; openIn: { id: string; name: string }[]; label: string;
 }) {
   const [s, act, pending] = useActionState<StockFormState, FormData>(holdAction, {});
   const [v, actV, pendingV] = useActionState<StockFormState, FormData>(openVialAction, {});
@@ -183,8 +188,14 @@ export function BatchActions({ ctx, batch, state, vialItem, canHold, canOpen, vi
       {canOpen && vialItem && (
         <form action={actV} key={`v${v.n ?? 0}`} aria-label={`Buka vial ${label}`} className="grid min-w-0 gap-2">
           <ContextFields ctx={ctx} /><Key /><input type="hidden" name="batch" value={batch} />
+          {openIn.length > 0 && state === "active" && (openIn.length === 1 ? <input type="hidden" name="depot" value={openIn[0].id} /> : (
+            <div className={`${field} max-w-md`}>
+              <label htmlFor={`${id}-vd`}>Buka vial di depot</label>
+              <FormSelect id={`${id}-vd`} name="depot" defaultValue={openIn[0].id}>{openIn.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</FormSelect>
+            </div>
+          ))}
           <Notice s={v} />
-          {vialOpenable && state === "active" && <Button type="submit" variant="plain" aria-disabled={pendingV} className="justify-self-start">Buka Vial</Button>}
+          {openIn.length > 0 && state === "active" && <Button type="submit" variant="plain" aria-disabled={pendingV} className="justify-self-start">Buka Vial</Button>}
         </form>
       )}
       {canHold && (
@@ -403,6 +414,42 @@ export function SpecialForm({ ctx, catalog, name }: { ctx: RenderedContext; cata
         ) : (
           <Button type="button" variant="secondary" onClick={() => setConfirm(true)} className="justify-self-start">Lanjut</Button>
         )}
+      </form>
+    </Sheet>
+  );
+}
+
+// Buang Sisa Vial (HYG-AUDIT-45, PR-18): pharmacist only, with a witness (as Pemusnahan). CD-21: always a second approval (Owner from
+// SET-43); the vial stays as it is until approved. The reason is followed by the shared two-step confirm naming what is asked
+// (kasir ConfirmSubmit: Enter only asks; "Ya" re-reads the form).
+export function VialDisposeForm({ ctx, vial, label, remaining, depot, lapsed, witnesses, pending: waiting = false }: {
+  ctx: RenderedContext; vial: string; label: string; remaining: string; depot: string; lapsed: boolean; witnesses: { id: string; name: string }[]; pending?: boolean;
+}) {
+  const [s, act, pending] = useActionState<StockFormState, FormData>(disposeVialAction, {});
+  const id = useId();
+  if (s.ok) return <Notice s={s} />;
+  if (waiting) return null; // a request waits for its decision (the page shows the badge)
+  return (
+    <Sheet label="Buang Sisa Vial">
+      <form action={act} key={`w${s.n ?? 0}`} aria-label={`Buang sisa vial ${label}`} className="grid min-w-0 gap-3">
+        <ContextFields ctx={ctx} /><Key /><input type="hidden" name="vial" value={vial} />
+        <div className={field}>
+          <label htmlFor={`${id}-w`}>Saksi</label>
+          <FormCombobox id={`${id}-w`} name="witness" required defaultValue="" searchPlaceholder="Cari staf…">
+            <option value="" disabled>Pilih staf yang menyaksikan</option>
+            {witnesses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+          </FormCombobox>
+        </div>
+        <div className={field}>
+          <label htmlFor={`${id}-r`}>Alasan</label>
+          <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} defaultValue={lapsed ? "Lewat batas pakai setelah dibuka" : ""}
+            placeholder="Contoh: sisa vial tidak terpakai, terkontaminasi" className={input} />
+          <p className={hint}>Selalu menunggu persetujuan kedua (Owner untuk nilai tinggi); vial tetap seperti sekarang sampai disetujui.</p>
+        </div>
+        <Notice s={s} />
+        <ConfirmSubmit label="Ajukan Buang Sisa Vial" pending={pending}
+          ask={(f) => String(f.get("reason") ?? "").trim().length < 3 || !f.get("witness") ? null
+            : `Ajukan buang sisa vial batch ${label} (${remaining}) di ${depot}? Vial tidak dipakai lagi; setelah disetujui, stok depot dikurangi dan tidak dapat dibatalkan.`} />
       </form>
     </Sheet>
   );

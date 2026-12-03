@@ -39,7 +39,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       </ListPage>
       {d.p.can_return && (
         <ReturnForm ctx={d.ctx} branch={wideRole(d.p.role) ? d.branch.id : null} suppliers={d.p.suppliers.filter((s) => s.active)}
-          batches={d.returnable.map((b) => ({ supplier_id: b.supplier_id, batch_id: b.batch_id, label: `${b.item} · ${b.batch_no}`, open: Number(b.open) }))} />
+          batches={d.returnable.map((b) => ({ supplier_id: b.supplier_id, batch_id: b.batch_id, label: `${b.item} · ${b.batch_no}`, open: Number(b.open), unit: b.unit }))} />
       )}
       <BranchChips path="/pembelian/retur" branches={d.p.branches} active={d.branch.id} />
     </>

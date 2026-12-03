@@ -146,23 +146,31 @@ try {
   await layouts(ph.p, `/stok/item/${seed.items.toxin}`, "rincian");
   await ph.p.getByRole("button", { name: "Terima Stok" }).click();
   const recv = ph.p.getByRole("form", { name: "Terima stok" });
+  // The seed has no supplier, so this receipt is opening stock (the form opens on "Penerimaan dari pemasok").
+  await pickOption(recv.getByLabel("Asal"), { label: "Stok awal" });
   await recv.getByLabel("Nomor batch").fill("TOX-C");
   await recv.getByLabel("Kedaluwarsa").fill(new Date(Date.now() + 200 * 86_400_000).toISOString().slice(0, 10));
   await recv.getByLabel("Jumlah (U)").fill("200");
+  // Stok awal is costed since HYG-AUDIT-46 (receiveCosted): the unit cost is required.
+  await recv.getByLabel(/Harga satuan/).fill("12500");
   await recv.getByRole("button", { name: "Terima" }).click();
-  await ok(ph.p, "Stok diterima.");
+  await ok(ph.p, "Stok awal diterima dengan nilainya.");
   await ph.p.getByText("Batch TOX-C").first().waitFor();
-  flow.push(["receive: the new batch appears; the form keeps the result", (await ph.p.getByRole("status").filter({ hasText: "Stok diterima." }).count()) === 1]);
+  flow.push(["receive: the new batch appears; the form keeps the result", (await ph.p.getByRole("status").filter({ hasText: /Stok (awal )?diterima/ }).count()) === 1]);
   await recv.getByLabel("Nomor batch").fill("TOX-X");
   await recv.getByLabel("Kedaluwarsa").fill(new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10));
   await recv.getByLabel("Jumlah (U)").fill("5");
+  // the form remounts after an answer (fresh key), so the required unit cost is filled again
+  await recv.getByLabel(/Harga satuan/).fill("12500");
   await recv.getByRole("button", { name: "Terima" }).click();
   await ph.p.getByRole("alert").filter({ hasText: "kedaluwarsa" }).first().waitFor();
   flow.push(["CLIN-019: an expired batch is refused at receipt", true]);
   await ph.p.getByRole("form", { name: "Buka vial TOX-A" }).getByRole("button", { name: "Buka Vial" }).click();
   await ok(ph.p, "Vial dibuka");
-  await ph.p.getByText(/Vial terbuka: sisa 100 U/).first().waitFor();
+  await ph.p.getByText(/Vial terbuka( di [^:]+)?: sisa 100 U/).first().waitFor();
   flow.push(["vial: opened with its use-by", true]);
+  // HYG-AUDIT-45: the pharmacist sees Buang Sisa Vial on each open vial (the waste itself is covered in tests/inventory/disposal.test.ts).
+  flow.push(["vial: Buang Sisa Vial offered to the pharmacist", (await ph.p.getByRole("button", { name: "Buang Sisa Vial" }).count()) >= 1]);
   const hold = ph.p.getByRole("form", { name: "Status batch TOX-B" });
   await hold.getByRole("button", { name: "Karantina…" }).click();
   await hold.getByLabel("Alasan karantina").fill("Suhu kulkas tidak tercatat");
@@ -177,6 +185,46 @@ try {
   const watch = await main(ph.p);
   flow.push(["watch: the open vial and the quarantined batch", /Vial Terbuka[\s\S]*Toksin Botulinum 100U/.test(watch) && /TOX-B[\s\S]*Suhu kulkas tidak tercatat/.test(watch)]);
   await layouts(ph.p, "/stok/batch", "batch");
+
+  // HYG-AUDIT-46 Buka Vial depot choice: a room depot holding part of TOX-C, then the vial is opened there (stock_vial_open_in).
+  await ph.p.goto(`${BASE}/stok/depot`);
+  await ph.p.getByRole("heading", { name: "Gudang & Depot", level: 1 }).waitFor();
+  const nd = ph.p.getByRole("form", { name: "Tambah depot" });
+  await nd.getByLabel("Nama depot").fill("Ruang Tindakan 1");
+  await pickOption(nd.getByLabel("Jenis"), { label: "Ruang Tindakan" });
+  await nd.getByRole("button", { name: "Tambah Depot" }).click();
+  await ok(ph.p, "Depot ditambahkan.");
+  await ph.p.goto(`${BASE}/stok/depot`);
+  const mv = ph.p.getByRole("form", { name: "Pindah antar depot" });
+  await mv.waitFor();
+  await pickOption(mv.getByLabel("Batch"), { label: "Toksin Botulinum 100U · TOX-C · sisa 200 U" });
+  await mv.getByLabel("Jumlah").fill("50");
+  await mv.getByRole("button", { name: "Pindahkan" }).click();
+  await ok(ph.p, "Stok dipindahkan antar depot.");
+  await ph.p.goto(`${BASE}/stok/item/${seed.items.toxin}`);
+  await ph.p.getByRole("heading", { name: "Toksin Botulinum 100U", level: 1 }).waitFor();
+  const ov = ph.p.getByRole("form", { name: "Buka vial TOX-C" });
+  flow.push(["Buka Vial: a depot choice when the batch sits in two depots", (await ov.getByLabel("Buka vial di depot").count()) === 1]);
+  await pickOption(ov.getByLabel("Buka vial di depot"), { label: "Ruang Tindakan 1" });
+  await ov.getByRole("button", { name: "Buka Vial" }).click();
+  await ok(ph.p, "Vial dibuka");
+  await ph.p.getByText(/Vial terbuka di Ruang Tindakan 1: sisa 50 U/).first().waitFor();
+  flow.push(["Buka Vial: opened in the chosen room depot", true]);
+
+  // HYG-AUDIT-45 Buang Sisa Vial: witness + reason, the two-step confirm, then pending (CD-21 second approval; nothing moves yet).
+  const tc = ph.p.locator("li").filter({ hasText: "Batch TOX-C" });
+  await tc.getByRole("button", { name: "Buang Sisa Vial" }).click();
+  const bv = ph.p.getByRole("form", { name: "Buang sisa vial TOX-C" });
+  await pickOption(bv.getByLabel("Saksi"), { label: "Rina Manajer" });
+  await bv.getByLabel("Alasan").fill("Terkontaminasi saat rekonstitusi");
+  await bv.getByRole("button", { name: "Ajukan Buang Sisa Vial", exact: true }).click();
+  flow.push(["Buang Sisa Vial: the first press only asks, naming batch and depot", await bv.getByRole("alert").filter({ hasText: /Ajukan buang sisa vial batch TOX-C \(50 U\) di Ruang Tindakan 1/ }).isVisible()]);
+  await bv.getByRole("button", { name: "Ya, Ajukan Buang Sisa Vial" }).click();
+  await ok(ph.p, "Diajukan");
+  await ph.p.goto(`${BASE}/stok/item/${seed.items.toxin}`);
+  await ph.p.getByRole("heading", { name: "Toksin Botulinum 100U", level: 1 }).waitFor();
+  const det3 = await main(ph.p);
+  flow.push(["Buang Sisa Vial: pending on the item, the vial and stock unchanged", /Vial terbuka di Ruang Tindakan 1: sisa 50 U[\s\S]*Buang sisa vial menunggu persetujuan/.test(det3) && /Batch TOX-C[\s\S]*200 U/.test(det3)]);
 
   // Level for the toxin.
   await ph.p.goto(`${BASE}/stok/item/${seed.items.toxin}`);
@@ -244,6 +292,15 @@ try {
   await own.p.goto(`${BASE}/stok/kartu?item=${seed.items.gauze}&cabang=${seed.branches.b1}`);
   await own.p.getByRole("heading", { name: /^Kartu Stok/, level: 1 }).waitFor();
   flow.push(["after approval: the card shows Penyesuaian -10 → 40", /Penyesuaian[\s\S]*-10 pcs → 40/.test(await main(own.p))]);
+  // HYG-AUDIT-45: the owner approves the Buang Sisa Vial request; the vial's 50 U leave the room depot as Terbuang.
+  await own.p.goto(`${BASE}/persetujuan`);
+  await own.p.getByRole("list", { name: "Permintaan menunggu" }).getByRole("link", { name: /Pemusnahan/ }).first().click();
+  await own.p.waitForURL(/\/persetujuan\/[0-9a-f-]{36}$/);
+  await own.p.getByRole("button", { name: "Setujui" }).click();
+  await own.p.getByText(/Disetujui oleh Ibu Pemilik sebagai Owner/).waitFor();
+  await own.p.goto(`${BASE}/stok/kartu?item=${seed.items.toxin}&cabang=${seed.branches.b1}`);
+  await own.p.getByRole("heading", { name: /^Kartu Stok/, level: 1 }).waitFor();
+  flow.push(["after approval: the vial remainder is wasted (Terbuang -50)", /Terbuang[\s\S]*-50 U/.test(await main(own.p))]);
   await own.c.close();
 } catch (e) {
   report.error = String(e).slice(0, 2500);

@@ -39,7 +39,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                 </ul>
                 {sendable && t.state === "sent" && (
                   <TransferActions ctx={d.ctx} transfer={t.id} canReceive={incoming} canCancel={!incoming}
-                    depots={incoming ? d.depots.filter((x) => x.kind !== "ruang").map((x) => ({ id: x.id, name: x.name })) : []} />
+                    depots={incoming ? d.depots.filter((x) => x.kind !== "ruang").map((x) => ({ id: x.id, name: x.name })) : []}
+                    summary={`ke ${t.to_branch} (${t.lines.map((l) => `${l.name} batch ${l.batch_no} ${qty(l.quantity)} ${l.unit}`).join(", ")})`} />
                 )}
               </li>
             );

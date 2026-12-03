@@ -13,7 +13,8 @@ import { READERS } from "../labels";
 export const DEPOT_WRITERS = ["pharmacist", "purchasing"]; // depot_create / depot_transfer (0078)
 export type DepotData =
   | { kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "no-branch" }
-  | { kind: "ok"; ctx: RenderedContext; role: string; stock: StockContext; branch: { id: string; name: string }; depots: DepotRow[]; details: DepotDetail[]; write: boolean };
+  | { kind: "ok"; ctx: RenderedContext; role: string; stock: StockContext; branch: { id: string; name: string }; depots: DepotRow[]; details: DepotDetail[]; write: boolean;
+    rooms: { id: string; name: string }[] };
 
 export async function loadDepots(cabang?: string): Promise<DepotData> {
   const rc = await requestContext();
@@ -29,7 +30,11 @@ export async function loadDepots(cabang?: string): Promise<DepotData> {
       const depots = (await listDepots(db, branch.id)) as DepotRow[];
       const details: DepotDetail[] = [];
       for (const d of depots.filter((x) => x.active)) details.push((await getDepot(db, d.id)) as DepotDetail);
-      return { kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, stock, branch, depots, details, write: DEPOT_WRITERS.includes(c.actingRole) };
+      const write = DEPOT_WRITERS.includes(c.actingRole);
+      // HYG-AUDIT-46 Ubah depot: the branch's active treatment rooms a ruang depot may be linked to (depots_guard: kind treatment, same branch).
+      const rooms = write ? (await db.query<{ id: string; name: string }>(
+        `select id, name from rooms where branch_id = $1 and kind = 'treatment' and is_active order by name, id`, [branch.id])).rows : [];
+      return { kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, stock, branch, depots, details, write, rooms };
     });
   } catch (e) {
     if (e instanceof CommandError && (e.code === "ERR_FORBIDDEN" || e.code === "ERR_NOT_FOUND")) return { kind: "forbidden" };

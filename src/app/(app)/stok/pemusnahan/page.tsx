@@ -69,7 +69,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                   <span className="font-semibold [overflow-wrap:anywhere]">{x.name}</span>
                   <StatusBadge tone={DISPOSAL_STATE[x.state]?.tone ?? "neutral"}>{DISPOSAL_STATE[x.state]?.label ?? x.state}</StatusBadge>
                 </div>
-                <span className={muted}>Batch {x.batch_no} · {qf.format(x.quantity)} {x.unit} · perkiraan {rp(x.value)} · {UNFIT_LABEL[x.cause] ?? x.cause}</span>
+                <span className={muted}>{x.vial ? "Sisa vial · " : ""}Batch {x.batch_no}{x.depot_name ? ` · ${x.depot_name}` : ""} · {qf.format(x.quantity)} {x.unit} · perkiraan {rp(x.value)} · {UNFIT_LABEL[x.cause] ?? x.cause}</span>
                 <span className={muted}>{when(x.requested_at)} · dicatat {x.requested_by_name ?? "—"} · saksi {x.witness_name ?? "—"} · {x.reason}</span>
                 {x.state === "pending_approval" && x.approval_id && d.role === "owner" && (
                   <Link href={`/persetujuan/${x.approval_id}`} className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Buka di Persetujuan</Link>

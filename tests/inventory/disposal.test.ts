@@ -12,7 +12,8 @@ import { decideApproval } from "../../src/modules/approvals/approvals";
 import { publish } from "../../src/modules/catalog/catalog";
 import { receiveCosted } from "../../src/modules/inventory/costing/costing";
 import { setItemClass } from "../../src/modules/inventory/materials/materials";
-import { disposalView, disposeBatch, holdBatch, receiveStock, saveItem } from "../../src/modules/inventory/stock";
+import { disposalView, disposeBatch, disposeVial, holdBatch, receiveStock, saveItem } from "../../src/modules/inventory/stock";
+import { createDepot, openVialIn, transferBetweenDepots } from "../../src/modules/inventory/depots/depots";
 import { ledgerPostingConsumer } from "../../src/modules/accounting/ledger/posting";
 import { runOutboxBatch } from "../../src/workers/outbox";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
@@ -231,6 +232,169 @@ describe("Pemusnahan (E2-04)", () => {
     expect(await code(h.admin.query(`delete from stock_disposals where id = $1`, [id]))).toBe("raw:42501");
     expect(await code(h.admin.query(`update stock_disposals set reason = 'diubah' where id = $1`, [id]))).toBe("raw:42501");
     expect(await code(h.admin.query(`update stock_movements set quantity = -1 where source_kind = 'stock_disposal'`))).toBe("raw:42501");
+  });
+});
+
+// HYG-AUDIT-45 (PR-18): Buang Sisa Vial. The pharmacist asks to waste an opened vial's remainder in its own depot (a room depot here)
+// with a witness and a reason. CD-21 as written (round 2): vials are a fixed trigger, so it always waits for the `disposal` approval;
+// the vial and the stock stay unchanged until the decision posts it once; a rejection leaves them unchanged. Branch 2.
+describe("Buang Sisa Vial (HYG-AUDIT-45)", () => {
+  let vialItem: string; let room: string; let gudang2: string; let n2 = 0;
+  let WIT: P; let MGRB2: P;
+  const openRoomVial = async (unitCost: number) => {
+    const b = (await as(PHB2, (db) => receiveCosted(db, key(), null, { itemId: vialItem, batchNo: `VB-${++n2}`, expiry: wibDay(200), quantity: "300", reason: "penerimaan", unitCost }))).batchId;
+    await as(PHB2, (db) => transferBetweenDepots(db, key(), { fromDepotId: gudang2, toDepotId: room, lines: [{ batchId: b, quantity: "200" }] }));
+    const vial = (await as(PHB2, (db) => openVialIn(db, key(), b, room))).vialId;
+    return { b, vial };
+  };
+  const lapse = async (vial: string) => {
+    await h.admin.query(`alter table opened_vials disable trigger opened_vials_guard`);
+    await h.admin.query(`update opened_vials set opened_at = now() - interval '2 days', use_by = now() - interval '1 day' where id = $1`, [vial]);
+    await h.admin.query(`alter table opened_vials enable always trigger opened_vials_guard`);
+  };
+  const vialRow = async (vial: string) => (await h.admin.query(`select state, remaining::text r from opened_vials where id = $1`, [vial])).rows[0];
+  const held = async (batch: string, depot: string) => Number((await h.admin.query(`select quantity from batch_holdings where batch_id = $1 and depot_id = $2`, [batch, depot])).rows[0]?.quantity ?? 0);
+  const wasteRows = async (batch: string) => (await h.admin.query(`select m.quantity::text q, m.depot_id from stock_movements m where m.batch_id = $1 and m.kind = 'waste'`, [batch])).rows;
+  const approvalOf = async (id: string) => (await h.admin.query(`select approval_id from stock_disposals where id = $1`, [id])).rows[0].approval_id as string;
+
+  beforeAll(async () => {
+    WIT = await person(A, "nurse", A.b2);
+    MGRB2 = await person(A, "manager", A.b2);
+    const cat = (await as(OWN, (db) => publish(db, { kind: "material", code: "MSN-VIAL" }, { name: "Toksin Vial", tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Barang baru"))).itemId;
+    vialItem = (await as(PHB2, (db) => saveItem(db, key(), null, { catalogItemId: cat, unit: "U", vialSize: "100", openedUseHours: 24, storage: "dingin", highValue: true, active: true }))).itemId;
+    room = (await as(PHB2, (db) => createDepot(db, key(), { branchId: null, name: "Ruang Tindakan V", kind: "ruang" }))).depotId;
+    gudang2 = (await h.admin.query(`select id from depots where tenant_id = $1 and branch_id = $2 and is_default`, [A.tenantId, A.b2])).rows[0].id as string;
+  });
+
+  it("a small lapsed vial still waits for a second approval (CD-21 vial trigger); nothing moves; the key replays; approval posts it once", async () => {
+    const { b, vial } = await openRoomVial(1);
+    await lapse(vial);
+    const k = key();
+    const body = { vialId: vial, witnessId: WIT.staffId, reason: "Lewat batas pakai setelah dibuka" };
+    const one = await as(PHB2, (db) => disposeVial(db, k, body));
+    expect([one.state, one.level, one.replayed]).toEqual(["pending_approval", "second", false]);
+    const two = await as(PHB2, (db) => disposeVial(db, k, body));
+    expect([two.id, two.replayed]).toEqual([one.id, true]);
+    expect(await code(as(PHB2, (db) => disposeVial(db, k, { ...body, reason: "Alasan lain sekali" })))).toBe("ERR_IDEMPOTENCY_CONFLICT");
+    expect(await reason(as(PHB2, (db) => disposeVial(db, key(), body)))).toBe("a disposal of this batch is waiting for approval");
+    // pending: the vial and the stock are unchanged, and the vial is unfit (review M1) — shown as lapsed anyway here
+    expect(await vialRow(vial)).toEqual({ state: "open", r: "100" });
+    expect([await qtyOf(b), await held(b, room), await wasteRows(b)]).toEqual([300, 200, []]);
+    const row = (await h.admin.query(`select cause, witness_id, vial_id, depot_id, state from stock_disposals where id = $1`, [one.id])).rows[0];
+    expect(row).toEqual({ cause: "vial_lapsed", witness_id: WIT.staffId, vial_id: vial, depot_id: room, state: "pending_approval" });
+    const ap = await approvalOf(one.id);
+    expect(await code(as(PHB2, (db) => decideApproval(db, ap, true)))).toBe("ERR_APPROVER_IS_REQUESTER");
+    expect(await as(OWN, (db) => decideApproval(db, ap, true))).toBe("approved");
+    expect(await vialRow(vial)).toEqual({ state: "lapsed", r: "100" });
+    expect([await qtyOf(b), await held(b, room), await held(b, gudang2)]).toEqual([200, 100, 100]);
+    expect(await wasteRows(b)).toEqual([{ q: "-100", depot_id: room }]); // posted once
+    expect((await h.admin.query(`select payload from domain_events where type = 'StockDisposed' and aggregate_id = $1`, [one.id])).rows)
+      .toEqual([{ payload: { disposal_id: one.id, batch_id: b } }]);
+    expect((await as(PHB2, (db) => disposeVial(db, k, body))).replayed).toBe(true); // a late retry replays, never posts again
+    expect(await wasteRows(b)).toHaveLength(1);
+    const view = await as(PHB2, (db) => disposalView(db, null));
+    expect(view.disposals.find((x) => x.id === one.id)).toMatchObject({ vial: true, depot_name: "Ruang Tindakan V", state: "posted", witness_name: expect.stringMatching(/^Staf Musnah/) });
+    expect(await reason(as(PHB2, (db) => disposeVial(db, key(), body)))).toBe("the vial is closed");
+  });
+
+  it("a rejection closes the request with the vial and stock unchanged; it may be asked again", async () => {
+    const { b, vial } = await openRoomVial(1);
+    const r = await as(PHB2, (db) => disposeVial(db, key(), { vialId: vial, witnessId: WIT.staffId, reason: "Tidak dipakai lagi, terkontaminasi" }));
+    expect((await h.admin.query(`select cause from stock_disposals where id = $1`, [r.id])).rows[0].cause).toBe("vial_unwanted");
+    const ap = await approvalOf(r.id);
+    expect(await as(OWN, (db) => decideApproval(db, ap, false, "Masih bisa dipakai"))).toBe("rejected");
+    expect((await h.admin.query(`select state from stock_disposals where id = $1`, [r.id])).rows[0].state).toBe("rejected");
+    expect(await vialRow(vial)).toEqual({ state: "open", r: "100" });
+    expect([await qtyOf(b), await wasteRows(b)]).toEqual([300, []]);
+    const again = await as(PHB2, (db) => disposeVial(db, key(), { vialId: vial, witnessId: WIT.staffId, reason: "Diajukan ulang" }));
+    expect(again.state).toBe("pending_approval");
+    expect(await code(h.admin.query(`delete from stock_disposals where id = $1`, [r.id]))).toBe("raw:42501");
+  });
+
+  // Review M1: an in-date vial waiting for its decision is never drawn (FEFO, assert-fit, consumption take, a new opening), and is
+  // usable again after a rejection.
+  it("M1: a pending in-date vial is unfit: FEFO and assert-fit use only sealed stock, consumption cannot run it down, no new vial over it", async () => {
+    const { b, vial } = await openRoomVial(1); // room: 200 held, vial 100 open, 100 sealed
+    const r = await as(PHB2, (db) => disposeVial(db, key(), { vialId: vial, witnessId: WIT.staffId, reason: "Terkontaminasi, jangan dipakai" }));
+    expect(r.state).toBe("pending_approval");
+    // FEFO over everything the room holds of the item never names this vial; this batch gives at most its sealed 100
+    const all = Number((await h.admin.query(`select (select sum(quantity) from batch_holdings where depot_id = $1 and item_id = $2)
+        - (select coalesce(sum(v.remaining), 0) from opened_vials v where v.depot_id = $1 and v.state = 'open' and stock_vial_unfit(v) is not null) q`, [room, vialItem])).rows[0].q);
+    const fefo = (await h.admin.query(`select batch_id, vial_id, take::text t from stock_fefo_depot($1, $2, $3, $4)`, [A.tenantId, room, vialItem, all])).rows;
+    expect(fefo.some((x) => x.vial_id === vial)).toBe(false);
+    expect(fefo.filter((x) => x.batch_id === b)).toEqual([{ batch_id: b, vial_id: null, t: "100" }]);
+    expect(await code(h.admin.query(`select stock_fefo_depot($1, $2, $3, $4)`, [A.tenantId, room, vialItem, all + 1]))).toBe("raw:P0422");
+    expect(await code(h.admin.query(`select stock_assert_fit_depot($1, $2, $3, 150)`, [A.tenantId, b, room]))).toBe("raw:P0422");
+    const m1 = await h.admin.query(`select stock_assert_fit_depot($1, $2, $3, 150)`, [A.tenantId, b, room]).catch((e: Error) => e.message);
+    expect(m1).toMatch(/vial_lapsed/);
+    expect(await h.admin.query(`select material_vial_take($1, $2, $3, 150)`, [A.tenantId, b, room]).catch((e: Error) => e.message)).toMatch(/vial_disposal_pending/);
+    await h.admin.query(`select material_vial_take($1, $2, $3, 50)`, [A.tenantId, b, room]); // from sealed stock: the vial is not run down
+    expect(await vialRow(vial)).toEqual({ state: "open", r: "100" });
+    expect(await reason(as(PHB2, (db) => openVialIn(db, key(), b, room)))).toBe("the vial waits for its disposal decision");
+    const apR = await approvalOf(r.id);
+    expect(await as(OWN, (db) => decideApproval(db, apR, false, "Masih layak"))).toBe("rejected");
+    expect(await h.admin.query(`select stock_assert_fit_depot($1, $2, $3, 150)`, [A.tenantId, b, room]).then(() => "ok")).toBe("ok"); // usable again
+  });
+
+  it("M1: a vial that changed anyway (count clamp) fails the approval with a stock refusal, stays pending for a rejection, and no longer blocks the batch", async () => {
+    const { b, vial } = await openRoomVial(1);
+    const r = await as(PHB2, (db) => disposeVial(db, key(), { vialId: vial, witnessId: WIT.staffId, reason: "Sisa tidak dipakai" }));
+    await h.admin.query(`update opened_vials set remaining = 60 where id = $1`, [vial]); // the guard lets remaining only fall
+    const ap = await approvalOf(r.id);
+    expect(await reason(as(OWN, (db) => decideApproval(db, ap, true)))).toMatch(/the vial changed since the request|ERR_STOCK_INSUFFICIENT/);
+    expect(await code(as(OWN, (db) => decideApproval(db, ap, true)))).not.toBe("ERR_VERSION_CONFLICT");
+    expect((await h.admin.query(`select a.state ap, d.state ds from approvals a join stock_disposals d on d.approval_id = a.id where a.id = $1`, [ap])).rows[0]).toEqual({ ap: "pending", ds: "pending_approval" });
+    expect(await wasteRows(b)).toEqual([]);
+    const again = await as(PHB2, (db) => disposeVial(db, key(), { vialId: vial, witnessId: WIT.staffId, reason: "Diajukan ulang dengan isi baru" }));
+    expect(again.state).toBe("pending_approval"); // the stale request does not block the batch
+    expect(await as(OWN, (db) => decideApproval(db, ap, false, "Isi vial berubah"))).toBe("rejected");
+    const ap2 = await approvalOf(again.id);
+    expect(await as(OWN, (db) => decideApproval(db, ap2, true))).toBe("approved");
+    expect(await wasteRows(b)).toEqual([{ q: "-60", depot_id: room }]);
+  });
+
+  it("owner tier: from SET-43 musnah_owner only the owner approves; the owner cannot witness it; a witness never approves; two approves post once", async () => {
+    const cat = (await as(OWN, (db) => publish(db, { kind: "material", code: "MSN-VIAL2" }, { name: "Filler Vial", tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Barang baru"))).itemId;
+    const hi = (await as(PHB2, (db) => saveItem(db, key(), null, { catalogItemId: cat, unit: "U", vialSize: "100", openedUseHours: 24, storage: "dingin", highValue: true, active: true }))).itemId;
+    const b = (await as(PHB2, (db) => receiveCosted(db, key(), null, { itemId: hi, batchNo: "FV-1", expiry: wibDay(200), quantity: "300", reason: "penerimaan", unitCost: 200_000 }))).batchId;
+    const vial = (await as(PHB2, (db) => openVialIn(db, key(), b, gudang2))).vialId; // 100 U × Rp200.000 = Rp20.000.000
+    expect(await reason(as(PHB2, (db) => disposeVial(db, key(), { vialId: vial, witnessId: OWN.staffId, reason: "Nilai tinggi" })))).toBe("the witness cannot approve this disposal");
+    const r = await as(PHB2, (db) => disposeVial(db, key(), { vialId: vial, witnessId: MGRB2.staffId, reason: "Nilai tinggi, terkontaminasi" }));
+    expect([r.state, r.level]).toEqual(["pending_approval", "owner"]);
+    const ap = await approvalOf(r.id);
+    expect(await code(as(MGRB2, (db) => decideApproval(db, ap, true)))).toBe("ERR_FORBIDDEN"); // the witness, and not the owner
+    expect((await h.admin.query(`select state from approvals where id = $1`, [ap])).rows[0].state).toBe("pending");
+    const both = await Promise.all([as(OWN, (db) => decideApproval(db, ap, true)), as(OWN, (db) => decideApproval(db, ap, true))].map((x) => x.then((v) => v, (e) => (e as { code?: string }).code)));
+    expect(both.filter((x) => x === "approved")).toHaveLength(1);
+    expect(await wasteRows(b)).toEqual([{ q: "-100", depot_id: gudang2 }]);
+    expect(await vialRow(vial)).toEqual({ state: "finished", r: "100" });
+    expect((await h.admin.query(`select count(*)::int n from domain_events where type = 'StockDisposed' and aggregate_id = $1`, [r.id])).rows[0].n).toBe(1);
+  });
+
+  // a second-level vial disposal witnessed by a manager: that manager cannot approve it
+  it("the witness of a second-level vial disposal cannot approve it", async () => {
+    const { vial } = await openRoomVial(1);
+    const r = await as(PHB2, (db) => disposeVial(db, key(), { vialId: vial, witnessId: MGRB2.staffId, reason: "Sisa tidak dipakai" }));
+    expect(r.level).toBe("second");
+    const ap = await approvalOf(r.id);
+    expect(await code(as(MGRB2, (db) => decideApproval(db, ap, true)))).toBe("ERR_FORBIDDEN");
+    expect(await as(OWN, (db) => decideApproval(db, ap, false, "Uji saksi"))).toBe("rejected");
+  });
+
+  it("the witness is required under the Pemusnahan rules; other roles, branches and tenants are refused; nothing moves", async () => {
+    const { b, vial } = await openRoomVial(1);
+    const body = (w: string) => ({ vialId: vial, witnessId: w, reason: "Sisa tidak dipakai" });
+    expect(await reason(as(PHB2, (db) => disposeVial(db, key(), body(PHB2.staffId))))).toBe("the witness is the requester");
+    expect(await reason(as(PHB2, (db) => disposeVial(db, key(), body(NUR.staffId))))).toBe("witness not found"); // branch 1 only
+    expect(await reason(as(PHB2, (db) => disposeVial(db, key(), body(BNUR.staffId))))).toBe("witness not found"); // another tenant
+    for (const p of [OWN, MGR, PU, NUR, WIT]) expect(await code(as(p, (db) => disposeVial(db, key(), body(PH2.staffId))))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(PH, (db) => disposeVial(db, key(), body(NUR.staffId))))).toBe("ERR_NOT_FOUND"); // branch 1 pharmacist
+    expect(await code(as(BPH, (db) => disposeVial(db, key(), body(BNUR.staffId))))).toBe("ERR_NOT_FOUND"); // another tenant
+    expect((await as(BPH, (db) => db.query(`select id from stock_disposals where vial_id = $1`, [vial]))).rowCount).toBe(0);
+    expect(await code(as(PHB2, (db) => disposeVial(db, key(), { ...body(WIT.staffId), reason: "x" })))).toBe("ERR_INVALID_INPUT");
+    expect((await h.admin.query(`select count(*)::int n from stock_disposals where vial_id = $1`, [vial])).rows[0].n).toBe(0);
+    expect(await vialRow(vial)).toEqual({ state: "open", r: "100" });
+    expect(await qtyOf(b)).toBe(300);
   });
 });
 
