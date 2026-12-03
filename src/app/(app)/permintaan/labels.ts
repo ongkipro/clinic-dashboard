@@ -26,3 +26,13 @@ export function formatDose(micro: number): string {
   const frac = String(micro % 1_000_000).padStart(6, "0").replace(/0+$/, "");
   return frac ? `${int},${frac}` : String(int);
 }
+
+// Who may open /persetujuan-tindakan (persetujuan-tindakan/data.ts READERS, DEC-065): the "Buka Persetujuan Tindakan" link is for them only.
+export const CONSENT_READERS = new Set(["doctor", "nurse"]);
+
+// The note beside the decision forms of a pending request on an open visit (HYG-AUDIT-42): the requester who holds a deciding role cannot
+// decide their own request; anyone else the database does not let decide (r.can_decide false) reads who decides; a decider reads nothing.
+export function decisionNote(r: { can_decide: boolean; can_cancel: boolean }, deciderRole: boolean): "self" | "others" | null {
+  if (r.can_cancel && deciderRole) return "self";
+  return r.can_decide ? null : "others";
+}

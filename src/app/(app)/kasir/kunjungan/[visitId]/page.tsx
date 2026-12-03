@@ -35,7 +35,8 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
             <span className="whitespace-nowrap">{v.patient.mrn}</span>
           </>
         ) : <span>Pasien</span>}
-        {d.arrived && <span className="whitespace-nowrap">{`Kunjungan ${when(d.arrived)}`}</span>}
+        {/* Wraps between words: kept on one line it overflowed 390 px at 200 % text by 6 px (HYG-AUDIT-42). */}
+        {d.arrived && <span className="min-w-0 [overflow-wrap:anywhere]">{`Kunjungan ${when(d.arrived)}`}</span>}
       </p>
       {v.closed ? <BlockedState reason="Kunjungan sudah ditutup" unblock="Buka kunjungan baru dari Hari Ini" />
         : d.issued && st ? (

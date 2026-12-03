@@ -9,6 +9,8 @@ import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { type FactInput, NO_ALLERGY, openIntake, saveIntake, sendIntake } from "../../../modules/clinical/intake/intake";
 import { confirmSelection, type SelectionItem } from "../../../modules/pharmacy/pharmacy";
+import { assignGuidingBc } from "../../../modules/commission/commission";
+import { known, nAfter } from "../kasir/retry";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
@@ -124,4 +126,36 @@ export async function confirmAction(p: IntakeState, f: FormData): Promise<Intake
   revalidatePath("/pendampingan");
   revalidatePath("/kasir");
   return next(p, { ok: "Pilihan dikonfirmasi dan dikirim ke Kasir (Siap ditagih)." });
+}
+
+// BC Pendamping (HYG-AUDIT-42; K17/K19 commission, guiding_bc_assign): the acting BC becomes the guiding BC of an active care plan that has
+// none (applies at once). Replacing another BC opens an attribution_correction approval whose requesters are FO/cashier, manager and
+// finance (0022), not the BC, so the card offers no replacement (owner question in the W8 report). Keyed by the form; a known refusal
+// rotates the key, an unknown outcome keeps it so a retry replays the stored answer (nAfter).
+const GUIDING_REASON: Record<string, string> = {
+  reason: "Rencana ini sudah punya BC Pendamping lain. Muat ulang halaman.",
+  plan_closed: "Rencana sudah ditutup. Muat ulang halaman.",
+  not_a_bc: "Hanya BC yang dapat menjadi BC Pendamping.",
+  "care plan not found": "Rencana tidak ditemukan di cabang ini. Muat ulang halaman.",
+};
+export async function guidingAction(p: IntakeState, f: FormData): Promise<IntakeState> {
+  const key = str(f, "key");
+  const visit = str(f, "visit");
+  const plan = str(f, "plan");
+  if (!UUID.test(key) || !UUID.test(visit) || !UUID.test(plan)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  const rc = await requestContext();
+  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
+  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  const me = rc.active.context.staffId;
+  try {
+    await withTenantContext(await appPool(), rc.active.context, (db) => assignGuidingBc(db, key, plan, me));
+    revalidatePath(`/pendampingan/${visit}`);
+    return next(p, { ok: "Anda tercatat sebagai BC Pendamping rencana ini." });
+  } catch (e) {
+    const why = e instanceof CommandError ? GUIDING_REASON[(e as { reason?: string }).reason ?? ""] : undefined;
+    // A known refusal may mean the plan changed (another BC set meanwhile): re-render so the card shows the current state.
+    if (known(e)) revalidatePath(`/pendampingan/${visit}`);
+    return { error: why ?? message(e), ok: undefined, n: nAfter(p, e) };
+  }
 }

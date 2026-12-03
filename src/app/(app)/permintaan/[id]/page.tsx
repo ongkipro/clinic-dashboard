@@ -11,7 +11,7 @@ import { BlockedState, LoadingList, PermissionState } from "../../../../componen
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { loadDetail } from "../data";
 import { CancelForm, DecideForm } from "../forms";
-import { formatDose, KIND_LABEL, roleLabel, rupiah, STATE, UNIT_LABEL, when } from "../labels";
+import { CONSENT_READERS, decisionNote, formatDose, KIND_LABEL, roleLabel, rupiah, STATE, UNIT_LABEL, when } from "../labels";
 
 export const metadata: Metadata = { title: "Permintaan Klinis — Clinic Dashboard" };
 
@@ -29,7 +29,10 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   if (d.kind === "not-found") notFound();
   const r = d.request;
   const st = STATE[r.state];
+  // The roles request_json.can_decide admits (0076: doctor, facility head; a nurse is refused until delegation exists, Q-07) keep the
+  // card mounted after a decision so the form's result shows; whether THIS reader may decide THIS request is the database's r.can_decide.
   const decider = d.role === "doctor" || d.role === "facility_head";
+  const consent = CONSENT_READERS.has(d.role);
   return (
     <>
       {back}
@@ -55,7 +58,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
           {r.full && r.decision_reason && <div className={`${pair} min-[700px]:col-span-2`}><dt className={muted}>Alasan penolakan</dt><dd className="m-0 [overflow-wrap:anywhere]">{r.decision_reason}</dd></div>}
         </dl>
       </section>
-      {r.state === "approved" && r.consent && r.consent !== "active" && (
+      {consent && r.state === "approved" && r.consent && r.consent !== "active" && (
         <Link href={`/persetujuan-tindakan/${r.visit_id}`} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Buka Persetujuan Tindakan</Link>
       )}
       {/* Kept mounted after a decision or cancellation (the forms show their result; T-054 lesson). */}
@@ -63,10 +66,10 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         <section aria-label="Keputusan" className={card}>
           {r.state === "pending" && !r.visit_open && <BlockedState reason="Kunjungan sudah ditutup" unblock="Permintaan baru dapat diusulkan pada kunjungan berikutnya" />}
           {r.state !== "pending" && <p className={muted}>{`Permintaan ${STATE[r.state].label.toLowerCase()}.`}</p>}
-          {r.state === "pending" && r.visit_open && r.can_cancel && decider && <p className={muted}>Anda pengaju — tidak dapat memutuskan permintaan sendiri.</p>}
-          {r.state === "pending" && r.visit_open && !decider && <p className={muted}>Hanya dokter atau penanggung jawab klinik cabang yang dapat memutuskan permintaan ini.</p>}
-          <DecideForm ctx={d.ctx} request={r.id} visit={r.visit_id} prominent open={r.can_decide && r.visit_open} label={KIND_LABEL[r.kind]} />
-          <CancelForm ctx={d.ctx} request={r.id} open={r.can_cancel} />
+          {r.state === "pending" && r.visit_open && decisionNote(r, decider) === "self" && <p className={muted}>Anda pengaju — tidak dapat memutuskan permintaan sendiri.</p>}
+          {r.state === "pending" && r.visit_open && decisionNote(r, decider) === "others" && <p className={muted}>Hanya dokter atau penanggung jawab klinik cabang yang dapat memutuskan permintaan ini.</p>}
+          <DecideForm ctx={d.ctx} request={r.id} visit={r.visit_id} prominent open={r.can_decide && r.visit_open} label={KIND_LABEL[r.kind]} consent={consent} />
+          <CancelForm ctx={d.ctx} request={r.id} open={r.can_cancel} what={`${KIND_LABEL[r.kind]} untuk ${r.patient_name}`} />
         </section>
       )}
     </>

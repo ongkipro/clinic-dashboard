@@ -151,7 +151,7 @@ async function Content({ sp }: { sp: SP }) {
                   <p className={muted}>{[reason(e.reason), e.error_code && `kode ${e.error_code}`, e.error_path && `bagian ${e.error_path}`, when(e.at)].filter(Boolean).join(" · ")}</p>
                   {e.patient_id && (
                     <div className="flex min-w-0 flex-wrap gap-x-4">
-                      <Link href={`/pasien/${e.patient_id}`} className={link}>Buka Rekam Medis</Link>
+                      <Link href={`/pasien/${e.patient_id}`} className={link}>Buka Profil Pasien</Link>
                       {e.attempt_id && e.error_code && <Link href={`/satusehat/galat/${e.attempt_id}`} className={link}>Lihat Jawaban SATUSEHAT</Link>}
                     </div>
                   )}

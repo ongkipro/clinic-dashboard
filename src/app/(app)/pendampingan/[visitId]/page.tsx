@@ -14,7 +14,7 @@ import { BlockedState, LoadingList, PermissionState } from "../../../../componen
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { type Fact, NO_ALLERGY } from "../../../../modules/clinical/intake/intake";
 import { loadVisit } from "../data";
-import { IntakeForm, OpenIntake, SelectionForm } from "../forms";
+import { GuidingForm, IntakeForm, OpenIntake, SelectionForm } from "../forms";
 import { CHIP_LABEL, FACT_LABEL, FACT_ORDER, STEP_STATE } from "../labels";
 
 export const metadata: Metadata = { title: "Pendampingan — Clinic Dashboard" };
@@ -145,6 +145,14 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
                 : <p className={muted}>Dokter belum menambahkan item ke rencana perawatan pasien ini.</p>}
             </section>
           ) : null}
+          {d.guiding === null ? (
+            <p className={muted}>BC Pendamping belum dapat ditampilkan. Muat ulang halaman.</p>
+          ) : d.guiding.length > 0 && (
+            <section aria-labelledby="pendamping-h" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
+              <h2 id="pendamping-h" className="m-0 text-base font-semibold text-foreground">BC Pendamping</h2>
+              {d.guiding.map((p) => <GuidingForm key={p.plan_id} ctx={d.ctx} visit={visit.id} plan={p} />)}
+            </section>
+          )}
           <section aria-labelledby="foto-h" className="grid min-w-0 gap-2">
             <h2 id="foto-h" className="m-0 text-base font-semibold text-foreground">Foto</h2>
             <BlockedState reason="Foto klinis belum tersedia" unblock="Pengambilan dan perbandingan foto aktif bersama penyimpanan foto klinis yang aman" />

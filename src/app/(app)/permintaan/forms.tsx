@@ -13,16 +13,19 @@ import { formatDose, KIND_LABEL, roleLabel, UNIT_LABEL, when } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
+import { ConfirmSubmit } from "../kasir/confirm";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground";
 
-function Notice({ s }: { s: RequestFormState }) {
+// `consent`: the reader may open Persetujuan Tindakan (doctor or nurse, persetujuan-tindakan/data.ts READERS); others would land
+// on a permission page, so they get no link (HYG-AUDIT-42).
+function Notice({ s, consent = false }: { s: RequestFormState; consent?: boolean }) {
   return (
     <>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
       {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
-      {s.consentOpened && <Link href={`/persetujuan-tindakan/${s.consentOpened}`} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Buka Persetujuan Tindakan</Link>}
+      {consent && s.consentOpened && <Link href={`/persetujuan-tindakan/${s.consentOpened}`} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Buka Persetujuan Tindakan</Link>}
     </>
   );
 }
@@ -32,13 +35,13 @@ function Key() {
 }
 
 // Setujui / Tolak. `prominent`: the detail's tinted Setujui; in the list both are plain. Kept mounted once decided.
-export function DecideForm({ ctx, request, visit, prominent, open, label }: {
-  ctx: RenderedContext; request: string; visit: string; prominent: boolean; open: boolean; label: string;
+export function DecideForm({ ctx, request, visit, prominent, open, label, consent }: {
+  ctx: RenderedContext; request: string; visit: string; prominent: boolean; open: boolean; label: string; consent: boolean;
 }) {
   const [s, act, pending] = useActionState<RequestFormState, FormData>(decideRequestAction, {});
   const [declining, setDeclining] = useState(false);
   const id = useId();
-  if (!open) return <Notice s={{ ok: s.ok, consentOpened: s.consentOpened }} />;
+  if (!open) return <Notice s={{ ok: s.ok, consentOpened: s.consentOpened }} consent={consent} />;
   return (
     <form action={act} key={`d${s.n ?? 0}`} aria-label={`Putuskan ${label}`} className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="request" value={request} /><input type="hidden" name="visit" value={visit} />
@@ -48,7 +51,7 @@ export function DecideForm({ ctx, request, visit, prominent, open, label }: {
           <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} placeholder="Tulis alasan penolakan" className={input} />
         </div>
       )}
-      <Notice s={s} />
+      <Notice s={s} consent={consent} />
       <div className="flex min-w-0 flex-wrap gap-2">
         {!declining && <Button type="submit" name="decision" value="approve" size={prominent ? "lg" : "default"} variant={prominent ? "default" : "plain"} aria-disabled={pending}>Setujui</Button>}
         {declining
@@ -63,14 +66,17 @@ export function DecideForm({ ctx, request, visit, prominent, open, label }: {
   );
 }
 
-export function CancelForm({ ctx, request, open }: { ctx: RenderedContext; request: string; open: boolean }) {
+export const cancelQuestion = (what: string) => `Batalkan permintaan ${what}? Permintaan yang dibatalkan tidak dapat diputuskan lagi.`;
+// Batalkan Permintaan asks first, naming the request kind and patient (HYG-AUDIT-42; the kasir ConfirmSubmit).
+export function CancelForm({ ctx, request, open, what }: { ctx: RenderedContext; request: string; open: boolean; what: string }) {
   const [s, act, pending] = useActionState<RequestFormState, FormData>(cancelRequestAction, {});
   if (!open) return <Notice s={{ ok: s.ok }} />;
   return (
     <form action={act} key={`c${s.n ?? 0}`} aria-label="Batalkan permintaan" className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="request" value={request} />
       <Notice s={s} />
-      <Button type="submit" variant="secondary" aria-disabled={pending}>Batalkan Permintaan</Button>
+      <ConfirmSubmit label="Batalkan Permintaan" variant="secondary" pending={pending}
+        ask={cancelQuestion(what)} />
     </form>
   );
 }

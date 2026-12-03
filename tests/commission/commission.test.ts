@@ -21,7 +21,7 @@ import { captureConsent, consentText } from "../../src/modules/clinical/consent/
 import { addPlanItem, createPlan, openExam } from "../../src/modules/clinical/exam/exam";
 import { signRecord, type StepUp } from "../../src/modules/clinical/records/records";
 import { createRequest, decideRequest } from "../../src/modules/clinical/requests/requests";
-import { assignGuidingBc, attributeSale, createRule, decideRuleVersion, decideStaffReceivable, exportBatch, exportCsv, listBatches, listRules, markBatchPaid, myCommission, newRuleVersion, openBatch, simulateRule, submitBatch } from "../../src/modules/commission/commission";
+import { assignGuidingBc, attributeSale, guidingBcPlans, createRule, decideRuleVersion, decideStaffReceivable, exportBatch, exportCsv, listBatches, listRules, markBatchPaid, myCommission, newRuleVersion, openBatch, simulateRule, submitBatch } from "../../src/modules/commission/commission";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { saveItem } from "../../src/modules/inventory/stock";
 import { chargeConsultationFee } from "../../src/modules/cashier/consultation/consultation";
@@ -571,6 +571,36 @@ describe("review r1: consultation, batch rejection, attribution after a move, de
     for (const e of ev) for (const v of Object.values(e.payload)) expect(typeof v === "boolean" || /^[0-9a-f-]{36}$/.test(String(v))).toBe(true);
   });
 
+  it("HYG-AUDIT-42 BC Pendamping: guiding_bc_plans shows the plan's guiding BC to a BC of the branch; a BC sets itself once; only a BC reads it", async () => {
+    const s = await visitReady({ guiding: null, name: "Pasien Pendamping Sendiri" });
+    const plan = async (p: P) => (await as(p, (db) => guidingBcPlans(db, s.v))).find((x) => x.plan_id === s.planId);
+    expect(await plan(G)).toEqual({ plan_id: s.planId, title: "Program Komisi", active: null, pending: null });
+    const name = async (p: P) => (await h.admin.query(`select display_name from staff where id = $1`, [p.staffId])).rows[0].display_name as string;
+    const [gName, cName] = [await name(G), await name(C)];
+    const k = key();
+    expect((await as(G, (db) => assignGuidingBc(db, k, s.planId, G.staffId))).state).toBe("active");
+    // the same key replays the stored answer (the form keeps its key after an unknown outcome)
+    expect(await as(G, (db) => assignGuidingBc(db, k, s.planId, G.staffId))).toMatchObject({ state: "active", replayed: true });
+    expect((await plan(G))?.active).toEqual({ name: gName, mine: true });
+    expect((await plan(C))?.active).toEqual({ name: gName, mine: false });
+    // another BC cannot take it over: without a reason the replacement is refused, and a BC may not request attribution_correction (0022)
+    expect(await why(as(C, (db) => assignGuidingBc(db, key(), s.planId, C.staffId)))).toBe("ERR_INVALID_INPUT:reason");
+    expect(await code(as(C, (db) => assignGuidingBc(db, key(), s.planId, C.staffId, "Pasien minta ganti pendamping")))).toBe("ERR_FORBIDDEN");
+    // a replacement requested by FO/Kasir shows as pending to the BCs
+    expect((await as(FO, (db) => assignGuidingBc(db, key(), s.planId, C.staffId, "Pasien minta ganti pendamping"))).state).toBe("pending_approval");
+    expect(await plan(C)).toMatchObject({ active: { name: gName, mine: false }, pending: { name: cName, mine: true } });
+    expect((await plan(G))?.pending).toEqual({ name: cName, mine: false });
+    // only a BC reads it; another branch's BC and another tenant's BC find no visit, and cannot set the guiding BC
+    for (const p of [FO, DOC, MGR, OWN]) expect(await code(as(p, (db) => guidingBcPlans(db, s.v)))).toBe("ERR_FORBIDDEN");
+    const bcB2 = await person(A, "bc", A.b2);
+    const bcOther = await person(B, "bc", B.b1);
+    for (const p of [bcB2, bcOther]) {
+      expect(await code(as(p, (db) => guidingBcPlans(db, s.v)))).toBe("ERR_NOT_FOUND");
+      expect(await code(as(p, (db) => assignGuidingBc(db, key(), s.planId, p.staffId)))).toBe("ERR_NOT_FOUND");
+    }
+    expect((await h.admin.query(`select count(*)::int n from guiding_bc_assignments where care_plan_id = $1`, [s.planId])).rows[0].n).toBe(2);
+  });
+
   it("P3-1 an interrupted treatment's move is recorded with cause 'interrupted'; a refund with 'refund'", async () => {
     const s = await visitReady({ guiding: null, name: "Pasien Sebab" });
     await pay(s);
@@ -824,7 +854,12 @@ describe("money scenario 10 over three months: payout, deduction after payout, c
     const now = (await as(FIN, (db) => openBatch(db, key(), p0))).batchId;
     expect(await why(as(FIN, (db) => submitBatch(db, key(), now)))).toBe("ERR_VERSION_CONFLICT:period_open");
     const p1 = await periodKey(1);
-    expect((await as(MGR, (db) => openBatch(db, key(), p1))).batchId).toBe(b3);
+    // DEC-152 (HYG-AUDIT-41 option b, 0163): batches are finance only; the manager is refused at open and submit, and is no longer a
+    // commission_batch requester
+    expect(await code(as(MGR, (db) => openBatch(db, key(), p1)))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(MGR, (db) => submitBatch(db, key(), now)))).toBe("ERR_FORBIDDEN");
+    expect((await h.admin.query(`select requester_roles from approval_types where key = 'commission_batch'`)).rows[0].requester_roles).toEqual(["finance"]);
+    expect((await as(FIN, (db) => openBatch(db, key(), p1))).batchId).toBe(b3);
   });
 });
 

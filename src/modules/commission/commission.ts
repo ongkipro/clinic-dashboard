@@ -88,6 +88,12 @@ export async function assignGuidingBc(db: pg.ClientBase, key: string, carePlanId
     `select guiding_bc_assign($1, $2, $3, $4) as r`, [key, carePlanId, staffId, reason ?? null]);
   return { assignmentId: out.result.assignment_id, state: out.result.state, replayed: out.replayed };
 }
+// The guiding BC of each active care plan of a visit's patient at the branch (0163; a BC of the visit's branch): the active one and a
+// pending replacement, each by name and whether it is the reader. No amounts, no staff ids.
+export type GuidingBc = { name: string; mine: boolean };
+export type GuidingPlan = { plan_id: string; title: string; active: GuidingBc | null; pending: GuidingBc | null };
+export const guidingBcPlans = (db: pg.ClientBase, visitId: string) =>
+  call(async () => (await db.query(`select guiding_bc_plans($1) as r`, [visitId])).rows[0].r as GuidingPlan[]);
 
 // Rekap Komisi & Batch: open the batch of a month (YYYY-MM; the window follows SET-44), submit it for the owner's approval (the items
 // and per-recipient lines with carry-forward are fixed at submit), mark it paid; the owner decides an exited member's staff receivable.

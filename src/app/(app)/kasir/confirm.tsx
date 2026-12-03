@@ -7,12 +7,14 @@
 // - Any typed edit while the question is open closes it, and "Ya" re-reads the form first, so it never posts values other than the ones
 //   it named (REVIEW-W7 M1).
 // - Batal returns focus to the step-1 button (REVIEW-W7 m2).
+// - An `ask` that returns null asks nothing: the press posts at once, so the server's refusal shows instead of a question that can only end
+//   in that refusal (HYG-AUDIT-42 REVIEW-W8 m2: an empty Pendampingan selection).
 import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { Button } from "../../../components/ui/button";
 
 type Variant = ComponentProps<typeof Button>["variant"];
 export function ConfirmSubmit({ label, ask, pending, variant = "destructive", name, value }: {
-  label: string; ask: string | ((f: FormData) => string); pending: boolean; variant?: Variant; name?: string; value?: string;
+  label: string; ask: string | ((f: FormData) => string | null); pending: boolean; variant?: Variant; name?: string; value?: string;
 }) {
   const [q, setQ] = useState<string | null>(null);
   const first = useRef<HTMLButtonElement>(null);
@@ -35,9 +37,11 @@ export function ConfirmSubmit({ label, ask, pending, variant = "destructive", na
     return (
       <Button ref={first} type="submit" variant={variant} className="justify-self-start"
         onClick={(e) => {
-          e.preventDefault();
           const f = e.currentTarget.form;
-          setQ(typeof ask === "string" ? ask : ask(f ? new FormData(f) : new FormData()));
+          const now = typeof ask === "string" ? ask : ask(f ? new FormData(f) : new FormData());
+          if (now === null) return;
+          e.preventDefault();
+          setQ(now);
         }}>
         {label}
       </Button>

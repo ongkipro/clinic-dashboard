@@ -24,7 +24,7 @@
 | Cash refund approval | ● | – | ◐ (if tenant setting) | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | Write-off approval | ● | – | – | – | – | ◐ (request) | – | – | – | – | – | – | ◐ (request) | – | – | – |
 | Late record correction approval | – | – | – | ● | ● | – | – | – | – | – | – | – | – | – | – | – |
-| Commission rules & batches | ● | – | ◐ | – | – | – | – | – | – | – | – | – | ◐ (prepare) | – | – | ◐ (read) |
+| Commission rules & batches | ● | – | ◐ (view rules only; batches are opened and submitted by Finance, DEC-152) | – | – | – | – | – | – | – | – | – | ◐ (prepare) | – | – | ◐ (read) |
 | Own commission & target | – | – | ◐ | – | – | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | – | – | – | – |
 | WhatsApp inbox | ◐ | – | ● | – | – | ● | ● | ● | – | – | – | – | – | ◐ (templates, lead reports) | – | – |
 | Dashboards | ● | ● | ● (branches) | ◐ | – | ◐ | ◐ | ◐ | ◐ | – | – | ◐ | ● | ◐ (K13, K14) | ◐ (K18) | ◐ (read) |

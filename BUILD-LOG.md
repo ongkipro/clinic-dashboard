@@ -1324,3 +1324,20 @@ commit's diff and message; review verdicts are quoted from the commit message or
   `x-robots-tag: noindex, nofollow`; stg-vendor `/vendor/masuk` 200 and `/` 308; booking host `stg.klinikmu.id` `/masuk` and
   `/api/health` 404 (host policy). Synthetic data only; the inactive items listed for `cb1fb518` are unchanged.
 
+
+## 2026-12-04 — audit follow-up wave 8 (`HYG-AUDIT-42`, migration `0163`)
+
+- Klinis P2 sweep (child lane `w8-klinis`, independently reviewed in two rounds, `REVIEW-W8-klinis`): Permintaan "Batalkan
+  Permintaan" two-step confirm naming kind and patient; the "Hanya dokter…" copy only when `can_decide` is false; "Buka
+  Persetujuan Tindakan" only for doctor / nurse; Pendampingan "Konfirmasi & Kirim ke Kasir" asks first (item count and estimated
+  total; an empty selection shows the server refusal instead); SATUSEHAT "Buka Profil Pasien"; Pendampingan card "BC Pendamping"
+  ("Saya BC Pendamping", keyed, through `assignGuidingBc`) read by the new STABLE definer `guiding_bc_plans` (BC of the visit's
+  branch only, no lock, no amounts). Already fixed on `main`: Hentikan Rencana, Batalkan Batch, segment delete.
+- `DEC-152` (`HYG-AUDIT-41` b): `0163` re-creates `commission_batch_open` / `commission_batch_submit` with `ARRAY['finance']` and
+  sets the `commission_batch` approval requesters to `{finance}`; spec 07 Manager cell amended (rules view only).
+- Kasir Buat Tagihan: the visit timestamp wraps; the 390 px @200 % overflow is gone (overflowX 0 at every width).
+- Decided by recommendation and queued: `HYG-AUDIT-44` (guiding BC replacement by the manager), `HYG-AUDIT-45` (a pharmacist
+  "Buang Sisa Vial" command for lapsed opened vials, stok wave).
+- Browser (synthetic, `/data/tmp/clinic-dashboard/system-audit/w8-ui/`): kasir 26, komisi 18, permintaan 10, pendampingan 12
+  flows pass, console clean; satusehat: the relabel flows pass, then the spec stops at the TD-31 "Terapis Rina" lookup card that
+  the increment-3 seed never creates (seed drift, not this change).

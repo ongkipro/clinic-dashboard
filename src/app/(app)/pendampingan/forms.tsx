@@ -8,10 +8,12 @@ import { Button } from "../../../components/ui/button";
 import type { Caution, Fact } from "../../../modules/clinical/intake/intake";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import type { Plan } from "../../../modules/clinical/exam/exam";
-import { confirmAction, type IntakeState, openAction, saveAction } from "./actions";
+import { confirmAction, guidingAction, type IntakeState, openAction, saveAction } from "./actions";
+import type { GuidingPlan } from "../../../modules/commission/commission";
 import { CHIP_LABEL, CHIP_ORDER, FACT_LABEL, FACT_ORDER } from "./labels";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
+import { ConfirmSubmit } from "../kasir/confirm";
 
 const input = FIELD_INPUT;
 const hintCls = "m-0 text-xs text-muted-foreground";
@@ -133,8 +135,25 @@ export function IntakeForm({ ctx, visit, intake, draft, history, cautions = [], 
 }
 
 // Diskusi Pilihan → Konfirmasi (C-01, 17:120–121): the plan items with live prices, chosen by toggle with a quantity;
-// "Konfirmasi & Kirim ke Kasir" records the selection once. Packages are bought at the Kasir (not selectable here).
+// "Konfirmasi & Kirim ke Kasir" records the selection once, so it asks first, naming the item count and, when every chosen
+// line has a price and a whole quantity, the estimated total (integer rupiah; the bill is made at the Kasir). No signature pad:
+// the beauty-clinic minimum (HYG-AUDIT-42). Packages are bought at the Kasir (not selectable here).
 const rp = (n: number) => `Rp${new Intl.NumberFormat("id-ID").format(n)}`;
+type Row = { id: string; qty: number | string; unit_price?: number | null };
+export function selectionQuestion(rows: Row[], f: FormData): string | null {
+  const chosen = new Set(f.getAll("item").map(String));
+  let total: number | null = 0;
+  let n = 0;
+  for (const r of rows) {
+    if (!chosen.has(r.id)) continue;
+    n += 1;
+    const typed = String(f.get(`qty_${r.id}`) ?? "").trim();
+    const q = typed === "" ? Number(r.qty) : /^\d{1,4}$/.test(typed) ? Number(typed) : NaN;
+    total = total !== null && r.unit_price != null && Number.isSafeInteger(q) ? total + r.unit_price * q : null;
+  }
+  if (n === 0) return null; // nothing chosen: no question; the press posts and the server says "Pilih minimal satu item…"
+  return `Konfirmasi ${n} item${total !== null ? ` senilai perkiraan ${rp(total)}` : ""} dan kirim ke Kasir? Pilihan hanya dapat dikonfirmasi sekali per kunjungan.`;
+}
 export function SelectionForm({ ctx, visit, plans }: { ctx: RenderedContext; visit: string; plans: Plan[] }) {
   const [s, act, pending] = useActionState<IntakeState, FormData>(confirmAction, {});
   const id = useId();
@@ -165,7 +184,31 @@ export function SelectionForm({ ctx, visit, plans }: { ctx: RenderedContext; vis
         })}
       </ul>
       <Notice s={s} />
-      <Button type="submit" aria-disabled={pending} className="justify-self-start max-md:w-full">{pending ? "Mengirim…" : "Konfirmasi & Kirim ke Kasir"}</Button>
+      <ConfirmSubmit label="Konfirmasi & Kirim ke Kasir" variant="default" pending={pending} ask={(f) => selectionQuestion(rows, f)} />
     </form>
+  );
+}
+
+// BC Pendamping (HYG-AUDIT-42; K17/K19 commission): per active plan, who guides it. None → "Saya BC Pendamping" (applies at once). Another
+// BC → named, no form (a replacement is an attribution_correction a BC may not request, 0022); a pending replacement → its state. Kept
+// mounted per plan so the answer stays visible after the page re-renders; the key rotates on a known answer, stays on an unknown outcome.
+export function GuidingForm({ ctx, visit, plan }: { ctx: RenderedContext; visit: string; plan: GuidingPlan }) {
+  const [s, act, pending] = useActionState<IntakeState, FormData>(guidingAction, {});
+  const { active, pending: waiting } = plan;
+  return (
+    <div className="grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--surface-2)] p-3">
+      <span className="font-semibold [overflow-wrap:anywhere]">{plan.title}</span>
+      <p className="m-0 text-sm [overflow-wrap:anywhere]">
+        {active ? `BC Pendamping: ${active.mine ? "Anda" : active.name}` : "Belum ada BC Pendamping."}
+      </p>
+      {waiting && <p className="m-0 text-sm [overflow-wrap:anywhere]"><strong>Menunggu persetujuan:</strong> {`penggantian ke ${waiting.mine ? "Anda" : waiting.name}`}</p>}
+      <Notice s={s} />
+      {!active && !waiting && (
+        <form action={act} key={`g${s.n ?? 0}`} aria-label={`BC Pendamping ${plan.title}`} className="grid min-w-0 gap-2">
+          <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} /><input type="hidden" name="plan" value={plan.plan_id} />
+          <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">{pending ? "Mengirim…" : "Saya BC Pendamping"}</Button>
+        </form>
+      )}
+    </div>
   );
 }

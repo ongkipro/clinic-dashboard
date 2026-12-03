@@ -136,7 +136,7 @@ try {
   const r0 = await main(ro.p);
   flow.push(["records officer: the rejected Encounter with code and path, no record link and no provider answer",
     new RegExp(`Kunjungan ${short(seed.visits.rejected)}[\\s\\S]*Ditolak[\\s\\S]*kode invalid · bagian Encounter.period`).test(r0)
-      && (await ro.p.getByRole("link", { name: "Buka Rekam Medis" }).count()) === 0 && (await ro.p.getByRole("link", { name: "Lihat Jawaban SATUSEHAT" }).count()) === 0]);
+      && (await ro.p.getByRole("link", { name: "Buka Profil Pasien" }).count()) === 0 && (await ro.p.getByRole("link", { name: "Lihat Jawaban SATUSEHAT" }).count()) === 0]);
   flow.push(["records officer: the identity queue (Bayi Sintetis, pasien tanpa NIK) with Tinjau; no practitioner or ICD-9 CM section; nothing secret",
     /Bayi Sintetis[\s\S]*Perlu ditinjau[\s\S]*pasien tanpa NIK/.test(r0) && (await ro.p.getByText("Tinjau", { exact: true }).count()) === 1
       && !/Nomor IHS Tenaga Kesehatan|Kode Tindakan ICD-9 CM|Kredensial Cabang/.test(r0) && !leak(await ro.p.content())]);
@@ -162,7 +162,7 @@ try {
   await fh.p.goto(`${BASE}/satusehat`);
   await list(fh.p, "Data yang perlu ditangani").waitFor();
   const rej = list(fh.p, "Data yang perlu ditangani").locator("li").filter({ hasText: short(seed.visits.rejected) });
-  flow.push(["facility head: the rejected item opens the record", ((await rej.getByRole("link", { name: "Buka Rekam Medis" }).getAttribute("href")) ?? "").startsWith("/pasien/")]);
+  flow.push(["facility head: the rejected item opens the patient profile", ((await rej.getByRole("link", { name: "Buka Profil Pasien" }).getAttribute("href")) ?? "").startsWith("/pasien/")]);
   await rej.getByRole("link", { name: "Lihat Jawaban SATUSEHAT" }).click();
   await fh.p.waitForURL(/\/satusehat\/galat\//);
   await fh.p.getByRole("heading", { name: "Jawaban SATUSEHAT" }).waitFor();
@@ -260,7 +260,7 @@ try {
   const o0 = await main(own.p);
   flow.push(["owner: the active credential (organization, client id, Client secret tidak ditampilkan), never the secret; no identity form, no record link",
     /Organisasi 10000123[\s\S]*Aktif · versi 1[\s\S]*Client ID client-kemang[\s\S]*Client secret tidak ditampilkan/.test(o0) && !leak(await own.p.content())
-      && (await own.p.getByText("Tinjau", { exact: true }).count()) === 0 && (await own.p.getByRole("link", { name: "Buka Rekam Medis" }).count()) === 0]);
+      && (await own.p.getByText("Tinjau", { exact: true }).count()) === 0 && (await own.p.getByRole("link", { name: "Buka Profil Pasien" }).count()) === 0]);
   await own.p.getByRole("navigation", { name: "Pilih cabang" }).getByRole("link", { name: "Cabang Bintaro" }).click();
   await own.p.waitForURL(new RegExp(`cabang=${seed.branches.b2}`));
   await own.p.getByText("Kredensial cabang belum aktif.").waitFor();

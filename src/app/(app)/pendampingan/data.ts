@@ -8,6 +8,7 @@ import { getBranch } from "../../../modules/org/branches/branches";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { CommandError } from "../../../lib/command";
+import { type GuidingPlan, guidingBcPlans } from "../../../modules/commission/commission";
 
 export type QueueData =
   | { kind: "redirect"; to: string }
@@ -32,7 +33,7 @@ export type VisitData =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden" }
   | { kind: "not-found" }
-  | { kind: "ok"; ctx: RenderedContext; page: VisitIntake; staffId: string; isBc: boolean; tz: string; plans: Plan[] | null; cautions: Caution[] };
+  | { kind: "ok"; ctx: RenderedContext; page: VisitIntake; staffId: string; isBc: boolean; tz: string; plans: Plan[] | null; cautions: Caution[]; guiding: GuidingPlan[] | null };
 
 type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 // Diskusi Pilihan (C-01): the patient's active plans with live prices, once the doctor is done and nothing is chosen
@@ -69,6 +70,21 @@ async function cautionsFor(db: Db, page: VisitIntake, staffId: string): Promise<
   }
 }
 
+// BC Pendamping (HYG-AUDIT-42; K17/K19 commission): the guiding BC of each active plan of the patient at this branch (guiding_bc_plans,
+// 0163). Optional like the reads above: a refusal leaves the page readable and the card says so (null).
+async function guidingFor(db: Db, visitId: string): Promise<GuidingPlan[] | null> {
+  await db.query("savepoint bc_guiding");
+  try {
+    const r = await guidingBcPlans(db, visitId);
+    await db.query("release savepoint bc_guiding");
+    return r;
+  } catch (e) {
+    await db.query("rollback to savepoint bc_guiding");
+    if (e instanceof CommandError) return null;
+    throw e;
+  }
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function loadVisit(visitId: string): Promise<VisitData> {
   const rc = await requestContext();
@@ -80,7 +96,8 @@ export async function loadVisit(visitId: string): Promise<VisitData> {
     return await withTenantContext(await appPool(), c, async (db) => {
       const page = await visitIntake(db, visitId);
       return { kind: "ok" as const, ctx: renderedContext(c), page, staffId: c.staffId, isBc: true, tz: (await getBranch(db, page.visit.branchId))?.timezone ?? "Asia/Jakarta",
-        plans: await choosable(db, page.visit), cautions: await cautionsFor(db, page, c.staffId) };
+        plans: await choosable(db, page.visit), cautions: await cautionsFor(db, page, c.staffId),
+        guiding: await guidingFor(db, page.visit.id) };
     });
   } catch (e) {
     if (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN")) return { kind: "not-found" };

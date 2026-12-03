@@ -1142,6 +1142,13 @@
       "when": 1795713601000,
       "tag": "0162_sweep_kasir_p2",
       "breakpoints": true
+    },
+    {
+      "idx": 163,
+      "version": "7",
+      "when": 1795713602000,
+      "tag": "0163_sweep_klinis_p2",
+      "breakpoints": true
     }
   ]
 }

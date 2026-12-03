@@ -12,7 +12,7 @@ import { LoadingList } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { loadList, SUBSTITUTION_DECIDERS } from "./data";
 import { DecideForm, SubstitutionSection } from "./forms";
-import { KIND_LABEL, PROPOSERS, roleLabel, rupiah, STATE, when } from "./labels";
+import { CONSENT_READERS, KIND_LABEL, PROPOSERS, roleLabel, rupiah, STATE, when } from "./labels";
 
 export const metadata: Metadata = { title: "Permintaan Klinis — Clinic Dashboard" };
 
@@ -51,7 +51,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                   {`${r.requester_name} (${roleLabel(r.requested_as)}) · ${when(r.requested_at)}${r.full && r.reason ? ` · ${r.reason}` : ""}`}
                 </span>
               </Link>
-              {r.can_decide && r.visit_open && <DecideForm ctx={d.ctx} request={r.id} visit={r.visit_id} prominent={false} open label={`${KIND_LABEL[r.kind]} ${r.patient_name}`} />}
+              {r.can_decide && r.visit_open && <DecideForm ctx={d.ctx} request={r.id} visit={r.visit_id} prominent={false} open label={`${KIND_LABEL[r.kind]} ${r.patient_name}`} consent={CONSENT_READERS.has(d.role)} />}
             </li>
           );
         })}
