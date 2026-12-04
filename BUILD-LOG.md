@@ -1513,3 +1513,11 @@ commit's diff and message; review verdicts are quoted from the commit message or
 - Ledger note: run `RUN-20261204T065523Z-762159e9` is recorded FAIL (process only): a comment edit in `src/lib/object-store/crypt.ts`
   fell outside the run's allowed paths and the commit landed before `finish`. Every required check passed on the committed surface and
   `REVIEW-W15` approved. Integrator practice changed: command chains now run with `pipefail`, so a refused ledger step stops them.
+
+## 2026-12-04 — staging deploy of wave 15 (`537997f8`)
+
+- PR #10 (`audit-w15`, `HYG-AUDIT-54`) CI `47287866749` green; fast-forwarded to `main` `537997f8`. `clinic-dashboard-docs` `main`
+  `4ffa3810`.
+- Coolify `klinikmu-staging` deployment `7tr3ps7naq79aecw5qwsmkri` finished 07:38 UTC (commit `537997f8`, no migration).
+- Smoke: stg-app `/api/health` 200, `/api/health/db` 200, `/masuk` 200; stg-vendor `/vendor/masuk` 200; booking host `/masuk` 404.
+  Synthetic data only.
