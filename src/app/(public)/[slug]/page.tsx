@@ -126,7 +126,7 @@ export default async function ClinicHomePage({
             <h2 id="sec-perawatan" className="m-0 text-[1.5rem] font-bold tracking-[-0.015em] [overflow-wrap:anywhere]">
               Perawatan
             </h2>
-            <a href={`${base}/perawatan`} className="text-[0.9375rem] font-medium text-[var(--tint)] no-underline">
+            <a href={`${base}/perawatan`} className="inline-flex min-h-[var(--target)] items-center text-[0.9375rem] font-medium text-[var(--tint)] no-underline">
               Semua perawatan
             </a>
           </div>
@@ -168,7 +168,7 @@ export default async function ClinicHomePage({
             <h2 id="sec-cabang" className="m-0 text-[1.5rem] font-bold tracking-[-0.015em] [overflow-wrap:anywhere]">
               Cabang
             </h2>
-            <a href={`${base}/cabang`} className="text-[0.9375rem] font-medium text-[var(--tint)] no-underline">
+            <a href={`${base}/cabang`} className="inline-flex min-h-[var(--target)] items-center text-[0.9375rem] font-medium text-[var(--tint)] no-underline">
               Semua cabang
             </a>
           </div>

@@ -438,12 +438,12 @@ describe("readBranchSummary on the real readers (PostgreSQL, synthetic)", () => 
     // stock at A (real writers): an item 3 fit < minimum 5 (Scenario PR-33b), a batch expiring in 10 days
     const cat = (await as(OWN, (db) => publish(db, { kind: "material", code: "RC-LOW" }, { name: "Kasa Steril Sintetis", tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Bahan"))).itemId;
     low = (await as(PH, (db) => saveItem(db, key(), null, { catalogItemId: cat, unit: "pak", storage: "ruang", highValue: false, active: true }))).itemId as string;
-    await as(PH, (db) => receiveCosted(db, key(), null, { itemId: low, batchNo: "L-1", expiry: plusDay(t0, 10), quantity: "3", reason: "penerimaan", unitCost: 1_000 }));
+    await as(PH, (db) => receiveCosted(db, key(), null, { itemId: low, batchNo: "L-1", expiry: plusDay(t0, 10), quantity: "3", reason: "stok_awal", unitCost: 1_000 }));
     await as(PH, (db) => setLevel(db, key(), null, low, "5", "10"));
     // a control item at A with 20 fit ≥ minimum 5: never listed as risk
     const okCat = (await as(OWN, (db) => publish(db, { kind: "material", code: "RC-OK" }, { name: "Sarung Tangan Sintetis", tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Bahan"))).itemId;
     const okItem = (await as(PH, (db) => saveItem(db, key(), null, { catalogItemId: okCat, unit: "pak", storage: "ruang", highValue: false, active: true }))).itemId as string;
-    await as(PH, (db) => receiveCosted(db, key(), null, { itemId: okItem, batchNo: "O-1", expiry: plusDay(t0, 300), quantity: "20", reason: "penerimaan", unitCost: 1_000 }));
+    await as(PH, (db) => receiveCosted(db, key(), null, { itemId: okItem, batchNo: "O-1", expiry: plusDay(t0, 300), quantity: "20", reason: "stok_awal", unitCost: 1_000 }));
     await as(PH, (db) => setLevel(db, key(), null, okItem, "5", "10"));
     // K19: the BC's target this month
     await as(OWN, (db) => setStaffTarget(db, key(), BC.staffId, t0.slice(0, 7), { closingValueTarget: 50_000_000 }));

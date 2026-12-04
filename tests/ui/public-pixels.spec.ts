@@ -10,6 +10,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { it } from "vitest";
 import { testClient } from "../rls/harness";
+import { targetBad, targets } from "./support/layout.ts";
 
 if (!process.env.RUN_UI) {
   it.skip("browser evidence (RUN_UI=1)", () => {});
@@ -122,22 +123,13 @@ async function run() {
 
   async function measure(page: BrowserPage, key: string, shot?: string) {
     (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
-      const vis = (e: Element) => {
-        const r = e.getBoundingClientRect();
-        return r.width > 0 && r.height > 0;
-      };
-      const allCtl = [...document.querySelectorAll("a, button, input:not([type=hidden]), select")].filter(vis);
-      const bannerCtl = [
-        ...document.querySelectorAll(
-          'section[aria-labelledby="persetujuan-pixel-judul"] a, section[aria-labelledby="persetujuan-pixel-judul"] button',
-        ),
-      ].filter(vis);
       return {
         overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
-        minTarget: bannerCtl.length ? Math.min(...bannerCtl.map((e) => Math.round(e.getBoundingClientRect().height))) : null,
-        unnamed: allCtl.filter((e) => !(e.getAttribute("aria-label") || e.textContent?.trim() || (e as HTMLInputElement).labels?.length)).length,
       };
     });
+    // Targets are judged on the consent banner this spec owns; names on the whole page.
+    const { unnamed, unnamedBy } = await targets(page, "body");
+    Object.assign((report.layout as Record<string, object>)[key], await targets(page, 'section[aria-labelledby="persetujuan-pixel-judul"]'), { unnamed, unnamedBy });
     if (shot) await page.screenshot({ path: `${OUT}/${shot}`, fullPage: true });
   }
 
@@ -476,10 +468,10 @@ async function run() {
     const bad: string[] = [];
     if ((report.console as string[]).length > 0) bad.push(`console errors: ${(report.console as string[]).join("; ")}`);
     for (const [k, v] of Object.entries(
-      report.layout as Record<string, { overflowX: number; minTarget: number | null; unnamed: number }>,
+      report.layout as Record<string, { overflowX: number; minTarget: number | null; unnamed: number; under?: string[]; touch?: { under: string[] } }>,
     )) {
       if (v.overflowX > 0) bad.push(`${k}: overflowX=${v.overflowX}`);
-      if (v.minTarget !== null && v.minTarget < 44) bad.push(`${k}: minTarget=${v.minTarget}`);
+      if (targetBad(v)) bad.push(`${k}: under=${[...(v.under ?? []), ...(v.touch?.under ?? [])].join(" | ")}`);
       if (v.unnamed > 0) bad.push(`${k}: unnamed=${v.unnamed}`);
     }
     if (bad.length > 0) throw new Error(`UI validation failed: ${bad.join(" | ")}`);

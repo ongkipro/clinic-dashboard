@@ -28,13 +28,11 @@ const buttonVariants = cva(
         link: "h-auto min-h-[var(--target)] text-primary underline-offset-4 hover:underline",
       },
       size: {
-        xs: "h-7 px-2 text-xs max-md:min-h-[36px] pointer-coarse:min-h-11",
         sm: "h-8 px-3 text-sm max-md:min-h-[44px]",
         default: "h-9 px-4 text-sm max-md:min-h-[44px] [&[data-variant=link]]:px-0",
         lg: "h-10 px-5 text-sm font-semibold w-full max-md:min-h-[44px]",
         icon: "size-9 max-md:size-[44px]",
         "icon-sm": "size-8 max-md:size-[44px]",
-        "icon-xs": "size-7 max-md:size-[36px]",
       },
     },
     defaultVariants: {

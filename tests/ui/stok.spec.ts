@@ -4,10 +4,13 @@
 // (Batch & Kedaluwarsa lists it and the vial), sets a level; purchasing adds Serum from the catalog; the pharmacist
 // runs a blind count that exceeds the threshold, which waits in Persetujuan; the owner approves it there and the
 // card shows the adjustment. No console error.
+// HYG-AUDIT-20 (wave 18, seed stok-w18 = the T-060 seed, no supplier): a "Penerimaan dari pemasok" without a supplier shows the
+// supplier_required copy and receives nothing; Stok awal still receives.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/stok.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
+import { targets } from "./support/layout.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -69,13 +72,9 @@ async function signIn(page: Page, email: string, totpRole = true) {
 }
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
-    const vis = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-    const ctl = [...document.querySelectorAll("main a, main button, main input:not([type=hidden]), main textarea, main select, main summary")].filter(vis);
     return {
       overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
       // A checkbox's target is its label (clicking the label toggles it; the label is 44 px high).
-      minTarget: ctl.length ? Math.min(...ctl.map((e) => Math.round((["checkbox", "radio"].includes((e as HTMLInputElement).type) && e.closest("label") ? e.closest("label")! : e).getBoundingClientRect().height))) : null,
-      unnamed: ctl.filter((e) => !(e.getAttribute("aria-label") || e.textContent?.trim() || (e as HTMLInputElement).labels?.length)).length,
       // Text squeezed to a sliver (one letter per line at 200 %): a value cell narrower than four
       // characters of its own font while holding more text than that.
       // Text squeezed to a sliver: a block narrower than four characters of its own font holding more text
@@ -89,6 +88,7 @@ async function measure(page: Page, key: string, shot?: string) {
       wide: [...document.querySelectorAll("main *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 40)}:${(e.textContent || "").slice(0, 30)}@${Math.round(e.getBoundingClientRect().left)}-${Math.round(e.getBoundingClientRect().right)}/${innerWidth}`),
     };
   });
+  Object.assign((report.layout as Record<string, object>)[key], await targets(page));
   if (shot) await page.screenshot({ path: `${OUT}/${shot}.png`, fullPage: true });
 }
 async function layouts(page: Page, path: string, name: string) {
@@ -146,7 +146,23 @@ try {
   await layouts(ph.p, `/stok/item/${seed.items.toxin}`, "rincian");
   await ph.p.getByRole("button", { name: "Terima Stok" }).click();
   const recv = ph.p.getByRole("form", { name: "Terima stok" });
-  // The seed has no supplier, so this receipt is opening stock (the form opens on "Penerimaan dari pemasok").
+  // HYG-AUDIT-20 (wave 18): the seed has no supplier, so a "Penerimaan dari pemasok" (the form's default) cannot name one; pressing
+  // Terima shows the supplier_required copy and receives nothing. Then the receipt is opening stock.
+  flow.push(["HYG-AUDIT-20: no supplier → the hint to add one in Pembelian › Pemasok", (await recv.getByText("Belum ada pemasok aktif. Tambahkan dulu di Pembelian › Pemasok.").count()) === 1]);
+  await recv.getByLabel("Nomor batch").fill("TOX-S");
+  await recv.getByLabel("Kedaluwarsa").fill(new Date(Date.now() + 200 * 86_400_000).toISOString().slice(0, 10));
+  await recv.getByLabel("Jumlah (U)").fill("10");
+  await recv.getByLabel(/Harga satuan/).fill("12500");
+  await recv.getByRole("button", { name: "Terima" }).click();
+  // The Pemasok field's own required guard answers first (FormCombobox requiredMessage, W18 round 2; nothing is posted). The server's
+  // supplier_required copy stays for a request that skips the browser.
+  const FIELD_COPY = "Pilih pemasok, atau ubah Asal ke Stok awal.";
+  const refusal = recv.getByRole("alert").filter({ hasText: FIELD_COPY }).first();
+  const refused = await refusal.waitFor({ timeout: 10_000 }).then(() => true, () => false);
+  report.supplierRefusalCopy = refused ? (await refusal.innerText()).trim() : await recv.getByRole("alert").allInnerTexts().catch(() => null);
+  flow.push(["HYG-AUDIT-20: Penerimaan dari pemasok without a supplier → \"Pilih pemasok, atau ubah Asal ke Stok awal.\"", refused && report.supplierRefusalCopy === FIELD_COPY]);
+  await ph.p.screenshot({ path: `${OUT}/w18-penerimaan-tanpa-pemasok-1440.png`, fullPage: true });
+  flow.push(["HYG-AUDIT-20: nothing received (no batch TOX-S)", (await ph.p.getByText("Batch TOX-S").count()) === 0]);
   await pickOption(recv.getByLabel("Asal"), { label: "Stok awal" });
   await recv.getByLabel("Nomor batch").fill("TOX-C");
   await recv.getByLabel("Kedaluwarsa").fill(new Date(Date.now() + 200 * 86_400_000).toISOString().slice(0, 10));

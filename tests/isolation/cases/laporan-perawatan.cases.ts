@@ -84,7 +84,7 @@ async function victim(env: IsolationEnv): Promise<Seed> {
   const { itemId } = await as(env, t, b, "pharmacist", (db) => saveItem(db, k(), null, { catalogItemId: catalog, unit: "pcs", storage: "ruang", highValue: false, active: true }));
   const g1 = (await env.owner.query(`select id from depots where tenant_id = $1 and branch_id = $2 and is_default`, [t, b])).rows[0].id as string;
   const apt = (await as(env, t, b, "pharmacist", (db) => createDepot(db, k(), { branchId: null, name: "Apotek Rahasia Perawatan", kind: "apotek" }))).depotId;
-  const batch = (await as(env, t, b, "pharmacist", (db) => receiveCosted(db, k(), null, { itemId, batchNo: "LPR-1", expiry: day(300), quantity: "5", reason: "penerimaan", unitCost: cost }))).batchId;
+  const batch = (await as(env, t, b, "pharmacist", (db) => receiveCosted(db, k(), null, { itemId, batchNo: "LPR-1", expiry: day(300), quantity: "5", reason: "stok_awal", unitCost: cost }))).batchId;
   await as(env, t, b, "pharmacist", (db) => transferBetweenDepots(db, k(), { fromDepotId: g1, toDepotId: apt, lines: [{ batchId: batch, quantity: "5" }] }));
   const { invoiceId } = await as(env, t, b, "fo_cashier", (db) => openKasirInvoice(db, k(), { counter: true }));
   await as(env, t, b, "fo_cashier", (db) => issueKasirInvoice(db, k(), invoiceId, [{ itemId: catalog, quantity: 1 }]));

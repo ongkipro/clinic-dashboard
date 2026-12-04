@@ -76,7 +76,7 @@ export function RequestListView({ rows, filter, now }: { rows: DsrListRow[]; fil
             prefetch={false}
             href={q(filter, { status: s })}
             aria-current={filter.state === s ? "true" : undefined}
-            className={`inline-flex h-8 max-md:min-h-[40px] items-center rounded-lg border px-3 text-sm no-underline transition-colors ${
+            className={`inline-flex h-8 max-md:min-h-[44px] items-center rounded-lg border px-3 text-sm no-underline transition-colors ${
               filter.state === s
                 ? "border-primary/30 bg-accent font-semibold text-accent-foreground shadow-xs"
                 : "border-border bg-card text-muted-foreground hover:bg-muted/60 hover:text-foreground"
@@ -90,7 +90,7 @@ export function RequestListView({ rows, filter, now }: { rows: DsrListRow[]; fil
           prefetch={false}
           href={q(filter, { hak: null })}
           aria-current={!filter.right ? "true" : undefined}
-          className={`inline-flex h-8 max-md:min-h-[40px] items-center rounded-lg border px-3 text-sm no-underline transition-colors ${
+          className={`inline-flex h-8 max-md:min-h-[44px] items-center rounded-lg border px-3 text-sm no-underline transition-colors ${
             !filter.right
               ? "border-primary/30 bg-accent font-semibold text-accent-foreground shadow-xs"
               : "border-border bg-card text-muted-foreground hover:bg-muted/60 hover:text-foreground"
@@ -104,7 +104,7 @@ export function RequestListView({ rows, filter, now }: { rows: DsrListRow[]; fil
             prefetch={false}
             href={q(filter, { hak: r })}
             aria-current={filter.right === r ? "true" : undefined}
-            className={`inline-flex h-8 max-md:min-h-[40px] items-center rounded-lg border px-3 text-sm no-underline transition-colors ${
+            className={`inline-flex h-8 max-md:min-h-[44px] items-center rounded-lg border px-3 text-sm no-underline transition-colors ${
               filter.right === r
                 ? "border-primary/30 bg-accent font-semibold text-accent-foreground shadow-xs"
                 : "border-border bg-card text-muted-foreground hover:bg-muted/60 hover:text-foreground"

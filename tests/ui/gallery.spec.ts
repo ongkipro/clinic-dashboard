@@ -3,6 +3,7 @@
 // failing ratios and a suggestion. Runs only on request (needs `next dev`):
 //   RUN_UI=1 BASE_URL=http://localhost:3912 PLAYWRIGHT_CORE=... node tests/ui/gallery.spec.ts out-dir
 import { mkdirSync, writeFileSync } from "node:fs";
+import { targets } from "./support/layout.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -30,11 +31,9 @@ async function run() {
         await page.getByRole("heading", { name: "Galeri Komponen" }).waitFor();
         if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
         (report.layout as Record<string, unknown>)[`${w}${zoom === 2 ? "@200%" : ""}`] = await page.evaluate(() => {
-          const ctl = [...document.querySelectorAll("main button, main input")];
           const cs = getComputedStyle(document.querySelector("main button")!);
           return {
             overflowX: document.documentElement.scrollWidth - innerWidth,
-            minTarget: Math.min(...ctl.map((e) => Math.round(e.getBoundingClientRect().height))),
             primaryHeight: Math.round(
               [...document.querySelectorAll("main button")].find((b) => b.textContent === "Terima Pembayaran")!.getBoundingClientRect().height,
             ),
@@ -46,6 +45,7 @@ async function run() {
             badgesWithIcon: [...document.querySelectorAll("[data-slot=status-badge]")].every((b) => b.querySelector("svg") && b.textContent!.trim()),
           };
         });
+        Object.assign((report.layout as Record<string, object>)[`${w}${zoom === 2 ? "@200%" : ""}`], await targets(page));
         if (zoom === 1 || w === 390) await page.screenshot({ path: `${OUT}/galeri-${w}${zoom === 2 ? "-200" : ""}.png`, fullPage: true });
         await page.close();
       }

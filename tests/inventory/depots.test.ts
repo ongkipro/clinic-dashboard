@@ -252,7 +252,7 @@ describe("vials and counts per depot (open point 7)", () => {
       values ($1, $2, $3, $4, $5, 'pharmacist', now() + interval '1 day', 10)`, [A.tenantId, A.b1, b, ROOM, PH.staffId]))).toBe("raw:42501");
     // receive straight into the room depot (T-067's goods receipt names a depot the same way)
     const r = await as(PH, (db) => db.query(`select stock_receive($1, $2::jsonb) as r`,
-      [A.b1, JSON.stringify({ item_id: vial, batch_no: "V-RX", expiry: day(200), quantity: "7", reason: "penerimaan", depot_id: ROOM })]));
+      [A.b1, JSON.stringify({ item_id: vial, batch_no: "V-RX", expiry: day(200), quantity: "7", reason: "stok_awal", depot_id: ROOM })]));
     expect(r.rows[0].r).toBe(b);
     expect([await held(G1, b), await held(ROOM, b)]).toEqual([50, 7]);
     await invariant();
@@ -274,7 +274,7 @@ describe("vials and counts per depot (open point 7)", () => {
     for (const l of lines) await as(PH, (db) => recordCount(db, key(), countId, l.id, l === mine ? "30" : String(l.system_qty)));
     // a transfer from the gudang while the room's count is open does not touch the counted holding: the room count still applies
     const ruangDua = (await as(PH, (db) => listDepots(db, null))).find((x) => x.name === "Ruang Dua")!.id;
-    await as(PH, (db) => receiveStock(db, key(), null, { itemId: vial, batchNo: "V-CL", expiry: day(200), quantity: "1", reason: "penerimaan" })); // 1 free in the gudang
+    await as(PH, (db) => receiveStock(db, key(), null, { itemId: vial, batchNo: "V-CL", expiry: day(200), quantity: "1", reason: "stok_awal" })); // 1 free in the gudang
     await as(PH, (db) => transferBetweenDepots(db, key(), { fromDepotId: G1, toDepotId: ruangDua, lines: [{ batchId: b, quantity: "1" }] }));
     expect((await as(PH, (db) => submitCount(db, key(), countId, "Opname ruang"))).state).toBe("pending_approval");
     const ap = (await h.admin.query(`select approval_id from stock_counts where id = $1`, [countId])).rows[0].approval_id;

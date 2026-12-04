@@ -4,7 +4,9 @@ export type TemplateCategory = "utility" | "marketing" | "authentication";
 
 export type SendInput =
   | { kind: "text"; metaWabaId: string; phoneNumberId: string; to: string; body: string; accessToken: string }
-  | { kind: "template"; metaWabaId: string; phoneNumberId: string; to: string; templateName: string; language: string; params: string[]; accessToken: string };
+  | { kind: "template"; metaWabaId: string; phoneNumberId: string; to: string; templateName: string; language: string; params: string[]; accessToken: string;
+      /** An authentication template's copy-code button: params[0] (the code) is sent again as the button parameter (Meta requires both). */
+      otpButton?: boolean };
 
 export type RemoteTemplate = { name: string; language: string; category: TemplateCategory; status: "pending" | "approved" | "rejected"; body: string; paramCount: number };
 

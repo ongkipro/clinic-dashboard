@@ -51,6 +51,7 @@ export const publicSites = pgTable(
     brandName: text("brand_name").notNull(),
     accentHex: text("accent_hex"),
     heroPhoto: text("hero_photo"),
+    logo: text("logo"), // HYG-AUDIT-10 (0173): same ref format as hero_photo
     oneLine: text("one_line"),
     showTreatments: boolean("show_treatments").notNull().default(true),
     showBranches: boolean("show_branches").notNull().default(true),
@@ -93,6 +94,10 @@ export const publicSites = pgTable(
       "public_sites_hero_photo_check",
       sql`${t.heroPhoto} is null or ${t.heroPhoto} ~ '^/media/public/[a-z0-9-]+/[a-f0-9]{64}\\.(jpg|jpeg|png|webp)$'`,
     ),
+    check(
+      "public_sites_logo_check",
+      sql`${t.logo} is null or ${t.logo} ~ '^/media/public/[a-z0-9-]+/[a-f0-9]{64}\\.(jpg|jpeg|png|webp)$'`,
+    ),
     check("public_sites_one_line_check", sql`${t.oneLine} is null or length(btrim(${t.oneLine})) <= 160`),
     check(
       "public_sites_counsel_permissions_check",
@@ -101,6 +106,34 @@ export const publicSites = pgTable(
     check("public_sites_meta_pixel_check", sql`${t.metaPixelId} is null or ${t.metaPixelId} ~ '^[0-9]{8,20}$'`),
     check("public_sites_ga_check", sql`${t.gaMeasurementId} is null or ${t.gaMeasurementId} ~ '^G-[A-Z0-9]{6,16}$'`),
     check("public_sites_pixel_rev_check", sql`${t.pixelConfigRevision} >= 1`),
+  ],
+).enableRLS();
+
+// HYG-AUDIT-10 (0173): the hero photo and logo bytes, content-addressed per tenant; `content` null = the object store holds them at
+// tenants/<tenant>/public-media/<sha256> (encrypted). Insert-only; written by site_media_put, read by public_site_media_get only.
+export const PUBLIC_MEDIA_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
+export const publicSiteMedia = pgTable(
+  "public_site_media",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    sha256: text("sha256").notNull(),
+    contentType: text("content_type", { enum: PUBLIC_MEDIA_TYPES }).notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    content: bytea("content"),
+    createdBy: uuid("created_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("public_site_media_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("public_site_media_sha_key").on(t.tenantId, t.sha256),
+    check(
+      "public_site_media_check",
+      sql`${t.sha256} ~ '^[0-9a-f]{64}$' and ${t.contentType} in ('image/jpeg','image/png','image/webp') and ${t.sizeBytes} between 1 and 5242880
+        and (${t.content} is null or (${t.sha256} = encode(sha256(${t.content}), 'hex') and ${t.sizeBytes} = octet_length(${t.content})))`,
+    ),
   ],
 ).enableRLS();
 

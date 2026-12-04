@@ -67,10 +67,10 @@ export function k7(p: KpiPayload | null, b: string): LeagueRow["k7"] {
 
 // Destinations that EXIST on main (checked against the tree), are readable by the owner, AND show the same population as the figure (Sol decision 5). Everything else
 // has no link and is recorded in the System Map delta as the outstanding drill-down contract:
-//   K6, K13 detail, the mix, the league's per-KPI rows — no built page holds K6 or the mix; K13's report (Laporan Marketing) is "MK CS", not the owner's;
+//   K6, K13 detail, the mix, the league's per-KPI rows — no built page holds K6 or the mix; K13's report (Laporan Marketing) admits the owner since HYG-AUDIT-30 but is not linked yet;
 //   K4  — /piutang lists patient receivables only; K4 also holds the unpaid lines of closed visits, which no built page lists (it would explain part of the figure);
 //   K17 on a branch — /komisi lists the whole clinic's batches, not one branch's;
-//   K18 — /stok/item is not in the owner's menu (nav "PH PU AP"); the page admits the owner, the navigation never offers it;
+//   K18 — /stok/item is not in the owner's menu (nav "PH PU AP"); Laporan Stok admits the owner since HYG-AUDIT-30 but is not linked yet;
 //   K13 — /lead is not in the owner's menu (nav "CS BC MK").
 // Linked: K5 → /keuangan/kewajiban (owner in the nav; takes ?cabang=), K17 consolidated → /komisi (owner in the nav; clinic-wide batches),
 //   K1 / K2 / K3 → /laporan/penjualan (T-116; nav "O F M"; holds exactly K1, K2, K3 from the same dashboard_kpi reader), for the card's own window

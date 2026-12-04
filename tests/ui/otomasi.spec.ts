@@ -8,6 +8,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/otomasi.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { targets } from "./support/layout.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -71,10 +72,8 @@ async function measure(page: Page, key: string, shot?: string) {
     const box = (e: Element) => (["checkbox", "radio"].includes((e as HTMLInputElement).type) && (e.closest("label") ?? e.closest("li")) ? (e.closest("label") ?? e.closest("li"))! : e);
     return {
       overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
-      minTarget: ctl.length ? Math.min(...ctl.map((e) => Math.round(box(e).getBoundingClientRect().height))) : null,
       smallest: ctl.map((e) => [Math.round(box(e).getBoundingClientRect().height), `${box(e).tagName}.${(box(e).getAttribute("type") ?? "")}:${(box(e).textContent ?? "").trim().slice(0, 30)}`] as const)
         .filter(([hgt]) => hgt < 44).slice(0, 4).map(([hgt, d]) => `${hgt}:${d}`),
-      unnamed: ctl.filter((e) => !(e.getAttribute("aria-label") || e.textContent?.trim() || (e as HTMLInputElement).labels?.length)).length,
       squeezed: [...document.querySelectorAll("main dd, main p, main span")].filter((e) => {
         const r = e.getBoundingClientRect();
         const cs = getComputedStyle(e);
@@ -88,6 +87,7 @@ async function measure(page: Page, key: string, shot?: string) {
       wide: [...document.querySelectorAll("main *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 40)}:${(e.textContent || "").slice(0, 30)}@${Math.round(e.getBoundingClientRect().left)}-${Math.round(e.getBoundingClientRect().right)}/${innerWidth}`),
     };
   });
+  Object.assign((report.layout as Record<string, object>)[key], await targets(page));
   if (shot) await page.screenshot({ path: `${OUT}/${shot}.png`, fullPage: true });
 }
 async function layouts(page: Page, path: string, name: string, prep?: () => Promise<void>) {

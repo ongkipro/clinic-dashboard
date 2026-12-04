@@ -58,7 +58,7 @@ let OWN: P; let MGR: P; let PH: P; let PH2: P; let PHB2: P; let PU: P; let NUR: 
 let gauze: string; let laser: string;
 
 const costed = (itemId: string, batchNo: string, quantity: string, unitCost: number) =>
-  as(PH, (db) => receiveCosted(db, key(), null, { itemId, batchNo, expiry: wibDay(200), quantity, reason: "penerimaan", unitCost })).then((r) => r.batchId);
+  as(PH, (db) => receiveCosted(db, key(), null, { itemId, batchNo, expiry: wibDay(200), quantity, reason: "stok_awal", unitCost })).then((r) => r.batchId);
 // An expired batch: the clock cannot move, so the fixture rewrites the expiry with the batch guard off (as tests/inventory/depots).
 async function expire(batch: string) {
   await h.admin.query(`alter table stock_batches disable trigger stock_batches_guard`);
@@ -215,7 +215,7 @@ describe("Pemusnahan (E2-04)", () => {
   it("review m1/m2: an uncosted item never skips approval; an owner cannot witness an owner-level disposal", async () => {
     const cat = (await as(OWN, (db) => publish(db, { kind: "material", code: "MSN-NC" }, { name: "Bahan Tanpa Biaya", tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Barang baru"))).itemId;
     const item = (await as(PH, (db) => saveItem(db, key(), null, { catalogItemId: cat, unit: "pcs", storage: "ruang", highValue: false, active: true }))).itemId;
-    const nc = (await as(PH, (db) => receiveStock(db, key(), null, { itemId: item, batchNo: "NC-1", expiry: wibDay(200), quantity: "3", reason: "penerimaan" }))).batchId;
+    const nc = (await as(PH, (db) => receiveStock(db, key(), null, { itemId: item, batchNo: "NC-1", expiry: wibDay(200), quantity: "3", reason: "stok_awal" }))).batchId;
     await expire(nc);
     const r = await as(PH, (db) => disposeBatch(db, key(), { batchId: nc, quantity: "1", witnessId: NUR.staffId, reason: "Kedaluwarsa, tanpa biaya" }));
     expect([r.state, r.level]).toEqual(["pending_approval", "second"]);
@@ -243,7 +243,7 @@ describe("Buang Sisa Vial (HYG-AUDIT-45)", () => {
   let vialItem: string; let room: string; let gudang2: string; let n2 = 0;
   let WIT: P; let MGRB2: P;
   const openRoomVial = async (unitCost: number) => {
-    const b = (await as(PHB2, (db) => receiveCosted(db, key(), null, { itemId: vialItem, batchNo: `VB-${++n2}`, expiry: wibDay(200), quantity: "300", reason: "penerimaan", unitCost }))).batchId;
+    const b = (await as(PHB2, (db) => receiveCosted(db, key(), null, { itemId: vialItem, batchNo: `VB-${++n2}`, expiry: wibDay(200), quantity: "300", reason: "stok_awal", unitCost }))).batchId;
     await as(PHB2, (db) => transferBetweenDepots(db, key(), { fromDepotId: gudang2, toDepotId: room, lines: [{ batchId: b, quantity: "200" }] }));
     const vial = (await as(PHB2, (db) => openVialIn(db, key(), b, room))).vialId;
     return { b, vial };
@@ -363,7 +363,7 @@ describe("Buang Sisa Vial (HYG-AUDIT-45)", () => {
   it("owner tier: from SET-43 musnah_owner only the owner approves; the owner cannot witness it; a witness never approves; two approves post once", async () => {
     const cat = (await as(OWN, (db) => publish(db, { kind: "material", code: "MSN-VIAL2" }, { name: "Filler Vial", tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Barang baru"))).itemId;
     const hi = (await as(PHB2, (db) => saveItem(db, key(), null, { catalogItemId: cat, unit: "U", vialSize: "100", openedUseHours: 24, storage: "dingin", highValue: true, active: true }))).itemId;
-    const b = (await as(PHB2, (db) => receiveCosted(db, key(), null, { itemId: hi, batchNo: "FV-1", expiry: wibDay(200), quantity: "300", reason: "penerimaan", unitCost: 200_000 }))).batchId;
+    const b = (await as(PHB2, (db) => receiveCosted(db, key(), null, { itemId: hi, batchNo: "FV-1", expiry: wibDay(200), quantity: "300", reason: "stok_awal", unitCost: 200_000 }))).batchId;
     const vial = (await as(PHB2, (db) => openVialIn(db, key(), b, gudang2))).vialId; // 100 U × Rp200.000 = Rp20.000.000
     expect(await reason(as(PHB2, (db) => disposeVial(db, key(), { vialId: vial, witnessId: OWN.staffId, reason: "Nilai tinggi" })))).toBe("the witness cannot approve this disposal");
     const r = await as(PHB2, (db) => disposeVial(db, key(), { vialId: vial, witnessId: MGRB2.staffId, reason: "Nilai tinggi, terkontaminasi" }));
@@ -424,7 +424,7 @@ describe("Buang Sisa Vial lighter tier (DEC-157)", () => {
     return items.get(k) as Promise<string>;
   };
   const vialOf = async (unitCost: number | null, lapsed = true, s = S1) => {
-    const r = { itemId: await itemFor(unitCost), batchNo: `LV-${++m}`, expiry: wibDay(200), quantity: "100", reason: "penerimaan" as const };
+    const r = { itemId: await itemFor(unitCost), batchNo: `LV-${++m}`, expiry: wibDay(200), quantity: "100", reason: "stok_awal" as const };
     const b = unitCost === null ? (await as(s.ph, (db) => receiveStock(db, key(), null, r))).batchId
       : (await as(s.ph, (db) => receiveCosted(db, key(), null, { ...r, unitCost }))).batchId;
     const vial = (await as(s.ph, (db) => openVialIn(db, key(), b, s.depot))).vialId;
@@ -545,7 +545,7 @@ describe("Buang Sisa Vial lighter tier (DEC-157)", () => {
     const cat = (await as(OWNC, (db) => publish(db, { kind: "material", code: "LV-KAS" }, { name: "Kasa Sisa", tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Barang baru"))).itemId;
     const kasa = (await as(S2.ph, (db) => saveItem(db, key(), null, { catalogItemId: cat, unit: "pcs", storage: "ruang", highValue: false, active: true }))).itemId;
     for (let i = 0; i < 5; i++) { // five expired batches of Rp900.000: each posted at once by stock_dispose (4.5 jt < 5 jt)
-      const b = (await as(S2.ph, (db) => receiveCosted(db, key(), null, { itemId: kasa, batchNo: `KS-${i}`, expiry: wibDay(200), quantity: "100", reason: "penerimaan", unitCost: 9_000 }))).batchId;
+      const b = (await as(S2.ph, (db) => receiveCosted(db, key(), null, { itemId: kasa, batchNo: `KS-${i}`, expiry: wibDay(200), quantity: "100", reason: "stok_awal", unitCost: 9_000 }))).batchId;
       await expire(b);
       const r = await as(S2.ph, (db) => disposeBatch(db, key(), { batchId: b, quantity: "100", witnessId: S2.wit.staffId, reason: "Kedaluwarsa, berita acara" }));
       expect([r.state, r.level]).toEqual(["posted", "none"]);

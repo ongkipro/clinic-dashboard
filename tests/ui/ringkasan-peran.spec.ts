@@ -4,9 +4,13 @@
 // manager (no UX-60 home) gets the permission state. Ruang Saya: the room schedule grouped by room, the next arriving patient, the own
 // commission this month (the therapist has none: Rp0 with its basis, never "belum tersedia"). Keyboard: Tab reaches a home link and Enter
 // opens it. Every page: no horizontal overflow, targets ≥ 44 px, named controls, no console error, and the clinical sentinel never appears.
+// HYG-AUDIT-30 (wave 18, seed ringkasan-peran-w18 adds Finance "fin"): Laporan Operasional, Stok and Marketing open for the Owner with
+// Unduh (the CSV answers 200 text/csv); Finance opens Laporan Stok with Unduh and gets the permission state on Operasional and Marketing;
+// Marketing (Laporan Marketing) and the pharmacist (Laporan Stok) open their report without Unduh. Layout of the three at every width.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/ringkasan-peran.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { targets } from "./support/layout.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -47,7 +51,7 @@ type Page = {
   addStyleTag(o: { content: string }): Promise<unknown>; keyboard: { press(k: string): Promise<void> }; on(e: "console", f: (m: { type(): string; text(): string }) => void): void;
   on(e: "response", f: (r: { status(): number; url(): string }) => void): void;
 };
-const TOTP = new Set(["own", "fh", "au", "mgr"]); // policy TOTP_ROLES among the seeded people (owner, facility head, auditor, manager)
+const TOTP = new Set(["own", "fh", "au", "mgr", "fin"]); // policy TOTP_ROLES among the seeded people (owner, facility head, auditor, manager)
 async function signIn(page: Page, who: string) {
   await page.goto(`${BASE}/masuk`);
   await page.getByLabel("Email").fill(seed.people[who].email);
@@ -70,10 +74,8 @@ async function measure(page: Page, key: string, shot?: string) {
     const ctl = [...document.querySelectorAll("main a, main button, main input:not([type=hidden]), main textarea, main select, main summary")].filter(vis);
     return {
       overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
-      minTarget: ctl.length ? Math.min(...ctl.map((e) => Math.round(e.getBoundingClientRect().height))) : null,
       smallest: ctl.map((e) => [Math.round(e.getBoundingClientRect().height), `${e.tagName}:${(e.textContent ?? "").trim().slice(0, 30)}`] as const)
         .filter(([hgt]) => hgt < 44).slice(0, 4).map(([hgt, d]) => `${hgt}:${d}`),
-      unnamed: ctl.filter((e) => !(e.getAttribute("aria-label") || e.textContent?.trim() || (e as HTMLInputElement).labels?.length)).length,
       squeezed: [...document.querySelectorAll("main dd, main dt, main p, main span")].filter((e) => {
         const r = e.getBoundingClientRect();
         const cs = getComputedStyle(e);
@@ -85,6 +87,7 @@ async function measure(page: Page, key: string, shot?: string) {
         .map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 40)}:${(e.textContent || "").slice(0, 30)}@${e.getBoundingClientRect().right.toFixed(1)}`),
     };
   });
+  Object.assign((report.layout as Record<string, object>)[key], await targets(page));
   if (shot) await page.screenshot({ path: `${OUT}/${shot}.png`, fullPage: true });
 }
 async function layouts(page: Page, path: string, name: string) {
@@ -128,6 +131,20 @@ try {
     return { c, p };
   };
   const main = (p: Page) => p.locator("main:visible").innerText();
+  // HYG-AUDIT-30: a report page as one role — its title, whether Unduh is offered, and the permission state.
+  const report30 = async (p: Page, slug: string) => {
+    await p.goto(`${BASE}/laporan/${slug}`);
+    await p.getByRole("heading", { level: 1 }).waitFor();
+    const unduh = p.locator("main a[download]").filter({ hasText: "Unduh" });
+    const n = await unduh.count();
+    return { h1: (await p.getByRole("heading", { level: 1 }).innerText()).trim(), unduh: n, href: n ? await unduh.first().getAttribute("href") : null,
+      denied: /Anda tidak memiliki akses/.test(await main(p)) };
+  };
+  const csv = async (p: Page, href: string | null) => {
+    if (!href) return false;
+    const r = await (p as unknown as { request: { get(u: string): Promise<{ status(): number; headers(): Record<string, string> }> } }).request.get(`${BASE}${href}`);
+    return r.status() === 200 && /text\/csv/.test(r.headers()["content-type"] ?? "");
+  };
   const h1 = (p: Page) => p.getByRole("heading", { level: 1 }).innerText();
   const linkTo = (p: Page, href: string) => p.locator(`main a[href="${href}"]`).count();
 
@@ -175,6 +192,8 @@ try {
     /Respons lead/.test(m0) && /Dijawab sesuai SLA saat lead masuk\s*3\s*SLA 15 menit: 0 dari 1 · SLA 30 menit: 3 dari 4/.test(m0)
       && !/≤ 30 menit/.test(m0) && /Dijawab ≤ 15 menit\s*2\s*dari 5 lead/.test(m0)]);
   await layouts(mk.p, "/ringkasan/peran", "marketing");
+  const mkr = await report30(mk.p, "marketing");
+  flow.push(["HYG-AUDIT-30: marketing opens Laporan Marketing without Unduh", mkr.h1 === "Laporan Marketing" && !mkr.denied && mkr.unduh === 0]);
   await mk.c.close();
 
   // Apotek (pharmacist)
@@ -184,6 +203,8 @@ try {
     (await h1(ph.p)) === "Ringkasan Apotek" && /Siapkan\s*1/.test(a0) && /Hampir kedaluwarsa\s*1/.test(a0) && /Karantina\s*1/.test(a0) && /Penerimaan hari ini\s*1/.test(a0)
       && (await linkTo(ph.p, "/apotek/siapkan")) === 1 && (await linkTo(ph.p, "/pembelian/po")) === 1 && !leaked(await ph.p.content())]);
   await layouts(ph.p, "/ringkasan/peran", "apotek");
+  const phr = await report30(ph.p, "stok");
+  flow.push(["HYG-AUDIT-30: pharmacist opens Laporan Stok without Unduh", phr.h1 === "Laporan Stok" && !phr.denied && phr.unduh === 0]);
   await ph.c.close();
 
   // Pembelian (purchasing)
@@ -229,6 +250,23 @@ try {
   flow.push(["manager: no UX-60 home → title and 'Anda tidak memiliki akses ke ringkasan ini.' only", /Anda tidak memiliki akses ke ringkasan ini/.test(g0) && (await mgr.p.locator("main a").count()) === 0]);
   await layouts(mgr.p, "/ringkasan/peran", "tanpa-akses");
   await mgr.c.close();
+  // HYG-AUDIT-30: the Owner's three reports (Unduh + CSV), Finance on Laporan Stok (Unduh + CSV) and refused the other two.
+  const own = await open("own");
+  for (const [slug, title] of [["operasional", "Laporan Operasional"], ["stok", "Laporan Stok"], ["marketing", "Laporan Marketing"]] as const) {
+    const r = await report30(own.p, slug);
+    flow.push([`HYG-AUDIT-30: owner opens ${title} with Unduh (CSV 200)`, r.h1 === title && !r.denied && r.unduh === 1 && (await csv(own.p, r.href))]);
+    await layouts(own.p, `/laporan/${slug}`, `laporan-${slug}`);
+  }
+  await own.c.close();
+  const fin = await open("fin");
+  const fs = await report30(fin.p, "stok");
+  flow.push(["HYG-AUDIT-30: finance opens Laporan Stok with Unduh (CSV 200)", fs.h1 === "Laporan Stok" && !fs.denied && fs.unduh === 1 && (await csv(fin.p, fs.href))]);
+  await fin.p.screenshot({ path: `${OUT}/laporan-stok-finance-1440.png`, fullPage: true });
+  for (const slug of ["operasional", "marketing"]) {
+    const r = await report30(fin.p, slug);
+    flow.push([`HYG-AUDIT-30: finance gets the permission state on Laporan ${slug} (no Unduh)`, r.denied && r.unduh === 0]);
+  }
+  await fin.c.close();
   // every link a home renders resolves (no 404 among them)
   const homeLinks = ["/keluhan", "/keluhan/insiden", "/satusehat", "/persetujuan", "/staf", "/lead", "/apotek/siapkan", "/apotek/serahkan", "/stok", "/pembelian/po", "/pembelian/utang"];
   flow.push(["no home link is a 404 (the 404s are shell prefetches only)", homeLinks.every((l) => !notFound.has(l)) && ![...notFound].some((u) => u.startsWith("/ruang/") || u.startsWith("/jadwal") || u === "/ringkasan/peran")]);

@@ -7,6 +7,7 @@
 // doctor reads without actions; finance has no access. No console error.
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { targetBad, targets } from "./support/layout.ts";
 
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/jadwal.spec.ts out-dir
 
@@ -21,7 +22,7 @@ async function run() {
 const { chromium } = await import(`${process.env.PLAYWRIGHT_CORE}/index.mjs`);
 const BASE = process.env.BASE_URL!;
 const OUT = process.argv[2];
-const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { password: string; people: Record<string, { email: string; staffId: string }>; kemang: string; makassar: string; past: string; later1: string; later2: string; newPatient: string };
+const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { password: string; people: Record<string, { email: string; staffId: string }>; kemang: string; makassar: string; past: string; later1: string; later2: string; pastDate: string; laterDate: string; newPatient: string };
 mkdirSync(OUT, { recursive: true });
 const report: Record<string, unknown> = { layout: {}, flow: [], console: [] };
 const flow = report.flow as [string, unknown][];
@@ -65,13 +66,9 @@ async function signIn(page: Page, email: string, totpRole = true) {
 }
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
-    const vis = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-    const ctl = [...document.querySelectorAll("main a, main button, main input:not([type=hidden]), main textarea, main select, main summary")].filter(vis);
     return {
       overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
       // A checkbox's target is its label (clicking the label toggles it; the label is 44 px high).
-      minTarget: ctl.length ? Math.min(...ctl.map((e) => Math.round((["checkbox", "radio"].includes((e as HTMLInputElement).type) && e.closest("label") ? e.closest("label")! : e).getBoundingClientRect().height))) : null,
-      unnamed: ctl.filter((e) => !(e.getAttribute("aria-label") || e.textContent?.trim() || (e as HTMLInputElement).labels?.length)).length,
       // Text squeezed to a sliver (one letter per line at 200 %): a value cell narrower than four
       // characters of its own font while holding more text than that.
       squeezed: [...document.querySelectorAll("main dd, main p")].filter((e) => {
@@ -82,6 +79,7 @@ async function measure(page: Page, key: string, shot?: string) {
       wide: [...document.querySelectorAll("main *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 40)}:${(e.textContent || "").slice(0, 30)}`),
     };
   });
+  Object.assign((report.layout as Record<string, object>)[key], await targets(page));
   if (shot) await page.screenshot({ path: `${OUT}/${shot}.png`, fullPage: true });
 }
 async function layouts(page: Page, path: string, name: string) {
@@ -115,17 +113,28 @@ try {
   f.on("console", onConsole);
   await signIn(f, seed.people.fo.email, false);
   await f.goto(`${BASE}/pengaturan`).catch(() => undefined);
+  // Dates come from the seed (HYG-AUDIT-60 round 3): the past appointment's WIB day and the upcoming ones' day (tomorrow), so
+  // the run is the same at any time of day; `next` (the day after) takes the moved and the new appointment.
+  const addDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  const pastDay = `${BASE}/jadwal?tampilan=hari&tanggal=${seed.pastDate}`;
+  const laterDay = `${BASE}/jadwal?tampilan=hari&tanggal=${seed.laterDate}`;
+  const next = addDays(seed.laterDate, 1);
   await f.goto(`${BASE}/jadwal`);
   await f.getByRole("heading", { name: "Jadwal", exact: true }).waitFor();
+  await f.goto(pastDay);
+  await f.getByRole("heading", { name: "Jadwal", exact: true }).waitFor();
   const first = await main(f);
-  flow.push(["FO opens Jadwal (Hari Ini) and sees today's appointments with state words and the zone", first.includes("Sinta Pasien") && first.includes("Terjadwal") && first.includes("WIB")]);
+  flow.push(["FO opens Jadwal and, on the past appointment's day, sees the appointments with state words and the zone", first.includes("Sinta Pasien") && first.includes("Terjadwal") && first.includes("WIB")]);
   await layouts(f, "/jadwal", "hari");
   await layouts(f, "/jadwal?tampilan=minggu", "minggu");
-  await f.goto(`${BASE}/jadwal`);
-  // Tidak Datang: enabled for the past one, disabled with the time for an upcoming one.
+  // Daftar Reservasi: branch chips and the segment bar (the chip class is 44 px on compact; HYG-AUDIT-60).
+  await layouts(f, "/jadwal/daftar", "daftar");
+  // Tidak Datang: disabled with the time for an upcoming one, enabled for the past one.
+  await f.goto(laterDay);
   const upcoming = item(f, "Rudi Pasien");
   const disabled = await upcoming.getByRole("button", { name: "Tandai Tidak Datang" }).isDisabled();
   const hint = (await upcoming.innerText()).includes("Tidak Datang tersedia mulai");
+  await f.goto(pastDay);
   await item(f, "Sinta Pasien").getByRole("button", { name: "Tandai Tidak Datang" }).click();
   // HYG-AUDIT-48: the first press only asks (naming the DP effect); "Ya" posts.
   const asks = (await item(f, "Sinta Pasien").innerText()).includes("Tandai Sinta Pasien");
@@ -134,6 +143,7 @@ try {
   await item(f, "Sinta Pasien").getByText("Tidak Datang", { exact: true }).waitFor();
   flow.push(["Tidak Datang asks first, then marks the past appointment no-show; an upcoming one is disabled with its time", asks && disabled && hint && (await item(f, "Sinta Pasien").innerText()).includes("Tidak Datang")]);
   // Konfirmasi.
+  await f.goto(laterDay);
   await item(f, "Rudi Pasien").getByRole("button", { name: "Konfirmasi" }).click();
   await item(f, "Rudi Pasien").getByText("Dikonfirmasi", { exact: true }).waitFor();
   flow.push(["Konfirmasi turns an appointment into Dikonfirmasi", (await item(f, "Rudi Pasien").innerText()).includes("Dikonfirmasi")]);
@@ -148,17 +158,16 @@ try {
   await form(f, "Batalkan Maya Pasien").getByRole("button", { name: "Batalkan Janji" }).click();
   await item(f, "Maya Pasien").getByText("Dibatalkan", { exact: true }).waitFor();
   flow.push(["Batalkan (DP booking off: no DP notice) needs a reason, then cancels", noDpNotice && needReason && (await item(f, "Maya Pasien").innerText()).includes("Dibatalkan")]);
-  // Ubah Jadwal: pick a slot tomorrow.
-  const tomorrow = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(Date.now() + 86_400_000));
+  // Ubah Jadwal: pick a slot on the next day.
   await item(f, "Rudi Pasien").getByRole("button", { name: "Ubah Jadwal" }).click();
   const slot = f.locator("main:visible form[aria-label='Cari slot']").first();
-  await slot.getByLabel("Tanggal", { exact: true }).fill(tomorrow);
+  await slot.getByLabel("Tanggal", { exact: true }).fill(next);
   await slot.getByRole("button", { name: "Lihat slot" }).click();
   await f.getByRole("group", { name: "Slot tersedia" }).first().waitFor().catch(() => undefined);
   await f.locator("main:visible input[type=radio][name=start]").nth(40).check();
   await form(f, "Ubah jadwal Rudi Pasien").getByRole("button", { name: "Simpan Jadwal Baru" }).click();
   await item(f, "Rudi Pasien").getByText("Dijadwal Ulang", { exact: true }).waitFor();
-  flow.push(["Ubah Jadwal moves the appointment to a slot tomorrow (Dijadwal Ulang today)", (await item(f, "Rudi Pasien").innerText()).includes("Dijadwal Ulang")]);
+  flow.push(["Ubah Jadwal moves the appointment to a slot the next day (Dijadwal Ulang on its old day)", (await item(f, "Rudi Pasien").innerText()).includes("Dijadwal Ulang")]);
   // Buat Janji with the patient search (POST; no list).
   await f.getByRole("link", { name: "Buat Janji" }).click();
   await f.getByRole("heading", { name: "Buat Janji" }).waitFor();
@@ -169,7 +178,7 @@ try {
   const masked = (await f.getByRole("list", { name: "Hasil pencarian pasien" }).innerText()).includes("•");
   await f.getByRole("list", { name: "Hasil pencarian pasien" }).getByRole("button").first().click();
   const s2 = f.locator("main:visible section[aria-labelledby='buat-janji'] form[aria-label='Cari slot']");
-  await s2.getByLabel("Tanggal", { exact: true }).fill(tomorrow);
+  await s2.getByLabel("Tanggal", { exact: true }).fill(next);
   await s2.getByRole("button", { name: "Lihat slot" }).click();
   await f.locator("main:visible section[aria-labelledby='buat-janji'] input[type=radio][name=start]").first().waitFor();
   await f.locator("main:visible section[aria-labelledby='buat-janji'] input[type=radio][name=start]").nth(20).check();
@@ -177,13 +186,13 @@ try {
   await f.getByText("Janji tersimpan.").waitFor();
   flow.push(["Buat Janji: on-demand patient search (masked phone, query not in the URL), slot, saved", masked && !f.url().includes("Budi") && f.url() === urlBefore]);
   // Minggu and a room filter.
-  await f.goto(`${BASE}/jadwal?tampilan=minggu&tanggal=${tomorrow}`);
+  await f.goto(`${BASE}/jadwal?tampilan=minggu&tanggal=${next}`);
   await f.getByRole("heading", { name: "Jadwal", exact: true }).waitFor();
   const week = await main(f);
   await f.getByRole("navigation", { name: "Saring ruang dan alat" }) // LinkTabs pills render a <nav> (HYG-AUDIT-1)
     .getByRole("link", { name: "Ruang Konsul 1" }).click();
   await f.waitForURL(/ruang=/);
-  flow.push(["Minggu shows the week (Budi and Rudi tomorrow); the room filter keeps them", week.includes("Budi Baru") && week.includes("Rudi Pasien") && (await main(f)).includes("Budi Baru")]);
+  flow.push(["Minggu shows the week (Budi and Rudi on the next day); the room filter keeps them", week.includes("Budi Baru") && week.includes("Rudi Pasien") && (await main(f)).includes("Budi Baru")]);
   await f.screenshot({ path: `${OUT}/minggu-filter-1440.png`, fullPage: true });
   // Filtered-empty: a performer filter with no appointment in an empty week.
   const far = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(Date.now() + 40 * 86_400_000));
@@ -198,7 +207,7 @@ try {
   current = d;
   d.on("console", onConsole);
   await signIn(d, seed.people.doc1.email);
-  await d.goto(`${BASE}/jadwal?tampilan=minggu&tanggal=${tomorrow}`);
+  await d.goto(`${BASE}/jadwal?tampilan=minggu&tanggal=${next}`);
   await d.getByRole("heading", { name: "Jadwal", exact: true }).waitFor();
   flow.push(["the doctor reads the calendar without any action or Buat Janji", (await main(d)).includes("Budi Baru") && (await d.locator("main:visible button").filter({ hasText: /Konfirmasi|Batalkan|Ubah Jadwal|Tidak Datang/ }).count()) === 0 && (await d.getByRole("link", { name: "Buat Janji" }).count()) === 0]);
   await dCtx.close();
@@ -222,8 +231,8 @@ try {
   process.exitCode = 1;
 } finally {
   await browser.close();
-  const bad = Object.entries(report.layout as Record<string, { overflowX: number; minTarget: number | null; unnamed: number }>)
-    .filter(([, v]) => v.overflowX || (v.minTarget !== null && v.minTarget < 44) || v.unnamed || (v as { squeezed?: number }).squeezed).map(([k]) => k);
+  const bad = Object.entries(report.layout as Record<string, { overflowX: number; minTarget: number | null; unnamed: number; under?: string[]; touch?: { under: string[] } }>)
+    .filter(([, v]) => v.overflowX || targetBad(v) || v.unnamed || (v as { squeezed?: number }).squeezed).map(([k]) => k);
   report.failed = { flows: flow.filter(([, ok]) => ok !== true).map(([k]) => k), layouts: bad, console: (report.console as string[]).length };
   if (flow.some(([, ok]) => ok !== true) || bad.length || (report.console as string[]).length) process.exitCode = 1;
   writeFileSync(`${OUT}/report.json`, JSON.stringify(report, null, 2));

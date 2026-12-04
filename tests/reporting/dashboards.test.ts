@@ -902,8 +902,8 @@ describe("T-107 slice 5: persisted equality K5–K8, K11, K13, K16, K18 (real wr
     const g1 = (await h.admin.query(`select id from depots where branch_id = $1 and is_default`, [w.t.b1])).rows[0].id as string;
     const room = (await as(w.ph, (db) => createDepot(db, key(), { branchId: null, name: "Ruang K7", kind: "ruang" }))).depotId;
     const exp = shift(today(), 200);
-    await as(w.ph, (db) => receiveCosted(db, key(), null, { itemId: gel, batchNo: "K7-G1", expiry: exp, quantity: "10", reason: "penerimaan", unitCost: 10_000 }));
-    await as(w.ph, (db) => receiveCosted(db, key(), null, { itemId: cotton, batchNo: "K7-K1", expiry: exp, quantity: "5", reason: "penerimaan", unitCost: 2_000 }));
+    await as(w.ph, (db) => receiveCosted(db, key(), null, { itemId: gel, batchNo: "K7-G1", expiry: exp, quantity: "10", reason: "stok_awal", unitCost: 10_000 }));
+    await as(w.ph, (db) => receiveCosted(db, key(), null, { itemId: cotton, batchNo: "K7-K1", expiry: exp, quantity: "5", reason: "stok_awal", unitCost: 2_000 }));
     const run = async (lines: { itemId: string; quantity: string }[], use?: { itemId: string; quantity: string }[]) => {
       const pid = await patient(w.t, w.t.b1);
       const { v, item } = await treatVisit(w, pid);
@@ -1031,12 +1031,12 @@ describe("T-107 slice 5: persisted equality K5–K8, K11, K13, K16, K18 (real wr
       return (await as(w.ph, (db) => saveItem(db, key(), null, { catalogItemId: cat, unit: "pcs", storage: "ruang", highValue: false, active: true }))).itemId as string;
     };
     const low = await it2("K18-LOW"); const ok = await it2("K18-OK");
-    await as(w.ph, (db) => receiveCosted(db, key(), null, { itemId: low, batchNo: "L-1", expiry: shift(today(), 10), quantity: "3", reason: "penerimaan", unitCost: 1_000 }));
-    await as(w.ph, (db) => receiveCosted(db, key(), null, { itemId: ok, batchNo: "O-1", expiry: shift(today(), 300), quantity: "20", reason: "penerimaan", unitCost: 1_000 }));
+    await as(w.ph, (db) => receiveCosted(db, key(), null, { itemId: low, batchNo: "L-1", expiry: shift(today(), 10), quantity: "3", reason: "stok_awal", unitCost: 1_000 }));
+    await as(w.ph, (db) => receiveCosted(db, key(), null, { itemId: ok, batchNo: "O-1", expiry: shift(today(), 300), quantity: "20", reason: "stok_awal", unitCost: 1_000 }));
     await as(w.ph, (db) => setLevel(db, key(), null, low, "5", "10"));   // 3 fit < 5 → below minimum
     await as(w.ph, (db) => setLevel(db, key(), null, ok, "5", "10"));    // 20 ≥ 5
     const same = await it2("K18-SAME");
-    await as(w.ph, (db) => receiveCosted(db, key(), null, { itemId: same, batchNo: "S-1", expiry: shift(today(), 300), quantity: "8", reason: "penerimaan", unitCost: 1_000 }));
+    await as(w.ph, (db) => receiveCosted(db, key(), null, { itemId: same, batchNo: "S-1", expiry: shift(today(), 300), quantity: "8", reason: "stok_awal", unitCost: 1_000 }));
     const { countId } = await as(w.ph, (db) => startCount(db, key(), false, [ok, same]));
     const lines = (await as(w.ph, (db) => getCount(db, countId))).lines;
     // `ok` counted 0.5 % below (under the SET-43 2 % threshold → applied, a variance line); `same` counted exactly (no variance)

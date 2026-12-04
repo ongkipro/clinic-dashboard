@@ -12,6 +12,7 @@
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
+import { targets } from "./support/layout.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -72,16 +73,13 @@ try {
       if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       report.layout = {
         ...(report.layout as object),
-        [`${w}${zoom === 2 ? "@200%" : ""}`]: await page.evaluate(() => {
-          const ctl = [...document.querySelectorAll("main input:not([type=hidden]), main select, main button")];
+        [`${w}${zoom === 2 ? "@200%" : ""}`]: { ...(await page.evaluate(() => {
           return {
             overflowX: document.documentElement.scrollWidth - innerWidth,
-            minTarget: Math.min(...ctl.map((e) => Math.round(e.getBoundingClientRect().height))),
-            unnamed: ctl.filter((e) => !(e as HTMLInputElement).labels?.length && !e.textContent?.trim()).length,
             lang: document.documentElement.lang,
             entries: document.querySelectorAll("main li").length,
           };
-        }),
+        })), ...(await targets(page)) },
       };
       if (zoom === 1 || w === 390) await page.screenshot({ path: `${OUT}/audit-${w}${zoom === 2 ? "-200" : ""}.png`, fullPage: true });
     }

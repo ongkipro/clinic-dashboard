@@ -9,6 +9,7 @@
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
+import { targetBad, targets } from "./support/layout.ts";
 
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/pasien-baru.spec.ts out-dir
 
@@ -67,13 +68,9 @@ async function signIn(page: Page, email: string, totpRole = true) {
 }
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
-    const vis = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-    const ctl = [...document.querySelectorAll("main a, main button, main input:not([type=hidden]), main textarea, main select, main summary")].filter(vis);
     return {
       overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
       // A checkbox's target is its label (clicking the label toggles it; the label is 44 px high).
-      minTarget: ctl.length ? Math.min(...ctl.map((e) => Math.round((["checkbox", "radio"].includes((e as HTMLInputElement).type) && e.closest("label") ? e.closest("label")! : e).getBoundingClientRect().height))) : null,
-      unnamed: ctl.filter((e) => !(e.getAttribute("aria-label") || e.textContent?.trim() || (e as HTMLInputElement).labels?.length)).length,
       // Text squeezed to a sliver (one letter per line at 200 %): a value cell narrower than four
       // characters of its own font while holding more text than that.
       squeezed: [...document.querySelectorAll("main dd, main p")].filter((e) => {
@@ -84,6 +81,7 @@ async function measure(page: Page, key: string, shot?: string) {
       wide: [...document.querySelectorAll("main *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 40)}:${(e.textContent || "").slice(0, 30)}`),
     };
   });
+  Object.assign((report.layout as Record<string, object>)[key], await targets(page));
   if (shot) await page.screenshot({ path: `${OUT}/${shot}.png`, fullPage: true });
 }
 async function layouts(page: Page, path: string, name: string) {
@@ -231,8 +229,8 @@ try {
   process.exitCode = 1;
 } finally {
   await browser.close();
-  const bad = Object.entries(report.layout as Record<string, { overflowX: number; minTarget: number | null; unnamed: number }>)
-    .filter(([, v]) => v.overflowX || (v.minTarget !== null && v.minTarget < 44) || v.unnamed || (v as { squeezed?: number }).squeezed).map(([k]) => k);
+  const bad = Object.entries(report.layout as Record<string, { overflowX: number; minTarget: number | null; unnamed: number; under?: string[]; touch?: { under: string[] } }>)
+    .filter(([, v]) => v.overflowX || targetBad(v) || v.unnamed || (v as { squeezed?: number }).squeezed).map(([k]) => k);
   report.failed = { flows: flow.filter(([, ok]) => ok !== true).map(([k]) => k), layouts: bad, console: (report.console as string[]).length };
   if (flow.some(([, ok]) => ok !== true) || bad.length || (report.console as string[]).length) process.exitCode = 1;
   writeFileSync(`${OUT}/report.json`, JSON.stringify(report, null, 2));

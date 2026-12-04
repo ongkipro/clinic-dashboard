@@ -8,6 +8,7 @@
 //   RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/pengaturan.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { targets } from "./support/layout.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -67,14 +68,11 @@ async function run() {
 
   async function measure(page: Page, key: string, shot?: string) {
     (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
-      const vis = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-      const ctl = [...document.querySelectorAll("main a, main button, main summary, main input:not([type=hidden]), main select")].filter(vis);
       return {
         overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
-        minTarget: ctl.length ? Math.min(...ctl.map((e) => Math.round(e.getBoundingClientRect().height))) : null,
-        unnamed: ctl.filter((e) => !(e.getAttribute("aria-label") || e.textContent?.trim() || (e as HTMLInputElement).labels?.length)).length,
       };
     });
+    Object.assign((report.layout as Record<string, object>)[key], await targets(page));
     if (shot) await page.screenshot({ path: `${OUT}/${shot}.png`, fullPage: true });
   }
 

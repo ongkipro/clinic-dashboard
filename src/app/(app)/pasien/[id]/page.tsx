@@ -15,7 +15,7 @@ import { Suspense } from "react";
 import { DetailPage, PageTitle } from "../../../../components/templates/templates";
 import { LoadingList, PermissionState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
-import { editSnapshot, NIK_CORRECTORS, PATIENT_EDITORS } from "../../../../modules/patients/patients";
+import { editSnapshot, NIK_COMPLETABLE, NIK_CORRECTORS, PATIENT_EDITORS } from "../../../../modules/patients/patients";
 import type { SectionId } from "../../../../modules/patients/profile";
 import { READERS as KASIR_READERS, rp } from "../../kasir/labels";
 import { WRITERS as BOOKERS } from "../../jadwal/data";
@@ -23,7 +23,7 @@ import { INBOX_READERS } from "../../pesan/data";
 import { MediaPanel } from "../../pemeriksaan/_media/panel";
 import { loadPatientProfile } from "./data";
 import { CorrectNik, EditPatient, GrantConsent, RecordCopy, WithdrawConsent } from "./forms";
-import { CHANNEL, EDUCATION, IDENTITY, MARITAL, PURPOSE, RELATION, RELIGION, SEX } from "./labels";
+import { CHANNEL, EDUCATION, IDENTITY, MARITAL, NO_NUMBER, PURPOSE, RELATION, RELIGION, SEX } from "./labels";
 import { contactView, MONEY_READERS, type Tab, type Tabs } from "./tabs";
 
 export const metadata: Metadata = { title: "Profil Pasien — Clinic Dashboard" };
@@ -250,14 +250,16 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         <div className="grid min-w-0 gap-4">
         <Facts rows={[
           ["No. RM", p.mrn], ["Tanggal lahir", `${day(p.birthDate)} (${d.age} tahun)`], ["Jenis kelamin", SEX[p.sex] ?? p.sex],
-          ["Identitas", p.identityType === "newborn_via_guardian" ? "Belum punya nomor identitas (lewat wali)" : `${IDENTITY[p.identityType] ?? p.identityType} tercatat`],
+          ["Identitas", NO_NUMBER[p.identityType] ?? `${IDENTITY[p.identityType] ?? p.identityType} tercatat`],
           ["No. HP", contact.phone], ["Alamat", contact.address], ["Agama", RELIGION[p.religion] ?? p.religion], ["Pekerjaan", p.occupation],
           ["Pendidikan", EDUCATION[p.education] ?? p.education], ["Status perkawinan", MARITAL[p.maritalStatus] ?? p.maritalStatus],
           ["Cabang pendaftaran", d.branchName], ["Terdaftar", at(p.createdAt)],
         ]} />
         {(PATIENT_EDITORS as readonly string[]).includes(role) && <EditPatient ctx={d.ctx} patient={p.id} before={editSnapshot(p)} />}
-        {/* HYG-AUDIT-57 (0170): Koreksi NIK for a patient registered with a NIK; the database decides the 2x24 h rule. */}
-        {(NIK_CORRECTORS as readonly string[]).includes(role) && p.identityType === "nik" && <CorrectNik ctx={d.ctx} patient={p.id} />}
+        {/* HYG-AUDIT-57 (0170): Koreksi NIK for a patient registered with a NIK; the database decides the 2x24 h rule.
+            HYG-AUDIT-28 (0172): Lengkapi NIK for a patient registered without a number (online booking, opening import, newborn). */}
+        {(NIK_CORRECTORS as readonly string[]).includes(role) && (p.identityType === "nik" || NIK_COMPLETABLE.includes(p.identityType)) &&
+          <CorrectNik ctx={d.ctx} patient={p.id} complete={p.identityType !== "nik"} />}
         </div>
       ),
     },

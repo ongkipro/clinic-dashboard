@@ -18,9 +18,10 @@ import { mergePatients } from "../../src/modules/patients/merge/merge";
 import { mockWabaGraphPort } from "../../src/modules/messaging/waba/mock";
 import { addWaNumber, completeWabaSignup, revokeWaba, startWabaSignup } from "../../src/modules/messaging/waba/waba";
 import { echoText, inboundImage, inboundText, statusEvent } from "../../src/modules/messaging/inbox/fixtures";
+import { parseWhatsappConfig, setWhatsappConfigForTests } from "../../src/modules/messaging/cloud/config";
 import { mockInboxPort, mockMetaAppSecret, signMeta } from "../../src/modules/messaging/inbox/mock";
 import {
-  inboxList, inboxThread, receiveMetaWebhook, saveTemplate, sendInboxMessage, syncTemplates, templateList, updateConversation,
+  inboxList, inboxThread, metaVerifyChallenge, receiveMetaWebhook, saveTemplate, sendInboxMessage, syncTemplates, templateList, updateConversation,
 } from "../../src/modules/messaging/inbox/inbox";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
@@ -263,6 +264,56 @@ describe("T-090 webhook intake (TD-22) and the replay fixtures", () => {
     expect(after.window_expires_at.getTime()).toBe(c.window_expires_at.getTime());
     expect((await h.admin.query(`select direction, sent_via from messages where conversation_id = $1 order by created_at`, [c.id])).rows)
       .toEqual([{ direction: "in", sent_via: "cloud_api" }, { direction: "out", sent_via: "business_app" }]);
+  });
+});
+
+// HYG-AUDIT-31 preparation (wave 18): with WHATSAPP_* set, the webhook verifies against the configured Meta app secret, not the mock one.
+// Replay fixtures only (recorded shapes, synthetic numbers); fetch stays unstubbed-and-unused (afterEach).
+describe("HYG-AUDIT-31 prep: configured app secret — duplicate, late, out-of-order, bad signature", () => {
+  const cfg = parseWhatsappConfig({
+    WHATSAPP_GRAPH_VERSION: "v21.0", WHATSAPP_APP_SECRET: "0123456789abcdef0123456789abcdef", WHATSAPP_VERIFY_TOKEN: "verify-token-sintetis-01",
+    WHATSAPP_OTP_PHONE_NUMBER_ID: "100000000000001", WHATSAPP_OTP_ACCESS_TOKEN: "EAAG-sintetis-bukan-token-asli-000000",
+  })!;
+  const signed = (body: unknown, secret: Buffer) => {
+    const raw = JSON.stringify(body);
+    return receiveMetaWebhook(worker, raw, signMeta(secret, raw));
+  };
+  beforeEach(() => setWhatsappConfigForTests(cfg));
+  afterEach(() => setWhatsappConfigForTests(undefined));
+
+  it("signed with the configured secret: processed, then duplicate; the mock secret or a tampered body is 401", async () => {
+    const m = { wabaId: WA.metaWabaId, phoneNumberId: WA.pnBranch };
+    const ev = inboundText(m, { id: wamid(), from: "6281200000071", text: "Halo", at: nowSec() });
+    expect(await signed(ev, mockMetaAppSecret()!)).toEqual({ status: 401, outcomes: ["rejected_signature"] });
+    expect(await signed(ev, cfg.appSecret)).toEqual({ status: 200, outcomes: ["processed"] });
+    expect(await signed(ev, cfg.appSecret)).toEqual({ status: 200, outcomes: ["duplicate"] });
+    const raw = JSON.stringify(ev);
+    expect((await receiveMetaWebhook(worker, raw.replace("Halo", "Hal0"), signMeta(cfg.appSecret, raw))).status).toBe(401);
+  });
+
+  it("out-of-order: a read status before its message is held, a delivered after read keeps read; a late inbound keeps the window", async () => {
+    const from = "6281200000072";
+    const m = { wabaId: WA.metaWabaId, phoneNumberId: WA.pnBranch };
+    const t0 = nowSec() - 600;
+    expect(await signed(inboundText(m, { id: wamid(), from, text: "Pagi", at: t0 + 300 }), cfg.appSecret)).toEqual({ status: 200, outcomes: ["processed"] });
+    const c = await convOf(A.tenantId, from);
+    const outId = "wamid.CFGOUT" + String(Date.now());
+    expect(await signed(statusEvent(m, { id: outId, status: "read", to: from, at: t0 + 400 }), cfg.appSecret)).toEqual({ status: 200, outcomes: ["held"] });
+    const port = { ...mockInboxPort(), sendMessage: async () => ({ providerMessageId: outId }) };
+    expect((await as(FO, (db) => sendInboxMessage(db, key(), c.id, { kind: "text", body: "Selamat pagi" }, { port }))).status).toBe("sent");
+    expect(await signed(statusEvent(m, { id: outId, status: "delivered", to: from, at: t0 + 350 }), cfg.appSecret)).toEqual({ status: 200, outcomes: ["processed"] });
+    expect((await h.admin.query(`select status from messages where provider_message_id = $1`, [outId])).rows[0].status).toBe("read");
+    const before = (await convOf(A.tenantId, from)).window_expires_at.getTime();
+    expect(await signed(inboundText(m, { id: wamid(), from, text: "Pesan lama", at: t0 }), cfg.appSecret)).toEqual({ status: 200, outcomes: ["processed"] });
+    expect((await convOf(A.tenantId, from)).window_expires_at.getTime()).toBe(before);
+  });
+
+  it("the subscribe handshake answers only the configured verify token", () => {
+    const q = (t: string) => new URLSearchParams({ "hub.mode": "subscribe", "hub.verify_token": t, "hub.challenge": "1158201444" });
+    expect(metaVerifyChallenge(q("verify-token-sintetis-01"))).toBe("1158201444");
+    expect(metaVerifyChallenge(q("verify-token-sintetis-02"))).toBe(false);
+    setWhatsappConfigForTests(null);
+    expect(metaVerifyChallenge(q("verify-token-sintetis-01"))).toBeNull();
   });
 });
 

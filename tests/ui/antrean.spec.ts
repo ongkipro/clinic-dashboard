@@ -6,6 +6,7 @@
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/antrean.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { targets } from "./support/layout.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -70,11 +71,9 @@ async function measure(page: Page, key: string, shot?: string) {
       .filter((e) => vis(e) && !e.closest("[aria-hidden=true]"));
     return {
       overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
-      minTarget: ctl.length ? Math.min(...ctl.map((e) => Math.round(e.getBoundingClientRect().height))) : null,
       // Which control is the smallest.
       minEl: ctl.map((e) => [Math.round(e.getBoundingClientRect().height), `${e.tagName.toLowerCase()}${e.id ? "#" + e.id : ""}${e.getAttribute("aria-hidden") ? "[aria-hidden]" : ""}`] as const)
         .sort((a, b) => a[0] - b[0])[0]?.[1] ?? null,
-      unnamed: ctl.filter((e) => !(e.getAttribute("aria-label") || e.textContent?.trim() || (e as HTMLInputElement).labels?.length)).length,
       squeezed: [...document.querySelectorAll("main dd, main p")].filter((e) => {
         const r = e.getBoundingClientRect();
         const em = parseFloat(getComputedStyle(e).fontSize);
@@ -83,6 +82,7 @@ async function measure(page: Page, key: string, shot?: string) {
       wide: [...document.querySelectorAll("main *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 40)}:${(e.textContent || "").slice(0, 30)}`),
     };
   });
+  Object.assign((report.layout as Record<string, object>)[key], await targets(page));
   if (shot) await page.screenshot({ path: `${OUT}/${shot}.png`, fullPage: true });
 }
 async function layouts(page: Page, path: string, name: string) {

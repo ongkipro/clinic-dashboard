@@ -802,10 +802,10 @@ describe("M8 journeys on the fixture month — final run (aa8603bb)", () => {
     const matCat = (await as(OWN, (db) => publish(db, { kind: "material", code: "M8-GEL" }, { name: "Gel M8", tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Bahan"))).itemId;
     const gel = (await as(PH, (db) => saveItem(db, key(), null, { catalogItemId: matCat, unit: "ml", storage: "ruang", highValue: false, active: true }))).itemId as string;
     // costed (K7): 100 ml at Rp1,000; the batch expires in 10 days (K18 expiring)
-    await as(PH, (db) => receiveCosted(db, key(), null, { itemId: gel, batchNo: "M8-G1", expiry: plusDay(today(), 10), quantity: "100", reason: "penerimaan", unitCost: 1_000 }));
+    await as(PH, (db) => receiveCosted(db, key(), null, { itemId: gel, batchNo: "M8-G1", expiry: plusDay(today(), 10), quantity: "100", reason: "stok_awal", unitCost: 1_000 }));
     const prodV = await as(OWN, (db) => publish(db, { kind: "product", code: "M8-KRM" }, { name: "Krim M8", tax_category: "exempt_medical", tax_basis: "Obat", normal_price: 150_000 } as never, "Produk"));
     const krim = (await as(PH, (db) => saveItem(db, key(), null, { catalogItemId: prodV.itemId, unit: "tube", storage: "ruang", highValue: false, active: true }))).itemId as string;
-    const kb = (await as(PH, (db) => receiveCosted(db, key(), null, { itemId: krim, batchNo: "M8-K", expiry: "2099-12-31", quantity: "5", reason: "penerimaan", unitCost: 60_000 }))).batchId;
+    const kb = (await as(PH, (db) => receiveCosted(db, key(), null, { itemId: krim, batchNo: "M8-K", expiry: "2099-12-31", quantity: "5", reason: "stok_awal", unitCost: 60_000 }))).batchId;
     APTJ = apt; KRIM = prodV.itemId; KRIMV = prodV.versionId;
     await as(PH, (db) => transferBetweenDepots(db, key(), { fromDepotId: gud, toDepotId: apt, lines: [{ batchId: kb, quantity: "5" }] }));
     // a facial with materials and a product on the same visit, paid in full by EDC before the treatment

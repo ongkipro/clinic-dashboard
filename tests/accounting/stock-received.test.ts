@@ -5,7 +5,8 @@
 // ledger.posting) is posted by the 0150 backfill through the same rule, but only in the ledger era: a receipt and its consumption
 // from before the ledger existed stay unposted, symmetric (review F1). A PO line and other receipts in one batch post once each
 // (review F4). Review W4-ledger R1: a stok_awal receipt made after 0123 but before any other ledger-era event (the database's first
-// ledger-era activity) is still backfilled. Synthetic data on a local database (MIG-2).
+// ledger-era activity) is still backfilled. 0171: a supplier-less penerimaan is refused (HYG-AUDIT-20) and a stock-count variance
+// posts (HYG-AUDIT-21), so GL inventory still ties after an opname. Synthetic data on a local database (MIG-2).
 import { readFileSync } from "node:fs";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -18,7 +19,7 @@ import { publish } from "../../src/modules/catalog/catalog";
 import { receiveCosted } from "../../src/modules/inventory/costing/costing";
 import { createDepot } from "../../src/modules/inventory/depots/depots";
 import { consumeMaterials, issueMaterials, requestMaterials, wasteMaterials } from "../../src/modules/inventory/materials/materials";
-import { disposeBatch, receiveStock, saveItem } from "../../src/modules/inventory/stock";
+import { disposeBatch, getCount, receiveStock, recordCount, saveItem, startCount, submitCount } from "../../src/modules/inventory/stock";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { receiveGoods, recordInvoice } from "../../src/modules/purchasing/payables/payables";
 import { receiveFromSupplier, returnToSupplier, saveSupplier } from "../../src/modules/purchasing/suppliers/suppliers";
@@ -143,7 +144,7 @@ describe("review F1: receipts from before the ledger era are not backfilled", ()
     await h.admin.query(`update event_consumers set event_types = '{PreLedgerNothing}' where name = 'ledger.posting'`);
     let b: string; let preUse: string;
     try {
-      b = (await as(CPH, (db) => receiveCosted(db, key(), null, { itemId: it, batchNo: "PRE-1", expiry, quantity: "10", reason: "penerimaan", unitCost: 1_000 }))).batchId;
+      b = (await as(CPH, (db) => receiveCosted(db, key(), null, { itemId: it, batchNo: "PRE-1", expiry, quantity: "10", reason: "stok_awal", unitCost: 1_000 }))).batchId;
       preUse = await consumeQty("4");
     } finally {
       await h.admin.query(`update event_consumers set event_types = $1::text[] where name = 'ledger.posting'`, [types]);
@@ -162,7 +163,7 @@ describe("review F1: receipts from before the ledger era are not backfilled", ()
     expect((await h.admin.query(`select count(*)::int c from event_receipts where consumer = 'ledger.posting'`)).rows[0].c).toBe(0);
     // The ledger era goes on: a consumption, then a receipt into the pre-ledger batch.
     const postUse = await consumeQty("1");
-    const again = (await as(CPH, (db) => receiveCosted(db, key(), null, { itemId: it, batchNo: "PRE-1", expiry, quantity: "5", reason: "penerimaan", unitCost: 1_000 }))).batchId;
+    const again = (await as(CPH, (db) => receiveCosted(db, key(), null, { itemId: it, batchNo: "PRE-1", expiry, quantity: "5", reason: "stok_awal", unitCost: 1_000 }))).batchId;
     expect(again).toBe(b);
     expect((await h.admin.query(BACKFILL)).rowCount).toBe(1); // only the opening receipt: the pre-ledger one is outside the era
     await drain();
@@ -171,7 +172,7 @@ describe("review F1: receipts from before the ledger era are not backfilled", ()
     expect(await journal(`stock_receive:${openSrc}`)).toEqual([["inventory", 1_000, 0], ["opening_balance_equity", 0, 1_000]]);
     expect(await journal(`stock_receive:${preSrc}`)).toEqual([]);
     expect(await journal(`stock_consume:${preUse}`)).toEqual([]);
-    expect(await journal(`stock_receive:${postSrc}`)).toEqual([["grni", 0, 5_000], ["inventory", 5_000, 0]]);
+    expect(await journal(`stock_receive:${postSrc}`)).toEqual([["inventory", 5_000, 0], ["opening_balance_equity", 0, 5_000]]);
     expect(await journal(`stock_consume:${postUse}`)).toEqual([["inventory", 0, 1_000], ["materials_cost", 1_000, 0]]);
     // valuation 10,000 − 4,000 + 1,000 + 5,000 − 1,000 = 11,000; the ledger covers only its era (+1,000 + 5,000 − 1,000), not the
     // 6,000 pre-ledger net
@@ -184,24 +185,24 @@ describe("HYG-AUDIT-7: StockReceived reaches the GL", () => {
   it("each receipt kind posts Dr inventory / Cr its counter-account at the movement value; the PO path posts once (GoodsReceived); a zero receipt posts nothing", async () => {
     // no supplier, costed, stok_awal → opening balance equity
     const b1 = (await as(PH, (db) => receiveCosted(db, key(), null, { itemId: gauze, batchNo: "TRM-K1", expiry: day(200), quantity: "10", reason: "stok_awal", unitCost: 100 }))).batchId;
-    // no supplier, uncosted, penerimaan → valued at the last average (100) → GRNI
-    const b2 = (await as(PH, (db) => receiveStock(db, key(), null, { itemId: gauze, batchNo: "TRM-K2", expiry: day(200), quantity: "5", reason: "penerimaan" }))).batchId;
+    // no supplier, uncosted, stok_awal → valued at the last average (100) → opening equity (0171: a supplier-less penerimaan is refused)
+    const b2 = (await as(PH, (db) => receiveStock(db, key(), null, { itemId: gauze, batchNo: "TRM-K2", expiry: day(200), quantity: "5", reason: "stok_awal" }))).batchId;
     // a direct supplier receipt → GRNI, cleared exactly by its supplier invoice
     const r3 = (await as(PU, (db) => receiveFromSupplier(db, key(), A.b1, { supplierId: SUP, itemId: gel, batchNo: "TRM-G1", expiry: day(200), quantity: "40", unitCost: 1_500, reason: "penerimaan" }))).receiptId;
     // the PO path: GoodsReceived only
     const g = await as(PU, (db) => receiveGoods(db, key(), A.b1, { supplierId: SUP, lines: [{ itemId: serum, batchNo: "TRM-S1", expiry: day(200), quantity: "3", unitCost: 20_000 }] }));
     // a brand-new item received without cost: valued 0, nothing to post
-    const b5 = (await as(PH, (db) => receiveStock(db, key(), null, { itemId: fresh, batchNo: "TRM-N1", expiry: day(200), quantity: "7", reason: "penerimaan" }))).batchId;
-    // the other branch, costed penerimaan
-    const b6 = (await as(PHB2, (db) => receiveCosted(db, key(), null, { itemId: gauze, batchNo: "TRM-K6", expiry: day(200), quantity: "7", reason: "penerimaan", unitCost: 300 }))).batchId;
+    const b5 = (await as(PH, (db) => receiveStock(db, key(), null, { itemId: fresh, batchNo: "TRM-N1", expiry: day(200), quantity: "7", reason: "stok_awal" }))).batchId;
+    // the other branch, costed stok_awal
+    const b6 = (await as(PHB2, (db) => receiveCosted(db, key(), null, { itemId: gauze, batchNo: "TRM-K6", expiry: day(200), quantity: "7", reason: "stok_awal", unitCost: 300 }))).batchId;
     await drain();
 
     const [s1] = await sourceOf(b1); const [s2] = await sourceOf(b2); const [s5] = await sourceOf(b5); const [s6] = await sourceOf(b6);
     expect(await journal(`stock_receive:${s1}`)).toEqual([["inventory", 1_000, 0], ["opening_balance_equity", 0, 1_000]]);
-    expect(await journal(`stock_receive:${s2}`)).toEqual([["grni", 0, 500], ["inventory", 500, 0]]);
+    expect(await journal(`stock_receive:${s2}`)).toEqual([["inventory", 500, 0], ["opening_balance_equity", 0, 500]]);
     expect(await journal(`stock_receive:${r3}`)).toEqual([["grni", 0, 60_000], ["inventory", 60_000, 0]]);
     expect(await journal(`stock_receive:${s5}`)).toEqual([]);
-    expect(await journal(`stock_receive:${s6}`)).toEqual([["grni", 0, 2_100], ["inventory", 2_100, 0]]);
+    expect(await journal(`stock_receive:${s6}`)).toEqual([["inventory", 2_100, 0], ["opening_balance_equity", 0, 2_100]]);
     expect(await journal(`goods_received:${g.receiptId}`)).toEqual([["grni", 0, 60_000], ["inventory", 60_000, 0]]);
     const poRcpt = (await h.admin.query(`select id from supplier_receipts where source_kind = 'goods_receipt' and source_id = $1`, [g.receiptId])).rows[0].id as string;
     expect(await journal(`stock_receive:${poRcpt}`)).toEqual([]); // never twice
@@ -224,7 +225,7 @@ describe("HYG-AUDIT-7: StockReceived reaches the GL", () => {
     const { consumptionId } = await as(NUR, (db) => consumeMaterials(db, key(), requestId, [{ itemId: gel, quantity: "20" }]));
     const { wasteId } = await as(NUR, (db) => wasteMaterials(db, key(), requestId, { reason: "Tumpah saat tindakan", lines: [{ itemId: gel, quantity: "4" }] }));
     // a disposal of an expired batch (fixture rewrites the expiry with the batch guard off, as tests/inventory/disposal)
-    const exp = (await as(PH, (db) => receiveCosted(db, key(), null, { itemId: gauze, batchNo: "TRM-EXP", expiry: day(200), quantity: "6", reason: "penerimaan", unitCost: 250 }))).batchId;
+    const exp = (await as(PH, (db) => receiveCosted(db, key(), null, { itemId: gauze, batchNo: "TRM-EXP", expiry: day(200), quantity: "6", reason: "stok_awal", unitCost: 250 }))).batchId;
     await h.admin.query(`alter table stock_batches disable trigger stock_batches_guard`);
     await h.admin.query(`update stock_batches set expiry = current_date - 1 where id = $1`, [exp]);
     await h.admin.query(`alter table stock_batches enable always trigger stock_batches_guard`);
@@ -255,7 +256,7 @@ describe("HYG-AUDIT-7: StockReceived reaches the GL", () => {
     const r = (await as(PU, (db) => receiveFromSupplier(db, key(), A.b1, { supplierId: SUP, itemId: gel, batchNo: "TRM-MIX", expiry, quantity: "5", unitCost: 1_200, reason: "penerimaan" }))).receiptId;
     const g = await as(PU, (db) => receiveGoods(db, key(), A.b1, { supplierId: SUP, lines: [{ itemId: gel, batchNo: "TRM-MIX", expiry, quantity: "3", unitCost: 1_000 }] }));
     const po = (await h.admin.query(`select id, batch_id from supplier_receipts where source_kind = 'goods_receipt' and source_id = $1`, [g.receiptId])).rows[0];
-    const c = (await as(PH, (db) => receiveCosted(db, key(), null, { itemId: gel, batchNo: "TRM-MIX", expiry, quantity: "2", reason: "penerimaan", unitCost: 900 }))).batchId;
+    const c = (await as(PH, (db) => receiveCosted(db, key(), null, { itemId: gel, batchNo: "TRM-MIX", expiry, quantity: "2", reason: "stok_awal", unitCost: 900 }))).batchId;
     expect((await h.admin.query(`select batch_id from supplier_receipts where id = $1`, [r])).rows[0].batch_id).toBe(po.batch_id);
     expect(c).toBe(po.batch_id);
     await drain();
@@ -265,7 +266,7 @@ describe("HYG-AUDIT-7: StockReceived reaches the GL", () => {
     expect(await journal(`stock_receive:${po.id}`)).toEqual([]); // the PO line posts only through GoodsReceived
     expect(await journal(`goods_received:${g.receiptId}`)).toEqual([["grni", 0, 3_000], ["inventory", 3_000, 0]]);
     expect(await journal(`stock_receive:${r}`)).toEqual([["grni", 0, 6_000], ["inventory", 6_000, 0]]);
-    expect(await journal(`stock_receive:${srcs[2]}`)).toEqual([["grni", 0, 1_800], ["inventory", 1_800, 0]]);
+    expect(await journal(`stock_receive:${srcs[2]}`)).toEqual([["inventory", 1_800, 0], ["opening_balance_equity", 0, 1_800]]);
     const n = (await h.admin.query(`select count(*)::int c from journal_entries where tenant_id = $1 and source_id = any($2)`, [A.tenantId, [g.receiptId, ...srcs]])).rows[0].c;
     expect(n).toBe(3);
     expect(await glInventory(A, A.b1)).toBe(await stockValue(A, A.b1));
@@ -288,7 +289,7 @@ describe("HYG-AUDIT-7: StockReceived reaches the GL", () => {
     await h.admin.query(`update event_consumers set event_types = array_remove(event_types, 'StockReceived') where name = 'ledger.posting'`);
     let b: string;
     try {
-      b = (await as(PH, (db) => receiveCosted(db, key(), null, { itemId: gauze, batchNo: "TRM-OLD", expiry: day(200), quantity: "4", reason: "penerimaan", unitCost: 400 }))).batchId;
+      b = (await as(PH, (db) => receiveCosted(db, key(), null, { itemId: gauze, batchNo: "TRM-OLD", expiry: day(200), quantity: "4", reason: "stok_awal", unitCost: 400 }))).batchId;
     } finally {
       await h.admin.query(`update event_consumers set event_types = array_append(event_types, 'StockReceived') where name = 'ledger.posting' and not ('StockReceived' = any(event_types))`);
     }
@@ -300,12 +301,166 @@ describe("HYG-AUDIT-7: StockReceived reaches the GL", () => {
     expect(opened.rowCount).toBe(1); // only the missing receipt; every other StockReceived already has one
     await drain();
     const [s] = await sourceOf(b);
-    expect(await journal(`stock_receive:${s}`)).toEqual([["grni", 0, 1_600], ["inventory", 1_600, 0]]);
+    expect(await journal(`stock_receive:${s}`)).toEqual([["inventory", 1_600, 0], ["opening_balance_equity", 0, 1_600]]);
     expect((await h.admin.query(`select source_event_id from journal_entries where posting_key = $1`, [`stock_receive:${s}`])).rows[0].source_event_id).toBe(ev);
     expect(await glInventory(A, A.b1)).toBe(await stockValue(A, A.b1));
     const before = await entryCount(A);
     expect((await h.admin.query(BACKFILL)).rowCount).toBe(0);
     await drain();
     expect(await entryCount(A)).toBe(before);
+  });
+});
+
+// HYG-AUDIT-20 (drizzle/0171, DEC-145 (4)): a receipt without a supplier is stok_awal only; a supplier-less penerimaan (which
+// credited GRNI no supplier invoice could clear) is refused in SQL, not only on screen. Supplier receipts are unchanged (above).
+describe("HYG-AUDIT-20: a supplier-less penerimaan is refused in SQL", () => {
+  const err = (x: Promise<unknown>) => x.then(() => "ok", (e) => `${(e as { code?: string }).code}:${(e as { reason?: string }).reason ?? (e as Error).message}`);
+  it("stock_receive and stock_receive_costed refuse reason penerimaan (also on a retry with the same key) and write nothing; stok_awal still receives", async () => {
+    const before = await entryCount(A);
+    const k = key();
+    const r = { itemId: gauze, batchNo: "NOSUP-SQL", expiry: day(200), quantity: "3", reason: "penerimaan" as const };
+    expect(await err(as(PH, (db) => receiveStock(db, k, null, r)))).toBe("ERR_INVALID_INPUT:supplier_required");
+    expect(await err(as(PH, (db) => receiveStock(db, k, null, r)))).toBe("ERR_INVALID_INPUT:supplier_required");
+    expect(await err(as(PH, (db) => receiveCosted(db, key(), null, { ...r, unitCost: 1_000 })))).toBe("ERR_INVALID_INPUT:supplier_required");
+    expect(await err(as(PU, (db) => receiveCosted(db, key(), A.b2, { ...r, unitCost: 1_000 })))).toBe("ERR_INVALID_INPUT:supplier_required");
+    expect((await h.admin.query(`select count(*)::int c from stock_batches where tenant_id = $1 and batch_no = 'NOSUP-SQL'`, [A.tenantId])).rows[0].c).toBe(0);
+    const ok = (await as(PH, (db) => receiveCosted(db, key(), null, { ...r, reason: "stok_awal", unitCost: 1_000 }))).batchId;
+    await drain();
+    const [src] = await sourceOf(ok);
+    expect(await journal(`stock_receive:${src}`)).toEqual([["inventory", 3_000, 0], ["opening_balance_equity", 0, 3_000]]);
+    expect(await entryCount(A)).toBe(before + 1);
+    expect(await glInventory(A, A.b1)).toBe(await stockValue(A, A.b1));
+  });
+});
+
+// HYG-AUDIT-21 (drizzle/0171, W4-ledger review F7): a stock-count variance (StockAdjusted) posts to waste_expense (the account the
+// waste rule uses: selisih/penyusutan persediaan), net per count: shortage Dr waste_expense / Cr inventory, surplus the reverse.
+describe("HYG-AUDIT-21: StockAdjusted reaches the GL", () => {
+  const BACKFILL_ADJ = (() => {
+    const s = readFileSync(new URL("../../drizzle/0171_ledger_stock_rules.sql", import.meta.url), "utf8");
+    return s.slice(s.indexOf("INSERT INTO public.event_receipts")).trim();
+  })();
+  let it2: string;
+  // One opname of the item `item` in the actor's branch: every line counted at `counted(system)`; an above-threshold count is approved.
+  const opname = async (who: P, item: string | string[], counted: (system: number, item: string) => number, approver: P = OWN) => {
+    const { countId } = await as(who, (db) => startCount(db, key(), false, ([] as string[]).concat(item)));
+    for (const l of (await as(who, (db) => getCount(db, countId))).lines) await as(who, (db) => recordCount(db, key(), countId, l.id, String(counted(Number(l.system_qty), l.item_id))));
+    if ((await as(who, (db) => submitCount(db, key(), countId, "Opname uji selisih"))).state === "pending_approval") {
+      const ap = (await h.admin.query(`select approval_id from stock_counts where id = $1`, [countId])).rows[0].approval_id as string;
+      expect(await as(approver, (db) => decideApproval(db, ap, true))).toBe("approved");
+    }
+    return countId;
+  };
+  beforeAll(async () => {
+    const cat = (await as(OWN, (db) => publish(db, { kind: "material", code: "ADJ-KAS" }, { name: "Kasa Opname", tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Barang baru"))).itemId;
+    it2 = (await as(PH, (db) => saveItem(db, key(), null, { catalogItemId: cat, unit: "pcs", storage: "ruang", highValue: false, active: true }))).itemId;
+    await as(PH, (db) => receiveCosted(db, key(), null, { itemId: it2, batchNo: "ADJ-1", expiry: day(200), quantity: "10", reason: "stok_awal", unitCost: 1_000 }));
+    await as(PHB2, (db) => receiveCosted(db, key(), null, { itemId: it2, batchNo: "ADJ-2", expiry: day(200), quantity: "10", reason: "stok_awal", unitCost: 500 }));
+    await drain();
+  });
+
+  it("a shortage posts Dr waste_expense / Cr inventory, a surplus the reverse, per branch at the movement value; GL inventory = valuation per branch", async () => {
+    const short = await opname(PH, it2, (q) => q - 2);
+    const surplus = await opname(PH, it2, (q) => q + 1);
+    const b2 = await opname(PHB2, it2, (q) => q - 4);
+    await drain();
+    expect(await journal(`stock_adjust:${short}`)).toEqual([["inventory", 0, 2_000], ["waste_expense", 2_000, 0]]);
+    expect(await journal(`stock_adjust:${surplus}`)).toEqual([["inventory", 1_000, 0], ["waste_expense", 0, 1_000]]);
+    expect(await journal(`stock_adjust:${b2}`)).toEqual([["inventory", 0, 2_000], ["waste_expense", 2_000, 0]]);
+    const br = (await h.admin.query(`select distinct l.branch_id from journal_entries e join journal_lines l on l.entry_id = e.id where e.posting_key = $1`, [`stock_adjust:${b2}`])).rows;
+    expect(br.map((x) => x.branch_id)).toEqual([A.b2]);
+    for (const b of [A.b1, A.b2]) expect(await glInventory(A, b)).toBe(await stockValue(A, b));
+  });
+
+  it("review M2: one count with a shortage on one item and a surplus on another posts one net entry; a net-zero count posts nothing", async () => {
+    const mk = async (c: string, cost: number) => {
+      const cat = (await as(OWN, (db) => publish(db, { kind: "material", code: c }, { name: `Bahan ${c}`, tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Barang baru"))).itemId;
+      const id = (await as(PH, (db) => saveItem(db, key(), null, { catalogItemId: cat, unit: "pcs", storage: "ruang", highValue: false, active: true }))).itemId;
+      await as(PH, (db) => receiveCosted(db, key(), null, { itemId: id, batchNo: `${c}-1`, expiry: day(200), quantity: "10", reason: "stok_awal", unitCost: cost }));
+      return id;
+    };
+    const x = await mk("ADJ-X", 1_000); const y = await mk("ADJ-Y", 500);
+    await drain();
+    const mixed = await opname(PH, [x, y], (q, item) => (item === x ? q - 2 : q + 1)); // −2,000 + 500
+    const zero = await opname(PH, [x, y], (q, item) => (item === x ? q - 1 : q + 2)); // −1,000 + 1,000
+    await drain();
+    await drain();
+    expect(await journal(`stock_adjust:${mixed}`)).toEqual([["inventory", 0, 1_500], ["waste_expense", 1_500, 0]]);
+    expect((await h.admin.query(`select count(*)::int c from journal_entries where tenant_id = $1 and source_id = $2`, [A.tenantId, mixed])).rows[0].c).toBe(1);
+    expect((await h.admin.query(`select count(*)::int c from stock_movements where source_id = $1 and kind = 'adjust'`, [zero])).rows[0].c).toBe(2);
+    expect(await journal(`stock_adjust:${zero}`)).toEqual([]);
+    expect(await glInventory(A, A.b1)).toBe(await stockValue(A, A.b1));
+  });
+
+  it("a replayed StockAdjusted event posts nothing; another tenant's event is refused", async () => {
+    const before = await entryCount(A);
+    const evs = (await h.admin.query(`select id from domain_events where tenant_id = $1 and type = 'StockAdjusted'`, [A.tenantId])).rows.map((r) => r.id as string);
+    expect(evs.length).toBeGreaterThanOrEqual(3);
+    for (const id of evs) expect((await as(OWN, (db) => db.query(`select ledger_post_event($1) as r`, [id]))).rows[0].r).toBeNull();
+    await h.admin.query(`update event_receipts set done_at = null, attempts = 0, lease_until = '-infinity' where consumer = 'ledger.posting' and event_id = any($1)`, [evs]);
+    await drain();
+    expect(await entryCount(A)).toBe(before);
+    const e = await as(BPH, (db) => db.query(`select ledger_post_event($1)`, [evs[0]])).then(() => "ok", (x) => x.message as string);
+    expect(e).toMatch(/ERR_FORBIDDEN/);
+  });
+
+  it("0171 backfill: a count whose event never reached ledger.posting posts once through the same rule; re-running it posts nothing", async () => {
+    await h.admin.query(`update event_consumers set event_types = array_remove(event_types, 'StockAdjusted') where name = 'ledger.posting'`);
+    let c: string;
+    try {
+      c = await opname(PH, it2, (q) => q - 1);
+    } finally {
+      await h.admin.query(`update event_consumers set event_types = array_append(event_types, 'StockAdjusted') where name = 'ledger.posting' and not ('StockAdjusted' = any(event_types))`);
+    }
+    await drain();
+    expect(await glInventory(A, A.b1)).toBe((await stockValue(A, A.b1)) + 1_000); // the gap the task names
+    expect((await h.admin.query(BACKFILL_ADJ)).rowCount).toBe(1);
+    await drain();
+    expect(await journal(`stock_adjust:${c}`)).toEqual([["inventory", 0, 1_000], ["waste_expense", 1_000, 0]]);
+    expect(await glInventory(A, A.b1)).toBe(await stockValue(A, A.b1));
+    const before = await entryCount(A);
+    expect((await h.admin.query(BACKFILL_ADJ)).rowCount).toBe(0);
+    await drain();
+    expect(await entryCount(A)).toBe(before);
+  });
+
+  it("review M3: a count posts into the first open period when its month is locked, keeping original_period", async () => {
+    const D = await tenant();
+    const DOWN = await person(D, "owner"); const DPH = await person(D, "pharmacist", D.b1);
+    const cat = (await as(DOWN, (db) => publish(db, { kind: "material", code: "LCK-KAS" }, { name: "Kasa Periode", tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Barang baru"))).itemId;
+    const it = (await as(DPH, (db) => saveItem(db, key(), null, { catalogItemId: cat, unit: "pcs", storage: "ruang", highValue: false, active: true }))).itemId;
+    await as(DPH, (db) => receiveCosted(db, key(), null, { itemId: it, batchNo: "LCK-1", expiry: day(200), quantity: "10", reason: "stok_awal", unitCost: 700 }));
+    await drain();
+    const month = (await h.admin.query(`select to_char(tax_local_date($1, clock_timestamp(), $2), 'YYYY-MM') m`, [D.tenantId, D.b1])).rows[0].m as string;
+    await h.admin.query(`insert into ledger_periods (tenant_id, period, locked_by, command_key) values ($1, $2, $3, $4)`, [D.tenantId, month, DOWN.staffId, `lock-${crypto.randomUUID()}`]);
+    const c = await opname(DPH, it, (q) => q - 1, DOWN);
+    await drain();
+    const e = (await h.admin.query(`select period, original_period, to_char(business_date, 'YYYY-MM') bm from journal_entries where tenant_id = $1 and posting_key = $2`, [D.tenantId, `stock_adjust:${c}`])).rows;
+    expect(e).toHaveLength(1);
+    expect(e[0].original_period).toBe(month);
+    expect(e[0].bm).toBe(month);
+    expect(e[0].period).toBe((await h.admin.query(`select to_char(to_date($1, 'YYYY-MM') + interval '1 month', 'YYYY-MM') p`, [month])).rows[0].p);
+    expect(await journal(`stock_adjust:${c}`)).toEqual([["inventory", 0, 700], ["waste_expense", 700, 0]]);
+  });
+
+  // Runs last in this file: it moves the database-wide ledger-era boundary forward (an unreceived StockConsumed after the count).
+  it("review M3: a pre-ledger-era StockAdjusted is not opened by the 0171 backfill", async () => {
+    const types = (await h.admin.query(`select event_types from event_consumers where name = 'ledger.posting'`)).rows[0].event_types as string[];
+    await h.admin.query(`update event_consumers set event_types = '{PreLedgerNothing}' where name = 'ledger.posting'`);
+    let c: string;
+    try {
+      c = await opname(PH, it2, (q) => q - 1);
+      // A later event of a 0123 type that never reaches ledger.posting: the ledger era starts after it, so the count is pre-ledger.
+      const { requestId } = await as(NUR, async (db) => requestMaterials(db, key(), { visitId: await visit(A), roomDepotId: ROOM, lines: [{ itemId: gel, quantity: "1" }] }));
+      await as(PH, (db) => issueMaterials(db, key(), requestId, { fromDepotId: G1 }));
+      await as(NUR, (db) => consumeMaterials(db, key(), requestId, [{ itemId: gel, quantity: "1" }]));
+    } finally {
+      await h.admin.query(`update event_consumers set event_types = $1::text[] where name = 'ledger.posting'`, [types]);
+    }
+    const ev = (await h.admin.query(`select id from domain_events where type = 'StockAdjusted' and aggregate_id = $1`, [c])).rows[0].id as string;
+    expect((await h.admin.query(BACKFILL_ADJ)).rowCount).toBe(0);
+    expect((await h.admin.query(`select count(*)::int c from event_receipts where consumer = 'ledger.posting' and event_id = $1`, [ev])).rows[0].c).toBe(0);
+    await drain();
+    expect(await journal(`stock_adjust:${c}`)).toEqual([]);
   });
 });

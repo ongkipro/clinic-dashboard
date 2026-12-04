@@ -16,6 +16,7 @@ import {
   unpublishPublicSite,
   validSlug,
 } from "../../../modules/public-site";
+import { checkPublicImage, PUBLIC_MEDIA_MAX_BYTES, PublicMediaError, putSiteMedia } from "../../../modules/public-site/media";
 
 export type SitusActionState = {
   error?: string;
@@ -49,6 +50,7 @@ async function runAction(
   try {
     return await withTenantContext(await appPool(), rc.active.context, fn);
   } catch (e) {
+    if (e instanceof PublicMediaError && e.reason && MEDIA_REASON[e.reason]) return { error: MEDIA_REASON[e.reason] };
     if (e instanceof CommandError) {
       return { error: MESSAGES[e.code] ?? "Belum tersimpan. Periksa isian lalu coba lagi." };
     }
@@ -210,6 +212,36 @@ export async function unpublishSiteAction(
     await unpublishPublicSite(db);
     return { ok: "Situs klinik diturunkan dari akses publik. Slug tetap terkunci untuk klinik Anda." };
   });
+  if (res.ok) revalidatePath("/situs");
+  return res;
+}
+
+// HYG-AUDIT-10 (PR-64, G-29): Unggah Foto Utama / Unggah Logo. The browser has already re-encoded the image (no EXIF, ≤ 2048 px); the
+// module sniffs it again, stores it (database or the configured object store) and points the site at it, audited. Content-addressed:
+// sending the same image again changes nothing, so no idempotency key is needed. The image goes live with the next Terbitkan.
+const MEDIA_REASON: Record<string, string> = {
+  size: "Ukuran gambar maksimal 5 MB.",
+  type: "Gunakan gambar JPEG, PNG, atau WebP. Logo SVG belum didukung.",
+  exif: "Gambar masih membawa data kamera atau lokasi. Pilih ulang gambarnya di halaman ini.",
+  storage: "Gambar yang sama tersimpan di penyimpanan berkas, tetapi penyimpanan berkas belum dikonfigurasi di server ini. Hubungi vendor.",
+};
+export async function uploadSiteMediaAction(_prev: SitusActionState, f: FormData): Promise<SitusActionState> {
+  const kind = String(f.get("kind") ?? "");
+  const file = f.get("file");
+  if (kind !== "hero" && kind !== "logo") return { error: MESSAGES.ERR_INVALID_INPUT };
+  if (!(file instanceof Blob) || file.size === 0) return { error: "Pilih gambar terlebih dahulu." };
+  if (file.size > PUBLIC_MEDIA_MAX_BYTES) return { error: MEDIA_REASON.size };
+  const bytes = Buffer.from(await file.arrayBuffer());
+  try {
+    checkPublicImage(bytes);
+  } catch (e) {
+    return { error: MEDIA_REASON[(e as PublicMediaError).reason ?? ""] ?? MESSAGES.ERR_INVALID_INPUT };
+  }
+  const res = await runAction(f, async (db) => {
+    await putSiteMedia(db, kind, bytes);
+    return { ok: kind === "hero" ? "Foto utama tersimpan. Tampil di situs setelah Terbitkan." : "Logo tersimpan. Tampil di situs setelah Terbitkan." };
+  });
+  if (res.error === MESSAGES.ERR_NOT_FOUND) return { error: "Simpan Identitas & Bagian Situs terlebih dahulu." };
   if (res.ok) revalidatePath("/situs");
   return res;
 }

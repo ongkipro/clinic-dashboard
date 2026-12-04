@@ -349,7 +349,7 @@ function CalendarPanel({
           onClick={() => (mode === "days" ? prevMonth() : setYearPageStart((y) => Math.max(minY, y - 12)))}
           aria-label={mode === "days" ? "Bulan sebelumnya" : "12 tahun sebelumnya"}
           className={cn(
-            touchLarge ? "size-10" : "size-8",
+            touchLarge ? "size-11" : "size-8",
             "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring outline-none",
           )}
         >
@@ -366,7 +366,7 @@ function CalendarPanel({
             });
           }}
           className={cn(
-            touchLarge ? "min-h-10 px-3 text-base" : "min-h-8 px-2.5 text-sm",
+            touchLarge ? "min-h-11 px-3 text-base" : "min-h-8 px-2.5 text-sm",
             "inline-flex cursor-pointer items-center gap-1 rounded-lg font-semibold text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring outline-none",
           )}
         >
@@ -382,7 +382,7 @@ function CalendarPanel({
           onClick={() => (mode === "days" ? nextMonth() : setYearPageStart((y) => Math.min(maxY - 11, y + 12)))}
           aria-label={mode === "days" ? "Bulan berikutnya" : "12 tahun berikutnya"}
           className={cn(
-            touchLarge ? "size-10" : "size-8",
+            touchLarge ? "size-11" : "size-8",
             "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring outline-none",
           )}
         >
@@ -406,7 +406,7 @@ function CalendarPanel({
                     disabled={disabledYr}
                     onClick={() => onViewChange(yr, viewM)}
                     className={cn(
-                      touchLarge ? "min-h-10 text-sm" : "min-h-8 text-xs",
+                      touchLarge ? "min-h-11 text-sm" : "min-h-8 text-xs",
                       "cursor-pointer rounded-lg font-medium tabular transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35",
                       active
                         ? "bg-primary font-semibold text-primary-foreground shadow-xs"
@@ -438,7 +438,7 @@ function CalendarPanel({
                       setMode("days");
                     }}
                     className={cn(
-                      touchLarge ? "min-h-10 text-sm" : "min-h-8 text-xs",
+                      touchLarge ? "min-h-11 text-sm" : "min-h-8 text-xs",
                       "cursor-pointer rounded-lg font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35",
                       active
                         ? "bg-accent font-semibold text-accent-foreground ring-1 ring-primary/30"
@@ -522,7 +522,7 @@ function CalendarPanel({
                 if (p) onViewChange(p.y, p.m);
                 onSelectDate(todayIso);
               }}
-              className="inline-flex min-h-8 cursor-pointer items-center rounded-lg px-2.5 text-xs font-semibold text-primary transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-40"
+              className={cn("inline-flex cursor-pointer", touchLarge ? "min-h-11" : "min-h-8", "items-center rounded-lg px-2.5 text-xs font-semibold text-primary transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-40")}
             >
               Hari ini
             </button>
@@ -530,7 +530,7 @@ function CalendarPanel({
               <button
                 type="button"
                 onClick={onClear}
-                className="inline-flex min-h-8 cursor-pointer items-center rounded-lg px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                className={cn("inline-flex cursor-pointer", touchLarge ? "min-h-11" : "min-h-8", "items-center rounded-lg px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground")}
               >
                 Hapus
               </button>
@@ -801,7 +801,7 @@ export function FormDatePicker({
                   </DialogPrimitive.Description>
                   <DialogPrimitive.Close
                     type="button"
-                    className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-lg px-2 text-sm font-semibold text-primary hover:bg-accent outline-none"
+                    className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg px-2 text-sm font-semibold text-primary hover:bg-accent outline-none"
                   >
                     Tutup
                   </DialogPrimitive.Close>
@@ -1040,7 +1040,7 @@ export function FormDateRangePicker({
                   </DialogPrimitive.Description>
                   <DialogPrimitive.Close
                     type="button"
-                    className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-lg px-2 text-sm font-semibold text-primary hover:bg-accent outline-none"
+                    className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg px-2 text-sm font-semibold text-primary hover:bg-accent outline-none"
                   >
                     Selesai
                   </DialogPrimitive.Close>
@@ -1056,7 +1056,7 @@ export function FormDateRangePicker({
                           data-preset={pr.id}
                           onClick={() => applyPreset(pr)}
                           className={cn(
-                            "inline-flex min-h-[36px] cursor-pointer items-center rounded-lg border px-3 text-xs font-medium transition-colors",
+                            "inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border px-3 text-xs font-medium transition-colors",
                             active
                               ? "border-primary/40 bg-accent font-semibold text-accent-foreground"
                               : "border-border bg-card text-foreground active:bg-muted",
@@ -1379,7 +1379,7 @@ export function FormMonthPicker({
                   </DialogPrimitive.Description>
                   <DialogPrimitive.Close
                     type="button"
-                    className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-lg px-2 text-sm font-semibold text-primary hover:bg-accent outline-none"
+                    className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg px-2 text-sm font-semibold text-primary hover:bg-accent outline-none"
                   >
                     Tutup
                   </DialogPrimitive.Close>
@@ -1501,7 +1501,7 @@ function TimeColumnsPanel({
   };
 
   const colHeight = compactHeight ? "max-h-40" : touchLarge ? "max-h-56" : "max-h-48";
-  const rowSize = touchLarge ? "min-h-10 text-base" : "min-h-8 text-sm";
+  const rowSize = touchLarge ? "min-h-11 text-base" : "min-h-8 text-sm";
 
   return (
     <div className="grid min-w-0 gap-2.5 select-none" data-slot="time-columns-panel">
@@ -1528,7 +1528,7 @@ function TimeColumnsPanel({
               disabled={disabledM}
               onClick={() => onSelect(targetH, m)}
               className={cn(
-                touchLarge ? "min-h-9 px-2.5 text-sm" : "min-h-7 px-2 text-xs",
+                touchLarge ? "min-h-11 px-2.5 text-sm" : "min-h-7 px-2 text-xs",
                 "flex-1 cursor-pointer rounded-md border font-medium tabular transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35",
                 active
                   ? "border-primary/40 bg-accent font-semibold text-accent-foreground"
@@ -1544,7 +1544,7 @@ function TimeColumnsPanel({
             type="button"
             onClick={() => onSelect(24, 0)}
             className={cn(
-              touchLarge ? "min-h-9 px-2.5 text-sm" : "min-h-7 px-2 text-xs",
+              touchLarge ? "min-h-11 px-2.5 text-sm" : "min-h-7 px-2 text-xs",
               "cursor-pointer rounded-md border font-medium tabular transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
               hasValue && hh === 24
                 ? "border-primary bg-primary font-semibold text-primary-foreground"
@@ -1923,7 +1923,7 @@ export function FormDateTimePicker({
                   </DialogPrimitive.Description>
                   <DialogPrimitive.Close
                     type="button"
-                    className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-lg px-2 text-sm font-semibold text-primary hover:bg-accent outline-none"
+                    className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg px-2 text-sm font-semibold text-primary hover:bg-accent outline-none"
                   >
                     Tutup
                   </DialogPrimitive.Close>
@@ -2178,7 +2178,7 @@ export function FormTimePicker({
                   </DialogPrimitive.Description>
                   <DialogPrimitive.Close
                     type="button"
-                    className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-lg px-2 text-sm font-semibold text-primary hover:bg-accent outline-none"
+                    className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg px-2 text-sm font-semibold text-primary hover:bg-accent outline-none"
                   >
                     Tutup
                   </DialogPrimitive.Close>

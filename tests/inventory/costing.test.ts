@@ -93,7 +93,7 @@ const item = async (c: string, name: string, unit = "pcs") => {
   return (await as(PH, (db) => saveItem(db, key(), null, { catalogItemId: cat, unit, storage: "ruang", highValue: false, active: true }))).itemId;
 };
 const costed = (who: P, itemId: string, batchNo: string, quantity: string, unitCost: number, expiry = day(200)) =>
-  as(who, (db) => receiveCosted(db, key(), who.branch ? null : A.b1, { itemId, batchNo, expiry, quantity, reason: "penerimaan", unitCost })).then((r) => r.batchId);
+  as(who, (db) => receiveCosted(db, key(), who.branch ? null : A.b1, { itemId, batchNo, expiry, quantity, reason: "stok_awal", unitCost })).then((r) => r.batchId);
 
 beforeAll(async () => {
   h = await createHarness();
@@ -192,7 +192,7 @@ describe("valuation rules (open point 2; review notes P2-1, P2-2)", () => {
     await costed(PH, swab, "S-1", "10", 1_000);
     expect(await cost(A.b1, swab)).toEqual({ q: 15, v: 10_000, u: 5, c: 1_000 });
     // a plain receipt now takes the last average
-    await as(PH, (db) => receiveStock(db, key(), null, { itemId: swab, batchNo: "S-2", expiry: day(200), quantity: "2", reason: "penerimaan" }));
+    await as(PH, (db) => receiveStock(db, key(), null, { itemId: swab, batchNo: "S-2", expiry: day(200), quantity: "2", reason: "stok_awal" }));
     expect(await cost(A.b1, swab)).toEqual({ q: 17, v: 12_000, u: 5, c: 1_000 });
     // a count lowering by 13: 12 costed units leave first (12,000), then 1 uncosted (0)
     const { countId } = await as(PH, (db) => startCount(db, key(), false, [swab]));
@@ -349,7 +349,7 @@ describe("costed receipt, guards, readers (open points 3, 6; P2-1, P3)", () => {
   it("unit cost is an integer 0..1e9 rupiah; roles; replay; the receipt's value row carries the cost", async () => {
     const it2 = await item("CST-IN", "Barang Biaya");
     const k = key();
-    const p = { itemId: it2, batchNo: "I-1", expiry: day(200), quantity: "4", reason: "penerimaan" as const, unitCost: 2_500 };
+    const p = { itemId: it2, batchNo: "I-1", expiry: day(200), quantity: "4", reason: "stok_awal" as const, unitCost: 2_500 };
     const { batchId } = await as(PH, (db) => receiveCosted(db, k, null, p));
     expect((await as(PH, (db) => receiveCosted(db, k, null, p))).batchId).toBe(batchId);
     expect(await cost(A.b1, it2)).toEqual({ q: 4, v: 10_000, u: 0, c: 2_500 });
@@ -358,8 +358,8 @@ describe("costed receipt, guards, readers (open points 3, 6; P2-1, P3)", () => {
     const k2 = key();
     expect(await code(as(PH, (db) => receiveCosted(db, k2, null, { ...p, unitCost: 2.5 })))).toBe("ERR_INVALID_INPUT");
     expect((await h.admin.query(`select count(*)::int n from idempotency_records where key = $1`, [k2])).rows[0].n).toBe(0);
-    expect(await code(as(PH, (db) => db.query(`select stock_receive_costed(null, $1::jsonb)`, [JSON.stringify({ item_id: it2, batch_no: "I-2", expiry: day(200), quantity: "1", reason: "penerimaan", unit_cost: "5" })])))).toBe("raw:22023");
-    expect(await code(as(PH, (db) => db.query(`select stock_receive_costed(null, $1::jsonb)`, [JSON.stringify({ item_id: it2, batch_no: "I-2", expiry: day(200), quantity: "1", reason: "penerimaan", unit_cost: 2.5 })])))).toBe("raw:22023");
+    expect(await code(as(PH, (db) => db.query(`select stock_receive_costed(null, $1::jsonb)`, [JSON.stringify({ item_id: it2, batch_no: "I-2", expiry: day(200), quantity: "1", reason: "stok_awal", unit_cost: "5" })])))).toBe("raw:22023");
+    expect(await code(as(PH, (db) => db.query(`select stock_receive_costed(null, $1::jsonb)`, [JSON.stringify({ item_id: it2, batch_no: "I-2", expiry: day(200), quantity: "1", reason: "stok_awal", unit_cost: 2.5 })])))).toBe("raw:22023");
     for (const who of [NUR, MGR, FIN, OWN]) expect(await code(as(who, (db) => receiveCosted(db, key(), A.b1, p)))).toBe("ERR_FORBIDDEN");
     expect(await code(as(PH, (db) => receiveCosted(db, key(), null, { ...p, itemId: crypto.randomUUID() })))).toBe("ERR_NOT_FOUND");
     // the free-quantity zero cost is a cost (valued 0, not uncosted)

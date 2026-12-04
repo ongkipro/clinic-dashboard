@@ -10,6 +10,8 @@ import type { Pool, PoolClient } from "pg";
 import type { PublishedBookingCatalog } from "../../../app/(public)/[slug]/booking/model";
 import { MockInboxUnavailableError, mockInboxPort } from "../../messaging/inbox/mock";
 import type { InboxPort } from "../../messaging/inbox/port";
+import { createCloudOtpPort } from "../../messaging/cloud/cloud";
+import { parseWhatsappConfig, whatsappConfig } from "../../messaging/cloud/config";
 import { bindResidencyContext, envOf } from "../../platform/residency";
 
 type Db = Pool | PoolClient;
@@ -147,6 +149,13 @@ export function createMockPublicBookingOtpPort(
   };
 }
 
+// HYG-AUDIT-31 preparation: the live Cloud API sender when WHATSAPP_* is fully set (deploy/whatsapp.md, owner activation), else the mock
+// (which fails closed in production). A partial WHATSAPP_* set throws (names only), so a half-configured server never silently mocks.
+export function configuredPublicBookingOtpPort(env: Partial<Record<string, string>> = process.env): PublicBookingOtpPort {
+  const cfg = env === process.env ? whatsappConfig() : parseWhatsappConfig(env);
+  return cfg ? createCloudOtpPort(cfg) : createMockPublicBookingOtpPort(env);
+}
+
 export type PublicBookingCatalogResult =
   | { state: "not_found" }
   | ({ state: "open"; slug: string; brand: string } & PublishedBookingCatalog);
@@ -218,7 +227,7 @@ export async function requestPublicBookingOtp(
     clientIp: string;
   },
   env: Partial<Record<string, string>> = process.env,
-  otpPort: PublicBookingOtpPort = createMockPublicBookingOtpPort(env),
+  otpPort: PublicBookingOtpPort = configuredPublicBookingOtpPort(env),
 ): Promise<PublicOtpRequestResult> {
   // B1: Refuse BEFORE any DB write, PII persistence, or quota consumption when no live sender is available.
   if (otpPort.isAvailable && !otpPort.isAvailable(env)) {
@@ -284,7 +293,7 @@ export async function resendPublicBookingOtp(
   db: Db,
   params: { slug: string; intentToken: string; newOtpCode: string; clientIp: string },
   env: Partial<Record<string, string>> = process.env,
-  otpPort: PublicBookingOtpPort = createMockPublicBookingOtpPort(env),
+  otpPort: PublicBookingOtpPort = configuredPublicBookingOtpPort(env),
 ): Promise<PublicOtpResendResult> {
   // B1: Fail closed BEFORE touching DB or rotating otp_hash when no live sender is available.
   if (otpPort.isAvailable && !otpPort.isAvailable(env)) {

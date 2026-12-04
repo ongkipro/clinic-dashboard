@@ -7,6 +7,7 @@
 // Admin Pusat sees it without Cabut.
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { targetBad, targets } from "./support/layout.ts";
 
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/akses-vendor.spec.ts out-dir
 
@@ -62,14 +63,11 @@ async function signIn(page: Page, email: string) {
 }
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
-    const vis = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-    const ctl = [...document.querySelectorAll("main a, main button, main input:not([type=hidden]), main textarea")].filter(vis);
     return {
       overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
-      minTarget: ctl.length ? Math.min(...ctl.map((e) => Math.round(e.getBoundingClientRect().height))) : null,
-      unnamed: ctl.filter((e) => !(e.getAttribute("aria-label") || e.textContent?.trim() || (e as HTMLInputElement).labels?.length)).length,
     };
   });
+  Object.assign((report.layout as Record<string, object>)[key], await targets(page));
   if (shot) await page.screenshot({ path: `${OUT}/${shot}.png`, fullPage: true });
 }
 async function layouts(page: Page, path: string, name: string) {
@@ -185,8 +183,8 @@ try {
 } finally {
   await browser.close();
   // Review round 1: a false flow, a bad layout or a console error fails the runner too (report kept).
-  const bad = Object.entries(report.layout as Record<string, { overflowX: number; minTarget: number | null; unnamed: number }>)
-    .filter(([, v]) => v.overflowX || (v.minTarget !== null && v.minTarget < 44) || v.unnamed).map(([k]) => k);
+  const bad = Object.entries(report.layout as Record<string, { overflowX: number; minTarget: number | null; unnamed: number; under?: string[]; touch?: { under: string[] } }>)
+    .filter(([, v]) => v.overflowX || targetBad(v) || v.unnamed).map(([k]) => k);
   report.failed = { flows: flow.filter(([, ok]) => ok !== true).map(([k]) => k), layouts: bad, console: (report.console as string[]).length };
   if (flow.some(([, ok]) => ok !== true) || bad.length || (report.console as string[]).length) process.exitCode = 1;
   writeFileSync(`${OUT}/report.json`, JSON.stringify(report, null, 2));

@@ -58,8 +58,8 @@ export function SiteSettingsForm({
   return (
     <form action={action} className="grid w-full max-w-3xl min-w-0 gap-4 rounded-[var(--radius-group)] border border-border bg-card p-5 shadow-xs">
       <ContextFields ctx={ctx} />
-      {/* F2-16: no hero uploader exists yet, and site_save_settings overwrites hero_photo with what is posted:
-          carry the stored value through unchanged so a text edit never erases it. */}
+      {/* F2-16: site_save_settings overwrites hero_photo with what is posted: carry the stored value through unchanged so a text
+          edit never erases it. The photo itself is set by Unggah Foto Utama (media-form.tsx, HYG-AUDIT-10). */}
       <input type="hidden" name="heroPhoto" value={site?.heroPhoto ?? ""} />
       <h2 className="m-0 text-base font-semibold text-foreground">Identitas &amp; Bagian Situs</h2>
 

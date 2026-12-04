@@ -69,6 +69,10 @@ const SANDBOXED_APP_PREFIXES = [
   "/pasien/foto/", // HYG-AUDIT-43: clinical photos and documents (per-load audited)
 ];
 
+// Exactly the image the media route serves (src/modules/public-site/media.ts SLUG and FILE rules): any deeper, shorter or malformed
+// /media/public/ path is a 404 page and keeps the normal booking headers, CSP included.
+const PUBLIC_MEDIA_PATH = /^\/media\/public\/[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?\/[0-9a-f]{64}\.(?:jpg|jpeg|png|webp)$/;
+
 export function appCsp(nonce: string): string {
   return [
     "default-src 'self'",
@@ -130,6 +134,14 @@ export async function proxy(request: NextRequest) {
       pathname.startsWith("/api/v1/webhooks/payment/");
     if (request.headers.has("next-action")) return refused();
     if (method !== "GET" && method !== "HEAD" && !isBookingWriteApi) return refused();
+    // HYG-AUDIT-10: the public hero photo / logo route sets its own headers (content-hash name → immutable cache, a sandbox CSP,
+    // no-store on 404). It reads no cookie and renders no HTML, so the page CSP / no-store / Vary below must not overwrite them
+    // (Next keeps a header the proxy already set). GET/HEAD only (above).
+    if (PUBLIC_MEDIA_PATH.test(pathname)) {
+      const response = NextResponse.next();
+      response.headers.set("referrer-policy", "no-referrer");
+      return response;
+    }
     // H-02c / SEC-4 / ARCH-3 / PR-39 (T-123 Finding #3, T-127 r2 Finding #3):
     // Single final CSP + strict no-store + security headers on every BOOKING_HOST response.
     // Non-eligible routes (/{slug}/cabang directory, /perawatan, /dokter, /booking, /aftercare, /kebijakan-*)

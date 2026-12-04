@@ -1190,7 +1190,7 @@ describe("report_k20 … report_k27 on PostgreSQL (0130)", () => {
     expect(r).toMatchObject({ kind: "ok", state: { kind: "permission" } });
     expect(Object.fromEntries(REPORT_IDS.map((id) => [id, [...readersOf(id)]]))).toEqual({
       penjualan: ["owner", "finance", "manager"], perawatan: ["owner", "manager"], pasien: ["owner", "marketing"], staf: ["owner", "manager"],
-      operasional: ["manager"], stok: ["pharmacist", "purchasing", "auditor"], marketing: ["marketing", "central_cs"],
+      operasional: ["owner", "manager"], stok: ["owner", "finance", "pharmacist", "purchasing", "auditor"], marketing: ["owner", "marketing", "central_cs"], // HYG-AUDIT-30
     });
   });
 
@@ -1249,7 +1249,7 @@ describe("report_k20 … report_k27 on PostgreSQL (0130)", () => {
     const g1 = (await h.admin.query(`select id from depots where tenant_id = $1 and branch_id = $2 and is_default`, [t.tenantId, t.b1])).rows[0].id as string;
     const apt = (await as(phm, (db) => createDepot(db, key(), { branchId: null, name: "Apotek Laporan", kind: "apotek" }))).depotId;
     const expiry = new Date(Date.now() + 300 * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
-    const batch = (await as(phm, (db) => receiveCosted(db, key(), null, { itemId, batchNo: "RP-DLV-1", expiry, quantity: "5", reason: "penerimaan", unitCost: cost }))).batchId;
+    const batch = (await as(phm, (db) => receiveCosted(db, key(), null, { itemId, batchNo: "RP-DLV-1", expiry, quantity: "5", reason: "stok_awal", unitCost: cost }))).batchId;
     await as(phm, (db) => transferBetweenDepots(db, key(), { fromDepotId: g1, toDepotId: apt, lines: [{ batchId: batch, quantity: "5" }] }));
     const { invoiceId } = await as(fo, (db) => openKasirInvoice(db, key(), { counter: true }));
     await as(fo, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: catalog, quantity: 1 }]));

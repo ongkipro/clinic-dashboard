@@ -149,6 +149,7 @@ export type PublicSiteDto = Readonly<{
   slug: string;
   accent: string | null;
   heroPhoto: string | null;
+  logo?: string | null; // HYG-AUDIT-10 (0173); absent in snapshots published before it
   oneLine: string | null;
   sections: { treatments: boolean; branches: boolean; doctors: boolean };
   branches: PublicBranchDto[];
@@ -170,6 +171,7 @@ export type PublishInput = {
   slug: string;
   accent: string | null;
   heroPhoto: string | null;
+  logo?: string | null;
   oneLine: string | null;
   now: Date;
   counselApproved: boolean;
@@ -188,7 +190,7 @@ export type PublishBuildResult =
 export function buildPublicSiteDto(i: PublishInput): PublishBuildResult {
   if (!i.counselApproved) return { ok: false, gateReason: "counsel_evidence", violations: [] };
   if (!validSlug(i.slug)) return { ok: false, gateReason: "slug", violations: [] };
-  if (i.heroPhoto && !safePublicMediaRef(i.heroPhoto)) {
+  if ((i.heroPhoto && !safePublicMediaRef(i.heroPhoto)) || (i.logo && !safePublicMediaRef(i.logo))) {
     return { ok: false, gateReason: "invalid_media", violations: [] };
   }
 
@@ -293,6 +295,7 @@ export function buildPublicSiteDto(i: PublishInput): PublishBuildResult {
       slug: i.slug,
       accent: i.accent && HEX_COLOR.test(i.accent) ? i.accent : null,
       heroPhoto: safePublicMediaRef(i.heroPhoto),
+      logo: safePublicMediaRef(i.logo),
       oneLine: i.oneLine?.trim() || null,
       sections: i.sections,
       branches: activeBranches.map((b) =>

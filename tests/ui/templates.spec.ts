@@ -5,6 +5,7 @@
 //   390/820/1180/1440 and 200% text for every list state.
 //   RUN_UI=1 BASE_URL=http://localhost:3912 PLAYWRIGHT_CORE=... node tests/ui/templates.spec.ts out-dir
 import { mkdirSync, writeFileSync } from "node:fs";
+import { targets } from "./support/layout.ts";
 
 if (process.env.RUN_UI) {
   await browserRun();
@@ -178,13 +179,9 @@ async function browserRun() {
     const measure = (page: Awaited<ReturnType<typeof browser.newPage>>) =>
       page.evaluate(() => {
         const vis = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden"; };
-        const ctl = [...document.querySelectorAll("main a, main button, main input, main summary")].filter(vis);
         const track = document.querySelector("[data-slot=visit-track]")!;
         return {
           overflowX: document.documentElement.scrollWidth - innerWidth,
-          // A checkbox's touch target is its wrapping label (the whole row).
-          minTarget: Math.min(...ctl.map((e) => Math.round((e.closest("label") ?? e).getBoundingClientRect().height))),
-          unnamed: ctl.filter((e) => !(e.getAttribute("aria-label") || e.textContent?.trim() || (e as HTMLInputElement).labels?.length)).length,
           segments: track.querySelectorAll("li").length,
           segmentLabelsVisible: [...track.querySelectorAll("[data-slot=segment-label]")].filter(vis).length,
           // Word labels never truncate (11 px minimum, two rows on compact).
@@ -214,7 +211,7 @@ async function browserRun() {
         await page.goto(`${BASE}/dev/templat`);
         await page.getByRole("heading", { name: "Jalur Kunjungan" }).waitFor();
         if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
-        (report.layout as Record<string, unknown>)[`${w}${zoom === 2 ? "@200%" : ""}`] = await measure(page);
+        (report.layout as Record<string, unknown>)[`${w}${zoom === 2 ? "@200%" : ""}`] = { ...(await measure(page)), ...(await targets(page)) };
         if (zoom === 1 || w === 390) await page.screenshot({ path: `${OUT}/templat-${w}${zoom === 2 ? "-200" : ""}.png`, fullPage: true });
         await page.close();
       }

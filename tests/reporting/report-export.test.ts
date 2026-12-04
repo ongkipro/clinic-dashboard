@@ -116,6 +116,20 @@ describe("Laporan › Unduh (HYG-AUDIT-22)", () => {
     expect((await exports(A.t)).length).toBe(before);
   });
 
+  it("HYG-AUDIT-30: Owner downloads Operasional, Stok and Marketing; Finance downloads Stok but not Operasional or Marketing; the page link matches", async () => {
+    const before = (await exports(A.t)).length;
+    for (const [who, report] of [[OWN, "operasional"], [OWN, "stok"], [OWN, "marketing"], [FIN, "stok"]] as const) {
+      const page = await as(who, (db) => reportIn(db, report, who.role, {}));
+      expect(page.kind === "ok" && page.props.exportHref, `${who.role} ${report}`).toBe(exportPath(report));
+      expect((await as(who, (db) => exportIn(db, report, who.role, {}))).kind, `${who.role} ${report}`).toBe("csv");
+    }
+    for (const report of ["operasional", "marketing"] as const) {
+      expect(await as(FIN, (db) => exportIn(db, report, "finance", {}))).toEqual({ kind: "forbidden" });
+    }
+    expect(await as(OWN, (db) => exportIn(db, "stok", "owner", { cabang: B.b1 }))).toEqual({ kind: "not-found" }); // another tenant's branch
+    expect((await exports(A.t)).length).toBe(before + 4);
+  });
+
   it("cross-tenant: A's owner asking for B's branch is not found and audited nothing; B's owner never sees A's numbers", async () => {
     const before = (await exports(A.t)).length;
     expect(await as(OWN, (db) => exportIn(db, "penjualan", "owner", { cabang: B.b1 }))).toEqual({ kind: "not-found" });

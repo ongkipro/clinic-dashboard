@@ -8,6 +8,7 @@
 // (seed: capture/ui-seeds/foto.seed.test.ts).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { targets } from "./support/layout.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -66,31 +67,16 @@ async function signIn(page: Page, email: string, totpRole = true) {
 }
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
-    const vis = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-    // Controls the user can reach: the native <select> a Radix picker keeps for form posting is aria-hidden, 1 px, never a target.
-    const reach = (root: string) => [...document.querySelectorAll(["a", "button", "input:not([type=hidden])", "select", "summary"].map((s) => `${root} ${s}`).join(","))]
-      // Content of a closed <details> (Hapus: the reason field) is not shown, though Chrome still reports a box for it.
-      .filter((e) => vis(e) && !e.closest("[aria-hidden=true]") && !(e.closest("details:not([open])") && !e.closest("summary")));
-    const name = (e: Element) => `${e.tagName}${e.getAttribute("type") ? `[${e.getAttribute("type")}]` : ""}:${(e.textContent ?? "").trim().slice(0, 30)}@${Math.round(e.getBoundingClientRect().height)}`;
-    const smallestOf = (xs: Element[]) => xs.length ? xs.reduce((a, x) => (x.getBoundingClientRect().height < a.getBoundingClientRect().height ? x : a)) : null;
-    // Targets are judged on the photo panel this spec owns ([data-slot=foto-panel]); the host page's own controls (desktop 36 px
-    // --target, DESIGN.md) are reported as page* and covered by the host pages' specs.
-    const ctl = reach("main [data-slot=foto-panel]");
-    const page = reach("main");
-    const sp = smallestOf(page);
     return {
-      pageMinTarget: sp ? Math.round(sp.getBoundingClientRect().height) : null,
-      pageSmallest: sp ? name(sp) : null,
       overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
-      minTarget: ctl.length ? Math.min(...ctl.map((e) => Math.round(e.getBoundingClientRect().height))) : null,
-      // The smallest control, named (so a low minTarget points at its element).
-      smallest: ctl.length ? name(smallestOf(ctl)!) : null,
-      unnamed: ctl.filter((e) => !(e.getAttribute("aria-label") || e.textContent?.trim() || (e as HTMLInputElement).labels?.length)).length,
       // Photos keep their stored size (no layout shift): every grid image carries width and height attributes.
       imgsWithoutSize: [...document.querySelectorAll("main img[src^='/pasien/foto/']")].filter((i) => !i.getAttribute("width") || !i.getAttribute("height")).length,
       wide: [...document.querySelectorAll("main *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 40)}@${Math.round(e.getBoundingClientRect().right)}/${innerWidth}`),
     };
   });
+  // Targets are judged on the photo panel this spec owns; the host page's controls are covered by the host pages' specs
+  // (shared rule: tests/ui/support/layout.ts).
+  Object.assign((report.layout as Record<string, object>)[key], await targets(page, "main [data-slot=foto-panel]"));
   if (shot) await page.screenshot({ path: `${OUT}/${shot}.png`, fullPage: true });
 }
 async function layouts(page: Page, path: string, name: string) {

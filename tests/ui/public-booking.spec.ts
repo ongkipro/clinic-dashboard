@@ -14,6 +14,7 @@
 //   var for this spec): the token field must be present and filled in the submitted step 3 form.
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { targetBad, targets } from "./support/layout.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -72,21 +73,11 @@ async function run() {
 
   async function measure(page: BrowserPage, key: string, shot?: string) {
     (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
-      const vis = (e: Element) => {
-        const r = e.getBoundingClientRect();
-        return r.width > 0 && r.height > 0;
-      };
-      const ctl = [...document.querySelectorAll("main a, main button, main input:not([type=hidden]), main select")].filter(vis);
-      const targetHeight = (e: Element) => {
-        const hit = e.tagName === "INPUT" && (e as HTMLInputElement).type === "radio" ? (e.closest("label") ?? e) : e;
-        return Math.round(hit.getBoundingClientRect().height);
-      };
       return {
         overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
-        minTarget: ctl.length ? Math.min(...ctl.map(targetHeight)) : null,
-        unnamed: ctl.filter((e) => !(e.getAttribute("aria-label") || e.textContent?.trim() || (e as HTMLInputElement).labels?.length)).length,
       };
     });
+    Object.assign((report.layout as Record<string, object>)[key], await targets(page));
     if (shot) await page.screenshot({ path: `${OUT}/${shot}`, fullPage: true });
   }
 
@@ -254,10 +245,10 @@ async function run() {
     const bad: string[] = [];
     if ((report.console as string[]).length > 0) bad.push(`console errors: ${(report.console as string[]).join("; ")}`);
     for (const [k, v] of Object.entries(
-      report.layout as Record<string, { overflowX: number; minTarget: number | null; unnamed: number }>,
+      report.layout as Record<string, { overflowX: number; minTarget: number | null; unnamed: number; under?: string[]; touch?: { under: string[] } }>,
     )) {
       if (v.overflowX > 0) bad.push(`${k}: overflowX=${v.overflowX}`);
-      if (v.minTarget !== null && v.minTarget < 44) bad.push(`${k}: minTarget=${v.minTarget}`);
+      if (targetBad(v)) bad.push(`${k}: under=${[...(v.under ?? []), ...(v.touch?.under ?? [])].join(" | ")}`);
       if (v.unnamed > 0) bad.push(`${k}: unnamed=${v.unnamed}`);
     }
     if (bad.length > 0) throw new Error(`UI validation failed: ${bad.join(" | ")}`);

@@ -178,7 +178,7 @@ export function ListPage(p: ListPageProps) {
                   {p.columns.map((c) => (
                     <label
                       key={c.id}
-                      className="flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-sm hover:bg-muted"
+                      className="flex min-h-8 max-md:min-h-[44px] cursor-pointer items-center gap-2 rounded-md px-2 text-sm hover:bg-muted"
                     >
                       <input type="checkbox" name="kolom" value={c.id} defaultChecked={c.visible} className="size-4 accent-primary" />
                       {c.label}
@@ -328,7 +328,7 @@ export function DetailPage(p: DetailPageProps) {
                 <a
                   key={s.id}
                   href={`#${s.id}`}
-                  className="inline-flex h-8 items-center rounded-md px-3 text-sm font-medium text-muted-foreground no-underline transition-colors hover:bg-background hover:text-foreground"
+                  className="inline-flex h-8 max-md:min-h-[44px] items-center rounded-md px-3 text-sm font-medium text-muted-foreground no-underline transition-colors hover:bg-background hover:text-foreground"
                 >
                   {s.label}
                 </a>

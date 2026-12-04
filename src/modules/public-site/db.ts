@@ -29,6 +29,7 @@ export type SiteSettingsRow = {
   brandName: string;
   accentHex: string | null;
   heroPhoto: string | null;
+  logo?: string | null; // HYG-AUDIT-10 (0173): site_admin_view only
   oneLine: string | null;
   showTreatments: boolean;
   showBranches: boolean;
@@ -237,6 +238,7 @@ type LockedPublishFacts = {
   slug: string;
   accent: string | null;
   heroPhoto: string | null;
+  logo: string | null;
   oneLine: string | null;
   sections: { treatments: boolean; branches: boolean; doctors: boolean };
   branches: BranchMaster[];
@@ -254,6 +256,7 @@ export async function publishPublicSite(db: Db): Promise<PublishResult> {
     slug: f.slug,
     accent: f.accent,
     heroPhoto: f.heroPhoto,
+    logo: f.logo,
     oneLine: f.oneLine,
     now: new Date(f.nowIso),
     counselApproved: f.counselApproved,

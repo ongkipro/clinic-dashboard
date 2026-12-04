@@ -111,7 +111,7 @@ describe("Koreksi NIK", () => {
     const before = await stored(id);
     const k = randomUUID();
     const out = await fix(FO, id, ` ${right.slice(0, 8)} ${right.slice(8)} `, k);
-    expect(out).toEqual({ revision: 1, rematch: false, masked: `${"•".repeat(12)}${right.slice(-4)}`, replayed: false });
+    expect(out).toEqual({ revision: 1, rematch: false, completed: false, masked: `${"•".repeat(12)}${right.slice(-4)}`, replayed: false });
 
     const now = await stored(id);
     expect(now.identity_bidx).not.toBe(before.identity_bidx);
@@ -195,7 +195,7 @@ describe("Koreksi NIK", () => {
     const was = await stored(id);
     expect(await code(fix(BFO, id, nextNik()))).toMatch(/^ERR_NOT_FOUND/);
     // Raw SQL with A's sealed pair under B's context: still not found.
-    expect(await code(as(BFO, async (db) => (await bindResidencyContext(db), db.query(`select patient_identity_correct($1, $2, $3, 'Uji lintas tenant')`, [id, was.identity_enc, `${"x".repeat(43)}`]))))).toBe("raw:P0002");
+    expect(await code(as(BFO, async (db) => (await bindResidencyContext(db), db.query(`select patient_identity_correct($1, $2, $3, 'Uji lintas tenant', 'correct')`, [id, was.identity_enc, `${"x".repeat(43)}`]))))).toBe("raw:P0002");
     expect(await stored(id)).toEqual(was);
   });
 

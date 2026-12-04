@@ -960,7 +960,14 @@
   justify-self: start;
 }
 /* Row and card links read as links (tint), as list rows elsewhere do. */
+/* A row link is a target of its own (not running text): --target high (44 px compact/coarse, 36 px desktop) and never
+   squeezed under 44 px wide, so a long unbroken tenant name wraps inside it (HYG-AUDIT-60). */
 .rowLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  min-width: 44px;
+  overflow-wrap: anywhere;
   color: var(--tint);
   font-weight: 600;
   text-decoration: none;

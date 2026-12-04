@@ -146,7 +146,7 @@ export function EditPatient({ ctx, patient, before }: { ctx: RenderedContext; pa
       <input type="hidden" name="key" value={key} />
       <input type="hidden" name="patient" value={patient} />
       <input type="hidden" name="before" value={JSON.stringify(before)} />
-      <p className={hintCls}>NIK dikoreksi lewat Koreksi NIK; nomor identitas lain dan wali tidak diubah di sini. Setiap perubahan dicatat dengan nama Anda, waktu dan alasannya.</p>
+      <p className={hintCls}>NIK dicatat lewat Lengkapi NIK atau dikoreksi lewat Koreksi NIK; nomor identitas lain dan wali tidak diubah di sini. Setiap perubahan dicatat dengan nama Anda, waktu dan alasannya.</p>
       <Field label="Nama lengkap">{(id) => <FormInput id={id} lock="letters" name="full_name" defaultValue={val("full_name")} autoComplete="off" />}</Field>
       <div className="grid min-w-0 items-start gap-3 min-[700px]:grid-cols-2">
         <Field label="Tanggal lahir">{(id) => <FormDatePicker id={id} name="birth_date" value={birth} onChange={(e) => setBirth(e.target.value)} />}</Field>
@@ -209,8 +209,9 @@ export function EditPatient({ ctx, patient, before }: { ctx: RenderedContext; pa
 // never shown (only "NIK tercatat", as today); the field is never refilled from the server and the confirmation and the result
 // name only the last four digits. Within 2x24 h of the NIK's input front office corrects it; afterwards only the records officer
 // or the facility head (Pasal 30(7)); the database decides. The key rotates after a known answer and is kept after an unknown one.
+// HYG-AUDIT-28 (0172), `complete`: the same form records the first NIK of a patient registered without a number (Lengkapi NIK).
 const maskNik = (v: string) => `${"•".repeat(12)}${v.slice(-4)}`;
-export function CorrectNik({ ctx, patient }: { ctx: RenderedContext; patient: string }) {
+export function CorrectNik({ ctx, patient, complete = false }: { ctx: RenderedContext; patient: string; complete?: boolean }) {
   const [s, act, pending] = useActionState<EditState, FormData>(correctNikAction, {});
   const [open, setOpen] = useState(false);
   const [key, setKey] = useState(() => crypto.randomUUID());
@@ -223,31 +224,37 @@ export function CorrectNik({ ctx, patient }: { ctx: RenderedContext; patient: st
   if (!open) {
     return (
       <div className="grid min-w-0 gap-2">
-        <div><Button type="button" variant="plain" className="px-0" aria-expanded={false} onClick={() => setOpen(true)}>Koreksi NIK</Button></div>
+        <div><Button type="button" variant="plain" className="px-0" aria-expanded={false} onClick={() => setOpen(true)}>{complete ? "Lengkapi NIK" : "Koreksi NIK"}</Button></div>
         <Notice s={s} />
       </div>
     );
   }
   return (
-    <form action={act} key={`k${s.n ?? 0}`} aria-label="Koreksi NIK pasien" className="grid min-w-0 gap-3 rounded-[var(--radius-field)] border border-[var(--separator)] p-3">
+    <form action={act} key={`k${s.n ?? 0}`} aria-label={complete ? "Lengkapi NIK pasien" : "Koreksi NIK pasien"} className="grid min-w-0 gap-3 rounded-[var(--radius-field)] border border-[var(--separator)] p-3">
       <ContextFields ctx={ctx} />
       <input type="hidden" name="key" value={key} />
       <input type="hidden" name="patient" value={patient} />
-      <p className={hintCls}>Untuk NIK yang salah input. NIK yang diinput lebih dari 2×24 jam lalu hanya dikoreksi petugas rekam medis atau penanggung jawab klinik (Permenkes 24/2022 Pasal 30). NIK lama tetap tersimpan terenkripsi di riwayat.</p>
-      <Field label="NIK yang benar (16 digit)">
+      <input type="hidden" name="mode" value={complete ? "complete" : "correct"} />
+      <p className={hintCls}>{complete
+        ? "Pasien ini belum punya NIK tercatat. Salin dari KTP atau KK pasien (bayi: KK orang tua yang sudah mencantumkan bayi). NIK dipakai untuk pencocokan SATUSEHAT."
+        : "Untuk NIK yang salah input. NIK yang diinput lebih dari 2×24 jam lalu hanya dikoreksi petugas rekam medis atau penanggung jawab klinik (Permenkes 24/2022 Pasal 30). NIK lama tetap tersimpan terenkripsi di riwayat."}</p>
+      <Field label={complete ? "NIK pasien (16 digit)" : "NIK yang benar (16 digit)"}>
         {(id) => <FormInput id={id} lock="digits" maxLength={16} name="nik" placeholder="Contoh: 3171012345670001" autoComplete="off" />}
       </Field>
-      <Field label="Alasan koreksi">{(id) => <input id={id} className={input} name="reason" defaultValue={s.values?.reason ?? ""} maxLength={300} placeholder="Contoh: salah ketik NIK saat pendaftaran" />}</Field>
+      <Field label={complete ? "Sumber NIK" : "Alasan koreksi"}>{(id) => <input id={id} className={input} name="reason" defaultValue={s.values?.reason ?? ""} maxLength={300} placeholder={complete ? "Contoh: KTP ditunjukkan saat kunjungan" : "Contoh: salah ketik NIK saat pendaftaran"} />}</Field>
       <Notice s={s} />
       <div className="flex flex-wrap gap-2">
         <ConfirmSubmit
-          label="Simpan Koreksi NIK"
+          label={complete ? "Simpan NIK" : "Simpan Koreksi NIK"}
           variant="secondary"
           pending={pending}
           ask={(f) => {
             const v = String(f.get("nik") ?? "").replace(/\s+/g, "");
             // A malformed number writes nothing: post it so the refusal ("NIK harus 16 digit") shows at once.
-            return /^[0-9]{16}$/.test(v) ? `Ganti NIK pasien ini menjadi ${maskNik(v)}? Koreksi dicatat dengan nama Anda, waktu dan alasannya.` : null;
+            if (!/^[0-9]{16}$/.test(v)) return null;
+            return complete
+              ? `Catat NIK ${maskNik(v)} untuk pasien ini? Dicatat dengan nama Anda, waktu dan sumbernya.`
+              : `Ganti NIK pasien ini menjadi ${maskNik(v)}? Koreksi dicatat dengan nama Anda, waktu dan alasannya.`;
           }}
         />
         <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Batal</Button>

@@ -136,8 +136,10 @@ export async function findMatches(
   return matches(r.rows[0].r);
 }
 
+// Stored types also include the two registrations made without staff (public booking 0137, opening import 0141).
+export type StoredIdentityType = IdentityType | "online_pending" | "opening_import";
 export type PatientView = {
-  id: string; mrn: string; fullName: string; birthDate: string; sex: string; identityType: IdentityType; religion: string; occupation: string;
+  id: string; mrn: string; fullName: string; birthDate: string; sex: string; identityType: StoredIdentityType; religion: string; occupation: string;
   education: string; maritalStatus: string; address: string | null; registeredBranchId: string; createdAt: string; phone: string | null;
   guardians: { name: string; relation: string; phone: string | null }[];
 };
@@ -197,16 +199,21 @@ export async function updatePatient(db: pg.ClientBase, key: string, patientId: s
 // identity is matched again. The number never reaches the command body (the idempotency fingerprint holds the keyed blind index),
 // a log, an event, the audit row or the result.
 export const NIK_CORRECTORS = ["fo_cashier", "central_cs", "records_officer", "facility_head"] as const;
-export async function correctIdentity(db: pg.ClientBase, key: string, tenantId: string, patientId: string, rawNik: string, reason: string) {
+// HYG-AUDIT-28 (0172): the same command completes the NIK of a patient registered without a number (first input: no 2x24 h
+// limit, revision changed = identity_type + identity_number, audit patient_identity_completed); passport / KITAS stay refused.
+export const NIK_COMPLETABLE: readonly StoredIdentityType[] = ["online_pending", "opening_import", "newborn_via_guardian"];
+// `mode` is what the form showed: "complete" (Lengkapi NIK) or "correct" (Koreksi NIK); a mismatch with the stored state is
+// refused (identity_changed), so a stale form never completes or corrects the other way.
+export async function correctIdentity(db: pg.ClientBase, key: string, tenantId: string, patientId: string, rawNik: string, reason: string, mode: "complete" | "correct" = "correct") {
   const n = normaliseIdentity("nik", rawNik);
   if (!n) throw new PatientError("ERR_INVALID_INPUT", "nik_format");
   await assertProductionGoLive(db);
   await bindResidencyContext(db);
   const sealed = await sealIdentity(db, tenantId, "nik", n);
   const out = await call(() =>
-    runCommand<{ revision: number; rematch: boolean }>(db, { command: "patient_identity_correct", key, body: { patient_id: patientId, identity_bidx: sealed.bidx, reason } }, async (c) =>
-      (await c.query(`select patient_identity_correct($1, $2, $3, $4) as r`, [patientId, sealed.enc, sealed.bidx, reason])).rows[0].r),
+    runCommand<{ revision: number; rematch: boolean; completed: boolean }>(db, { command: "patient_identity_correct", key, body: { patient_id: patientId, identity_bidx: sealed.bidx, reason, mode } }, async (c) =>
+      (await c.query(`select patient_identity_correct($1, $2, $3, $4, $5) as r`, [patientId, sealed.enc, sealed.bidx, reason, mode])).rows[0].r),
   );
   if (!out.ok) throw out.error;
-  return { revision: out.result.revision, rematch: out.result.rematch, masked: sealed.masked, replayed: out.replayed };
+  return { revision: out.result.revision, rematch: out.result.rematch, completed: out.result.completed, masked: sealed.masked, replayed: out.replayed };
 }

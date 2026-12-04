@@ -163,10 +163,11 @@ const NIK_COPY: Record<string, string> = {
   ERR_VERSION_CONFLICT: "Data pasien sudah berubah. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
   nik_format: "NIK harus 16 digit.",
-  reason: "Tulis alasan koreksi (minimal 3 huruf).",
+  reason: "Tulis alasan atau sumber NIK (minimal 3 huruf).",
   no_change: "NIK yang diisi sama dengan NIK yang tercatat.",
   not_nik: "Pasien ini tidak tercatat dengan NIK.",
-  patient_merged: "Data ini sudah digabung ke pasien lain. Koreksi NIK di profil pasien utama.",
+  patient_merged: "Data ini sudah digabung ke pasien lain. Lengkapi atau koreksi NIK di profil pasien utama.",
+  identity_changed: "NIK pasien ini sudah tercatat atau berubah sejak halaman dibuka. Muat ulang halaman; bila NIK-nya salah, pakai Koreksi NIK.",
   duplicate_identity: "NIK ini sudah tercatat untuk pasien lain. Bila orang yang sama, gabungkan datanya di Gabung Pasien.",
   late_identity_needs_records_officer: "NIK ini diinput lebih dari 2×24 jam lalu. Koreksinya dilakukan petugas rekam medis atau penanggung jawab klinik (Permenkes 24/2022 Pasal 30).",
 };
@@ -188,14 +189,15 @@ export async function correctNikAction(prev: EditState, f: FormData): Promise<Ed
   if (rc.kind === "blocked") return done(prev, { error: NIK_COPY.ERR_FORBIDDEN, values });
   if (staleContext(f, rc.active.context)) return done(prev, { error: STALE_CONTEXT, values });
   let masked: string;
+  let completed: boolean;
   try {
-    ({ masked } = await withTenantContext(await appPool(), rc.active.context, (db) =>
-      correctIdentity(db, key, rc.active.context.tenantId, patient, str(f, "nik"), values.reason)));
+    ({ masked, completed } = await withTenantContext(await appPool(), rc.active.context, (db) =>
+      correctIdentity(db, key, rc.active.context.tenantId, patient, str(f, "nik"), values.reason, str(f, "mode") === "complete" ? "complete" : "correct")));
   } catch (e) {
     // Unknown outcome (or a key already used with another number): keep the key so the same NIK resent replays, never writes twice.
     const unknown = !(e instanceof CommandError || e instanceof GoLiveBlockedError) || (e as CommandError).code === "ERR_IDEMPOTENCY_CONFLICT";
     return done(prev, { error: nikMessage(e), values, keep: unknown });
   }
   revalidatePath(`/pasien/${patient}`);
-  return done(prev, { ok: `NIK dikoreksi menjadi ${masked}.` });
+  return done(prev, { ok: completed ? `NIK pasien dicatat: ${masked}.` : `NIK dikoreksi menjadi ${masked}.` });
 }

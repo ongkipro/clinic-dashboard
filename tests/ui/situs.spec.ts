@@ -4,8 +4,16 @@
 //   /{slug}/kebijakan-privasi, and neutral 404 on unknown slug.
 // - Verifies Cache-Control: private, no-store, X-Content-Type-Options: nosniff, Referrer-Policy: no-referrer on BOOKING_HOST,
 //   zero hidden price / priceNote / promo / closure reason leakage, zero horizontal overflow, >=44px targets, zero console errors.
-import { createHmac } from "node:crypto";
+// HYG-AUDIT-10 (wave 18, seed situs-w18): the Owner uploads a synthetic hero photo and logo in "Foto Utama & Logo" and presses Terbitkan
+// Versi Baru; the public home on BOOKING_HOST shows both through /media/public/<slug>/<sha>.<ext> (200, image content type, nosniff,
+// immutable cache, sandbox CSP, bytes hash to the name); the app host refuses that path (host policy 404); a deeper or malformed
+// /media/public/ path is a 404 with the normal booking CSP and no-store. Refusals: a non-image file (browser check), and a non-image and an
+// oversize (> 5 MiB) body swapped into the upload request in transit (the server's own check, as a client skipping the browser would).
+// Targets: tests/ui/support/layout.ts (report.layout, runner rule); report.flow is [name, boolean] pairs.
+import { createHash, createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { crc32, deflateSync } from "node:zlib";
+import { targets } from "./support/layout.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -53,8 +61,9 @@ async function run() {
   };
   mkdirSync(OUT, { recursive: true });
   const errors: string[] = [];
-  const flows: string[] = [];
-  const layouts: string[] = [];
+  const flow: [string, unknown][] = [];
+  const flows = { push: (name: string) => flow.push([name, true]), get length() { return flow.length; } }; // the T-123 flows throw on failure
+  const layout: Record<string, object> = {};
 
   function totp(secret: string): string {
     const a = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -81,10 +90,12 @@ async function run() {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     if (overflow > 2) errors.push(`overflow:${name}@${width}x${textScale}=${overflow}`);
     await page.screenshot({ path: `${OUT}/${name}-${width}${textScale > 1 ? "-200" : ""}.png`, fullPage: true });
-    layouts.push(`${name}@${width}${textScale > 1 ? "x200%" : ""}`);
+    layout[`${name}@${width}${textScale > 1 ? "x200%" : ""}`] = { overflowX: Math.max(0, overflow), ...(textScale > 1 ? {} : await targets(page)) };
   }
 
   const browser = await chromium.launch({ headless: true });
+  let fatal: string | null = null;
+  const report: Record<string, unknown> = {};
   try {
     // 1. Public BOOKING_HOST checks (zero auth required!)
     const pubCtx = await browser.newContext();
@@ -191,14 +202,150 @@ async function run() {
     await ap.getByRole("button", { name: "Batal" }).first().click();
     await ap.getByRole("button", { name: "Turunkan Situs" }).first().waitFor();
     flows.push("app:situs:takedown-asks-first-batal-keeps");
-    await appCtx.close();
 
-    writeFileSync(`${OUT}/report.json`, JSON.stringify({ flows, layouts, errors }, null, 2));
-    if (errors.length > 0) {
-      throw new Error(`UI validation errors: ${errors.join("; ")}`);
-    }
-    console.log(`UI VALIDATION PASSED: ${flows.length} flows, ${layouts.length} layouts, 0 errors`);
+    await mediaFlows(browser, appCtx, appPage);
+    await appCtx.close();
+  } catch (e) {
+    fatal = String((e as Error).message ?? e).split("\n")[0].slice(0, 400);
   } finally {
     await browser.close();
+    writeFileSync(`${OUT}/report.json`, JSON.stringify({ flow, layout, console: errors, error: fatal, ...report }, null, 2));
+  }
+  const bad = flow.filter(([, v]) => v !== true);
+  console.log(JSON.stringify({ flows: flow.length, layouts: Object.keys(layout).length, bad, errors, error: fatal }));
+  if (bad.length || errors.length || fatal) process.exitCode = 1;
+
+  // ── HYG-AUDIT-10: hero photo and logo ─────────────────────────────────────────────────────────────────────────────────────────
+  async function mediaFlows(browser: { newContext(o?: object): Promise<unknown> }, appCtx: unknown, appPage: BrowserPage) {
+    type Res = { status(): number; headers(): Record<string, string>; body(): Promise<Buffer> };
+    type Req = { method(): string; headers(): Record<string, string>; postDataBuffer(): Buffer | null };
+    type L = { first(): L; waitFor(o?: object): Promise<void>; click(): Promise<void>; innerText(): Promise<string>; count(): Promise<number>;
+      setInputFiles(f: { name: string; mimeType: string; buffer: Buffer }): Promise<void>; getByRole(r: string, o?: object): L; getByText(t: string | RegExp): L };
+    const ap = appPage as unknown as { getByLabel(t: string): L; getByRole(r: string, o?: object): L; getByText(t: string | RegExp): L; locator(s: string): L; goto(u: string, o?: object): Promise<unknown>;
+      route(u: string, h: (r: { request(): Req; continue(o?: object): Promise<void> }) => Promise<void>): Promise<void>; unroute(u: string): Promise<void>;
+      evaluate<R, A>(f: (a: A) => R, a: A): Promise<R> };
+    const appReq = (appCtx as { request: { get(u: string, o?: object): Promise<Res> } }).request;
+    // A synthetic PNG (stdlib only): RGB gradient, or RGBA with a transparent corner for the logo.
+    const png = (w: number, h: number, alpha: boolean) => {
+      const ch = alpha ? 4 : 3;
+      const raw = Buffer.alloc((w * ch + 1) * h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const o = y * (w * ch + 1) + 1 + x * ch;
+        raw[o] = (x * 255) / w; raw[o + 1] = (y * 255) / h; raw[o + 2] = 180;
+        if (alpha) raw[o + 3] = x + y < w / 2 ? 0 : 255;
+      }
+      const chunk = (t: string, d: Buffer) => { const len = Buffer.alloc(4); len.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc32(td)); return Buffer.concat([len, td, c]); };
+      const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = alpha ? 6 : 2;
+      return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+    };
+    const row = (title: string) => ap.locator(`main form:has(h3:text-is("${title}"))`);
+    const answer = async (title: string) => { const st = row(title).getByRole("status").first(); await st.waitFor({ timeout: 20_000 }); return (await st.innerText()).trim(); };
+    const pick = async (title: string, file: { name: string; mimeType: string; buffer: Buffer }) => {
+      await ap.goto(`${APP_BASE}/situs`, { waitUntil: "networkidle" });
+      await ap.getByLabel(`Pilih berkas ${title}`).setInputFiles(file);
+    };
+    const hero = png(1200, 800, false), logo = png(256, 256, true);
+
+    // Refusal 1 (browser check): a text file is not offered for upload.
+    await pick("Foto Utama", { name: "catatan.txt", mimeType: "text/plain", buffer: Buffer.from("bukan gambar sintetis") });
+    const alert = row("Foto Utama").getByRole("alert").first();
+    await alert.waitFor();
+    flow.push(["refusal: a non-image file → \"Pilih gambar JPEG, PNG, atau WebP.\" (browser)", (await alert.innerText()).trim() === "Pilih gambar JPEG, PNG, atau WebP."]);
+    await appPage.screenshot({ path: `${OUT}/w18-media-refusal-type-1440.png`, fullPage: true });
+
+    // Refusals 2 and 3 (server check): a valid pick whose file part is swapped in transit for a non-image / a 5 MiB + 1 byte body.
+    let swap: Buffer | null = null;
+    await ap.route("**/situs", async (route) => {
+      const req = route.request();
+      const ct = req.headers()["content-type"] ?? "";
+      const b = /boundary=(.+)$/.exec(ct)?.[1];
+      const body = req.postDataBuffer();
+      if (req.method() !== "POST" || !swap || !b || !body) return route.continue();
+      const sep = Buffer.from(`--${b}`);
+      const parts: Buffer[] = [];
+      for (let at = body.indexOf(sep); at !== -1;) { const next = body.indexOf(sep, at + sep.length); parts.push(body.subarray(at, next === -1 ? body.length : next)); at = next; }
+      const out = parts.map((p) => {
+        const hEnd = p.indexOf("\r\n\r\n");
+        if (hEnd === -1 || !/filename=/.test(p.subarray(0, hEnd).toString())) return p;
+        return Buffer.concat([p.subarray(0, hEnd + 4), swap!, Buffer.from("\r\n")]);
+      });
+      await route.continue({ postData: Buffer.concat(out) });
+    });
+    const serverRefusal = async (label: string, bytes: Buffer, expect: string) => {
+      swap = bytes;
+      await pick("Foto Utama", { name: "foto-utama.png", mimeType: "image/png", buffer: hero });
+      await ap.locator('main img[alt="Pratinjau Foto Utama"]').waitFor();
+      await row("Foto Utama").getByRole("button", { name: "Unggah Foto Utama" }).click();
+      const got = await answer("Foto Utama");
+      flow.push([`refusal: ${label} → "${expect}" (server)`, got === expect]);
+      swap = null;
+    };
+    await serverRefusal("a non-image body", Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"), "Gunakan gambar JPEG, PNG, atau WebP. Logo SVG belum didukung.");
+    const big = Buffer.alloc(5_242_881, 0x41); hero.copy(big, 0, 0, 33); // a PNG signature + IHDR, then filler: over the 5 MiB cap
+    await serverRefusal("an oversize body (5 MiB + 1 byte)", big, "Ukuran gambar maksimal 5 MB.");
+    await appPage.screenshot({ path: `${OUT}/w18-media-refusal-size-1440.png`, fullPage: true });
+    await ap.unroute("**/situs");
+    await ap.goto(`${APP_BASE}/situs`, { waitUntil: "networkidle" });
+    const marks = await ap.evaluate(() => [...document.querySelectorAll("main form h3 + span")].map((e) => e.textContent), null);
+    flow.push(["refusals stored nothing: Foto Utama and Logo still \"Belum ada\"", JSON.stringify(marks) === JSON.stringify(["Belum ada", "Belum ada"])]);
+
+    // Upload the hero photo and the logo, then publish.
+    for (const [title, file, ok] of [["Foto Utama", { name: "foto-utama.png", mimeType: "image/png", buffer: hero }, "Foto utama tersimpan. Tampil di situs setelah Terbitkan."],
+      ["Logo", { name: "logo.png", mimeType: "image/png", buffer: logo }, "Logo tersimpan. Tampil di situs setelah Terbitkan."]] as const) {
+      await pick(title, file);
+      await ap.locator(`main img[alt="Pratinjau ${title}"]`).waitFor();
+      await row(title).getByRole("button", { name: `Unggah ${title}` }).click();
+      flow.push([`upload: ${title} saved`, (await answer(title)) === ok]);
+    }
+    await ap.goto(`${APP_BASE}/situs`, { waitUntil: "networkidle" });
+    const marks2 = await ap.evaluate(() => [...document.querySelectorAll("main form h3 + span")].map((e) => e.textContent), null);
+    flow.push(["after upload: Foto Utama and Logo \"Terpasang\"", JSON.stringify(marks2) === JSON.stringify(["Terpasang", "Terpasang"])]);
+    for (const w of [390, 820, 1180, 1440]) await checkLayout(appPage, "app-situs-media", w);
+    await checkLayout(appPage, "app-situs-media", 390, 2);
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+    await ap.goto(`${APP_BASE}/situs`, { waitUntil: "networkidle" });
+    await ap.getByRole("button", { name: "Terbitkan Versi Baru" }).first().click();
+    const pubOk = ap.getByText(/^Situs klinik diterbitkan \(versi \d+\)/).first();
+    flow.push(["publish: Terbitkan Versi Baru answers with the new version", await pubOk.waitFor({ timeout: 20_000 }).then(() => true, () => false)]);
+
+    // The public home on BOOKING_HOST.
+    const pubCtx = (await browser.newContext()) as { newPage(): Promise<unknown>; request: { get(u: string, o?: object): Promise<Res> }; close(): Promise<void> };
+    const pub = (await pubCtx.newPage()) as BrowserPage;
+    pub.on("console", (m) => { if (m.type?.() === "error") errors.push(`media-public-console:${m.text?.() ?? ""}`); });
+    await pub.goto(`${BOOKING_BASE}/${seed.slug}`, { waitUntil: "networkidle" });
+    const imgs = await (pub as unknown as typeof ap).evaluate(() => [...document.querySelectorAll<HTMLImageElement>("img")]
+      .filter((i) => i.getAttribute("src")?.startsWith("/media/public/")).map((i) => ({ src: i.getAttribute("src")!, ok: i.complete && i.naturalWidth > 0, inHeader: !!i.closest("header") })), null);
+    const REF = new RegExp(`^/media/public/${seed.slug}/([0-9a-f]{64})\\.(webp|png|jpg|jpeg)$`);
+    const heroImg = imgs.find((i) => !i.inHeader), logoImg = imgs.find((i) => i.inHeader);
+    flow.push(["public home: the hero photo through /media/public/<slug>/<sha>.<ext>, loaded", !!heroImg && REF.test(heroImg.src) && heroImg.ok]);
+    flow.push(["public home: the logo in the header through /media/public/<slug>/<sha>.<ext>, loaded", !!logoImg && REF.test(logoImg.src) && logoImg.ok]);
+    for (const w of [390, 1440]) await checkLayout(pub, "pub-home-media", w);
+    report.media = imgs;
+    for (const [label, img] of [["hero", heroImg], ["logo", logoImg]] as const) {
+      if (!img) continue;
+      const r = await pubCtx.request.get(`${BOOKING_BASE}${img.src}`);
+      const h = r.headers(), body = await r.body();
+      const [, sha, ext] = REF.exec(img.src)!;
+      const type = { webp: "image/webp", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg" }[ext];
+      report[`media-${label}-headers`] = h;
+      flow.push([`${label} image on BOOKING_HOST: 200, ${type}, nosniff, immutable cache, sandbox CSP, bytes hash to the name`,
+        r.status() === 200 && h["content-type"] === type && h["x-content-type-options"] === "nosniff" && h["cache-control"] === "public, max-age=31536000, immutable"
+          && h["content-security-policy"] === "default-src 'none'; sandbox" && createHash("sha256").update(body).digest("hex") === sha]);
+      const a = await appReq.get(`${APP_BASE}${img.src}`);
+      flow.push([`${label} image path on APP_HOST: refused (host policy 404, no image)`, a.status() === 404 && a.headers()["x-host-policy"] === "refused" && !/^image\//.test(a.headers()["content-type"] ?? "")]);
+    }
+    if (heroImg) {
+      const base = heroImg.src;
+      const sha = REF.exec(base)![1];
+      for (const path of [`${base}/x`, `${base}.png`, `/media/public/${seed.slug}/${sha.toUpperCase()}.webp`, `/media/public/${seed.slug}/${sha}.svg`, `/media/public/${seed.slug}/x/${sha}.webp`]) {
+        const r = await pubCtx.request.get(`${BOOKING_BASE}${path}`);
+        const h = r.headers();
+        const csp = h["content-security-policy"] ?? "";
+        const normal = r.status() === 404 && /default-src 'self'/.test(csp) && !/sandbox/.test(csp) && /\bprivate\b/.test(h["cache-control"] ?? "") && /\bno-store\b/.test(h["cache-control"] ?? "") && !/^image\//.test(h["content-type"] ?? "");
+        report[`media-deep:${path.replace(sha, "<sha>").replace(sha.toUpperCase(), "<SHA>")}`] = { status: r.status(), csp: csp.slice(0, 120), cache: h["cache-control"], policy: h["x-host-policy"] ?? null };
+        flow.push([`deeper/invalid ${path.replace(sha, "<sha>").replace(sha.toUpperCase(), "<SHA>")}: 404 with the normal booking CSP and private no-store`, normal]);
+      }
+    }
+    await pubCtx.close();
   }
 }

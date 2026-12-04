@@ -85,8 +85,12 @@ export function PublicShell({
           {/* Plain <a> full-document links across public pages so T-127 marketing pixels never survive SPA nav onto health routes. */}
           <a
             href={base}
-            className="text-[1.125rem] font-semibold tracking-tight text-[var(--label)] no-underline"
+            className="inline-flex min-h-[var(--target)] min-w-0 items-center gap-2.5 text-[1.125rem] font-semibold tracking-tight text-[var(--label)] no-underline [overflow-wrap:anywhere]"
           >
+            {site.logo && (
+              // eslint-disable-next-line @next/next/no-img-element -- first-party /media/public ref (CSP img-src 'self'); decorative next to the name
+              <img src={site.logo} alt="" className="h-8 w-auto max-w-[120px] shrink-0 object-contain" />
+            )}
             {site.brand}
           </a>
           <nav aria-label="Navigasi situs klinik" className="flex flex-wrap items-center gap-1.5">

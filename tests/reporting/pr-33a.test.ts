@@ -484,9 +484,9 @@ describe("compose: a figure no reader can prove is 'Belum tersedia' with a reaso
     expect(existsSync("src/app/(app)/laporan/penjualan/page.tsx")).toBe(true);
     expect(REPORTS.penjualan).toMatchObject({ href: "/laporan/penjualan", kpis: ["K1", "K2", "K3"] });
     expect(readersOf("penjualan")).toContain("owner");
-    // the other candidates fail the role or the KPI: K18 → Laporan Stok (PH PU AU), K13 → Laporan Marketing (MK CS); no report holds K4 or K6
-    expect(readersOf("stok")).not.toContain("owner");
-    expect(readersOf("marketing")).not.toContain("owner");
+    // HYG-AUDIT-30: the owner now opens Laporan Stok (K18) and Laporan Marketing (K13); the summary does not link them yet (dead list above); no report holds K4 or K6
+    expect(readersOf("stok")).toContain("owner");
+    expect(readersOf("marketing")).toContain("owner");
     for (const id of ["K4", "K6"] as const) expect(Object.values(REPORTS).some((r) => (r.kpis as string[]).includes(id))).toBe(false);
   });
 });

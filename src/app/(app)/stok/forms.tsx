@@ -124,7 +124,7 @@ export function ReceiveForm({ ctx, item, branch, unit, suppliers, prominent }: {
           {reason === "penerimaan" && (
             <div className={field}>
               <label htmlFor={`${id}-s`}>Pemasok</label>
-              <FormCombobox id={`${id}-s`} name="supplier" required defaultValue="" searchPlaceholder="Cari pemasok…">
+              <FormCombobox id={`${id}-s`} name="supplier" required requiredMessage="Pilih pemasok, atau ubah Asal ke Stok awal." defaultValue="" searchPlaceholder="Cari pemasok…">
                 <option value="" disabled>Pilih pemasok</option>
                 {suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
               </FormCombobox>

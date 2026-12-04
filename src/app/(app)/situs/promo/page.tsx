@@ -137,7 +137,7 @@ export default function SitusPromoPage() {
     <main className="mx-auto grid w-full max-w-[1200px] min-w-0 gap-4">
       <PageTitle title="Kode Promo" subtitle="Hanya untuk kasir dan pesan ke pasien yang sudah memberi izin; tidak tampil di situs klinik (Permenkes 1787/2010)." />
       <p className="m-0 text-sm">
-        <Link href="/situs" className="font-semibold text-primary">Lihat Situs Klinik</Link>
+        <Link href="/situs" className="inline-flex min-h-[var(--target)] items-center font-semibold text-primary">Lihat Situs Klinik</Link>
       </p>
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body />

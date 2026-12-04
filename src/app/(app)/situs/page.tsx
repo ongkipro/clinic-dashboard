@@ -13,6 +13,7 @@ import { renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { checklist, checkTreatment, getSiteAdminView } from "../../../modules/public-site";
 import { PublishControls, ServiceWebFieldCard, SiteSettingsForm } from "./forms";
+import { SiteMediaForms } from "./media-form";
 
 export const metadata: Metadata = { title: "Situs Klinik — Clinic Dashboard" };
 
@@ -130,6 +131,9 @@ async function Body() {
           counselGateOpen={view.counselGateOpen}
         />
       )}
+
+      {/* HYG-AUDIT-10: needs the site row (Simpan first). */}
+      {canEdit && view.site && <SiteMediaForms ctx={ctx} heroPhoto={Boolean(view.site.heroPhoto)} logo={Boolean(view.site.logo)} />}
 
       <section aria-labelledby="situs-ceklis" className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-5 shadow-xs">
         <div className="grid min-w-0 gap-1">

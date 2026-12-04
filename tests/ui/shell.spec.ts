@@ -8,6 +8,7 @@
 //   points at an installed playwright-core.)
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { targets } from "./support/layout.ts";
 
 if (process.env.RUN_UI) {
   await browserRun();
@@ -220,13 +221,10 @@ async function browserRun() {
         const cs = getComputedStyle(e);
         return r.width > 0 && r.height > 0 && cs.visibility !== "hidden";
       };
-      const ctl = [...document.querySelectorAll("header a, header button, nav a, nav button")].filter(vis);
       const tabbar = document.querySelector('nav[aria-label="Tab"]')!;
       const sidebar = document.querySelector('nav[aria-label="Menu utama"]')!;
       return {
         overflowX: document.documentElement.scrollWidth - innerWidth,
-        minTarget: Math.min(...ctl.map((e) => Math.round(Math.min(e.getBoundingClientRect().height, e.getBoundingClientRect().width)))),
-        unnamed: ctl.filter((e) => !(e.getAttribute("aria-label") || e.textContent?.trim())).length,
         tabbar: vis(tabbar),
         sidebar: vis(sidebar),
         tabs: [...tabbar.querySelectorAll("a, button")].map((e) => e.textContent?.trim()),
@@ -274,7 +272,7 @@ async function browserRun() {
           await page.locator(w < 700 ? 'nav[aria-label="Tab"]' : 'nav[aria-label="Menu utama"]').waitFor({ state: "visible" });
           flow.push([`${who}: rendered ${w}${zoom === 2 ? "@200%" : ""}`, true]);
           if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
-          (report.layout as Record<string, unknown>)[`${who}-${w}${zoom === 2 ? "@200%" : ""}`] = await measure(page);
+          (report.layout as Record<string, unknown>)[`${who}-${w}${zoom === 2 ? "@200%" : ""}`] = { ...(await measure(page)), ...(await targets(page, "header, nav")) };
           if (zoom === 1 || w === 390) await page.screenshot({ path: `${OUT}/${who}-${w}${zoom === 2 ? "-200" : ""}.png`, fullPage: false });
         }
       }

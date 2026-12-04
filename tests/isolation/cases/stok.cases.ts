@@ -172,8 +172,8 @@ export default defineCases(
       const attempts = {
         save: await outcome(asMine(env, "pharmacist", (db) => saveItem(db as never, k(), v.item, { unit: "U", vialSize: "100", openedUseHours: 24, storage: "dingin", highValue: true, active: true }))),
         create: await outcome(asMine(env, "purchasing", (db) => saveItem(db as never, k(), null, { catalogItemId: v.spare, unit: "pcs", storage: "ruang", highValue: false, active: true }))),
-        receive: await outcome(asMine(env, "pharmacist", (db) => receiveStock(db as never, k(), null, { itemId: v.item, batchNo: "LINTAS-1", expiry: exp, quantity: "1", reason: "penerimaan" }))),
-        receiveVictimBranch: await outcome(asMine(env, "purchasing", (db) => receiveStock(db as never, k(), env.victim.branchId, { itemId: v.item, batchNo: "LINTAS-2", expiry: exp, quantity: "1", reason: "penerimaan" }))),
+        receive: await outcome(asMine(env, "pharmacist", (db) => receiveStock(db as never, k(), null, { itemId: v.item, batchNo: "LINTAS-1", expiry: exp, quantity: "1", reason: "stok_awal" }))),
+        receiveVictimBranch: await outcome(asMine(env, "purchasing", (db) => receiveStock(db as never, k(), env.victim.branchId, { itemId: v.item, batchNo: "LINTAS-2", expiry: exp, quantity: "1", reason: "stok_awal" }))),
         vial: await outcome(asMine(env, "pharmacist", (db) => openVial(db as never, k(), v.batch))),
         level: await outcome(asMine(env, "pharmacist", (db) => setLevel(db as never, k(), null, v.item, "1", "2"))),
         record: await outcome(asMine(env, "pharmacist", (db) => recordCount(db as never, k(), v.count, v.line, "1"))),

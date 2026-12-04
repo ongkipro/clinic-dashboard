@@ -37,7 +37,7 @@ function Tiles({ items }: { items: Tile[] }) {
             <dd className="m-0 mt-1 self-end border-t border-border/70 pt-2">
               <Link
                 href={i.href}
-                className="inline-flex min-h-[28px] max-md:min-h-[44px] items-center gap-1 text-xs font-semibold text-primary no-underline hover:underline"
+                className="inline-flex min-h-[32px] max-md:min-h-[44px] items-center gap-1 text-xs font-semibold text-primary no-underline hover:underline"
               >
                 {`Lihat ${sentence(i.label)}`}
                 <ChevronRight aria-hidden="true" className="size-3.5" />

@@ -1569,3 +1569,23 @@ commit's diff and message; review verdicts are quoted from the commit message or
   `32b5a74e`. Coolify deployment `s6xchmfjsal5zkegaozpznks` finished 11:47 UTC (migration `0170`).
 - Smoke: stg-app `/api/health` 200, `/api/health/db` 200, `/masuk` 200; stg-vendor `/vendor/masuk` 200; booking host `/masuk` 404.
   Synthetic data only. Every code item of the audit queue is built; the remaining items are the owner gates in `RELEASE.md`.
+
+## 2026-12-04 — wave 18: triage close-out and the remaining dev items (migrations `0171`–`0173`)
+
+- Triage (`TRIAGE-FINAL`) of every open TASKS row: 23 rows already done got their Done markers; seven owner questions closed without a
+  build (`DEC-160`); the three owner actions moved into `RELEASE.md` (DR-3 SOP gate, republish runbook, WhatsApp gate).
+- Five reviewed child lanes:
+  - `w18-ledger` (`REVIEW-W18-ledger` APPROVE): stock-count variance posts once per count to the waste account at moving-average cost
+    with a guarded backfill; a supplier-less `penerimaan` is refused in SQL (`0171`, `DEC-161`, `DEC-162`; spec 11 rows added).
+  - `w18-patients` (`REVIEW-W18-patients` APPROVE): "Lengkapi NIK" for patients registered without one, with a stale-form check and
+    the SATUSEHAT re-match (`0172`, `DEC-163`, `DEC-164`).
+  - `w18-reports` (`REVIEW-W18-reports` APPROVE): Owner opens and downloads every Laporan, Finance also Laporan Stok (`DEC-165`;
+    spec 19 amended).
+  - `w18-media` (`REVIEW-W18-media` APPROVE): Situs hero photo and logo served at `/media/public/<slug>/<sha256>.<ext>` on the booking
+    host with exact-path proxy headers (`0173`, renumbered by the integrator from 0174; `DEC-166`); WhatsApp Cloud API adapter and
+    webhook verification ready behind `WHATSAPP_*` (fixtures only, `deploy/whatsapp.md`, `DEC-167`).
+  - `w18-layout` (`REVIEW-W18-layout` APPROVE): one shared target rule for 59 specs and 44 px compact / coarse controls (`DEC-168`).
+- Integrator follow-ups from the browser run: public-page links and Situs promo link reach 44 px; the Stok receive form names the
+  missing supplier ("Pilih pemasok, atau ubah Asal ke Stok awal.").
+- Browser (synthetic, `/data/tmp/clinic-dashboard/system-audit/w18-ui/`, `W18-browser-report`): situs 30, pasien-360 192, stok 24,
+  ringkasan-peran 25, nav-sweep browser 1028 flows for 16 roles; 0 target flags on the re-run screens.

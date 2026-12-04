@@ -7,6 +7,7 @@
 //   RUN_UI=1 BASE_URL=... STAF_SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/staf.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { targets } from "./support/layout.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -83,15 +84,12 @@ async function run() {
           await page.locator("main h1, main h2").first().waitFor();
           if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
           (report.layout as Record<string, unknown>)[`${path}-${w}${zoom === 2 ? "@200%" : ""}`] = await page.evaluate(() => {
-            const vis = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-            const ctl = [...document.querySelectorAll("main a, main button, main summary")].filter(vis);
             // The permission matrix scrolls inside its own region; the page itself must not.
             return {
               overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
-              minTarget: Math.min(...ctl.map((e) => Math.round(e.getBoundingClientRect().height))),
-              unnamed: ctl.filter((e) => !(e.getAttribute("aria-label") || e.textContent?.trim())).length,
             };
           });
+          Object.assign((report.layout as Record<string, object>)[`${path}-${w}${zoom === 2 ? "@200%" : ""}`], await targets(page));
           if ((zoom === 1 && (w === 390 || w === 1180)) || (zoom === 2 && w === 390)) {
             const name = path.replace("/", "").replace("?segmen=", "-") || "root";
             await page.screenshot({ path: `${OUT}/${name}-${w}${zoom === 2 ? "-200" : ""}.png`, fullPage: true });

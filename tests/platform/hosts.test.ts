@@ -14,7 +14,8 @@ const allowed = (host: string, path: string) => resolveRequest(cfg, host, path).
 // Host-routing probes: paths need not exist. "/api/v1/staff/visits" is synthetic (no such route, DEC-137); it stands for any staff API path.
 const STAFF = ["/", "/saya", "/persetujuan", "/pasien/123", "/kasir", "/api/v1/staff/visits", "/api/v1/webhooks/meta",
   "/masuk", "/verifikasi", "/aktifkan-2fa", "/terkunci", "/api/auth/sign-in/email", "/api/auth/two-factor/verify-totp"];
-const PUBLIC = ["/klinik-a", "/klinik-a/perawatan", "/klinik-a/perawatan/facial-dasar", "/klinik-a/booking", "/aftercare/abc", "/api/v1/public/otp", "/api/v1/webhooks/payment", "/api/v1/webhooks/payment/mock"];
+const PUBLIC = ["/klinik-a", "/klinik-a/perawatan", "/klinik-a/perawatan/facial-dasar", "/klinik-a/booking", "/aftercare/abc", "/api/v1/public/otp", "/api/v1/webhooks/payment", "/api/v1/webhooks/payment/mock",
+  `/media/public/klinik-a/${"a".repeat(64)}.webp`]; // HYG-AUDIT-10 public hero photo / logo
 const VENDOR = ["/vendor", "/vendor/tenant", "/api/v1/vendor/tenants"];
 
 describe("host resolver", () => {
@@ -49,6 +50,9 @@ describe("host resolver", () => {
     expect(allowed(cfg.booking, "/aftercare/")).toBe(false);
     expect(allowed(cfg.booking, "/aftercare/abc")).toBe(true);
     expect(allowed(cfg.booking, "/api/v1/publicx")).toBe(false);
+    // HYG-AUDIT-10: only files under /media/public/; the bare folders, look-alikes and a tenant slug "media" are refused
+    for (const p of ["/media", "/media/public", "/media/public/", "/media/publicx/a/b.png", "/media/perawatan"]) expect(allowed(cfg.booking, p), p).toBe(false);
+    expect(allowed(cfg.app, `/media/public/klinik-a/${"a".repeat(64)}.png`)).toBe(false);
   });
 
   it("serves static framework assets on every host, nothing else under /_next", () => {

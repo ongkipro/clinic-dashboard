@@ -7,6 +7,7 @@
 //   RUN_UI=1 APP_URL=... VENDOR_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/tenant-provisioning.spec.ts out-dir
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { targets } from "./support/layout.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -65,11 +66,10 @@ async function run() {
       const ctl = [...document.querySelectorAll("a, button, input:not([type=hidden]), select, textarea")].filter(vis);
       return {
         overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
-        minTarget: ctl.length ? Math.min(...ctl.map((e) => Math.round(e.getBoundingClientRect().height))) : null,
-        unnamed: ctl.filter((e) => !(e.getAttribute("aria-label") || e.textContent?.trim() || (e as HTMLInputElement).labels?.length)).length,
         smallest: ctl.map((e) => [Math.round(e.getBoundingClientRect().height), `${e.tagName}.${e.className}:${(e.textContent ?? "").slice(0, 30)}`] as const).sort((x, y) => x[0] - y[0])[0]?.[1],
       };
     });
+    Object.assign((report.layout as Record<string, object>)[key], await targets(page, "body"));
     if (shot) await page.screenshot({ path: `${OUT}/${shot}.png`, fullPage: true });
   }
   async function layouts(page: Page, base: string, paths: [string, string, string][]) {

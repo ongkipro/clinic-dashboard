@@ -2,7 +2,7 @@
 // signature against the mock app secret, parses the event, seals the raw JSON, the contact name and the body with the tenant DEK
 // (`message.webhook_raw`, `message.contact`, `message.body`) and hands ids, codes and ciphertext to the definers on an unbound connection.
 // Staff send through the mock port in two steps (queue → port → record). No plaintext body reaches SQL, a log, an event or an audit row.
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import type pg from "pg";
 import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
 import { decryptField, encryptField, newWrappedDek, type KekRing, type TenantKeys, type WrappedDek } from "../../../lib/keys/envelope";
@@ -11,6 +11,7 @@ import { bindDeployEnv } from "../../payments/payments";
 import { assertProductionGoLive, deployEnv } from "../../vendor/profile/profile";
 import { MAX_WEBHOOK_BYTES, mockInboxPort, mockMetaAppSecret, verifyMeta } from "./mock";
 import type { InboxPort } from "./port";
+import { whatsappConfig } from "../cloud/config";
 
 export class InboxError extends CommandError {
   constructor(code: ErrorCode, readonly reason?: string) {
@@ -127,12 +128,28 @@ export function parseMetaWebhook(raw: string): Parsed[] {
 }
 
 export type WebhookAnswer = { status: 200 | 400 | 401 | 404 | 413 | 500; outcomes: string[] };
+// The secret that signs Meta webhooks: the configured app secret (WHATSAPP_*, HYG-AUDIT-31 preparation) when set, else the mock secret
+// (null in production or without a KEK ring: the webhook answers 404).
+export function metaAppSecret(): Buffer | null {
+  return whatsappConfig()?.appSecret ?? mockMetaAppSecret();
+}
+// The GET subscribe handshake with the configured verify token (constant time); null when WHATSAPP_* is unset (the route keeps its mock rule).
+export function metaVerifyChallenge(q: URLSearchParams): string | null | false {
+  const cfg = whatsappConfig();
+  if (!cfg) return null;
+  // Both sides hashed first: equal-length digests, so the comparison time does not depend on the token's length or content.
+  const digest = (v: string) => createHash("sha256").update(v, "utf8").digest();
+  const same = timingSafeEqual(digest(q.get("hub.verify_token") ?? ""), digest(cfg.verifyToken));
+  const challenge = q.get("hub.challenge") ?? "";
+  return q.get("hub.mode") === "subscribe" && same && /^[0-9A-Za-z_-]{1,128}$/.test(challenge) ? challenge : false;
+}
+
 // The whole handling of one Meta webhook POST on an unbound pool. 404 without the mock secret (no keys, or production); 413 above 64 KB;
 // 401 bad signature (a non-personal receipt per event when parseable); 400 not a WABA webhook; 200 otherwise (processed, duplicate, held,
 // dropped — Meta stops retrying); 500 when an event could not be stored with its effects (T-095: a reminder reply that cannot be applied) —
 // that event rolled back whole, so Meta's redelivery processes it again; the events before it are stored and answer "duplicate" then.
 export async function receiveMetaWebhook(pool: pg.Pool, rawBody: string, signature: string | null): Promise<WebhookAnswer> {
-  const secret = mockMetaAppSecret();
+  const secret = metaAppSecret();
   if (!secret) return { status: 404, outcomes: ["unavailable"] };
   if (Buffer.byteLength(rawBody, "utf8") > MAX_WEBHOOK_BYTES) return { status: 413, outcomes: ["too_large"] };
   const sha = createHash("sha256").update(rawBody, "utf8").digest("hex");

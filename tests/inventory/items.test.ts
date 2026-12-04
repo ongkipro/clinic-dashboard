@@ -113,7 +113,7 @@ describe("Master Item (open point 1)", () => {
 
 describe("Terima Stok (open point 2)", () => {
   it("expiry required and after the branch-local today; merge into the same batch; a recalled batch is not refilled; pharmacist at its branch, purchasing names one", async () => {
-    const r = (exp: string, q = "10", b = "TOX-A") => ({ itemId: toxin, batchNo: b, expiry: exp, quantity: q, reason: "penerimaan" as const });
+    const r = (exp: string, q = "10", b = "TOX-A") => ({ itemId: toxin, batchNo: b, expiry: exp, quantity: q, reason: "stok_awal" as const });
     expect(await code(as(PH, (db) => receiveStock(db, key(), null, r(""))))).toBe("ERR_INVALID_INPUT");
     expect(await reason(as(PH, (db) => receiveStock(db, key(), null, r(day(0)))))).toBe("expired");
     expect(await code(as(PH, (db) => receiveStock(db, key(), null, r(day(-3)))))).toBe("ERR_STOCK_UNFIT");
@@ -146,9 +146,9 @@ describe("CLIN-019 fitness and FEFO (open point 5)", () => {
   it("FEFO takes the fit open vial first, then sealed stock by expiry; never an expired, recalled, quarantined batch or a lapsed vial", async () => {
     const cat = (await as(OWN, (db) => publish(db, { kind: "product", code: "STK-FEF" }, { name: "Toksin FEFO", tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Baru"))).itemId;
     const it2 = (await as(PH, (db) => saveItem(db, key(), null, { catalogItemId: cat, unit: "U", vialSize: "100", openedUseHours: 6, storage: "dingin", highValue: true, active: true }))).itemId;
-    const late = (await as(PH, (db) => receiveStock(db, key(), null, { itemId: it2, batchNo: "LATE", expiry: day(300), quantity: "300", reason: "penerimaan" }))).batchId;
-    const early = (await as(PH, (db) => receiveStock(db, key(), null, { itemId: it2, batchNo: "EARLY", expiry: day(60), quantity: "100", reason: "penerimaan" }))).batchId;
-    const hold = (await as(PH, (db) => receiveStock(db, key(), null, { itemId: it2, batchNo: "HOLD", expiry: day(30), quantity: "100", reason: "penerimaan" }))).batchId;
+    const late = (await as(PH, (db) => receiveStock(db, key(), null, { itemId: it2, batchNo: "LATE", expiry: day(300), quantity: "300", reason: "stok_awal" }))).batchId;
+    const early = (await as(PH, (db) => receiveStock(db, key(), null, { itemId: it2, batchNo: "EARLY", expiry: day(60), quantity: "100", reason: "stok_awal" }))).batchId;
+    const hold = (await as(PH, (db) => receiveStock(db, key(), null, { itemId: it2, batchNo: "HOLD", expiry: day(30), quantity: "100", reason: "stok_awal" }))).batchId;
     await as(PH, (db) => openVial(db, key(), late));
     await h.admin.query(`update opened_vials set remaining = 40 where batch_id = $1`, [late]); // 60 U used (T-062 writes this; the guard allows only down)
     expect(Number((await h.admin.query(`select remaining from opened_vials where batch_id = $1`, [late])).rows[0].remaining)).toBe(40);
@@ -175,7 +175,7 @@ describe("CLIN-019 fitness and FEFO (open point 5)", () => {
     expect(await code(as(PH, (db) => holdBatch(db, key(), hold, "active", null)))).toBe("ERR_VERSION_CONFLICT"); // recalled is final
     expect(await code(h.admin.query(`update stock_batches set state = 'active', hold_reason = null, held_by = null, held_at = null where id = $1`, [hold]))).toBe("raw:42501");
     expect(await code(as(PHB2, (db) => holdBatch(db, key(), early, "quarantined", "Cabang lain")))).toBe("ERR_NOT_FOUND");
-    expect(await reason(as(PH, (db) => receiveStock(db, key(), null, { itemId: it2, batchNo: "HOLD", expiry: day(30), quantity: "1", reason: "penerimaan" })))).toBe("recalled");
+    expect(await reason(as(PH, (db) => receiveStock(db, key(), null, { itemId: it2, batchNo: "HOLD", expiry: day(30), quantity: "1", reason: "stok_awal" })))).toBe("recalled");
     // the item page shows the next FEFO pick and fitness
     const d = await as(PH, (db) => getItem(db, it2, null));
     expect([d.next_batch_id, d.batches.map((b) => [b.batch_no, b.unfit])]).toEqual([late, [["HOLD", "recalled"], ["EARLY", null], ["LATE", null]]]);
@@ -187,8 +187,8 @@ describe("CLIN-019 fitness and FEFO (open point 5)", () => {
     const at = new Date(Date.now() + 10 * 86_400_000);
     const utc = `${at.toISOString().slice(0, 10)}T16:30:00Z`;
     const expiry = new Date(Date.parse(utc) + 86_400_000).toISOString().slice(0, 10); // the next UTC date
-    const w = (await as(PU, (db) => receiveStock(db, key(), A.b1, { itemId: it3, batchNo: "TZ-WIB", expiry, quantity: "5", reason: "penerimaan" }))).batchId;
-    const m = (await as(PU, (db) => receiveStock(db, key(), A.b2, { itemId: it3, batchNo: "TZ-WITA", expiry, quantity: "5", reason: "penerimaan" }))).batchId;
+    const w = (await as(PU, (db) => receiveStock(db, key(), A.b1, { itemId: it3, batchNo: "TZ-WIB", expiry, quantity: "5", reason: "stok_awal" }))).batchId;
+    const m = (await as(PU, (db) => receiveStock(db, key(), A.b2, { itemId: it3, batchNo: "TZ-WITA", expiry, quantity: "5", reason: "stok_awal" }))).batchId;
     const unfit = async (b: string) => (await h.admin.query(`select stock_unfit_reason(x, $2::timestamptz) as r from stock_batches x where id = $1`, [b, utc])).rows[0].r;
     expect([await unfit(w), await unfit(m)]).toEqual([null, "expired"]); // 23:30 WIB (still the day before) vs 00:30 WITA (expiry day)
   });
@@ -196,7 +196,7 @@ describe("CLIN-019 fitness and FEFO (open point 5)", () => {
 
 describe("opened vials (open point 4)", () => {
   it("vial items only; one open vial per batch; remaining is least(vial size, batch quantity); use-by from the item's hours; pharmacist only", async () => {
-    const b = (await as(PH, (db) => receiveStock(db, key(), null, { itemId: toxin, batchNo: "TOX-V", expiry: day(120), quantity: "30", reason: "penerimaan" }))).batchId;
+    const b = (await as(PH, (db) => receiveStock(db, key(), null, { itemId: toxin, batchNo: "TOX-V", expiry: day(120), quantity: "30", reason: "stok_awal" }))).batchId;
     for (const p of [MGR, PU, DOC, NUR]) expect(await code(as(p, (db) => openVial(db, key(), b)))).toBe("ERR_FORBIDDEN");
     const { vialId } = await as(PH, (db) => openVial(db, key(), b));
     // HYG-016: one clock read — use-by is exactly 24 h after opening (two reads made it 24 h + 1 us).
@@ -284,7 +284,7 @@ describe("counts and the stock_adjustment approval (open point 7; scenario PR-44
     expect(await code(as(PH2, (db) => startCount(db, key(), false, [gauze])))).toBe("ERR_VERSION_CONFLICT"); // overlapping open count
     await as(PH, (db) => recordCount(db, key(), two.countId, l2, "20"));
     await as(PH, (db) => submitCount(db, key(), two.countId, "Kasa rusak"));
-    await as(PH, (db) => receiveStock(db, key(), null, { itemId: gauze, batchNo: "KAS-1", expiry: day(400), quantity: "5", reason: "penerimaan" }));
+    await as(PH, (db) => receiveStock(db, key(), null, { itemId: gauze, batchNo: "KAS-1", expiry: day(400), quantity: "5", reason: "stok_awal" }));
     const ap2 = (await h.admin.query(`select approval_id from stock_counts where id = $1`, [two.countId])).rows[0].approval_id;
     expect(await code(as(OWN, (db) => decideApproval(db, ap2, true)))).toBe("ERR_VERSION_CONFLICT");
     expect([await qtyOf(gb), (await as(PH, (db) => getCount(db, two.countId))).state]).toEqual([45, "pending_approval"]);
@@ -296,7 +296,7 @@ describe("counts and the stock_adjustment approval (open point 7; scenario PR-44
     const three = await as(MGR, (db) => startCount(db, key(), false, [gauze]));
     const l3 = (await as(MGR, (db) => getCount(db, three.countId))).lines[0].id;
     await as(MGR, (db) => recordCount(db, key(), three.countId, l3, "45"));
-    await as(PH, (db) => receiveStock(db, key(), null, { itemId: gauze, batchNo: "KAS-1", expiry: day(400), quantity: "1", reason: "penerimaan" }));
+    await as(PH, (db) => receiveStock(db, key(), null, { itemId: gauze, batchNo: "KAS-1", expiry: day(400), quantity: "1", reason: "stok_awal" }));
     expect(await code(as(MGR, (db) => submitCount(db, key(), three.countId, "Opname")))).toBe("ERR_VERSION_CONFLICT");
     await as(MGR, (db) => cancelCount(db, key(), three.countId));
     expect((await as(MGR, (db) => listCounts(db, null))).find((c) => c.id === three.countId)!.state).toBe("cancelled");

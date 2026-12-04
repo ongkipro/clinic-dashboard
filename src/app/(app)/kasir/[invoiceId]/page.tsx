@@ -14,7 +14,7 @@ import { card, Main, muted, NotOkState } from "../frame";
 import { BILL_SENDERS, FLAG, PAYERS, payState, rp, TAX_BADGE, TENDER, VOIDERS, when } from "../labels";
 
 export const metadata: Metadata = { title: "Tagihan — Kasir — Clinic Dashboard" };
-const link = "font-semibold text-[var(--tint)]";
+const link = "inline-flex min-h-[32px] max-md:min-h-[44px] items-center font-semibold text-[var(--tint)]";
 
 async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
   const { invoiceId } = await params;

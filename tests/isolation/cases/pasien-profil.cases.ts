@@ -3,7 +3,11 @@
 // patient and withdrawing B's consent are refused. As B's FO (positive control) both succeed; each run
 // seeds a fresh patient so the attempts never consume earlier state. HYG-AUDIT-22: Ubah Data (patient_update) is one more
 // attempt, and the Salinan Rekam Medis route (record_copy_request, records officer since DEC-147) must not find B's patient.
+// HYG-AUDIT-28 (0172): Lengkapi NIK (patient_identity_correct completing B's newborn patient) is one more attempt; it calls the
+// definer with a well-formed sealed pair (the tenant boundary is the database's; no key ring is needed for it). The fake enc
+// is never opened: the definer stores it and nothing in this case decrypts it.
 // Synthetic data (MIG-2).
+import { randomBytes } from "node:crypto";
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { requestRecordCopy } from "../../../src/modules/clinical/records/records";
@@ -11,6 +15,7 @@ import { updatePatient } from "../../../src/modules/patients/patients";
 import { currentText, grantConsent, publishConsentText } from "../../../src/modules/patients/consents/consents";
 import { loadProfile, withdrawFromProfile } from "../../../src/modules/patients/profile";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
+import { bindResidencyContext } from "../../../src/modules/platform/residency";
 import { defineCases, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
@@ -114,7 +119,12 @@ export default defineCases(
       const returned = await w.then((r) => (r.ok ? r.consentId : null), () => null);
       const snap = { full_name: v.name, birth_date: "1990-01-01", sex: "female", religion: "islam", occupation: "Karyawan", education: "s1", marital_status: "kawin", address: null, phone: null };
       const update = await outcome(as(env, env.actor.tenantId, (db) => updatePatient(db, crypto.randomUUID(), v.id, snap, { ...snap, occupation: "Guru Lintas", phone: "+6281200000001" }, "Uji isolasi", "change")));
-      return { attempts: { grant, withdraw, update }, body: { grant, withdraw, update, returned } };
+      const complete = await as(env, env.actor.tenantId, async (db: import("pg").PoolClient) => {
+        await bindResidencyContext(db);
+        const bidx = randomBytes(32).toString("base64url"); // 43 chars, a fresh index every run
+        return (await db.query(`select patient_identity_correct($1, 'v1.1.AAAA.BBBB.CCCC', $2, 'Uji isolasi', 'complete') as r`, [v.id, bidx])).rows[0].r;
+      }).then(() => "done", (e) => (e?.code === "P0002" ? "ERR_NOT_FOUND" : Promise.reject(e)));
+      return { attempts: { grant, withdraw, update, complete }, body: { grant, withdraw, update, complete, returned } };
     },
   },
 );

@@ -26,6 +26,7 @@ Code: `src/lib/object-store/` (SigV4 over `fetch`, no SDK), adapters in `src/mod
 
 ```
 tenants/<tenant-uuid>/clinical-media/<sha256>                         photos, thumbnails, documents (content-addressed)
+tenants/<tenant-uuid>/public-media/<sha256>                          public site hero photo and logo (HYG-AUDIT-10, 0173; no patient data)
 exports/tenants/<tenant-uuid>/<export-uuid>/g<generation>/<path>      tenant export files (PR-52, 24 h TTL)
 ```
 

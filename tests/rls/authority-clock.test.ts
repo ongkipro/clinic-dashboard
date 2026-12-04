@@ -178,7 +178,7 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["queue_skip", async () => ["select queue_skip($1)", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
     ["queue_display_pair", async (t) => ["select queue_display_pair($1, 'TV uji', repeat('a', 64))", [t.branch]], ["manager"]],
     ["queue_display_revoke", async () => ["select queue_display_revoke($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
-    ["patient_identity_correct", async () => ["select patient_identity_correct($1, 'v1.1.AAAA.BBBB.CCCC', repeat('a', 43), 'alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
+    ["patient_identity_correct", async () => ["select patient_identity_correct($1, 'v1.1.AAAA.BBBB.CCCC', repeat('a', 43), 'alasan uji', 'correct')", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
     ["patient_merge", async () => ["select patient_merge(gen_random_uuid(), gen_random_uuid(), 'alasan uji gabung')", []], ["records_officer"]],
     ["patient_unmerge", async () => ["select patient_unmerge($1, 'alasan uji batal')", ["00000000-0000-7000-8000-000000000000"]], ["records_officer"]],
     ["patient_search", async () => ["select patient_search('Rina', '{}'::jsonb, null)", []], ["fo_cashier"]],
@@ -215,6 +215,7 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["site_publish_facts", async () => ["select site_publish_facts()", []], ["owner"]],
     ["site_commit_publish", async () => ["select site_commit_publish('{}'::jsonb, repeat('a', 64))", []], ["owner"]],
     ["site_unpublish", async () => ["select site_unpublish()", []], ["owner"]],
+    ["site_media_put", async () => ["select site_media_put('hero', repeat('0', 64), 'image/png', 1, null)", []], ["owner"]], // HYG-AUDIT-10 (0173)
     ["credential_record", async () => ["select credential_record(gen_random_uuid(), '{}'::jsonb)", []], ["owner"]],
     ["intake_open", async () => ["select intake_open($1)", ["00000000-0000-7000-8000-000000000000"]], ["bc"]],
     ["intake_save", async () => ["select intake_save($1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["bc"]],

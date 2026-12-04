@@ -941,6 +941,9 @@ describe("functions (TEN-16)", () => {
     "site_save_settings(text,text,text,text,text,boolean,boolean,boolean,boolean,boolean)",
     "site_save_web_field(uuid,text,boolean,boolean,text,text,text,integer,integer,text,text,text,text)",
     "site_unpublish()",
+    // HYG-AUDIT-10 (0173): public hero photo / logo upload (behind _site_actor) and the unbound booking-host read.
+    "site_media_put(text,text,text,integer,bytea)",
+    "public_site_media_get(text,text)",
     "site_web_review_source(uuid)",
     "processor_set_active(uuid,boolean)",
     "processor_upsert(uuid,jsonb)",
@@ -1034,7 +1037,7 @@ describe("functions (TEN-16)", () => {
     "kasir_sale_attribution(uuid)", // HYG-AUDIT-2 R3 cashier (0148): Atribusi BC card
     "kasir_addition_queue(uuid)", // HYG-AUDIT-2 R3 cashier (0148): Tindakan tambahan list
     "kasir_patient_sale_options(uuid,uuid)", // HYG-AUDIT-2 R3 cashier (0148): Jual Paket / Terima DP
-    "patient_identity_correct(uuid,text,text,text)", // HYG-AUDIT-57 (0170): Koreksi NIK — actor lock, registering roles within 2x24 h, RO/FH after; data_request capability, real-patient gate
+    "patient_identity_correct(uuid,text,text,text,text)", // HYG-AUDIT-57 (0170) / HYG-AUDIT-28 (0172, + expected mode, Lengkapi NIK): Koreksi NIK — actor lock, registering roles within 2x24 h, RO/FH after; data_request capability, real-patient gate
     "patient_update(uuid,jsonb,jsonb,text,text)", // HYG-AUDIT-22 (0158): Ubah Data — actor lock, 07 ● identity roles, data_request capability, real-patient gate; HYG-AUDIT-55 (0169): kind, late error_fix by RO/FH only
     "package_substitution_pending()", // HYG-AUDIT-22 S5 money (0159): Permintaan Tukar Sesi decision list (doctor/facility head, active branch)
     "package_substitution_states(uuid)", // HYG-AUDIT-22 S5 money (0159): Paket & Saldo Tukar Sesi state and billed flag (Kasir readers)

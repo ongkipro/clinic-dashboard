@@ -13,7 +13,8 @@ const SHARED = ["/_next/static/", "/favicon.ico"];
 
 // Clinic pages are served at the app host root with no URL prefix (15 §3), so the app
 // host refuses the other hosts' paths and allows the rest.
-const BOOKING_PREFIXES = ["/aftercare/", "/api/v1/public/", "/api/v1/webhooks/payment"];
+// "/media/public/": the public site's hero photo and logo (HYG-AUDIT-10, 0173), content-addressed images only.
+const BOOKING_PREFIXES = ["/aftercare/", "/api/v1/public/", "/api/v1/webhooks/payment", "/media/public/"];
 const VENDOR_PREFIXES = ["/vendor", "/api/v1/vendor/"];
 
 // Public site pages live at /{slug}/... on the booking host (17 §UX-51 route map). A slug
@@ -41,6 +42,7 @@ export const RESERVED_SEGMENTS = new Set([
   "permintaan", "persetujuan", "persetujuan-tindakan", "pesan", "piutang", "privasi",
   "ringkasan", "ruang", "satusehat", "saya", "simulasi", "situs", "staf", "stok",
   "templat", "vendor", "verifikasi", "terkunci", "aktifkan-2fa", "dev", "undangan", "layar-antrean",
+  "media", // HYG-AUDIT-10: /media/public/ (booking prefix) never sits beside a tenant slug
 ]);
 
 export function isPublicSitePath(path: string): boolean {

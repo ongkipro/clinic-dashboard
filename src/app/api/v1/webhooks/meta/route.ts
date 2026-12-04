@@ -1,9 +1,10 @@
 // The Meta webhook (TD-22, SEC-8, W-10; T-090). Served on the DNS-only app host only (hosts.ts: not a booking prefix), so message content
-// never transits the Cloudflare proxy. GET answers Meta's verification challenge only with the mock verify token derived from the KEK ring;
-// POST reads the raw body once, verifies X-Hub-Signature-256 (constant time) and hands it to the module. Answers: 404 without the mock
+// never transits the Cloudflare proxy. GET answers Meta's verification challenge with the configured
+// WHATSAPP_VERIFY_TOKEN when WHATSAPP_* is set (deploy/whatsapp.md), else only with the mock verify token derived from the KEK ring;
+// POST (configured app secret, else the mock secret) reads the raw body once, verifies X-Hub-Signature-256 (constant time) and hands it to the module. Answers: 404 without the mock
 // secret (no key ring, or production — DEC-082: no live Meta), 413 above 64 KB, 401 bad signature, 400 not a WABA webhook, 200 otherwise.
 // The body is never echoed or logged; nothing is cached.
-import { receiveMetaWebhook } from "../../../../../modules/messaging/inbox/inbox";
+import { metaVerifyChallenge, receiveMetaWebhook } from "../../../../../modules/messaging/inbox/inbox";
 import { MAX_WEBHOOK_BYTES, META_SIGNATURE_HEADER, mockMetaAppSecret } from "../../../../../modules/messaging/inbox/mock";
 import { workerPool } from "../../../../../modules/payments/worker-pool";
 import { createHmac, timingSafeEqual } from "node:crypto";
@@ -11,6 +12,12 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 const HEADERS = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
 
 export async function GET(req: Request) {
+  // HYG-AUDIT-31: with WHATSAPP_* set, Meta's subscribe handshake answers only the configured verify token (constant time,
+  // metaVerifyChallenge); without it the mock rule below is unchanged.
+  const live = metaVerifyChallenge(new URL(req.url).searchParams);
+  if (live !== null) {
+    return live ? new Response(live, { status: 200, headers: { ...HEADERS, "content-type": "text/plain" } }) : new Response(null, { status: 403, headers: HEADERS });
+  }
   const secret = mockMetaAppSecret();
   if (!secret) return new Response(null, { status: 404, headers: HEADERS });
   const u = new URL(req.url);

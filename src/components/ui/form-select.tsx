@@ -147,6 +147,8 @@ export type FormSelectProps = {
   searchable?: boolean | "auto";
   clinical?: boolean;
   required?: boolean;
+  /** Copy shown when a required field is left empty (default "Pilih salah satu opsi."). */
+  requiredMessage?: string;
   disabled?: boolean;
   className?: string;
   wrapperClassName?: string;
@@ -191,6 +193,7 @@ export function FormSelect({
   searchable = "auto",
   clinical = false,
   required = false,
+  requiredMessage = "Pilih salah satu opsi.",
   disabled = false,
   className,
   wrapperClassName,
@@ -310,7 +313,7 @@ export function FormSelect({
 
   const invalidNote = requiredInvalid ? (
     <span role="alert" className="block text-xs text-destructive">
-      Pilih salah satu opsi.
+      {requiredMessage}
     </span>
   ) : null;
 
@@ -385,7 +388,7 @@ export function FormSelect({
                 </DialogPrimitive.Description>
                 <DialogPrimitive.Close
                   type="button"
-                  className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-lg px-2 text-sm font-semibold text-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring outline-none"
+                  className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg px-2 text-sm font-semibold text-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring outline-none"
                 >
                   Tutup
                 </DialogPrimitive.Close>
@@ -403,14 +406,14 @@ export function FormSelect({
                       placeholder={searchPlaceholder}
                       aria-label={searchPlaceholder}
                       autoComplete="off"
-                      className="min-h-[40px] w-full min-w-0 border-0 bg-transparent text-base text-foreground outline-none focus-visible:shadow-none"
+                      className="min-h-[44px] w-full min-w-0 border-0 bg-transparent text-base text-foreground outline-none focus-visible:shadow-none"
                     />
                     {query && (
                       <button
                         type="button"
                         onClick={() => setQuery("")}
                         aria-label="Hapus pencarian"
-                        className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-background/70"
+                        className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-background/70"
                       >
                         <XIcon className="size-3.5" />
                       </button>

@@ -27,7 +27,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const templates = d.options.templates.map((t) => ({ version_id: t.version_id, label: `${t.name} (${LETTER_TYPE_LABEL[t.letter_type]})` }));
   return (
     <>
-      <Link href="/templat/surat" className="inline-flex min-h-[var(--target)] items-center justify-self-start text-[var(--tint)] no-underline">‹ Surat</Link>
+      <Link href="/templat/surat" className="inline-flex min-h-[var(--target)] min-w-[var(--target)] items-center justify-self-start text-[var(--tint)] no-underline">‹ Surat</Link>
       <PageTitle title="Buat Surat" />
       <p className="m-0 text-sm text-[var(--label-2)]">{d.options.branch_name} · pasien kunjungan hari ini</p>
       {/* No active letter template: the blocker replaces the form, so nobody fills a form that cannot be sent. */}

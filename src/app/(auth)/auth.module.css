@@ -101,10 +101,11 @@
   color: var(--label);
   transition: border-color var(--dur-press), box-shadow var(--dur-press);
 }
+/* Desktop precision comes from --target (36 px at 768 px and up with a mouse, 44 px on a coarse pointer at any width:
+   globals.css); a fixed 36 px here outranked that floor on touch tablets (HYG-AUDIT-60). */
 @media (min-width: 768px) {
   .input {
     font-size: 0.875rem;
-    min-height: 36px;
   }
 }
 .inputWithAction {

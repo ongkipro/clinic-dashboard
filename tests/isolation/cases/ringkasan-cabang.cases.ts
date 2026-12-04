@@ -62,7 +62,7 @@ async function victim(env: IsolationEnv): Promise<Seed> {
     { name: itemName, tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Bahan"));
   const item = (await as(env, t, branch, "pharmacist", (db) => saveItem(db, k(), null, { catalogItemId: cat, unit: "pak", storage: "ruang", highValue: false, active: true }))).itemId as string;
   const expiry = new Date(Date.now() + 200 * 86_400_000).toISOString().slice(0, 10);
-  await as(env, t, branch, "pharmacist", (db) => receiveCosted(db, k(), null, { itemId: item, batchNo: "RCB-1", expiry, quantity: "3", reason: "penerimaan", unitCost: 1_000 }));
+  await as(env, t, branch, "pharmacist", (db) => receiveCosted(db, k(), null, { itemId: item, batchNo: "RCB-1", expiry, quantity: "3", reason: "stok_awal", unitCost: 1_000 }));
   await as(env, t, branch, "pharmacist", (db) => setLevel(db, k(), null, item, "5", "10"));
   for (const x of [branch, branchName, item, itemName]) env.victimSecret(x);
   const s = { branch, item };

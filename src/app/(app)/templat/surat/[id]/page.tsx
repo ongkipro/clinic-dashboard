@@ -28,7 +28,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   const signed = l.state === "signed";
   return (
     <>
-      <Link href="/templat/surat" className="inline-flex min-h-[var(--target)] items-center justify-self-start text-[var(--tint)] no-underline">‹ Surat</Link>
+      <Link href="/templat/surat" className="inline-flex min-h-[var(--target)] min-w-[var(--target)] items-center justify-self-start text-[var(--tint)] no-underline">‹ Surat</Link>
       <PageTitle title={l.patient_name} />
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span className="font-semibold">{`${l.patient_mrn} · ${LETTER_TYPE_LABEL[l.letter_type]}`}</span>

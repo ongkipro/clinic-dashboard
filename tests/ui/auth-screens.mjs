@@ -1,9 +1,10 @@
 // T-006 browser evidence: sign-in, TOTP and idle-lock screens at 390/820/1180/1440 and
 // 200% text, plus the sign-in → enrol → verify flow and the idle lock in a real browser.
-// Usage: BASE_URL=http://localhost:3911 node tests/ui/auth-screens.mjs <out-dir>
+// Usage: BASE_URL=http://localhost:3911 node --experimental-strip-types tests/ui/auth-screens.mjs <out-dir>
 // Needs Playwright and the seeded synthetic account below.
 import { createHmac } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { targets } from "./support/layout.ts";
 // T-011 adds Playwright to the project; until then PLAYWRIGHT_CORE points at an
 // installed playwright-core directory (never an npx cache).
 const { chromium } = await import(process.env.PLAYWRIGHT_CORE ? `${process.env.PLAYWRIGHT_CORE}/index.mjs` : "playwright-core");
@@ -11,7 +12,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT_CORE ? `${process.env.P
 const BASE = process.env.BASE_URL ?? "http://localhost:3911";
 const OUT = process.argv[2] ?? "/tmp/t006ui";
 const EMAIL = process.env.UI_EMAIL ?? "dokter.ui@klinik-sintetis.test";
-const PASSPHRASE = "kuda-laut berenang 2026"; // synthetic
+const PASSPHRASE = process.env.UI_PASSWORD ?? "kuda-laut berenang 2026"; // synthetic
 mkdirSync(OUT, { recursive: true });
 
 function totp(secret) {
@@ -42,22 +43,13 @@ try {
         page.on("console", (m) => m.type() === "error" && report.console.push(`${path} ${m.text()}`));
         await page.goto(BASE + path);
         if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
-        const m = await page.evaluate(() => {
-          const r = (el) => el?.getBoundingClientRect();
-          const controls = [...document.querySelectorAll("main input:not([type=hidden]), main button, main a")].map((el) => ({
-            tag: el.tagName,
-            h: Math.round(r(el).height),
-            w: Math.round(r(el).width),
-            named: Boolean(el.labels?.length || el.getAttribute("aria-label") || el.textContent.trim()),
-          }));
-          return {
-            overflowX: document.documentElement.scrollWidth - innerWidth,
-            h1: document.querySelector("h1")?.textContent,
-            lang: document.documentElement.getAttribute("lang"),
-            minTarget: Math.min(...controls.map((c) => c.h)),
-            unnamed: controls.filter((c) => !c.named).length,
-          };
-        });
+        const m = await page.evaluate(() => ({
+          overflowX: document.documentElement.scrollWidth - innerWidth,
+          h1: document.querySelector("h1")?.textContent,
+          lang: document.documentElement.getAttribute("lang"),
+        }));
+        // Targets and names by the shared rule (HYG-AUDIT-60), with its 820 px touch pass.
+        Object.assign(m, await targets(page));
         report.layout[`${path}@${w}${zoom === 2 ? "@200%" : ""}`] = m;
         if (zoom === 1 || w === 390) await page.screenshot({ path: `${OUT}${path.replace("/", "/")}-${w}${zoom === 2 ? "-200" : ""}.png`, fullPage: true });
         await page.close();
@@ -129,7 +121,7 @@ try {
   report.flow.push(["unlock wrong", await page.locator("main").getByRole("alert").textContent()]);
   await page.getByLabel("Kata sandi").fill(PASSPHRASE);
   await page.getByRole("button", { name: "Buka Kunci" }).click();
-  await page.getByText("Hello world!").waitFor(); // placeholder home page until T-013
+  await page.waitForURL(BASE + "/"); // unlockAction redirects home (the T-006 "Hello world!" placeholder is gone since T-013)
   report.flow.push(["unlock ok", page.url()]);
   await ctx.close();
 } catch (e) {

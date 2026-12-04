@@ -89,7 +89,7 @@ export default async function TreatmentDetailPage({
 
       <article className="grid max-w-[760px] gap-6">
         <nav aria-label="Breadcrumb" className="text-[0.875rem] text-[var(--label-2)]">
-          <a href={`${base}/perawatan`} className="text-[var(--tint)] no-underline hover:underline">
+          <a href={`${base}/perawatan`} className="inline-flex min-h-[var(--target)] items-center text-[var(--tint)] no-underline hover:underline">
             Perawatan
           </a>
           <span aria-hidden="true"> / </span>
@@ -196,7 +196,7 @@ export default async function TreatmentDetailPage({
                 >
                   <a
                     href={`${base}/cabang/${bt.branchSlug}`}
-                    className="font-semibold text-[var(--tint)] no-underline hover:underline"
+                    className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)] no-underline hover:underline"
                   >
                     {branchNameBySlug.get(bt.branchSlug) ?? bt.branchSlug}
                   </a>

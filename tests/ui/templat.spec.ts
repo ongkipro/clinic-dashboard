@@ -8,6 +8,7 @@
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
+import { targets } from "./support/layout.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -51,6 +52,8 @@ type Page = {
   keyboard: { press(k: string): Promise<void> };
   mouse: { move(x: number, y: number, o?: { steps?: number }): Promise<void>; down(): Promise<void>; up(): Promise<void> };
 };
+// Authenticator secrets by email: a correction past the 5-minute step-up window asks for a fresh code.
+const secrets: Record<string, string> = {};
 async function signIn(page: Page, email: string, totpRole = true) {
   await page.goto(`${BASE}/masuk`);
   await page.getByLabel("Email").fill(email);
@@ -63,19 +66,16 @@ async function signIn(page: Page, email: string, totpRole = true) {
   await page.getByLabel("Kata sandi").fill(seed.password);
   await page.getByRole("button", { name: "Lanjut" }).click();
   const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
+  secrets[email] = secret;
   await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
   await page.waitForURL(`${BASE}/`);
 }
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
-    const vis = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-    const ctl = [...document.querySelectorAll("main a, main button, main input:not([type=hidden]), main textarea, main select, main summary")].filter(vis);
     return {
       overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
       // A checkbox's target is its label (clicking the label toggles it; the label is 44 px high).
-      minTarget: ctl.length ? Math.min(...ctl.map((e) => Math.round((["checkbox", "radio"].includes((e as HTMLInputElement).type) && e.closest("label") ? e.closest("label")! : e).getBoundingClientRect().height))) : null,
-      unnamed: ctl.filter((e) => !(e.getAttribute("aria-label") || e.textContent?.trim() || (e as HTMLInputElement).labels?.length)).length,
       // Text squeezed to a sliver (one letter per line at 200 %): a value cell narrower than four
       // characters of its own font while holding more text than that.
       // Text squeezed to a sliver: a block narrower than four characters of its own font holding more text
@@ -89,6 +89,7 @@ async function measure(page: Page, key: string, shot?: string) {
       wide: [...document.querySelectorAll("main *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 40)}:${(e.textContent || "").slice(0, 30)}@${Math.round(e.getBoundingClientRect().left)}-${Math.round(e.getBoundingClientRect().right)}/${innerWidth}`),
     };
   });
+  Object.assign((report.layout as Record<string, object>)[key], await targets(page));
   if (shot) await page.screenshot({ path: `${OUT}/${shot}.png`, fullPage: true });
 }
 async function layouts(page: Page, path: string, name: string) {
@@ -189,6 +190,8 @@ try {
   const cb = doc.p.getByLabel("Isi surat yang dikoreksi");
   await cb.fill((await cb.inputValue()).replace("memerlukan istirahat", "memerlukan istirahat tiga hari"));
   await doc.p.getByLabel("Alasan koreksi").fill("Lama istirahat belum ditulis");
+  // The layout passes above take longer than the 5-minute step-up window, so the correction asks for a code.
+  await doc.p.getByLabel("Kode autentikator").fill(totp(secrets[seed.people.doc.email]));
   await doc.p.getByRole("button", { name: "Simpan Koreksi" }).click();
   await doc.p.getByText("Koreksi tersimpan sebagai versi baru.").waitFor();
   await doc.p.goto(`${BASE}/templat/surat/${seed.letters.signed}`);

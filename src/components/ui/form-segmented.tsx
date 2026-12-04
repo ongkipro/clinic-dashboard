@@ -118,8 +118,8 @@ export function FormSegmented({
             value={o.value}
             disabled={o.disabled}
             data-option-value={o.value}
-            // Compact (< 768 px, the --target breakpoint) and coarse pointers: each segment is itself a 44 px target, not the 36 px inside the padded track.
-            className={cn(!clinical && "max-md:min-h-[var(--target)] pointer-coarse:min-h-[var(--target)]", "flex min-w-0 flex-1 basis-24 cursor-pointer items-center justify-center rounded-[7px] px-2.5 py-1 text-center text-[length:var(--control-text)] leading-5 font-medium text-muted-foreground transition-[background-color,color,box-shadow] outline-none select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=on]:bg-background data-[state=on]:font-semibold data-[state=on]:text-foreground data-[state=on]:shadow-xs data-[state=on]:ring-1 data-[state=on]:ring-black/[0.06] disabled:pointer-events-none disabled:opacity-50")}
+            // Compact (< 768 px, the --target breakpoint) and coarse pointers: each segment is itself a 44 px target, not the 36 px inside the padded track; a clinical segment is a 52 px cell (DESIGN.md).
+            className={cn(clinical ? "min-h-[var(--target-clinical)]" : "max-md:min-h-[var(--target)] pointer-coarse:min-h-[var(--target)]", "flex min-w-0 flex-1 basis-24 cursor-pointer items-center justify-center rounded-[7px] px-2.5 py-1 text-center text-[length:var(--control-text)] leading-5 font-medium text-muted-foreground transition-[background-color,color,box-shadow] outline-none select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=on]:bg-background data-[state=on]:font-semibold data-[state=on]:text-foreground data-[state=on]:shadow-xs data-[state=on]:ring-1 data-[state=on]:ring-black/[0.06] disabled:pointer-events-none disabled:opacity-50")}
           >
             <span className="break-words">{o.label}</span>
           </ToggleGroupPrimitive.Item>

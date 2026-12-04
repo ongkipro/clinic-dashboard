@@ -172,9 +172,9 @@ Alerts and primary actions per home (research §6): **Owner** — alerts: refund
 | Laporan Perawatan | Top perawatan, kontribusi setelah bahan & komisi (K7), biaya BHP per perawatan | Owner, manager | UX-38 | R1 |
 | Laporan Pasien | Baru vs kembali (K10), kunjungan kedua (K11), retensi, churn, pasien teratas, lifetime value, sumber | Owner, marketing | UX-38 | R1 |
 | Laporan Staf | Utilisasi (K15), komisi (K17), target BC (K19), aktivitas dokter (kunjungan, rekam belum ditandatangani), scorecard | Owner, manager | UX-38 | R1 |
-| Laporan Operasional | Waktu tunggu, tidak datang (K12), okupansi ruang/alat, penjualan per shift, waktu tunggu apotek, rata-rata transaksi | Manager | UX-38 | R1 |
-| Laporan Stok | Persediaan, mutasi, kedaluwarsa, selisih opname (K18) | Pharmacist, purchasing, auditor | UX-38 | R1 |
-| Laporan Marketing | Konversi lead (K13), respons (K14), performa kode promo, kepuasan | Marketing, CS | UX-38 | R1 |
+| Laporan Operasional | Waktu tunggu, tidak datang (K12), okupansi ruang/alat, penjualan per shift, waktu tunggu apotek, rata-rata transaksi | Owner, manager | UX-38 | R1 |
+| Laporan Stok | Persediaan, mutasi, kedaluwarsa, selisih opname (K18) | Owner, finance, pharmacist, purchasing, auditor | UX-38 | R1 |
+| Laporan Marketing | Konversi lead (K13), respons (K14), performa kode promo, kepuasan | Owner, marketing, CS | UX-38 | R1 |
 | Laporan Audit | Void, refund, diskon manual, koreksi, transaksi mencurigakan | Auditor, owner | UX-53 | R1 |
 | Kirim Laporan Terjadwal | Ringkasan harian ke owner (email, agregat; WhatsApp nanti — DEC-124) | Owner | UX-38 ▸ Jadwal | R1 |
 

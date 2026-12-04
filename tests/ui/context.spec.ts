@@ -4,6 +4,7 @@
 // running server and a seed):
 //   RUN_UI=1 BASE_URL=... CONTEXT_SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/context.spec.ts out-dir
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { targets } from "./support/layout.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -41,14 +42,13 @@ async function run() {
           await page.locator("main [data-slot=active-context]").waitFor();
           if (zoom === 2) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
           (report.layout as Record<string, unknown>)[`${path}-${w}${zoom === 2 ? "@200%" : ""}`] = await page.evaluate(() => {
-            const ctl = [...document.querySelectorAll("main button, main a")].filter((e) => e.getBoundingClientRect().height > 0);
             return {
               overflowX: document.documentElement.scrollWidth - innerWidth,
-              minTarget: Math.min(...ctl.map((e) => Math.round(e.getBoundingClientRect().height))),
               options: document.querySelectorAll("main form li").length,
               current: [...document.querySelectorAll('main form button[aria-current="true"]')].map((e) => e.textContent?.trim()),
             };
           });
+          Object.assign((report.layout as Record<string, object>)[`${path}-${w}${zoom === 2 ? "@200%" : ""}`], await targets(page));
           // Scrolled to the end, the last option is fully above the tab bar (compact).
           const last = page.locator("main form li").last();
           await last.scrollIntoViewIfNeeded();

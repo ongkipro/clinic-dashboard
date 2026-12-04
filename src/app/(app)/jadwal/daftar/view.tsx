@@ -10,7 +10,7 @@ import { CHANNEL, dayLabel, localDate, STATE, time, ZONE } from "../labels";
 import { manageHref } from "./model";
 
 export const muted = "m-0 text-xs text-muted-foreground";
-export const chip = "inline-flex h-8 max-md:min-h-[40px] items-center rounded-md px-3 text-sm text-foreground no-underline";
+export const chip = "inline-flex h-8 max-md:min-h-[44px] items-center rounded-md px-3 text-sm text-foreground no-underline";
 
 export function Main({ children }: { children: React.ReactNode }) {
   return <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{children}</main>;

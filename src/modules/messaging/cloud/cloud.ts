@@ -1,0 +1,114 @@
+// The Meta WhatsApp Cloud API adapter (HYG-AUDIT-31 preparation, wave 18; PR-6 OTP, PR-28/PR-31 sends). It implements the existing
+// InboxPort (send a text or template, list templates) over Graph with `fetch` (no SDK) and the public booking OTP port on top of it. It is
+// reached only when WHATSAPP_* is fully set (config.ts); tests inject a recorded `fetch` (tests/messaging/cloud.test.ts), so no test or
+// local run ever calls Meta. Message bodies are built here, at send time, from the params the definers return (ids-only outbox). Errors
+// carry the operation and HTTP status only: never the token, the recipient or a provider body.
+import type { PublicBookingOtpPort } from "../../public-site/booking/db";
+import type { InboxPort, RemoteTemplate, SendInput, TemplateCategory } from "../inbox/port";
+import type { WhatsappConfig } from "./config";
+
+export const GRAPH_ORIGIN = "https://graph.facebook.com";
+const TIMEOUT_MS = 15_000;
+type Fetch = typeof fetch;
+
+export class CloudApiError extends Error {
+  override name = "CloudApiError";
+  constructor(readonly op: string, readonly status: number | null) {
+    super(`whatsapp ${op} failed${status === null ? " (network or timeout)" : ` (HTTP ${status})`}`);
+  }
+}
+
+const ID = /^\d{5,32}$/;
+const digits = (to: string) => {
+  const d = to.replace(/\D/g, "");
+  if (!/^[1-9]\d{7,14}$/.test(d)) throw new CloudApiError("recipient", null);
+  return d;
+};
+
+// The exact Graph request for one send (exported for the recorded-fixture tests).
+export function buildSendRequest(graphVersion: string, i: SendInput): { url: string; init: RequestInit } {
+  if (!ID.test(i.phoneNumberId)) throw new CloudApiError("phone_number_id", null);
+  const base = { messaging_product: "whatsapp", recipient_type: "individual", to: digits(i.to) };
+  const body = i.kind === "text"
+    ? { ...base, type: "text", text: { preview_url: false, body: i.body } }
+    : {
+        ...base,
+        type: "template",
+        template: {
+          name: i.templateName,
+          language: { code: i.language },
+          components: [
+            ...(i.params.length ? [{ type: "body", parameters: i.params.map((text) => ({ type: "text", text })) }] : []),
+            // Authentication template, copy-code button: the code again as the button's parameter (Meta requires both, ≤ 15 chars).
+            ...(i.otpButton ? [{ type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: i.params[0] ?? "" }] }] : []),
+          ],
+        },
+      };
+  return {
+    url: `${GRAPH_ORIGIN}/${graphVersion}/${i.phoneNumberId}/messages`,
+    init: { method: "POST", headers: { authorization: `Bearer ${i.accessToken}`, "content-type": "application/json" }, body: JSON.stringify(body) },
+  };
+}
+
+const CATEGORY: Record<string, TemplateCategory> = { UTILITY: "utility", MARKETING: "marketing", AUTHENTICATION: "authentication" };
+// APPROVED sends; PENDING / IN_APPEAL wait; anything else (REJECTED, PAUSED, DISABLED, …) is not sendable.
+const STATUS = (s: string): RemoteTemplate["status"] => (s === "APPROVED" ? "approved" : s === "PENDING" || s === "IN_APPEAL" ? "pending" : "rejected");
+
+// Under vitest the adapter needs an injected (recorded) fetch: a developer shell with WHATSAPP_* set can never make a test call Meta.
+export function createCloudInboxPort(cfg: Pick<WhatsappConfig, "graphVersion">, injected?: Fetch): InboxPort {
+  if (!injected && process.env.VITEST) throw new CloudApiError("live_fetch_in_test", null);
+  const f: Fetch = injected ?? fetch;
+  async function call(op: string, url: string, init: RequestInit): Promise<unknown> {
+    let res: Response;
+    try {
+      res = await f(url, { ...init, redirect: "error", signal: AbortSignal.timeout(TIMEOUT_MS) });
+    } catch {
+      throw new CloudApiError(op, null);
+    }
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw new CloudApiError(op, res.status);
+    }
+    try {
+      return await res.json();
+    } catch {
+      throw new CloudApiError(op, res.status);
+    }
+  }
+  return {
+    // No retry: a send is not idempotent at Meta; the outbox records the failure and a later claim decides (runOutboundDispatch).
+    async sendMessage(i) {
+      const r = buildSendRequest(cfg.graphVersion, i);
+      const out = (await call("send", r.url, r.init)) as { messages?: { id?: unknown }[] };
+      const id = out.messages?.[0]?.id;
+      if (typeof id !== "string" || !/^wamid\.[A-Za-z0-9_=+/-]{4,200}$/.test(id)) throw new CloudApiError("send_response", 200);
+      return { providerMessageId: id };
+    },
+    // lazy: the first 100 templates only (no paging); a clinic has a handful. Upgrade = follow paging.next.
+    async fetchTemplates(i) {
+      if (!ID.test(i.metaWabaId)) throw new CloudApiError("waba_id", null);
+      const url = `${GRAPH_ORIGIN}/${cfg.graphVersion}/${i.metaWabaId}/message_templates?fields=name,language,category,status,components&limit=100`;
+      const out = (await call("templates", url, { method: "GET", headers: { authorization: `Bearer ${i.accessToken}` } })) as {
+        data?: { name?: string; language?: string; category?: string; status?: string; components?: { type?: string; text?: string }[] }[];
+      };
+      return (out.data ?? []).flatMap((t) => {
+        const body = t.components?.find((c) => c.type === "BODY")?.text ?? "";
+        const category = CATEGORY[t.category ?? ""];
+        if (!t.name || !t.language || !category) return [];
+        return [{ name: t.name, language: t.language, category, status: STATUS(t.status ?? ""), body, paramCount: new Set(body.match(/\{\{\d+\}\}/g) ?? []).size }];
+      });
+    },
+  };
+}
+
+// The public booking OTP sender (PR-6, OD-1): the platform number's approved authentication template `kode_otp` (copy-code button),
+// language id. The code is built by the caller at send time and never stored or logged here.
+export function createCloudOtpPort(cfg: WhatsappConfig, f?: Fetch): PublicBookingOtpPort {
+  return {
+    isAvailable: () => true,
+    async sendOtp({ phoneE164, otpCode, templateName }) {
+      await createCloudInboxPort(cfg, f).sendMessage({ kind: "template", metaWabaId: "", phoneNumberId: cfg.otpPhoneNumberId, to: phoneE164, templateName, language: "id",
+        params: [otpCode], otpButton: true, accessToken: cfg.otpAccessToken });
+    },
+  };
+}

@@ -30,7 +30,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
         {v.patient && name ? (
           <>
             {(PROFILE_READERS as readonly string[]).includes(d.role)
-              ? <Link href={`/pasien/${v.patient.id}`} className="font-semibold text-[var(--tint)]">{name}</Link>
+              ? <Link href={`/pasien/${v.patient.id}`} className="inline-flex min-h-[32px] max-md:min-h-[44px] items-center font-semibold text-[var(--tint)]">{name}</Link>
               : <span>{name}</span>}
             <span className="whitespace-nowrap">{v.patient.mrn}</span>
           </>

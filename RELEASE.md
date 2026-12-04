@@ -30,7 +30,7 @@ This file defines the current release boundary. It is repository truth for relea
 - **Base** — no production release exists, so there is no "last deployed commit". The release-tooling docs do not define a
   first-release base; this draft uses the repository root commit `fa33bb38` (2026-11-02, spec pack promotion, no application code),
   so the release delta is the whole product. Staging deploys (latest `537997f8`) are not production bases.
-- **Declared-Risk R4** — tenant isolation, money, clinical records, auth/vendor access and 170 migrations (expected value noted
+- **Declared-Risk R4** — tenant isolation, money, clinical records, auth/vendor access and 174 migrations (expected value noted
   since the first draft).
 - **Rollback-Ref** equals `Base`: for a first release, "roll back" means returning production to *no running application*;
   there is no previous production image to redeploy (see the application-only rollback below).
@@ -69,8 +69,8 @@ Last resort — database point-in-time restore (owner decision required, in writ
 
 ## Migrations in this release
 
-All of `drizzle/` from `0000_uuid_v7.sql` (170 files, `0000`–`0169`, at this draft's head), applied in order by `src/db/migrate.ts`
-from `drizzle/meta/_journal.json`. At freeze, record the exact list with `ls drizzle/*.sql` and the journal's last entry here (`0169_rme_addendum.sql`, DEC-159, is
+All of `drizzle/` from `0000_uuid_v7.sql` (174 files, `0000`–`0173`, at this draft's head), applied in order by `src/db/migrate.ts`
+from `drizzle/meta/_journal.json`. At freeze, record the exact list with `ls drizzle/*.sql` and the journal's last entry here (`0173_public_media.sql`, DEC-166, is
 the last today).
 
 ## Owner gates (OPEN — the release stays DRAFT until each is closed with evidence)
@@ -90,4 +90,10 @@ the last today).
    default as above).
 10. **Independent review of the frozen release head**: `STATUS.md` `Independent-Review-Head` set to the reviewed commit, with
    only `STATUS.md` / `.delivery/reviews/` changing after it.
-11. **Release-ID and `Status: READY`** set only after gates 1–10 close and the owner approves the deployment.
+11. **Paper downtime SOP (DR-3, `HYG-AUDIT-38`)**: the clinical lead and the responsible pharmacist sign
+    `clinic-dashboard-docs/ops/DR-3-downtime-sop.md` (every *(usulan)* value fixed, the pharmacist's paper Rx / dispensing forms added,
+    the printed allergy list decided) and run one witnessed drill.
+12. **Release-ID and `Status: READY`** set only after gates 1–11 close and the owner approves the deployment.
+
+Runbook at release (`HYG-AUDIT-14`): every tenant republishes its public site once (Situs ▸ Terbitkan, with its own clinic email)
+so the legal pages stop carrying the placeholder contact; verify with a fetch of the privacy page.
