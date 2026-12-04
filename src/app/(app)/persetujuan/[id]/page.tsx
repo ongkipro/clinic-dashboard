@@ -56,16 +56,14 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         {d.decisionReason ? ` · ${d.decisionReason}` : ""}
       </p>
     )
-    // HYG-AUDIT-22: a late record correction is never decided blind. When this reader cannot read the record here
-    // (another active branch, clinical reads suspended), Setujui / Tolak wait until they can.
-    : p.correction?.kind === "unavailable" ? (
-      <BlockedState reason="Isi koreksi tidak dapat ditampilkan di konteks ini" unblock={`Buka sebagai Petugas Rekam Medis atau Penanggung Jawab Klinik${d.branchName ? ` di cabang ${d.branchName}` : ""} untuk melihat dan memutuskannya`} />
-    )
     // HYG-AUDIT-55 (0169, Permenkes 24/2022 Pasal 30(6)): a late clinical correction is never applied; the database refuses
-    // Setujui. A pending one from before is closed with Tolak; the doctor adds a signed addendum instead. The type covers both
-    // subjects (record_correction and letter_correction), so this matches both.
+    // Setujui (0170: for every subject). A pending one from before is closed with Tolak; the doctor adds a signed addendum
+    // instead. The type covers both subjects (record_correction and letter_correction), so this matches both. HYG-AUDIT-59:
+    // Tolak is always offered, also when the content cannot be shown here (a letter correction, a request with no correction
+    // behind it, another branch): rejecting applies nothing; for a record correction the database still requires a reader of
+    // the record's branch (never decided blind, HYG-AUDIT-22) and says so.
     : d.type === "record_late_correction"
-      ? <DecideForm id={d.id} ctx={p.ctx} rejectOnly="Isi klinis yang sudah lewat 2×24 jam tidak dapat dikoreksi (Permenkes 24/2022 Pasal 30). Tolak permintaan ini; dokter menambahkan adendum bertanda tangan di Lembar Pemeriksaan." />
+      ? <DecideForm id={d.id} ctx={p.ctx} rejectOnly={`Isi klinis yang sudah lewat 2×24 jam tidak dapat dikoreksi (Permenkes 24/2022 Pasal 30). Tolak permintaan ini; dokter menambahkan adendum bertanda tangan di Lembar Pemeriksaan.${p.correction?.kind === "unavailable" ? ` Isi koreksi tidak ditampilkan di sini; bila Tolak tidak diterima, buka sebagai Petugas Rekam Medis atau Penanggung Jawab Klinik${d.branchName ? ` di cabang ${d.branchName}` : ""}.` : ""}`} />
       : <DecideForm id={d.id} ctx={p.ctx} />;
   return (
     <DetailPage

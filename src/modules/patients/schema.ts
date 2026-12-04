@@ -322,7 +322,7 @@ export const patientRevisions = pgTable(
     unique("patient_revisions_tenant_id_id_key").on(t.tenantId, t.id),
     unique("patient_revisions_patient_revision_key").on(t.tenantId, t.patientId, t.revision),
     check("patient_revisions_check", sql`${t.revision} >= 1 and cardinality(${t.changed}) >= 1 and jsonb_typeof(${t.before}) = 'object' and jsonb_typeof(${t.after}) = 'object'
-      and length(btrim(${t.reason})) between 3 and 300 and ${t.createdAs} in ('owner','manager','facility_head','records_officer','fo_cashier','doctor')`),
+      and length(btrim(${t.reason})) between 3 and 300 and ${t.createdAs} in ('owner','manager','facility_head','records_officer','fo_cashier','doctor','central_cs')`), // 0170: central_cs corrects a NIK it registered
     check("patient_revisions_kind_check", sql`${t.kind} is null or ${t.kind} in ('change','error_fix')`),
   ],
 );

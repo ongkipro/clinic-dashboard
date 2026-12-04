@@ -1,6 +1,7 @@
 // Persetujuan (UX-26, PR-44): one inbox of every waiting approval the acting role may
 // read, filtered by type. Rows only open the detail; Setujui lives in the detail.
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ROLE_LABEL } from "../../../components/shell/nav";
@@ -33,6 +34,13 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     : { kind: "empty" as const, message: "Tidak ada permintaan yang menunggu persetujuan." };
   return (
     <ListPage as="section" title={title} filters={filters} state={state}>
+      {/* HYG-AUDIT-59: late record corrections requested before 0169 can only be rejected; one line so none waits unseen. */}
+      {p.lateCorrections > 0 && (
+        <p role="status" className="m-0 text-sm text-[var(--label-2)]">
+          {`${p.lateCorrections} koreksi rekam medis lama masih menunggu. Isi klinis yang lewat 2×24 jam tidak dapat dikoreksi (Permenkes 24/2022 Pasal 30): buka, lalu Tolak; dokter menambahkan adendum bertanda tangan. `}
+          {p.type !== CORRECTION && <Link href={`/persetujuan?jenis=${CORRECTION}`} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Lihat koreksi rekam medis</Link>}
+        </p>
+      )}
       {p.more && <p role="status" className="m-0 text-sm text-[var(--label-2)]">{`Menampilkan ${INBOX_LIMIT} permintaan yang paling lama menunggu.`}</p>}
       <RowList label="Permintaan menunggu">
         {p.rows.map((r) => (

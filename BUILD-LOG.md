@@ -1550,3 +1550,15 @@ commit's diff and message; review verdicts are quoted from the commit message or
   200, stg-vendor 200, booking host 404.
 - Fix-forward PR #12 CI `47310398350` green; fast-forwarded to `main` `4d5028e2`; `main` CI `47312896060` green. Coolify deployment
   `9kut2fz670ftpvfepvrotlxh` finished 10:08 UTC; smoke as above. `clinic-dashboard-docs` `main` `55b123bb`. Synthetic data only.
+
+## 2026-12-04 — wave 17: NIK correction and addendum follow-ups (`HYG-AUDIT-57`, `HYG-AUDIT-59`, migration `0170`)
+
+- NIK correction (child lane `w17-nik`, `REVIEW-W17-nik` APPROVE; `DEC-159` extended): FO / central CS within 2×24 h of input, records
+  officer or facility head afterwards; 16-digit format, re-encrypted with a recomputed blind index, a NIK held by another patient of
+  the tenant refused (per-tenant unique index, race-safe), the previous NIK kept encrypted in the correction trail, the SATUSEHAT
+  patient re-match queued (IDs only), never in logs, audit payloads, events or the outbox; `patients_rows_guard` refuses any other path.
+  Audit label "NIK pasien dikoreksi" added by the integrator.
+- DSR exports name addenda as their own kind; late clinical corrections created before 0169 can only be rejected and Persetujuan shows
+  their count with Tolak.
+- Browser (synthetic, `/data/tmp/clinic-dashboard/system-audit/w16-ui/pasien360-1796382029`): pasien-360 165 flows incl. Koreksi NIK
+  within / after the window, the duplicate refusal and the Persetujuan count, at 390/820/1180/1440 and 200 %; console clean.

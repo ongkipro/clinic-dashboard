@@ -56,7 +56,7 @@ const COPY: Record<string, string> = {
   handoff_ref_required: "Isi nomor referensi atau catatan serah terima salinan (3–200 huruf).",
   copy_handoff_unconfirmed: "Salinan RME belum memiliki konfirmasi artefak dan serah terima yang sah (atau referensi serah terima tidak cocok).",
   handoff_already_confirmed: "Serah terima salinan RME sudah dikonfirmasi sebelumnya dengan detail berbeda.",
-  addresses_request_required: "Konfirmasi bahwa revisi RME tersebut menjawab permintaan pasien.",
+  addresses_request_required: "Konfirmasi bahwa revisi atau adendum RME tersebut menjawab permintaan pasien.",
   link_invalid_for_request: "Bukti yang dipilih tidak sesuai hak, status persetujuan, atau klaster pasien saat ini.",
   correction_scope_required: "Pilih ruang lingkup perbaikan (demografi atau klinis).",
   requested_purposes_required: "Pilih minimal satu tujuan pemrosesan yang diminta pembatasannya.",

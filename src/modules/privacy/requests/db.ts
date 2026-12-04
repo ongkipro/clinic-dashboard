@@ -96,6 +96,7 @@ export type DsrLinkOptions = {
   unconfirmedRecordCopies: { id: string; requestedAt: Date; recordCount: number }[];
   recordVersions: { id: string; version: number; createdAt: Date }[];
   recordCorrections: { id: string; decidedAt: Date | null; versionId: string }[];
+  recordAddenda: { id: string; seq: number; createdAt: Date }[];
   consentWithdrawals: { id: string; purpose: string; withdrawnAt: Date }[];
 };
 
@@ -318,6 +319,11 @@ export async function getDsrLinkOptions(db: pg.ClientBase, id: string): Promise<
       id: x.id as string,
       decidedAt: d(x.decided_at),
       versionId: x.version_id as string,
+    })),
+    recordAddenda: (raw.record_addenda ?? []).map((x) => ({
+      id: x.id as string,
+      seq: Number(x.seq),
+      createdAt: new Date(x.created_at as string),
     })),
     consentWithdrawals: (raw.consent_withdrawals ?? []).map((x) => ({
       id: x.id as string,

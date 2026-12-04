@@ -536,6 +536,49 @@ describe("T-121 PostgreSQL data-subject requests (PR-50 + Findings #1–#8)", ()
     expect(orig).toEqual({ kind: "original", version: 1 });
   });
 
+  it("HYG-AUDIT-59 (0170): a signed RME addendum is its own link kind and fulfils a clinical correction; never another tenant's, never for access", async () => {
+    // A signed addendum (record_addenda, 0169) on the subject's record, and one in tenant B.
+    const addendum = async (t: T, examId: string, versionId: string) => (await h.admin.query<{ id: string }>(
+      `insert into record_addenda (tenant_id, branch_id, examination_id, seq, base_version_id, body, reason, content_hash, created_by, created_as)
+       values ($1, $2, $3, 1, $4, 'RAHASIA_ADENDUM_SENTINEL', 'Permintaan perbaikan pasien', repeat('c', 64), $5, 'doctor') returning id`,
+      [t.tenantId, t.branchId, examId, versionId, t.doc.staffId],
+    )).rows[0].id;
+    const pt = await seedPatient(A, "Pasien Adendum");
+    const clin = await seedSignedExamAndCorrection(A, pt.id);
+    const addId = await addendum(A, clin.examId, clin.origVersionId);
+    const ptB = await seedPatient(B, "Pasien Adendum B");
+    const clinB = await seedSignedExamAndCorrection(B, ptB.id);
+    const addB = await addendum(B, clinB.examId, clinB.origVersionId);
+    const received = new Date(Date.now() - 3_600_000);
+
+    const { id: clinId } = await as(A.own, (db) =>
+      logDsr(db, `dsr-add-${++n}`, { patientId: pt.id, requester: "patient", right: "correction", correctionScope: "clinical", channel: "paper", receivedAt: received }),
+    );
+    await as(A.own, (db) => verifyDsrIdentity(db, clinId, "ktp_in_person"));
+    expect(canLink({ state: "in_progress", identityVerifiedAt: new Date(), right: "correction", correctionScope: "clinical" } as Request, "record_addendum")).toEqual({ ok: true });
+    // The options name addenda as their own kind (ids, order, time; never the body).
+    const opts = await as(A.own, (db) => getDsrLinkOptions(db, clinId));
+    expect(opts.recordAddenda.map((x) => [x.id, x.seq])).toEqual([[addId, 1]]);
+    expect(JSON.stringify(opts)).not.toContain("RAHASIA_ADENDUM_SENTINEL");
+
+    expect(await errCode(as(A.own, (db) => linkDsrEvidence(db, clinId, { kind: "record_addendum", linkId: addId, addressesRequest: false })))).toBe("ERR_INVALID_INPUT:addresses_request_required");
+    expect(await errCode(as(A.own, (db) => linkDsrEvidence(db, clinId, { kind: "record_addendum", linkId: addB, addressesRequest: true })))).toBe("ERR_INVALID_INPUT:link_invalid_for_request");
+    expect(await errCode(as(A.own, (db) => linkDsrEvidence(db, clinId, { kind: "record_addendum", linkId: clin.origVersionId, addressesRequest: true })))).toBe("ERR_INVALID_INPUT:link_invalid_for_request");
+    await as(A.own, (db) => linkDsrEvidence(db, clinId, { kind: "record_addendum", linkId: addId, addressesRequest: true }));
+    expect((await as(A.own, (db) => getDsr(db, clinId))).links.map((l) => [l.kind, l.clusterValid])).toEqual([["record_addendum", true]]);
+    await as(A.own, (db) =>
+      closeDsr(db, clinId, { outcome: "fulfilled", basisCode: "fulfilled_corrected", deliveryChannel: "paper", deliveryConfirmedAt: new Date(), deliveryRef: "Surat adendum #01" }),
+    );
+    expect((await as(A.own, (db) => getDsr(db, clinId))).state).toBe("closed");
+
+    // An access request never takes an addendum link (only a confirmed record copy).
+    const { id: accId } = await as(A.own, (db) =>
+      logDsr(db, `dsr-add-acc-${++n}`, { patientId: pt.id, requester: "patient", right: "access", channel: "paper", receivedAt: received }),
+    );
+    await as(A.own, (db) => verifyDsrIdentity(db, accId, "ktp_in_person"));
+    expect(await errCode(as(A.own, (db) => linkDsrEvidence(db, accId, { kind: "record_addendum", linkId: addId, addressesRequest: true })))).toBe("ERR_INVALID_INPUT:link_invalid_for_request");
+  });
+
   it("Finding #2: D3 erasure never fulfilled (even zero history) + D4 restriction checks live cluster consent state (re-grant blocks!)", async () => {
     const ptZero = await seedPatient(A, "Pasien Tanpa Riwayat");
     const received = new Date(Date.now() - 3_600_000);

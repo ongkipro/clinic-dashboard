@@ -105,6 +105,15 @@ export function decidableTypes(role: Role): string[] {
 
 export const INBOX_LIMIT = 200;
 
+// HYG-AUDIT-59: the waiting late record corrections the role may read (approvals_read RLS), whatever the inbox filter shows. Since
+// 0169 none can be approved: Persetujuan names them in one line with the reject path, so none waits unseen. 0 for a role that does
+// not decide them.
+export async function pendingLateCorrections(db: pg.ClientBase, role: Role): Promise<number> {
+  if (!APPROVAL_TYPES.record_late_correction.approverRoles.includes(role)) return 0;
+  const { rows } = await db.query<{ n: number }>(`select count(*)::int as n from approvals where state = 'pending' and type = 'record_late_correction'`);
+  return rows[0].n;
+}
+
 // Waiting approvals the role decides, oldest first (a queue: the longest wait on top),
 // optionally of one type. An unknown or foreign type lists nothing, never an error.
 // `more` says the list stopped at INBOX_LIMIT.

@@ -3,6 +3,11 @@
 // doctor gets Rekam Medis and Resep but no Tagihan or Komunikasi; FO and owner get Tagihan and Komunikasi but no Rekam Medis, Resep
 // or any clinical label (Asesmen, ICD-10, Rencana); one prominent (filled) action at most; no horizontal scroll; at 390 touch every
 // control in <main> is at least 44 px tall (inline links in running text exempt, WCAG 2.5.8); no console error.
+// HYG-AUDIT-57/59 (wave 17, seed pasien-w17: NIK_* and LATE_APPROVAL_ID in the env; skipped without them): Koreksi NIK — FO inside
+// 2x24 h is refused a NIK another patient holds (clear copy), then corrects (masked confirmation and notice; the typed NIKs never in
+// the page source or the URL, the field empty after each answer); FO after 2x24 h is refused, the records officer and the facility
+// head correct; the open form at 390/820/1180/1440 and 200 %. Persetujuan: the records officer sees the old late-correction count line,
+// the detail offers Tolak only (no Setujui), and Tolak closes it (the line goes).
 // Runs on request against a running build with the demo accounts (synthetic data only):
 //   RUN_UI=1 BASE_URL=... DEMO_CREDENTIALS_FILE=... [PATIENT_ID=<uuid>] [TRUSTED_IP_HEADER=x-real-ip] PLAYWRIGHT_CORE=... node tests/ui/pasien-360.spec.ts out-dir
 // Without PATIENT_ID the first /pasien/<id> link the owner sees on Daftar Pasien is used.
@@ -19,7 +24,7 @@ if (!process.env.RUN_UI) {
 type Page = {
   goto(u: string, o?: object): Promise<unknown>; waitForURL(u: RegExp | ((u: URL) => boolean), o?: object): Promise<void>; waitForTimeout(ms: number): Promise<void>; addStyleTag(o: { content: string }): Promise<unknown>;
   url(): string; fill(s: string, v: string): Promise<void>; click(s: string): Promise<void>; waitForLoadState(s: string): Promise<void>;
-  waitForSelector(s: string): Promise<unknown>;
+  waitForSelector(s: string, o?: object): Promise<unknown>; content(): Promise<string>;
   evaluate<T, A>(f: (a: A) => T, a: A): Promise<T>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>;
   on(e: "console", f: (m: { type(): string; text(): string }) => void): void;
 };
@@ -30,7 +35,7 @@ async function run() {
   const OUT = process.argv[2];
   mkdirSync(OUT, { recursive: true });
   const accounts = JSON.parse(readFileSync(process.env.DEMO_CREDENTIALS_FILE!, "utf8")).accounts as { role: string; email: string; password: string; totpSecret?: string }[];
-  const report: Record<string, unknown> = { pages: {}, flow: [], console: [] };
+  const report: Record<string, unknown> = { pages: {}, flow: [], console: [], layout: {} };
   const flow = report.flow as [string, unknown][];
 
   function totp(secret: string): string {
@@ -102,6 +107,134 @@ async function run() {
       };
     }, null);
 
+  // ── Wave 17: Koreksi NIK and the old late corrections in Persetujuan ──────────────────────────────────────────────
+  const NIKS = (process.env.NIK_ALL ?? "").split(",").filter(Boolean);
+  const masked = (n: string) => `${"•".repeat(12)}${n.slice(-4)}`;
+  // No synthetic NIK of the seed in the rendered page, its source or the URL.
+  const noNik = async (page: Page) => { const html = await page.content(); return NIKS.every((n) => !html.includes(n) && !page.url().includes(n)); };
+  const text = (page: Page) => page.evaluate(() => document.querySelector("main")!.innerText, null);
+  async function openNik(page: Page, id: string) {
+    await page.goto(`${BASE}/pasien/${id}`, { waitUntil: "load" });
+    await settle(page);
+    await page.click('role=button[name="Koreksi NIK" s]');
+    await page.waitForSelector('role=textbox[name="NIK yang benar (16 digit)"]');
+  }
+  // Fill and press Simpan, check the question (masked), confirm, and wait (up to 20 s) for the expected answer; returns main's text.
+  async function submitNik(page: Page, nik: string, reason: string, tag: string, expect: string) {
+    await page.fill('role=textbox[name="NIK yang benar (16 digit)"]', nik);
+    await page.fill('role=textbox[name="Alasan koreksi"]', reason);
+    await page.click('role=button[name="Simpan Koreksi NIK" s]');
+    await page.waitForSelector('role=button[name="Ya, Simpan Koreksi NIK" s]');
+    const q = await text(page);
+    flow.push([`${tag}: the question names only ${masked(nik)}`, q.includes(`Ganti NIK pasien ini menjadi ${masked(nik)}?`)]);
+    await page.click('role=button[name="Ya, Simpan Koreksi NIK" s]');
+    let t = "";
+    for (let i = 0; i < 80 && !(t = await text(page)).includes(expect); i++) await page.waitForTimeout(250);
+    return t;
+  }
+  async function w17(ctx: (role: string, width: number) => Promise<Page>, flow: [string, unknown][], report: Record<string, unknown>) {
+    const fresh = process.env.NIK_FRESH_ID!, lateId = process.env.NIK_LATE_ID!;
+    // FO inside 2x24 h: another patient's NIK is refused with clear copy; then the correction goes through.
+    const fo = await ctx("fo_cashier", 390);
+    await openNik(fo, fresh);
+    let t = await submitNik(fo, process.env.NIK_TAKEN!, "Salah ketik NIK saat daftar", "FO duplicate", "NIK ini sudah tercatat untuk pasien lain");
+    flow.push(["FO: a NIK of another patient is refused with clear copy", t.includes("NIK ini sudah tercatat untuk pasien lain. Bila orang yang sama, gabungkan datanya di Gabung Pasien.")]);
+    flow.push(["FO duplicate: the NIK field is empty again", (await fo.evaluate(() => (document.querySelector("input[name=nik]") as HTMLInputElement | null)?.value ?? "", null)) === ""]);
+    flow.push(["FO duplicate: no NIK in page source or URL", await noNik(fo)]);
+    await fo.screenshot({ path: `${OUT}/w17-nik-duplicate-390.png`, fullPage: true });
+    t = await submitNik(fo, process.env.NIK_FIXED!, "Salah ketik NIK saat daftar", "FO fix", "NIK dikoreksi menjadi");
+    flow.push(["FO inside 2x24 h: corrected, masked notice", t.includes(`NIK dikoreksi menjadi ${masked(process.env.NIK_FIXED!)}.`)]);
+    flow.push(["FO fix: no NIK in page source or URL", await noNik(fo)]);
+    flow.push(["FO fix: profile still shows only \"NIK (KTP/KK) tercatat\"", t.includes("NIK (KTP/KK) tercatat")]);
+    await fo.screenshot({ path: `${OUT}/w17-nik-fixed-390.png`, fullPage: true });
+    await fo.goto(`${BASE}/pasien/${fresh}`, { waitUntil: "load" });
+    await settle(fo);
+    flow.push(["FO fix: no NIK in page source after reload", await noNik(fo)]);
+
+    // The open form: layout at every width and 200 %.
+    for (const width of [390, 820, 1180, 1440]) {
+      const page = width === 390 ? fo : await ctx("fo_cashier", width);
+      await openNik(page, fresh);
+      const r = await inspect(page);
+      (report.layout as Record<string, unknown>)[`nik-form@${width}`] = { overflowX: r.overflowX, minTarget: null, squeezed: width === 390 ? r.small : [] };
+      flow.push([`NIK form @${width}: no horizontal scroll`, r.overflowX === 0]);
+      flow.push([`NIK form @${width}: at most one prominent action`, r.filled <= 1]);
+      if (width === 390) flow.push(["NIK form @390 touch: controls ≥ 44 px", r.small.length === 0]);
+      await page.screenshot({ path: `${OUT}/w17-nik-form-${width}.png`, fullPage: true });
+      await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+      await page.waitForTimeout(150);
+      const z = await inspect(page);
+      (report.layout as Record<string, unknown>)[`nik-form@${width}@200%`] = { overflowX: z.overflowX };
+      flow.push([`NIK form @${width}@200%: no horizontal scroll`, z.overflowX === 0]);
+      await page.screenshot({ path: `${OUT}/w17-nik-form-${width}-200.png`, fullPage: true });
+    }
+
+    // After 2x24 h: FO refused; the records officer and the facility head correct.
+    const fo2 = await ctx("fo_cashier", 1440);
+    await openNik(fo2, lateId);
+    t = await submitNik(fo2, process.env.NIK_LATE_RO!, "Salah ketik NIK saat daftar", "FO late", "Koreksinya dilakukan petugas rekam medis");
+    flow.push(["FO after 2x24 h: refused, Pasal 30 copy", t.includes("NIK ini diinput lebih dari 2×24 jam lalu. Koreksinya dilakukan petugas rekam medis atau penanggung jawab klinik (Permenkes 24/2022 Pasal 30).")]);
+    flow.push(["FO late: no NIK in page source or URL", await noNik(fo2)]);
+    await fo2.screenshot({ path: `${OUT}/w17-nik-late-fo-1440.png`, fullPage: true });
+    const ro = await ctx("records_officer", 1440);
+    await openNik(ro, lateId);
+    t = await submitNik(ro, process.env.NIK_LATE_RO!, "Koreksi salah input, disetujui PMIK", "RO late", "NIK dikoreksi menjadi");
+    flow.push(["records officer after 2x24 h: corrected", t.includes(`NIK dikoreksi menjadi ${masked(process.env.NIK_LATE_RO!)}.`)]);
+    flow.push(["RO late: no NIK in page source or URL", await noNik(ro)]);
+    await ro.screenshot({ path: `${OUT}/w17-nik-late-ro-1440.png`, fullPage: true });
+    const fh = await ctx("facility_head", 820);
+    await openNik(fh, lateId);
+    t = await submitNik(fh, process.env.NIK_LATE_FH!, "Koreksi salah input, disetujui penanggung jawab", "FH late", "NIK dikoreksi menjadi");
+    flow.push(["facility head: corrected", t.includes(`NIK dikoreksi menjadi ${masked(process.env.NIK_LATE_FH!)}.`)]);
+    flow.push(["FH: no NIK in page source or URL", await noNik(fh)]);
+    await fh.screenshot({ path: `${OUT}/w17-nik-late-fh-820.png`, fullPage: true });
+
+    // Persetujuan: the old late correction is counted, the detail offers Tolak only, Tolak closes it.
+    const approval = process.env.LATE_APPROVAL_ID!;
+    const LINE = "1 koreksi rekam medis lama masih menunggu.";
+    let roWide: Page | null = null;
+    for (const width of [390, 820, 1180, 1440]) {
+      const page = width === 1440 ? ro : await ctx("records_officer", width);
+      if (width === 1440) roWide = page;
+      await page.goto(`${BASE}/persetujuan`, { waitUntil: "load" });
+      await settle(page);
+      flow.push([`Persetujuan @${width}: count line with the Tolak path`, (await text(page)).includes(`${LINE} Isi klinis yang lewat 2×24 jam tidak dapat dikoreksi (Permenkes 24/2022 Pasal 30): buka, lalu Tolak`)]);
+      const l = await inspect(page);
+      flow.push([`Persetujuan @${width}: no horizontal scroll`, l.overflowX === 0]);
+      if (width === 390) flow.push(["Persetujuan @390 touch: controls ≥ 44 px", l.small.length === 0]);
+      await page.screenshot({ path: `${OUT}/w17-persetujuan-${width}.png`, fullPage: true });
+      await page.goto(`${BASE}/persetujuan/${approval}`, { waitUntil: "load" });
+      await settle(page);
+      const btn = await page.evaluate(() => [...document.querySelectorAll("main button")].map((b) => b.textContent!.trim()), null);
+      flow.push([`Persetujuan detail @${width}: Tolak only, no Setujui`, btn.includes("Tolak") && !btn.some((b) => /Setujui/.test(b))]);
+      flow.push([`Persetujuan detail @${width}: addendum copy`, (await text(page)).includes("Tolak permintaan ini; dokter menambahkan adendum bertanda tangan di Lembar Pemeriksaan.")]);
+      const d = await inspect(page);
+      flow.push([`Persetujuan detail @${width}: no horizontal scroll`, d.overflowX === 0]);
+      if (width === 390) flow.push(["Persetujuan detail @390 touch: controls ≥ 44 px", d.small.length === 0]);
+      (report.layout as Record<string, unknown>)[`persetujuan-detail@${width}`] = { overflowX: d.overflowX, squeezed: width === 390 ? d.small : [] };
+      await page.screenshot({ path: `${OUT}/w17-persetujuan-detail-${width}.png`, fullPage: true });
+      await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+      await page.waitForTimeout(150);
+      const z = await inspect(page);
+      flow.push([`Persetujuan detail @${width}@200%: no horizontal scroll`, z.overflowX === 0]);
+      (report.layout as Record<string, unknown>)[`persetujuan-detail@${width}@200%`] = { overflowX: z.overflowX };
+      await page.screenshot({ path: `${OUT}/w17-persetujuan-detail-${width}-200.png`, fullPage: true });
+    }
+    const p = roWide!;
+    await p.goto(`${BASE}/persetujuan/${approval}`, { waitUntil: "load" });
+    await settle(p);
+    await p.fill("textarea[name=reason]", "Lewat 2x24 jam, dokter menambahkan adendum");
+    await p.click('role=button[name="Tolak" s]');
+    // The answer ("Ditolak.") or, after the revalidated render, the decided line ("Ditolak oleh …").
+    let done = false;
+    for (let i = 0; i < 80 && !(done = /Ditolak/.test(await text(p))); i++) await p.waitForTimeout(250);
+    flow.push(["Persetujuan: Tolak closes the old late correction", done]);
+    await p.goto(`${BASE}/persetujuan`, { waitUntil: "load" });
+    await settle(p);
+    flow.push(["Persetujuan: after Tolak the count line is gone", !(await text(p)).includes("koreksi rekam medis lama masih menunggu")]);
+    await p.screenshot({ path: `${OUT}/w17-persetujuan-after-tolak-1440.png`, fullPage: true });
+  }
+
   const browser = await chromium.launch();
   try {
     let ip = 40;
@@ -157,6 +290,8 @@ async function run() {
         if (width === 390 || width === 820) await page.screenshot({ path: `${OUT}/pasien-360-${role}-${width}-200.png`, fullPage: true });
       }
     }
+
+    if (process.env.NIK_FRESH_ID) await w17(ctx, flow, report);
   } catch (e) {
     report.error = String((e as Error).message).split("\n")[0].slice(0, 300);
   } finally {

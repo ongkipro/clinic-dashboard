@@ -10,7 +10,7 @@ import { CommandError } from "../../../../lib/command";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { type ConsentChannel, type GrantablePurpose, grantConsent } from "../../../../modules/patients/consents/consents";
-import { PATIENT_EDIT_KINDS, type PatientEdit, type PatientEditKind, updatePatient } from "../../../../modules/patients/patients";
+import { correctIdentity, PATIENT_EDIT_KINDS, type PatientEdit, type PatientEditKind, updatePatient } from "../../../../modules/patients/patients";
 import { withdrawFromProfile } from "../../../../modules/patients/profile";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
 
@@ -150,4 +150,52 @@ export async function updateAction(prev: EditState, f: FormData): Promise<EditSt
   }
   revalidatePath(`/pasien/${patient}`);
   return done(prev, { ok: `Data pasien diperbarui (${changed.length} isian berubah).` });
+}
+
+// ── Koreksi NIK (HYG-AUDIT-57, migration 0170) ─────────────────────────────────────────────────────────
+// The typed NIK is never kept in the state, a log or the message: after any answer the field is empty again; success names only
+// the masked number (the last four digits), as registration shows it.
+const NIK_COPY: Record<string, string> = {
+  ERR_FORBIDDEN: "Peran Anda tidak dapat mengoreksi NIK.",
+  ERR_NOT_FOUND: "Pasien tidak ditemukan. Muat ulang halaman.",
+  ERR_TENANT_SUSPENDED: "Klinik sedang tidak menerima perubahan data pasien.",
+  ERR_IDEMPOTENCY_CONFLICT: "Koreksi ini sudah dikirim dengan isi lain. Muat ulang halaman.",
+  ERR_VERSION_CONFLICT: "Data pasien sudah berubah. Muat ulang halaman.",
+  ERR_INVALID_INPUT: "Periksa kembali isian.",
+  nik_format: "NIK harus 16 digit.",
+  reason: "Tulis alasan koreksi (minimal 3 huruf).",
+  no_change: "NIK yang diisi sama dengan NIK yang tercatat.",
+  not_nik: "Pasien ini tidak tercatat dengan NIK.",
+  patient_merged: "Data ini sudah digabung ke pasien lain. Koreksi NIK di profil pasien utama.",
+  duplicate_identity: "NIK ini sudah tercatat untuk pasien lain. Bila orang yang sama, gabungkan datanya di Gabung Pasien.",
+  late_identity_needs_records_officer: "NIK ini diinput lebih dari 2×24 jam lalu. Koreksinya dilakukan petugas rekam medis atau penanggung jawab klinik (Permenkes 24/2022 Pasal 30).",
+};
+const nikMessage = (e: unknown) => {
+  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof CommandError) return NIK_COPY[(e as { reason?: string }).reason ?? ""] ?? NIK_COPY[e.code] ?? NIK_COPY.ERR_FORBIDDEN;
+  console.error("profil-pasien: nik correction failed", { error: e instanceof Error ? e.name : "unknown" });
+  return "Koreksi belum pasti tersimpan. Isi ulang NIK dan kirim lagi untuk memastikan, atau muat ulang untuk melihat keadaannya.";
+};
+
+export async function correctNikAction(prev: EditState, f: FormData): Promise<EditState> {
+  const values = { reason: str(f, "reason") };
+  const key = str(f, "key");
+  const patient = str(f, "patient");
+  if (!UUID.test(key) || !UUID.test(patient)) return done(prev, { error: NIK_COPY.ERR_VERSION_CONFLICT, values });
+  if (values.reason.length < 3) return done(prev, { error: NIK_COPY.reason, values });
+  const rc = await requestContext();
+  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "blocked") return done(prev, { error: NIK_COPY.ERR_FORBIDDEN, values });
+  if (staleContext(f, rc.active.context)) return done(prev, { error: STALE_CONTEXT, values });
+  let masked: string;
+  try {
+    ({ masked } = await withTenantContext(await appPool(), rc.active.context, (db) =>
+      correctIdentity(db, key, rc.active.context.tenantId, patient, str(f, "nik"), values.reason)));
+  } catch (e) {
+    // Unknown outcome (or a key already used with another number): keep the key so the same NIK resent replays, never writes twice.
+    const unknown = !(e instanceof CommandError || e instanceof GoLiveBlockedError) || (e as CommandError).code === "ERR_IDEMPOTENCY_CONFLICT";
+    return done(prev, { error: nikMessage(e), values, keep: unknown });
+  }
+  revalidatePath(`/pasien/${patient}`);
+  return done(prev, { ok: `NIK dikoreksi menjadi ${masked}.` });
 }

@@ -112,12 +112,14 @@ export const OUTCOME_BASIS_LABEL: Record<OutcomeBasisCode, string> = {
   withdrawn_by_requester: "Permintaan dibatalkan oleh pemohon",
 };
 
-export const LINK_KINDS = ["record_copy", "record_version", "record_correction", "consent_withdrawal"] as const;
+// record_addendum (0170, HYG-AUDIT-59): after 2x24 h a clinical correction is a signed addendum (DEC-159), named as its own kind.
+export const LINK_KINDS = ["record_copy", "record_version", "record_correction", "record_addendum", "consent_withdrawal"] as const;
 export type LinkKind = (typeof LINK_KINDS)[number];
 export const LINK_KIND_LABEL: Record<LinkKind, string> = {
   record_copy: "Serah terima salinan RME",
   record_version: "Versi koreksi RME",
   record_correction: "Koreksi RME disetujui & diterapkan",
+  record_addendum: "Adendum RME bertanda tangan",
   consent_withdrawal: "Penarikan persetujuan",
 };
 
@@ -225,7 +227,7 @@ export function canVerify(r: Pick<Request, "state" | "requester">, method: Ident
 export function allowedLinkKinds(r: Pick<Request, "right" | "correctionScope">): readonly LinkKind[] {
   switch (r.right) {
     case "access": return ["record_copy"];
-    case "correction": return r.correctionScope === "clinical" ? ["record_version", "record_correction"] : [];
+    case "correction": return r.correctionScope === "clinical" ? ["record_version", "record_correction", "record_addendum"] : [];
     case "consent_withdrawal":
     case "restriction":
     case "erasure":

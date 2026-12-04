@@ -15,14 +15,14 @@ import { Suspense } from "react";
 import { DetailPage, PageTitle } from "../../../../components/templates/templates";
 import { LoadingList, PermissionState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
-import { editSnapshot, PATIENT_EDITORS } from "../../../../modules/patients/patients";
+import { editSnapshot, NIK_CORRECTORS, PATIENT_EDITORS } from "../../../../modules/patients/patients";
 import type { SectionId } from "../../../../modules/patients/profile";
 import { READERS as KASIR_READERS, rp } from "../../kasir/labels";
 import { WRITERS as BOOKERS } from "../../jadwal/data";
 import { INBOX_READERS } from "../../pesan/data";
 import { MediaPanel } from "../../pemeriksaan/_media/panel";
 import { loadPatientProfile } from "./data";
-import { EditPatient, GrantConsent, RecordCopy, WithdrawConsent } from "./forms";
+import { CorrectNik, EditPatient, GrantConsent, RecordCopy, WithdrawConsent } from "./forms";
 import { CHANNEL, EDUCATION, IDENTITY, MARITAL, PURPOSE, RELATION, RELIGION, SEX } from "./labels";
 import { contactView, MONEY_READERS, type Tab, type Tabs } from "./tabs";
 
@@ -256,6 +256,8 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
           ["Cabang pendaftaran", d.branchName], ["Terdaftar", at(p.createdAt)],
         ]} />
         {(PATIENT_EDITORS as readonly string[]).includes(role) && <EditPatient ctx={d.ctx} patient={p.id} before={editSnapshot(p)} />}
+        {/* HYG-AUDIT-57 (0170): Koreksi NIK for a patient registered with a NIK; the database decides the 2x24 h rule. */}
+        {(NIK_CORRECTORS as readonly string[]).includes(role) && p.identityType === "nik" && <CorrectNik ctx={d.ctx} patient={p.id} />}
         </div>
       ),
     },

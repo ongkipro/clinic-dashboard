@@ -111,7 +111,7 @@ const REASON_LABEL: Record<string, string> = {
   setting_changed: "Mengubah pengaturan", setting_drafted: "Menyusun draf pengaturan", setting_draft_applied: "Draf pengaturan diterapkan",
   setting_draft_rejected: "Draf pengaturan ditolak", setting_draft_cancelled: "Draf pengaturan dibatalkan", setting_restored: "Memulihkan pengaturan",
   appointment_booked: "Reservasi dibuat", appointment_held: "Slot reservasi ditahan", appointment_confirmed: "Reservasi dikonfirmasi",
-  patient_registered: "Pasien didaftarkan", patient_updated: "Data pasien diubah", patient_merged: "Data pasien digabung", patient_unmerged: "Gabungan data pasien dipisah",
+  patient_registered: "Pasien didaftarkan", patient_updated: "Data pasien diubah", patient_identity_corrected: "NIK pasien dikoreksi", patient_merged: "Data pasien digabung", patient_unmerged: "Gabungan data pasien dipisah",
   intake_opened: "Intake dibuka", intake_saved: "Intake disimpan", intake_sent: "Intake dikirim ke dokter", invoice_issued: "Tagihan diterbitkan",
   complaint_flagged: "Keluhan ditandai", clinical_request_created: "Permintaan klinis diajukan", clinical_request_cancelled: "Permintaan klinis dibatalkan",
   consent_granted: "Persetujuan pasien dicatat", consent_text_published: "Teks persetujuan diterbitkan", incident_reported: "Insiden klinis dilaporkan",

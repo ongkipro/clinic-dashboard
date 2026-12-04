@@ -188,3 +188,25 @@ export async function updatePatient(db: pg.ClientBase, key: string, patientId: s
   if (!out.ok) throw out.error;
   return { revision: out.result.revision, changed: out.result.changed, replayed: out.replayed };
 }
+
+// ── Koreksi NIK (HYG-AUDIT-57, migration 0170; DEC-159, Permenkes 24/2022 Pasal 30(6)-(7)) ─────────────────
+// A wrongly entered NIK: validated as registration does (16 digits), sealed under the tenant data key with a fresh blind index
+// here; the database decides the rest: within 2x24 h of the NIK's input the registering roles (front office, central CS) correct
+// it, the records officer and the facility head at any time and only they afterwards (late_identity_needs_records_officer); a NIK
+// of another patient of the tenant is refused (duplicate_identity); a revision keeps the sealed old and new values; the SATUSEHAT
+// identity is matched again. The number never reaches the command body (the idempotency fingerprint holds the keyed blind index),
+// a log, an event, the audit row or the result.
+export const NIK_CORRECTORS = ["fo_cashier", "central_cs", "records_officer", "facility_head"] as const;
+export async function correctIdentity(db: pg.ClientBase, key: string, tenantId: string, patientId: string, rawNik: string, reason: string) {
+  const n = normaliseIdentity("nik", rawNik);
+  if (!n) throw new PatientError("ERR_INVALID_INPUT", "nik_format");
+  await assertProductionGoLive(db);
+  await bindResidencyContext(db);
+  const sealed = await sealIdentity(db, tenantId, "nik", n);
+  const out = await call(() =>
+    runCommand<{ revision: number; rematch: boolean }>(db, { command: "patient_identity_correct", key, body: { patient_id: patientId, identity_bidx: sealed.bidx, reason } }, async (c) =>
+      (await c.query(`select patient_identity_correct($1, $2, $3, $4) as r`, [patientId, sealed.enc, sealed.bidx, reason])).rows[0].r),
+  );
+  if (!out.ok) throw out.error;
+  return { revision: out.result.revision, rematch: out.result.rematch, masked: sealed.masked, replayed: out.replayed };
+}

@@ -149,7 +149,8 @@ export const DSR_OUTCOME_BASES = [
   "refused_no_matching_data",
   "withdrawn_by_requester",
 ] as const;
-export const DSR_LINK_KINDS = ["record_copy", "record_version", "record_correction", "consent_withdrawal"] as const;
+// record_addendum (0170, HYG-AUDIT-59): a signed RME addendum (record_addenda, 0169) fulfils a clinical correction request.
+export const DSR_LINK_KINDS = ["record_copy", "record_version", "record_correction", "record_addendum", "consent_withdrawal"] as const;
 
 export const dataSubjectRequests = pgTable(
   "data_subject_requests",
@@ -271,10 +272,10 @@ export const dataSubjectRequestLinks = pgTable(
     unique("dsr_links_tenant_id_id_key").on(t.tenantId, t.id),
     uniqueIndex("dsr_links_unique_item").on(t.tenantId, t.requestId, t.linkKind, t.linkId),
     index("dsr_links_request_idx").on(t.tenantId, t.requestId),
-    check("dsr_links_kind_check", sql`${t.linkKind} in ('record_copy','record_version','record_correction','consent_withdrawal')
+    check("dsr_links_kind_check", sql`${t.linkKind} in ('record_copy','record_version','record_correction','record_addendum','consent_withdrawal')
       and ((${t.linkKind} = 'record_copy') = (${t.handoffRef} is not null))
       and (${t.handoffRef} is null or length(btrim(${t.handoffRef})) between 3 and 200)
-      and (${t.linkKind} not in ('record_version','record_correction') or ${t.addressesRequest} = true)`),
+      and (${t.linkKind} not in ('record_version','record_correction','record_addendum') or ${t.addressesRequest} = true)`),
   ],
 ).enableRLS();
 

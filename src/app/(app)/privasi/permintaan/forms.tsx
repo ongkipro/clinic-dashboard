@@ -51,6 +51,7 @@ import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 const fieldCls = FIELD_INPUT;
 const cardCls = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 const labelCls = "grid gap-1 text-sm font-medium text-[var(--label)]";
+const dateOnly = (d: Date) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(d);
 
 function Notice({ state }: { state: DsrActionState }) {
   if (!state.error && !state.ok) return null;
@@ -312,7 +313,9 @@ export function LinkEvidenceForm({ ctx, detail, options }: { ctx: RenderedContex
         ? options.recordVersions.map((x) => ({ id: x.id, label: `Revisi RME v${x.version} (${x.id.slice(0, 8)})` }))
         : kind === "record_correction"
           ? options.recordCorrections.map((x) => ({ id: x.id, label: `Koreksi disetujui ${x.id.slice(0, 8)}` }))
-          : options.consentWithdrawals.map((x) => ({ id: x.id, label: `Penarikan ${x.purpose} (${x.id.slice(0, 8)})` }));
+          : kind === "record_addendum"
+            ? options.recordAddenda.map((x) => ({ id: x.id, label: `Adendum ${x.seq} · ${dateOnly(x.createdAt)} (${x.id.slice(0, 8)})` }))
+            : options.consentWithdrawals.map((x) => ({ id: x.id, label: `Penarikan ${x.purpose} (${x.id.slice(0, 8)})` }));
 
   return (
     <form action={action} className={cardCls}>
@@ -346,10 +349,10 @@ export function LinkEvidenceForm({ ctx, detail, options }: { ctx: RenderedContex
           <input name="handoff_ref" type="text" required minLength={3} maxLength={200} placeholder="Contoh: Tanda terima #SR-2026-01" className={fieldCls} />
         </label>
       )}
-      {(kind === "record_version" || kind === "record_correction") && (
+      {(kind === "record_version" || kind === "record_correction" || kind === "record_addendum") && (
         <label className="inline-flex min-h-[var(--target)] items-start gap-2 py-1.5 text-sm">
           <input type="checkbox" name="addresses_request" required className="mt-0.5 h-5 w-5 shrink-0 accent-primary" />
-          <span>Saya mengonfirmasi revisi klinis ini menjawab permintaan perbaikan pasien.</span>
+          <span>Saya mengonfirmasi revisi atau adendum klinis ini menjawab permintaan perbaikan pasien.</span>
         </label>
       )}
       <div>

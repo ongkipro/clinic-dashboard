@@ -6,7 +6,7 @@ import { withTenantContext } from "../../../db/rls/context";
 import { reviewTarget, type ReviewTarget } from "../../../modules/catalog/catalog";
 import { CommandError } from "../../../lib/command";
 import { getRecord } from "../../../modules/clinical/records/records";
-import { APPROVAL_TYPES, decidableTypes, INBOX_READERS, inboxDetail, type InboxDetail, type InboxRow, listInbox } from "../../../modules/approvals/inbox";
+import { APPROVAL_TYPES, decidableTypes, INBOX_READERS, inboxDetail, type InboxDetail, type InboxRow, listInbox, pendingLateCorrections } from "../../../modules/approvals/inbox";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { correctionRows, type DeltaRow } from "./koreksi/delta";
 
@@ -15,7 +15,7 @@ const CATALOG_REVIEWS = new Set(["catalog_clinical_review", "catalog_materials_r
 export type InboxPage =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden" }
-  | { kind: "ok"; rows: InboxRow[]; more: boolean; type: string | null; types: { key: string; label: string }[] };
+  | { kind: "ok"; rows: InboxRow[]; more: boolean; type: string | null; types: { key: string; label: string }[]; lateCorrections: number };
 
 export async function loadInbox(type: string | undefined): Promise<InboxPage> {
   const rc = await requestContext();
@@ -25,8 +25,11 @@ export async function loadInbox(type: string | undefined): Promise<InboxPage> {
   if (!INBOX_READERS.includes(role)) return { kind: "forbidden" };
   // A type outside this role's types (or unknown) filters to an empty list.
   const t = type ? type.slice(0, 40) : null;
-  const { rows, more } = await withTenantContext(await appPool(), rc.active.context, (db) => listInbox(db, role, { type: t ?? undefined }));
-  return { kind: "ok", rows, more, type: t, types: decidableTypes(role).map((key) => ({ key, label: APPROVAL_TYPES[key].label })) };
+  const { rows, more, lateCorrections } = await withTenantContext(await appPool(), rc.active.context, async (db) => ({
+    ...(await listInbox(db, role, { type: t ?? undefined })),
+    lateCorrections: await pendingLateCorrections(db, role),
+  }));
+  return { kind: "ok", rows, more, type: t, types: decidableTypes(role).map((key) => ({ key, label: APPROVAL_TYPES[key].label })), lateCorrections };
 }
 
 export type DetailPage =
