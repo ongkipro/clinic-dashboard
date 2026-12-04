@@ -151,6 +151,8 @@ export function SoapForm({ ids, exam, correct = false }: { ids: Ids; exam: Exam;
           <label htmlFor={`${id}-icd-lain`} className="font-semibold">Kode ICD-10 lain</label>
           {/* The browser blocks a malformed list before submit: a server refusal would reset the form and lose unsaved SOAP text
               (React form actions reset uncontrolled fields; REVIEW-W7-final M1). The server keeps the same check (parseIcd10List). */}
+          {/* The saved diagnosis order is its SATUSEHAT Condition rank: kept for codes that stay, new codes follow (DEC-156). */}
+          <input type="hidden" name="icd_saved" value={exam.icd10_codes.join(",")} />
           <input id={`${id}-icd-lain`} name="icd_lain" maxLength={120} autoCapitalize="characters" spellCheck={false} aria-describedby={`${id}-icd-lain-hint`}
             pattern={ICD10_LIST_PATTERN} title="Kode ICD-10 dipisah koma, contoh: L65.9, Z41.1"
             defaultValue={exam.icd10_codes.filter((c) => !ICD10.some(([k]) => k === c)).join(", ")} placeholder="Contoh: L65.9, L60.0" className={input} />

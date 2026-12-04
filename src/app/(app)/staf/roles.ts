@@ -12,9 +12,16 @@ export type RoleChoice = { value: string; label: string; branch: boolean; reques
 const choice = (isOwner: boolean, [value, label]: [string, string]): RoleChoice =>
   ({ value, label, branch: BRANCH_ROLES.has(value), request: !isOwner && !ADMIN_PUSAT_ROLES.includes(value) });
 
+// Pilot scope (DEC-156): Undang offers the roles a single beauty clinic staffs — owner-side finance and purchasing (Pemasok, PO,
+// Retur need it), the PJ doctor (facility head, who may also hold records officer, Permenkes 24/2022 Pasal 30), floor and clinical
+// roles. The chain roles (Admin Pusat, central CS, marketing, auditor) stay in SQL, nav and Ubah Peran, so turning one on later is a
+// one-line change here.
+// lazy: pilot ceiling for one clinic; drop the filter (or read a tenant setting) when a chain tenant onboards.
+export const PILOT_ROLES = new Set(["owner", "manager", "facility_head", "records_officer", "fo_cashier", "bc", "doctor", "nurse", "therapist", "pharmacist", "finance", "purchasing"]);
+
 export const roleChoices = (isOwner: boolean) =>
   Object.entries(ROLE_LABEL)
-    .filter(([r]) => isOwner || ADMIN_PUSAT_ROLES.includes(r))
+    .filter(([r]) => PILOT_ROLES.has(r) && (isOwner || ADMIN_PUSAT_ROLES.includes(r)))
     .map((e) => choice(isOwner, e));
 
 // Ubah Peran: the Owner every role; Admin Pusat every role, the non-Level 3 ones marked as a request (IAM-11).

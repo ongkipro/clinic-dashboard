@@ -22,7 +22,7 @@ Legend: **Page** = route-level screen; ▸ = tab or segment inside a page. "UX" 
 | Ringkasan Audit | Aktivitas mencurigakan baru, diskon manual, void, selisih kas & stok | Internal auditor | UX-60 | R1 |
 | Ruang Saya (perawat/terapis) | Jadwal ruang hari ini, pasien berikutnya datang, komisi saya bulan ini | Nurse, therapist | UX-60 | R1 |
 
-Alerts and primary actions per home (research §6): **Owner** — alerts: refund/void besar, selisih kas, stok habis item teratas, STR/SIP habis, skor survei rendah; actions: Setujui, Ekspor, Kirim Ringkasan. Average ticket, % tidak datang dan pasien baru vs kembali shown with K1. **Manager** — alerts: slot berlebih, dokter terlambat, alat jatuh tempo kalibrasi, pasien menunggu > SET-38 menit; actions: Pindahkan, Setujui, Kirim Pesan ke Staf. **Doctor (Antrean)** — rekam belum ditandatangani, kontrol jatuh tempo, kontraindikasi, persetujuan belum ditandatangani. **Finance** — settlement gateway tertunda, item belum rekonsiliasi, ringkasan pajak; actions: Rekonsiliasi, Kunci Periode, Ekspor. **Cashier** — tagihan terbuka, link bayar tertunda, tambahan belum dibayar, pembayaran gateway gagal.
+Alerts and primary actions per home (research §6): **Owner** — alerts: refund/void besar, selisih kas, stok habis item teratas, STR/SIP habis, skor survei rendah; actions: Setujui, Ekspor, Kirim Ringkasan. Average ticket, % tidak datang dan pasien baru vs kembali shown with K1. **Manager** — alerts: slot berlebih, dokter terlambat, alat jatuh tempo kalibrasi, pasien menunggu > SET-38 menit; actions: Pindahkan, Setujui (Kirim Pesan ke Staf tidak dibangun di Release 1, DEC-156). **Doctor (Antrean)** — rekam belum ditandatangani, kontrol jatuh tempo, kontraindikasi, persetujuan belum ditandatangani. **Finance** — settlement gateway tertunda, item belum rekonsiliasi, ringkasan pajak; actions: Rekonsiliasi, Kunci Periode, Ekspor. **Cashier** — tagihan terbuka, link bayar tertunda, tambahan belum dibayar, pembayaran gateway gagal.
 
 ### 2.2 Resepsionis
 
@@ -121,7 +121,7 @@ Alerts and primary actions per home (research §6): **Owner** — alerts: refund
 | Pemasok | Master pemasok, kontak, syarat bayar | Purchasing | UX-52 ▸ Pemasok | R1 |
 | Utang Pemasok | Faktur pemasok terhadap penerimaan, jatuh tempo, saldo, pembayaran, nota kredit; Batalkan Faktur / Pembayaran / Nota Kredit (pembalikan dengan alasan, tidak ada yang dihapus) | Purchasing, finance | UX-52 ▸ Utang | R1 |
 | Purchase Order & Penerimaan | PO → terima sebagian/penuh dengan batch & kedaluwarsa | Purchasing, pharmacist | UX-52 ▸ PO | R1 |
-| Transfer Antar Cabang | Permintaan, kirim, terima | Purchasing, pharmacist | UX-52 ▸ Transfer | R1 |
+| Transfer Antar Cabang | Kirim, terima, batalkan (permintaan antarcabang di luar sistem, DEC-154) | Purchasing, pharmacist | UX-52 ▸ Transfer | R1 |
 | Retur ke Pemasok | Alasan, batch, nota kredit | Purchasing | UX-52 ▸ Retur | R1 |
 | Pemusnahan | Pemusnahan dengan saksi & persetujuan | Pharmacist, owner | UX-11 action | R1 |
 
@@ -146,7 +146,7 @@ Alerts and primary actions per home (research §6): **Owner** — alerts: refund
 | Otomasi, Pengingat & Aftercare | Skenario (PR-94): pengingat H-3/H-1/hari H, aftercare H+1, tindak lanjut H+7/H+14/H+21, kontrol, paket hampir habis, isi ulang produk, ulang tahun, reaktivasi; on/off, jarak hari, batas frekuensi; teks aftercare per item (review klinis); log pengiriman | Admin Pusat (changes); marketing (scenario drafts for Admin Pusat); facility head (aftercare text); manager (proposals); CS (log read) | UX-55 | R1 |
 | Templat WhatsApp | Templat utilitas & perawatan (netral); status persetujuan Meta | Admin Pusat, marketing | UX-17 ▸ Templat | R1 |
 | Kampanye & Segmen | Segmen, jadwal, batas frekuensi (hanya dengan persetujuan promosi; menunggu Q-15) | Marketing | UX-19 | R1 (sending switched off until Q-15) |
-| Survei Kepuasan & Ulasan | Survei pasca kunjungan (Catat Survei: manager, kunjungan selesai 14 hari terakhir di cabang aktif); skor rendah → tugas manager dulu; tautan ulasan Google hanya setelah skor baik; balasan ulasan dicatat | Manager, marketing | UX-18 ▸ Survei | R1 |
+| Survei Kepuasan & Ulasan | Survei pasca kunjungan (Catat Survei: manager, kunjungan selesai 14 hari terakhir di cabang aktif); skor rendah → tugas manager dulu; tautan ulasan Google hanya setelah skor baik; balasan ulasan dilakukan di Google Business Profile, tidak dicatat di aplikasi (DEC-156) | Manager, marketing | UX-18 ▸ Survei | R1 |
 | Atribusi & Sumber Rujukan | Lead → pembayaran per sumber, cabang, petugas (K13); sumber rujukan (pasien, staf, partner) tanpa hadiah poin | Marketing, owner | UX-38 report | R1 |
 | Situs Klinik | Status terbit, pratinjau, bagian aktif, ceklis kepatuhan, editor field web per perawatan/cabang/dokter (dari Master Layanan dan profil), halaman legal dari templat | Marketing, Admin Pusat, owner | UX-50 | R1 |
 

@@ -67,6 +67,15 @@ describe("Ubah Peran choices follow IAM-11 and role_assign (HYG-AUDIT-22)", () =
     expect(assignChoices(true).some((r) => r.request)).toBe(false);
     expect(roleChoices(false).every((r) => !r.request)).toBe(true);
   });
+  it("DEC-156 pilot scope: Undang offers only the single-clinic roles; the chain roles stay on Ubah Peran", () => {
+    const owner = roleChoices(true).map((r) => r.value).sort();
+    expect(owner).toEqual(["bc", "doctor", "facility_head", "finance", "fo_cashier", "manager", "nurse", "owner", "pharmacist", "purchasing", "records_officer", "therapist"]);
+    for (const chain of ["admin_pusat", "central_cs", "marketing", "auditor"]) {
+      expect(owner, chain).not.toContain(chain);
+      expect(assignChoices(true).map((r) => r.value), chain).toContain(chain);
+    }
+    expect(roleChoices(false).map((r) => r.value).sort()).toEqual(["bc", "doctor", "fo_cashier", "manager", "nurse", "pharmacist", "therapist"]);
+  });
 
   it("as Admin Pusat, role_assign answers pending for every role marked request and active for every other", async () => {
     for (const c of assignChoices(false)) {

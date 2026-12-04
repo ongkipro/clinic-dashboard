@@ -23,15 +23,17 @@ export const VITALS: { key: string; label: string; unit: string }[] = [
 // A short picker of common aesthetic-dermatology codes (plan r1 point 2) plus free entry of any other ICD-10 code
 // (NEEDS-REVIEW L4, HYG-AUDIT-39). Only the format is checked here and in the database (examinations_icd10_check);
 // a licensed full code table with display names is an owner decision (terminology register, 18 §Terminology).
+// Ordered by how often Indonesian beauty clinics record them (DEC-156: the ten most common first; all 23 kept because the list also
+// names the codes in older records); any other well-formed code goes in "Kode ICD-10 lain".
 export const ICD10: [string, string][] = [
-  ["L70.0", "Akne vulgaris"], ["L70.1", "Akne konglobata"], ["L71.9", "Rosasea"], ["L81.1", "Kloasma / melasma"],
-  ["L81.0", "Hiperpigmentasi pascainflamasi"], ["L81.4", "Hiperpigmentasi melanin lain"], ["L80", "Vitiligo"],
-  ["L90.5", "Jaringan parut"], ["L91.0", "Keloid / parut hipertrofik"], ["L57.4", "Kulit menua (elastosis)"],
-  ["L82", "Keratosis seboroik"], ["D22.9", "Nevus melanositik"], ["L72.0", "Kista epidermal"],
-  ["L30.9", "Dermatitis"], ["L20.9", "Dermatitis atopik"], ["L21.9", "Dermatitis seboroik"],
-  ["L63.9", "Alopesia areata"], ["L64.9", "Alopesia androgenik"], ["L68.0", "Hirsutisme"],
-  ["B35.1", "Tinea unguium"], ["E66.9", "Obesitas"], ["I83.9", "Varises tungkai"],
-  ["Z41.1", "Tindakan estetik atas indikasi kosmetik"],
+  ["L70.0", "Akne vulgaris"], ["L81.1", "Kloasma / melasma"], ["L81.0", "Hiperpigmentasi pascainflamasi"],
+  ["L81.4", "Hiperpigmentasi melanin lain"], ["L90.5", "Jaringan parut"], ["L57.4", "Kulit menua (elastosis)"],
+  ["Z41.1", "Tindakan estetik atas indikasi kosmetik"], ["L20.9", "Dermatitis atopik"], ["L71.9", "Rosasea"],
+  ["L91.0", "Keloid / parut hipertrofik"],
+  ["L70.1", "Akne konglobata"], ["L80", "Vitiligo"], ["L82", "Keratosis seboroik"], ["D22.9", "Nevus melanositik"],
+  ["L72.0", "Kista epidermal"], ["L30.9", "Dermatitis"], ["L21.9", "Dermatitis seboroik"], ["L63.9", "Alopesia areata"],
+  ["L64.9", "Alopesia androgenik"], ["L68.0", "Hirsutisme"], ["B35.1", "Tinea unguium"], ["E66.9", "Obesitas"],
+  ["I83.9", "Varises tungkai"],
 ];
 export const ICD10_MAX = 10;
 // The same list as an HTML `pattern` (whole value, case-insensitive letters; empty is allowed by the browser).
@@ -48,6 +50,12 @@ export function parseIcd10List(raw: string): { codes: string[] } | { bad: string
     if (!codes.includes(c)) codes.push(c);
   }
   return { codes };
+}
+// The order of icd10_codes is the Condition rank sent to SATUSEHAT (0117) and is compared by record_delta: codes already saved keep
+// their place, newly chosen codes follow in picker order (DEC-156), so reordering the picker never changes a saved record.
+export function icdRankOrder(saved: string, chosen: Set<string>): string[] {
+  const kept = saved.split(",").filter((c) => chosen.has(c));
+  return [...new Set([...kept, ...chosen])];
 }
 export const SECTION_LABEL = { subjective: "Subjektif", objective: "Objektif", assessment: "Asesmen", plan_note: "Catatan rencana" } as const;
 export const MAP_LABEL: Record<string, string> = { face_front: "Wajah depan", face_left: "Wajah kiri", face_right: "Wajah kanan", body: "Tubuh" };
