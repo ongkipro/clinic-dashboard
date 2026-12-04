@@ -1467,3 +1467,11 @@ commit's diff and message; review verdicts are quoted from the commit message or
 - Pilot scope `DEC-156`: Undang offers only the single-clinic roles incl. purchasing (`PILOT_ROLES`; Admin Pusat, central CS, marketing
   and auditor stay on Ubah Peran and in SQL); the ICD-10 short list keeps all 23 codes with the ten most common beauty-clinic diagnoses
   first, and saved codes keep their order (the SATUSEHAT Condition rank; `REVIEW-W13` m2); ledger, vendor console and settings kept.
+
+## 2026-12-04 — staging deploy of wave 13 (`69b571cf`)
+
+- PR #8 (`audit-w13`, `HYG-AUDIT-51`) CI `47267253639` green; fast-forwarded to `main` `69b571cf`. `clinic-dashboard-docs` `main`
+  fast-forwarded to `b843c589` (spec 19 amendments, TASKS rows).
+- Coolify `klinikmu-staging` deployment `xywzgwofeni4ghcijfwnx7gc` finished 05:00 UTC (commit `69b571cf`, no migration).
+- Smoke: stg-app `/api/health` 200, `/api/health/db` 200, `/masuk` 200; stg-vendor `/vendor/masuk` 200; booking host `/masuk` 404.
+  Synthetic data only.
