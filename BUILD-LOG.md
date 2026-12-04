@@ -1501,3 +1501,12 @@ commit's diff and message; review verdicts are quoted from the commit message or
   `OBJECT_STORE_*` unset on staging, so media and exports stay in PostgreSQL.
 - Smoke: stg-app `/api/health` 200, `/api/health/db` 200, `/masuk` 200; stg-vendor `/vendor/masuk` 200; booking host `/masuk` 404.
   Synthetic data only.
+
+## 2026-12-04 — wave 15: primary-source validation of DEC-156–158 (`HYG-AUDIT-54`, no migration)
+
+- `RESEARCH-VALIDATION-W14` (Permenkes 34/2021 Lampiran II G, Peraturan BPOM 5/2026, Permenkes 24/2022 Pasal 20/22/30/39, PP 71/2019,
+  UU PDP 27/2022, Biznet NEO Object Storage pages): DEC-156, DEC-157 and DEC-158 SUPPORTED; their wording corrected.
+- Export objects moved to `exports/tenants/<tenant>/…` so the noncurrent-version lifecycle rule is scoped to exports and clinical media
+  stays recoverable; key-layout test added; RUN_S3 MinIO 35/35. `deploy/object-storage.md` lists the go-live gates (second-region copy
+  and restore drill, scoped lifecycle rule, sub-processor in the processor agreement, Biznet certificates).
+- Queued: `HYG-AUDIT-55` (late correction of clinical content vs Pasal 30(6–7)) for the owner's compliance advisor.

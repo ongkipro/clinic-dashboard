@@ -176,7 +176,7 @@ export async function runExportWorkerOnce(
 // Bounded purge & missed-run detector (Finding #5): purges ready exports past expires_at (-> expired),
 // failed exports past requested_at+24h (keeps failed+error_code, stamps purged_at), and abandoned bytes.
 // With an object store configured (HYG-AUDIT-53, 0168) it then deletes the bucket objects of purged exports: each key is rebuilt
-// from the file row's own tenant (tenants/<tenant>/exports/…), deleted (idempotent: a missing key succeeds), then marked. Only
+// from the file row's own tenant (exports/tenants/<tenant>/…), deleted (idempotent: a missing key succeeds), then marked. Only
 // counts are returned and logged, never a key, path or tenant.
 export async function runExportExpireBatch(
   pool: pg.Pool,

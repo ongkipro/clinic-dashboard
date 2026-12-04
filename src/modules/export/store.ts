@@ -2,7 +2,9 @@
 // guarded port. The pilot adapter keeps the bytes in PostgreSQL bytea via SECURITY DEFINER functions; the
 // S3-compatible adapter (HYG-AUDIT-53, migration 0168) is chosen by configuration (OBJECT_STORE_*, ARCH-9) and keeps
 // only the fenced file row in the database, the bytes encrypted in the bucket under
-// tenants/<tenant>/exports/<export>/g<generation>/<path> (TEN-4).
+// exports/tenants/<tenant>/<export>/g<generation>/<path> (TEN-4: the tenant is still in every key). Exports sit under their own
+// top-level prefix so the bucket's short noncurrent-version lifecycle rule can be scoped to `exports/` and never touches clinical
+// media, which must stay recoverable (Permenkes 24/2022 Pasal 39: RME kept ≥ 25 years; RESEARCH-VALIDATION-W14).
 import type pg from "pg";
 import type { KekRing } from "../../lib/keys/envelope";
 import { configuredObjects } from "../../lib/object-store";
@@ -25,7 +27,7 @@ export interface ExportStore {
   get(ref: ExportFileRef): Promise<Uint8Array>;
 }
 
-export const exportObjectKey = (r: ExportFileRef) => `tenants/${r.tenantId}/exports/${r.exportId}/g${r.generation}/${r.path}`;
+export const exportObjectKey = (r: ExportFileRef) => `exports/tenants/${r.tenantId}/${r.exportId}/g${r.generation}/${r.path}`;
 
 export const dbExportStore: ExportStore = {
   async put(db, input) {

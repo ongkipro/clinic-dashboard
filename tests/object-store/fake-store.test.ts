@@ -104,6 +104,14 @@ describe("media through the configured store (no explicit store argument)", () =
   });
 });
 
+describe("key layout (RESEARCH-VALIDATION-W14: lifecycle rule scoped to exports/)", () => {
+  it("export objects live under their own top-level exports/ prefix, still tenant-scoped; clinical media never does", () => {
+    const k = exportObjectKey({ tenantId: "t-1", exportId: "e-1", generation: 2, path: "pasien.csv" });
+    expect(k).toBe("exports/tenants/t-1/e-1/g2/pasien.csv");
+    expect(k.startsWith("tenants/")).toBe(false);
+  });
+});
+
 describe("exports through the configured store and the expiry purge", () => {
   const expire = async (id: string) => {
     // One timestamp: tenant_exports_check requires expires_at = completed_at + 24 h exactly.
@@ -153,7 +161,7 @@ describe("exports through the configured store and the expiry purge", () => {
     }
     expect(mem.objects.has(bad)).toBe(true);
     for (const k of keys.slice(1)) expect(mem.objects.has(k)).toBe(false);
-    expect(mem.deletes.every((k) => k.startsWith(`tenants/${C.tenantId}/exports/${id}/`))).toBe(true); // never D's (database) rows
+    expect(mem.deletes.every((k) => k.startsWith(`exports/tenants/${C.tenantId}/${id}/`))).toBe(true); // never D's (database) rows
     // One log line: a count and a code, no key, path, tenant or export id.
     expect(errors).toHaveLength(1);
     expect(JSON.stringify(errors)).toContain("object_store_403");
@@ -191,7 +199,7 @@ describe("exports through the configured store and the expiry purge", () => {
       await w.h.admin.query(`update tenant_export_files set object_deleted_at = null, object_delete_failed_at = null where export_id = $1 and path = $2`,
         [id, (await w.h.admin.query(`select path from tenant_export_files where export_id = $1 and object_deleted_at is not null order by path limit 1`, [id])).rows[0].path]);
       await runExportExpireBatch(w.app, { limit: 1 });
-      expect(mem.deletes[0].startsWith(`tenants/${E.tenantId}/exports/${id}/`)).toBe(true);
+      expect(mem.deletes[0].startsWith(`exports/tenants/${E.tenantId}/${id}/`)).toBe(true);
       expect(keys.slice(0, 2)).not.toContain(mem.deletes[0]); // the never-failed row comes first
     } finally {
       vi.restoreAllMocks();

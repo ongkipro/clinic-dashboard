@@ -1,7 +1,7 @@
 // Client-side envelope encryption of objects (HYG-AUDIT-53, ARCH-7, DEC-009): the bucket provider never sees plaintext or a key.
 // Each object gets a fresh random 256-bit data key; AES-256-GCM encrypts the bytes, and the current KEK of the ring (KEK_FILE,
-// src/lib/keys) wraps the data key. Both ciphertexts are bound by AAD to the object key — which names the tenant
-// (tenants/<tenant>/…, TEN-4) — so an object copied to another tenant's or another file's key does not decrypt.
+// src/lib/keys) wraps the data key. Both ciphertexts are bound by AAD to the object key — which always names the tenant
+// (tenants/<tenant>/… for media, exports/tenants/<tenant>/… for exports; TEN-4) — so an object copied to another tenant's or another file's key does not decrypt.
 //
 // Why a per-object data key and not the tenant DEK of src/lib/keys/runtime.ts: media uploaders (BC, doctor, nurse) may not create
 // the tenant DEK (tenant_data_key_ensure is FO / central CS only) and the export worker runs unbound (tenant_data_keys_for needs a

@@ -26,7 +26,7 @@ Code: `src/lib/object-store/` (SigV4 over `fetch`, no SDK), adapters in `src/mod
 
 ```
 tenants/<tenant-uuid>/clinical-media/<sha256>                         photos, thumbnails, documents (content-addressed)
-tenants/<tenant-uuid>/exports/<export-uuid>/g<generation>/<path>      tenant export files (PR-52, 24 h TTL)
+exports/tenants/<tenant-uuid>/<export-uuid>/g<generation>/<path>      tenant export files (PR-52, 24 h TTL)
 ```
 
 - Every object is encrypted in the app before upload (AES-256-GCM, a fresh data key per object wrapped by the KEK ring from
@@ -40,8 +40,9 @@ tenants/<tenant-uuid>/exports/<export-uuid>/g<generation>/<path>      tenant exp
 - Expired exports: the worker's export-expiry job (every maintenance tick) deletes the objects of purged exports (expired, failed
   past 24 h; every generation) under the export's own tenant prefix, idempotently, and logs counts only. A delete that fails is
   recorded and retried on a later run, behind the rows that never failed; it never fails the maintenance job. With bucket
-  versioning on, a DELETE only adds a delete marker: add a lifecycle rule that expires noncurrent versions after 1 day, or the
-  export bytes stay in old versions.
+  versioning on, a DELETE only adds a delete marker: add a lifecycle rule that expires noncurrent versions after 1 day **scoped to
+  the `exports/` prefix only** (export objects live under `exports/tenants/<tenant>/…`). Never apply it bucket-wide: clinical media
+  under `tenants/<tenant>/clinical-media/` must stay recoverable from versions (RME kept ≥ 25 years, Permenkes 24/2022 Pasal 39).
 - Known gap (`// lazy:` in the code): an object uploaded by a media upload whose transaction then rolled back stays in the bucket
   unreferenced (encrypted, unreachable through the app) until a GC is built.
 
@@ -93,3 +94,22 @@ WAL archiving in `postgresql.conf`: `archive_mode = on` and
 `pgbackrest --stanza=klinikmu --repo=2 --type=full backup` and daily `pgbackrest --stanza=klinikmu --repo=2 --type=diff backup`.
 After the first backup, run `pgbackrest --stanza=klinikmu check` and a restore drill into a scratch instance (RELEASE.md); record both. The retention above keeps about four weeks of fulls with
 point-in-time recovery inside that window; change it only with an owner decision (privacy 13 retention).
+
+
+## Go-live gates before the first real patient object (RESEARCH-VALIDATION-W14, DEC-158)
+
+All four are owner / ops actions; none is code. Do not set `OBJECT_STORE_*` in production until each is done and recorded in
+`RELEASE.md`.
+
+1. **Second copy of the bucket** (Permenkes 24/2022 Pasal 20(4–5): backup at a different location, periodic, in an SOP; spec DR-1):
+   pgBackRest backs up PostgreSQL only. Use Biznet NEO Object Storage "Multi 2 Region" (Jakarta MidPlaza + Cimanggis) or a nightly
+   copy to a second bucket in the other region, and run the restore drill with the KEK escrow (DR-2) over both the database and the
+   objects.
+2. **Lifecycle rule scope**: the noncurrent-version expiry above applies to `exports/` only. Confirm with Biznet that lifecycle rules
+   can be filtered by prefix (and that versioning and replication are offered); if prefix filters are unsupported, skip the rule and
+   accept that export bytes linger in noncurrent versions — never apply it bucket-wide.
+3. **Processor agreement** (UU PDP Pasal 51(5), 46; Permenkes 24/2022 Pasal 22(3–4)): name Biznet Gio object storage (and the backup
+   bucket) as sub-processors the clinic approves in writing, with the non-disclosure clause and the 3×24 h breach-notice chain.
+4. **Certificates** (Permenkes 24/2022 Pasal 20(3)(b): certified cloud): obtain Biznet Gio's current certificates (e.g. ISO 27001 /
+   27017) and their scope for the object-storage service; file them with the PRIV-5 gate. Confirm the endpoint host and region
+   string with Biznet (not on any public page).
