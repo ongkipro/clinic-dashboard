@@ -71,6 +71,9 @@ async function measure(page: Page, key: string, shot?: string) {
       // A checkbox's target is its label (clicking the label toggles it; the label is 44 px high).
       minTarget: ctl.length ? Math.min(...ctl.map((e) => Math.round((["checkbox", "radio"].includes((e as HTMLInputElement).type) && e.closest("label") ? e.closest("label")! : e).getBoundingClientRect().height))) : null,
       unnamed: ctl.filter((e) => !(e.getAttribute("aria-label") || e.textContent?.trim() || (e as HTMLInputElement).labels?.length)).length,
+      // Diagnostic (HYG-AUDIT-49 W11): which controls are under 44 px, so a baseline is told apart from a changed control.
+      small: ctl.filter((e) => Math.round(e.getBoundingClientRect().height) < 44 && !(["checkbox", "radio"].includes((e as HTMLInputElement).type) && e.closest("label")))
+        .slice(0, 6).map((e) => `${e.tagName}:${Math.round(e.getBoundingClientRect().height)}:${(e.getAttribute("aria-label") || e.textContent || (e as HTMLInputElement).name || "").trim().slice(0, 30)}`),
       // Text squeezed to a sliver (one letter per line at 200 %): a value cell narrower than four
       // characters of its own font while holding more text than that.
       squeezed: [...document.querySelectorAll("main dd, main p")].filter((e) => {
@@ -132,7 +135,8 @@ try {
   flow.push(["a price of 0 is refused with its message", (await formAlert.first().innerText()).includes("minimal Rp1")]);
   // Rp450,000 at Makassar from today: in effect at once. After the refusal the form still shows and
   // posts Makassar (browser run 2: React's form reset had put the select back on Kemang).
-  const keptBranch = await o.getByLabel("Cabang", { exact: true }).evaluate((e: Element) => (e as HTMLSelectElement).value);
+  // Cabang is a FormSelect (DEC-135): the value it posts is its hidden input.
+  const keptBranch = await o.locator('form[aria-label="Atur harga cabang"] input[type=hidden][name=branch]').inputValue();
   flow.push(["after a refused submit the chosen branch is still selected", keptBranch === seed.makassar]);
   await o.getByLabel("Harga cabang (Rp)").fill("450.000");
   await o.getByLabel("Alasan").fill("Harga khusus Makassar");
@@ -161,7 +165,10 @@ try {
   await o.setViewportSize({ width: 390, height: 900 });
   await measure(o, "scheduled-390", "scheduled-390");
   await o.setViewportSize({ width: 1440, height: 900 });
-  await o.locator("main").getByRole("button", { name: /^Batalkan jadwal/ }).first().click();
+  // HYG-AUDIT-49: Batalkan asks first (naming branch, price and date); "Ya, Batalkan" cancels.
+  const cancel = o.locator("main").getByRole("form", { name: /^Batalkan jadwal/ }).first();
+  await cancel.getByRole("button", { name: "Batalkan", exact: true }).click();
+  await cancel.getByRole("button", { name: "Ya, Batalkan" }).click();
   // The cancelled row is no longer scheduled, so its form (and message) leaves with the revalidation.
   await o.locator("main section").filter({ has: o.getByRole("heading", { name: "Cabang Makassar", exact: true }) }).getByText("Dibatalkan", { exact: true }).waitFor();
   await o.goto(`${BASE}/katalog/harga-cabang/${seed.facial}`);

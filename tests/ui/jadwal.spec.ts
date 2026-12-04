@@ -127,9 +127,12 @@ try {
   const disabled = await upcoming.getByRole("button", { name: "Tandai Tidak Datang" }).isDisabled();
   const hint = (await upcoming.innerText()).includes("Tidak Datang tersedia mulai");
   await item(f, "Sinta Pasien").getByRole("button", { name: "Tandai Tidak Datang" }).click();
+  // HYG-AUDIT-48: the first press only asks (naming the DP effect); "Ya" posts.
+  const asks = (await item(f, "Sinta Pasien").innerText()).includes("Tandai Sinta Pasien");
+  await item(f, "Sinta Pasien").getByRole("button", { name: "Ya, Tandai Tidak Datang" }).click();
   // The row re-renders from the server with its new state (its action forms are gone once no-show).
   await item(f, "Sinta Pasien").getByText("Tidak Datang", { exact: true }).waitFor();
-  flow.push(["Tidak Datang marks the past appointment no-show; an upcoming one is disabled with its time", disabled && hint && (await item(f, "Sinta Pasien").innerText()).includes("Tidak Datang")]);
+  flow.push(["Tidak Datang asks first, then marks the past appointment no-show; an upcoming one is disabled with its time", asks && disabled && hint && (await item(f, "Sinta Pasien").innerText()).includes("Tidak Datang")]);
   // Konfirmasi.
   await item(f, "Rudi Pasien").getByRole("button", { name: "Konfirmasi" }).click();
   await item(f, "Rudi Pasien").getByText("Dikonfirmasi", { exact: true }).waitFor();
@@ -177,7 +180,8 @@ try {
   await f.goto(`${BASE}/jadwal?tampilan=minggu&tanggal=${tomorrow}`);
   await f.getByRole("heading", { name: "Jadwal", exact: true }).waitFor();
   const week = await main(f);
-  await f.getByRole("list", { name: "Saring ruang dan alat" }).getByRole("link", { name: "Ruang Konsul 1" }).click();
+  await f.getByRole("navigation", { name: "Saring ruang dan alat" }) // LinkTabs pills render a <nav> (HYG-AUDIT-1)
+    .getByRole("link", { name: "Ruang Konsul 1" }).click();
   await f.waitForURL(/ruang=/);
   flow.push(["Minggu shows the week (Budi and Rudi tomorrow); the room filter keeps them", week.includes("Budi Baru") && week.includes("Rudi Pasien") && (await main(f)).includes("Budi Baru")]);
   await f.screenshot({ path: `${OUT}/minggu-filter-1440.png`, fullPage: true });

@@ -9,6 +9,8 @@ import { type Board, queueBoard } from "../../../modules/visits/queue/queue";
 
 export const BOARD = ["owner", "admin_pusat", "manager", "fo_cashier"];
 export const DISPLAY = ["owner", "admin_pusat", "manager"];
+// Who /pasien/baru admits (its REGISTRARS, pasien/baru/page.tsx); Pendaftaran Pasien links only for them (HYG-AUDIT-48).
+export const REGISTRARS = ["fo_cashier", "central_cs"];
 
 export type AntreanData =
   | { kind: "redirect"; to: string }

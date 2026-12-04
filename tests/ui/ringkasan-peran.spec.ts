@@ -131,6 +131,8 @@ try {
   const h1 = (p: Page) => p.getByRole("heading", { level: 1 }).innerText();
   const linkTo = (p: Page, href: string) => p.locator(`main a[href="${href}"]`).count();
 
+  // HYG-AUDIT-1 (29b4d2bc) moved the drill-downs to their filtered pages (/persetujuan?jenis=…, /staf?segmen=kredensial,
+  // /stok/item?tampil=rendah), dropped the K13/K14 codes from the section titles and labels the void tile "Tagihan dibatalkan".
   // Klinis (facility head)
   const fh = await open("fh");
   const k0 = await main(fh.p);
@@ -140,7 +142,7 @@ try {
   flow.push(["facility head: the SATUSEHAT link keeps the acronym (Lihat SATUSEHAT ditolak)", /Lihat SATUSEHAT ditolak/.test(k0) && /Lihat keluhan klinis terbuka/.test(k0)]);
   flow.push(["facility head: drill-down links to /keluhan, /keluhan/insiden, /satusehat, /persetujuan, /staf; no clinical sentinel",
     (await linkTo(fh.p, "/keluhan")) >= 1 && (await linkTo(fh.p, "/keluhan/insiden")) >= 1 && (await linkTo(fh.p, "/satusehat")) >= 1
-      && (await linkTo(fh.p, "/persetujuan")) >= 1 && (await linkTo(fh.p, "/staf")) >= 1 && !leaked(await fh.p.content())]);
+      && (await linkTo(fh.p, "/persetujuan?jenis=record_late_correction")) >= 1 && (await linkTo(fh.p, "/staf?segmen=kredensial")) >= 1 && !leaked(await fh.p.content())]);
   // keyboard: Tab from the top of the page reaches a home link; Enter opens its page
   await fh.p.locator("main a[href='/keluhan']").first().waitFor();
   let reached = "";
@@ -167,10 +169,10 @@ try {
   // today's 30; the fixed 15-minute count stays. K14's empty state is asserted by the render test in tests/reporting/dashboards.test.ts.
   const src = await mk.p.getByRole("list", { name: "Sumber lead" }).innerText();
   flow.push(["marketing: Sumber lead (K13) for the stated window — Instagram 3 lead, Iklan 2 lead",
-    /Sumber lead \(K13\)/.test(m0) && /Instagram[\s\S]*3 lead · 0 buat janji · 0 datang · 0 bayar/.test(src) && /Iklan[\s\S]*2 lead · 0 buat janji/.test(src)
+    /Sumber lead/.test(m0) && /Instagram[\s\S]*3 lead · 0 buat janji · 0 datang · 0 bayar/.test(src) && /Iklan[\s\S]*2 lead · 0 buat janji/.test(src)
       && /lead dibuat pada periode ini/.test(m0)]);
   flow.push(["marketing: Respons lead (K14) — SLA count labelled by the SLA in effect at entry (SLA 15: 0 of 1 · SLA 30: 3 of 4), no '≤ 30 menit' label; ≤ 15 menit 2 of 5",
-    /Respons lead \(K14\)/.test(m0) && /Dijawab sesuai SLA saat lead masuk\s*3\s*SLA 15 menit: 0 dari 1 · SLA 30 menit: 3 dari 4/.test(m0)
+    /Respons lead/.test(m0) && /Dijawab sesuai SLA saat lead masuk\s*3\s*SLA 15 menit: 0 dari 1 · SLA 30 menit: 3 dari 4/.test(m0)
       && !/≤ 30 menit/.test(m0) && /Dijawab ≤ 15 menit\s*2\s*dari 5 lead/.test(m0)]);
   await layouts(mk.p, "/ringkasan/peran", "marketing");
   await mk.c.close();
@@ -189,7 +191,7 @@ try {
   const p0 = await main(pu.p);
   flow.push(["purchasing: Ringkasan Pembelian with Di bawah minimum 1, PO terbuka 1, Utang jatuh tempo Rp1.250.000 (1 faktur); links to /stok, /pembelian/po, /pembelian/utang",
     (await h1(pu.p)) === "Ringkasan Pembelian" && /Di bawah minimum\s*1/.test(p0) && /PO terbuka\s*1/.test(p0) && /Rp1\.250\.000/.test(p0) && /1 faktur/.test(p0)
-      && (await linkTo(pu.p, "/stok")) === 1 && (await linkTo(pu.p, "/pembelian/utang")) === 1 && !leaked(await pu.p.content())]);
+      && (await linkTo(pu.p, "/stok/item?tampil=rendah")) === 1 && (await linkTo(pu.p, "/pembelian/utang")) === 1 && !leaked(await pu.p.content())]);
   await layouts(pu.p, "/ringkasan/peran", "pembelian");
   await pu.c.close();
 
@@ -197,7 +199,7 @@ try {
   const au = await open("au");
   const d0 = await main(au.p);
   flow.push(["auditor: Ringkasan Audit with Diskon manual Rp15.000 (1 baris), Void 1, Hapus buku Rp0; no sentinel",
-    (await h1(au.p)) === "Ringkasan Audit" && /Diskon manual\s*Rp15\.000/.test(d0) && /1 baris tagihan/.test(d0) && /Void\s*1/.test(d0) && /Hapus buku\s*Rp0/.test(d0)
+    (await h1(au.p)) === "Ringkasan Audit" && /Diskon manual\s*Rp15\.000/.test(d0) && /1 baris tagihan/.test(d0) && /Tagihan dibatalkan\s*1\s*Void bulan ini/.test(d0) && /Hapus buku\s*Rp0/.test(d0)
       && !leaked(await au.p.content())]);
   await layouts(au.p, "/ringkasan/peran", "audit");
   await au.c.close();

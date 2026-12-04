@@ -22,9 +22,7 @@ const FIRST_PENDING_TASK = 131;
 
 // Unbuilt nav routes that no pending task owns (HYG-NAV-1/2/3 + T-128 closed 26 of the original 27).
 // Keep in sync: the gate fails on any stale entry or unexplained unbuilt route.
-export const ORPHANS: Record<string, string> = {
-  "/pengaturan/cabang/integrasi": "Email & Google Business (UX-2 ▸ Integrasi): pending owner decision H vs S (t130/P1-INTEGRASI-DECISION-PACKET-20261120.md)",
-};
+export const ORPHANS: Record<string, string> = {};
 
 // 19 §2 rows that are not menu entries: reached from a record, a sheet, an action or a device (nav.ts header comment, 19 §2).
 const NOT_MENU: Record<string, string> = {
@@ -38,6 +36,8 @@ const NOT_MENU: Record<string, string> = {
   "Surat": "action from the examination or patient profile",
   "Ceklis Tindakan": "record page /ruang/[visitId]",
   "Konfirmasi Bahan (BHP)": "sheet inside the treatment checklist",
+  // HYG-AUDIT-49: the menu row led to a 404; it returns with the page once the owner decides H vs S (t130/P1-INTEGRASI-DECISION-PACKET-20261120.md).
+  "Email & Google Business": "not built: pending owner decision H vs S (UX-2 ▸ Integrasi)",
   "Struk & Invoice": "after payment (/kasir/struk/[receiptId])",
   "Void & Koreksi": "action on an invoice",
   "Simulasi Pembayaran": "demo tenants only (/simulasi), not a menu entry",
@@ -69,7 +69,7 @@ const CAPABILITY: Record<string, string | string[]> = {
   "piutang": "Cashier & receipts", "pembayaran": "Cashier & receipts", "check-in": "Booking & schedule", "hari-ini": "Booking & schedule",
   "antrean": "Booking & schedule", "lead": "WhatsApp inbox", "tindak-lanjut": "WhatsApp inbox", "kampanye": "Templates & reminder rules",
   "whatsapp": ["WhatsApp inbox", "Templates & reminder rules"], // numbers per brand: Admin Pusat holds templates, not the inbox
-  "email-google": "Templates & reminder rules", "mutasi": "Ledger, periods, exports", "kewajiban": "Ledger, periods, exports",
+  "mutasi": "Ledger, periods, exports", "kewajiban": "Ledger, periods, exports",
   "rekonsiliasi": "Ledger, periods, exports", "pajak": "Ledger, periods, exports",
   "biaya": ["Ledger, periods, exports", "Stock & purchasing"], // the manager records branch costs (19:182 "Finance, manager")
   "audit-internal": "Audit log, data requests", "privasi": "Audit log, data requests", "status-backup": "Tenant data export",

@@ -145,6 +145,11 @@ export async function listInvitations(db: pg.ClientBase): Promise<InvitationRow[
   }));
 }
 
+// staff_admin_may_touch (0026), mirrored for the screen (HYG-AUDIT-49): Admin Pusat never acts on a holder of Owner, Admin Pusat,
+// Finance, Facility head, Records officer or Auditor (IAM-11); the Owner on anyone. The database still decides each write.
+const PRIVILEGED: readonly Role[] = ["owner", "admin_pusat", "finance", "facility_head", "records_officer", "auditor"];
+export const adminMayTouch = (actingRole: Role, s: Pick<StaffRow, "roles">) => actingRole === "owner" || !s.roles.some((r) => PRIVILEGED.includes(r.role));
+
 // Staff detail (HYG-009 N1): the member's sessions when the acting role may manage that member,
 // else null. The rule is the database's own (staff_sessions applies staff_admin_may_touch and
 // answers ERR_NOT_FOUND otherwise), tried under a savepoint so the page's transaction survives.

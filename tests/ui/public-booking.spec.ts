@@ -224,8 +224,11 @@ async function run() {
       const intent = (await ctx.cookies()).find((c: { name: string; value: string }) => c.name === "cd_pub_booking_intent")?.value ?? "";
       if (!intent) throw new Error("done: no intent cookie after resend");
       const sha = (s: string) => createHash("sha256").update(s).digest("hex");
-      const { testClient } = await import("../rls/harness");
-      const db = testClient({ connectionString: process.env.BOOKING_OTP_DB_URL });
+      // pg directly (as tests/rls/harness testClient does): this runner is plain node --experimental-strip-types, which cannot
+      // resolve the harness's extensionless imports (HYG-AUDIT-48 W11: ERR_MODULE_NOT_FOUND).
+      const { default: pg } = await import("pg");
+      const db = new pg.Client({ connectionString: process.env.BOOKING_OTP_DB_URL });
+      db.on("error", () => {});
       await db.connect();
       const set = await db.query("update public.public_booking_intents set otp_hash = $1 where intent_hash = $2 and consumed_at is null", [sha(`otp:${intent}:246810`), sha(`intent:${intent}`)]);
       await db.end();

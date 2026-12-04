@@ -16,12 +16,20 @@ function Key() {
 export function SetTargetForm({ ctx, staffId, staffName, period, current }: { ctx: RenderedContext; staffId: string; staffName: string; period: string; current: { closing: number; plans: number | null } | null }) {
   const [s, act, pending] = useActionState<TargetState, FormData>(setTargetAction, {});
   const [open, setOpen] = useState(false);
+  // HYG-AUDIT-49 (5): a new answer (n moved) that saved closes the form, so its "Target disimpan." shows in the closed state; a refusal
+  // keeps the form open with its message. Batal always closes; reopening shows no old refusal (opened: the n the form was opened at).
+  const [seen, setSeen] = useState(s.n ?? 0);
+  const [opened, setOpened] = useState(s.n ?? 0);
   const id = useId();
-  if (!open && !s.error) {
+  if ((s.n ?? 0) !== seen) {
+    setSeen(s.n ?? 0);
+    if (s.ok) setOpen(false);
+  }
+  if (!open) {
     return (
       <div className="grid gap-1">
         {s.ok && <p role="status" className="m-0 text-[0.88rem] text-[var(--success)]">{s.ok}</p>}
-        <Button type="button" variant="plain" onClick={() => setOpen(true)} className="justify-self-start">{current ? "Ubah Target" : "Tetapkan Target"}<span className="sr-only">{` untuk ${staffName}`}</span></Button>
+        <Button type="button" variant="plain" onClick={() => { setOpened(s.n ?? 0); setOpen(true); }} className="justify-self-start">{current ? "Ubah Target" : "Tetapkan Target"}<span className="sr-only">{` untuk ${staffName}`}</span></Button>
       </div>
     );
   }
@@ -40,7 +48,7 @@ export function SetTargetForm({ ctx, staffId, staffName, period, current }: { ct
           <FormInput id={`${id}-p`} name="plans" lock="digits" defaultValue={current?.plans ?? ""} placeholder="Contoh: 20" />
         </div>
       </div>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
+      {s.error && (s.n ?? 0) !== opened && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={pending}>Simpan Target</Button>
         <Button type="button" variant="plain" onClick={() => setOpen(false)}>Batal</Button>

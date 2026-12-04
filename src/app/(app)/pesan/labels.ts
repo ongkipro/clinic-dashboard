@@ -15,6 +15,7 @@ export const SEGMENTS = (role: string, active: Seg) =>
 export const DONE: Record<string, string> = {
   assign: "Percakapan ditugaskan.", unassign: "Penugasan dilepas.", route: "Percakapan diarahkan ke cabang.",
   close: "Percakapan ditandai selesai.", reopen: "Percakapan dibuka lagi.",
+  match: "Percakapan dicocokkan dengan pasien.", // HYG-AUDIT-48: Cocokkan Pasien › Pilih
 };
 export const FILTERS = [
   ["all", "Semua"], ["unassigned", "Belum Ditugaskan"], ["mine", "Milikku"], ["closed", "Selesai"],

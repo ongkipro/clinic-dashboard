@@ -52,7 +52,7 @@ async function Body({ params }: { params: Promise<{ item: string }> }) {
                       <StatusBadge tone={r.state === "cancelled" ? "neutral" : scheduled ? "warning" : "success"}>{r.state === "cancelled" ? "Dibatalkan" : scheduled ? "Terjadwal" : "Berlaku"}</StatusBadge>
                     </div>
                     <p className={`${muted} [overflow-wrap:anywhere]`}>Mulai {when(r.effectiveFrom, b.timezone)} {tz} · {r.reason}{r.cancelledAt ? ` · dibatalkan ${when(r.cancelledAt, b.timezone)}` : ""}</p>
-                    {p.canEdit && scheduled && <CancelScheduled ctx={p.ctx} itemId={p.item.itemId} id={r.id} label={label} />}
+                    {p.canEdit && scheduled && <CancelScheduled ctx={p.ctx} itemId={p.item.itemId} id={r.id} label={`${b.name}: ${label}`} />}
                   </li>
                 );
               })}

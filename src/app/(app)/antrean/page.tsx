@@ -13,7 +13,7 @@ import { LinkTabs } from "../../../components/ui/link-tabs";
 import { EmptyState, LoadingList, PermissionState } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import type { Ticket } from "../../../modules/visits/queue/queue";
-import { DISPLAY, loadAntrean } from "./data";
+import { DISPLAY, loadAntrean, REGISTRARS } from "./data";
 import { PairDisplay, RevokeDisplay, TicketActions, WalkIn } from "./forms";
 import { dayLabel, STATE, time, ZONE } from "./labels";
 
@@ -69,10 +69,12 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
       )}
       <Section id="datang" title="Pasien Datang tanpa janji">
         <div className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-          <WalkIn ctx={p.ctx} branch={named} focus={q.aksi === "datang"} />
-          <p className={muted}>Pasien baru? Daftarkan dulu di Pendaftaran Pasien. Pasien dengan janji dicatat datang di Hari Ini dan langsung mendapat nomor.</p>
+          <WalkIn ctx={p.ctx} branch={named} focus={q.aksi === "datang"} register={REGISTRARS.includes(p.role)} />
+          <p className={muted}>{REGISTRARS.includes(p.role)
+            ? "Pasien baru? Daftarkan dulu di Pendaftaran Pasien. Pasien dengan janji dicatat datang di Hari Ini dan langsung mendapat nomor."
+            : "Pasien baru didaftarkan oleh FO atau CS Pusat. Pasien dengan janji dicatat datang di Hari Ini dan langsung mendapat nomor."}</p>
           <div className="flex min-w-0 flex-wrap gap-2">
-            <Link className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")} href="/pasien/baru">Pendaftaran Pasien</Link>
+            {REGISTRARS.includes(p.role) && <Link className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")} href="/pasien/baru">Pendaftaran Pasien</Link>}
             <Link className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")} href="/hari-ini">Hari Ini</Link>
           </div>
         </div>

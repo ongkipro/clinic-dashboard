@@ -74,6 +74,9 @@ async function measure(page: Page, key: string, shot?: string) {
       // A checkbox's target is its label (clicking the label toggles it; the label is 44 px high).
       minTarget: ctl.length ? Math.min(...ctl.map((e) => Math.round((["checkbox", "radio"].includes((e as HTMLInputElement).type) && e.closest("label") ? e.closest("label")! : e).getBoundingClientRect().height))) : null,
       unnamed: ctl.filter((e) => !(e.getAttribute("aria-label") || e.textContent?.trim() || (e as HTMLInputElement).labels?.length)).length,
+      // Diagnostic (HYG-AUDIT-49 W11): which controls are under 44 px, so a baseline is told apart from a changed control.
+      small: ctl.filter((e) => Math.round(e.getBoundingClientRect().height) < 44 && !(["checkbox", "radio"].includes((e as HTMLInputElement).type) && e.closest("label")))
+        .slice(0, 6).map((e) => `${e.tagName}:${Math.round(e.getBoundingClientRect().height)}:${(e.getAttribute("aria-label") || e.textContent || (e as HTMLInputElement).name || "").trim().slice(0, 30)}`),
       // Text squeezed to a sliver (one letter per line at 200 %): a value cell narrower than four
       // characters of its own font while holding more text than that.
       squeezed: [...document.querySelectorAll("main dd, main p")].filter((e) => {
@@ -156,6 +159,15 @@ try {
   await cl.getByRole("button", { name: "Tambah Libur" }).click();
   await o.locator("main").getByRole("list", { name: "Libur terjadwal" }).waitFor();
   flow.push(["a closure for today is added and listed", (await o.locator("main").getByRole("list", { name: "Libur terjadwal" }).innerText()).includes("Rapat darurat")]);
+  // HYG-AUDIT-49: Hapus asks first, naming the closure; Batal keeps it (the later reload checks it is still listed).
+  const libur = o.locator("main").getByRole("list", { name: "Libur terjadwal" });
+  await libur.getByRole("button", { name: "Hapus" }).first().click();
+  const ask = libur.locator("p[role=alert]").first();
+  await ask.waitFor();
+  const askText = await ask.innerText();
+  await libur.getByRole("button", { name: "Batal" }).first().click();
+  flow.push(["Hapus libur asks first (names the closure, warns bookings may land on it); Batal keeps it",
+    askText.startsWith("Hapus libur ") && askText.includes("booking bisa masuk") && (await libur.innerText()).includes("Rapat darurat")]);
   // A room and a device.
   await form(o, "Tambah ruang").getByLabel("Nama ruang", { exact: true }).fill("Ruang Tindakan 1");
   await form(o, "Tambah ruang").getByRole("button", { name: "Tambah Ruang" }).click();
@@ -218,10 +230,13 @@ try {
   await mHrs.getByRole("button", { name: "Simpan" }).click();
   await mHrs.getByText("Jam buka tersimpan.").waitFor();
   flow.push(["the Manager saves hours at their own branch", true]);
-  // Next's not-found page (no <main>): a branch outside the manager's set is answered 404.
-  await m.goto(`${BASE}/pengaturan/cabang/${seed.makassar}`);
-  await m.getByText("This page could not be found.").waitFor();
-  flow.push(["the Manager does not find another branch (404)", (await m.locator("body").innerText()).includes("404") && !(await m.locator("body").innerText()).includes("Cabang Makassar ·")]);
+  // The app's not-found page (Bahasa copy since HYG-AUDIT-1; no "404" text): a branch outside the manager's set gets notFound().
+  // Streamed (cacheComponents) the HTTP status may already be 200 when notFound() runs (as tests/ui/situs.spec.ts notes for an unknown
+  // slug), so the proof is the not-found page itself and the other branch's name never showing; the status is recorded.
+  const other = (await m.goto(`${BASE}/pengaturan/cabang/${seed.makassar}`)) as { status(): number } | null;
+  await m.getByText("Halaman tidak ditemukan").first().waitFor();
+  flow.push(["the Manager does not find another branch (not-found page)", !(await m.locator("body").innerText()).includes("Cabang Makassar")]);
+  report.otherBranchStatus = other?.status() ?? null;
   await m.screenshot({ path: `${OUT}/manager-other-1440.png`, fullPage: true });
   await mCtx.close();
 } catch (e) {

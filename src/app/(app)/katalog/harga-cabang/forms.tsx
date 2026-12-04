@@ -11,6 +11,7 @@ import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { FormDatePicker } from "../../../../components/ui/form-date";
 import { FormInput } from "../../../../components/ui/form-input";
+import { ConfirmSubmit } from "../../kasir/confirm";
 
 const input = FIELD_INPUT;
 const hintCls = "text-xs text-muted-foreground";
@@ -84,14 +85,20 @@ function PriceFields({ ctx, itemId, branches, today, state, action, pending }: P
   );
 }
 
+// HYG-AUDIT-49 (2): cancelling a scheduled price asks first, naming the branch, the price and the date (label); the answer remounts the
+// control (n), which closes the question.
 export function CancelScheduled({ ctx, itemId, id, label }: { ctx: RenderedContext; itemId: string; id: string; label: string }) {
-  const [state, action, pending] = useActionState<HargaState, FormData>(cancelPriceAction, {});
+  const [state, action, pending] = useActionState<HargaState & { n: number }, FormData>(
+    async (prev, f) => ({ ...(await cancelPriceAction(prev, f)), n: prev.n + 1 }),
+    { n: 0 },
+  );
   return (
     <form action={action} className="grid gap-1" aria-label={`Batalkan jadwal ${label}`}>
       <ContextFields ctx={ctx} />
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="item" value={itemId} />
-      <div><Button type="submit" variant="plain" aria-disabled={pending} aria-label={`Batalkan jadwal ${label}`}>Batalkan</Button></div>
+      <ConfirmSubmit key={state.n} label="Batalkan" variant="plain" pending={pending}
+        ask={`Batalkan jadwal harga ${label}? Harga cabang tetap seperti sekarang pada tanggal itu.`} />
       {state.error && <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>}
       {state.ok && <p role="status" className="m-0 text-[var(--success)]">{state.ok}</p>}
     </form>

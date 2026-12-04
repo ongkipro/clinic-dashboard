@@ -10,6 +10,7 @@ import {
   verifyPublicBookingOtpAndBook,
 } from "../../../../../../modules/public-site/booking/db";
 import { isSameBookingOrigin } from "../../../../../../lib/public-origin";
+import { bookingChoices } from "../../../../../(public)/[slug]/booking/model";
 
 const INTENT_COOKIE = "cd_pub_booking_intent";
 const MASK_COOKIE = "cd_pub_booking_mask";
@@ -120,7 +121,8 @@ export async function POST(request: NextRequest) {
       return clearIntentCookies(redirectTo("langkah=1&galat=tidak_tersedia"));
     }
     if (msg.includes("ERR_VERSION_CONFLICT")) {
-      return clearIntentCookies(redirectTo("langkah=2&galat=slot_penuh"));
+      // HYG-AUDIT-48: back to step 2 with the treatment, branch, doctor and date, so the patient picks another time at once.
+      return clearIntentCookies(redirectTo(`langkah=2&galat=slot_penuh&${bookingChoices(form, ["layanan", "cabang", "dokter", "tanggal"])}`));
     }
     // A server fault is not a wrong code (a wrong code is the otp_mismatch state above): the patient sees
     // "tidak tersedia" and keeps the intent cookie, so a retry of the same code is still possible.

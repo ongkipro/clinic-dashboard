@@ -1,19 +1,19 @@
 "use server";
 // Kode Promo & Voucher actions (/situs/promo; PR-77, UX-50; T-123).
 // Promo codes apply at cashier and direct consented messages ONLY — never published on public pages.
-import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { known } from "../../kasir/retry";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
-import { createPromoCode, setPromoCode } from "../../../../modules/promo/promo";
+import { createPromoCode, type PromoTerms, setPromoCode, versionPromoCode } from "../../../../modules/promo/promo";
 
 // values: the form's own fields after a refusal or an unknown outcome (every value of a repeated field), so the form fills again and a
 // retry with the kept key is the same request (HYG-AUDIT-22 review L3). A saved code carries none: the form clears.
 export type PromoActionState = { error?: string; ok?: string; n?: number; saved?: number; values?: Record<string, string[]> };
-const FIELDS = ["code", "quota", "validFrom", "validTo", "discountKind", "discountValue", "itemIds", "branchIds", "perPatientLimit"];
+const FIELDS = ["promoId", "code", "quota", "validFrom", "validTo", "discountKind", "discountValue", "itemIds", "branchIds", "perPatientLimit", "maxDiscount"];
 const keep = (f: FormData) => Object.fromEntries(FIELDS.map((k) => [k, f.getAll(k).filter((v): v is string => typeof v === "string")]));
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -24,6 +24,8 @@ const REASON: Record<string, string> = {
   promo_code_taken: "Kode promo ini sudah dipakai. Pilih kode lain.",
   promo_terms: "Syarat kode promo belum valid. Periksa tanggal, potongan, layanan dan cabang.",
   promo: "Kode promo harus 3–32 huruf kapital, angka atau tanda hubung, dengan kuota minimal 1.",
+  quota_below_used: "Kuota tidak boleh di bawah jumlah yang sudah terpakai.",
+  quota: "Kuota harus 1–1.000.000.",
 };
 const CODE_COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Anda tidak memiliki akses untuk mengelola kode promo.",
@@ -45,9 +47,12 @@ async function runPromoAction(
   try {
     return await withTenantContext(await appPool(), rc.active.context, fn);
   } catch (e) {
+    // ERR_IDEMPOTENCY_CONFLICT is not a known answer (kasir/retry.ts `known`): the key was used with another body after an unknown
+    // outcome, so the first post may have committed. It keeps the key (unknown) and shows the reload copy (HYG-AUDIT-48 review M1).
     if (e instanceof CommandError) {
       const reason = (e as { reason?: string }).reason ?? "";
-      return { error: REASON[reason] ?? CODE_COPY[e.code] ?? "Kode promo belum tersimpan. Periksa isian lalu coba lagi." };
+      const error = REASON[reason] ?? CODE_COPY[e.code] ?? "Kode promo belum tersimpan. Periksa isian lalu coba lagi.";
+      return known(e) ? { error } : { error, unknown: true };
     }
     return { error: "Belum pasti tersimpan. Coba lagi, atau muat ulang halaman untuk memeriksa daftar kode.", unknown: true };
   }
@@ -61,9 +66,8 @@ export async function createPromoAction(prev: PromoActionState, f: FormData): Pr
   return { ...r, n: (prev.n ?? 0) + 1, saved: (prev.saved ?? 0) + (r.ok ? 1 : 0), values: r.ok ? undefined : keep(f) };
 }
 
-async function createPromo(f: FormData): Promise<PromoActionState & { unknown?: true }> {
-  const code = String(f.get("code") ?? "").trim().toUpperCase();
-  const quota = Number.parseInt(String(f.get("quota") ?? ""), 10);
+// The terms of a code, shared by Buat and Ubah Syarat (promo_version_insert re-checks every term).
+function parseTerms(f: FormData): { terms: PromoTerms } | { error: string } {
   const validFrom = String(f.get("validFrom") ?? "").trim();
   const validTo = String(f.get("validTo") ?? "").trim();
   const discountKind = String(f.get("discountKind") ?? "percent");
@@ -74,11 +78,9 @@ async function createPromo(f: FormData): Promise<PromoActionState & { unknown?: 
   const branchIds = [...new Set(f.getAll("branchIds").map(String).filter(Boolean))];
   const limitRaw = String(f.get("perPatientLimit") ?? "").trim();
   const perPatientLimit = limitRaw ? Number.parseInt(limitRaw, 10) : null;
-  const key = String(f.get("idempotencyKey") ?? "").trim();
-
-  if (!UUID.test(key)) return { error: "Formulir kedaluwarsa. Muat ulang halaman lalu coba lagi." };
-  if (!/^[A-Z0-9][A-Z0-9-]{2,31}$/.test(code)) return { error: "Kode promo harus 3–32 huruf kapital, angka atau tanda hubung." };
-  if (!Number.isSafeInteger(quota) || quota < 1) return { error: "Kuota minimal 1." };
+  // Ubah Syarat carries a version's cap unchanged (the form has no cap field; a new version never silently drops it).
+  const capRaw = String(f.get("maxDiscount") ?? "").trim();
+  const maxDiscount = /^\d{1,13}$/.test(capRaw) ? Number(capRaw) : null;
   if (!DATE.test(validFrom) || !DATE.test(validTo) || validTo < validFrom) return { error: "Rentang tanggal berlaku tidak valid." };
   if (discountKind !== "percent" && discountKind !== "rupiah") return { error: "Jenis potongan tidak valid." };
   if (!Number.isSafeInteger(discountValue) || discountValue < 1) return { error: "Nilai potongan harus lebih dari 0." };
@@ -88,32 +90,80 @@ async function createPromo(f: FormData): Promise<PromoActionState & { unknown?: 
   if (perPatientLimit !== null && (!Number.isSafeInteger(perPatientLimit) || perPatientLimit < 1 || perPatientLimit > 1000)) {
     return { error: "Batas pemakaian per pasien harus 1–1.000, atau kosongkan bila tanpa batas." };
   }
+  return { terms: { validFrom, validTo, discountKind, discountValue, maxDiscount, itemIds, branchIds, perPatientLimit } };
+}
+const quotaOf = (f: FormData) => {
+  const raw = String(f.get("quota") ?? "").trim().replace(/\./g, "");
+  return /^\d{1,7}$/.test(raw) ? Number(raw) : Number.NaN;
+};
+
+async function createPromo(f: FormData): Promise<PromoActionState & { unknown?: true }> {
+  const code = String(f.get("code") ?? "").trim().toUpperCase();
+  const quota = quotaOf(f);
+  const key = String(f.get("idempotencyKey") ?? "").trim();
+
+  if (!UUID.test(key)) return { error: "Formulir kedaluwarsa. Muat ulang halaman lalu coba lagi." };
+  if (!/^[A-Z0-9][A-Z0-9-]{2,31}$/.test(code)) return { error: "Kode promo harus 3–32 huruf kapital, angka atau tanda hubung." };
+  if (!Number.isSafeInteger(quota) || quota < 1) return { error: "Kuota minimal 1." };
+  const t = parseTerms(f);
+  if ("error" in t) return t;
 
   const res = await runPromoAction(f, async (db) => {
-    await createPromoCode(db, key, code, quota, {
-      validFrom,
-      validTo,
-      discountKind,
-      discountValue,
-      itemIds,
-      branchIds,
-      perPatientLimit,
-    });
+    await createPromoCode(db, key, code, quota, t.terms);
     return { ok: `Kode promo ${code} tersimpan (khusus kasir & pesan langsung).` };
   });
   if (res.ok) revalidatePath("/situs/promo");
   return res;
 }
 
-export async function togglePromoAction(_prev: PromoActionState, f: FormData): Promise<PromoActionState> {
+// The n rule of every keyed promo form (HYG-AUDIT-22): a known answer moves n (a fresh key), an unknown outcome keeps it (the retry replays).
+const answer = (prev: PromoActionState, r: PromoActionState & { unknown?: true }, f: FormData): PromoActionState =>
+  "unknown" in r ? { error: r.error, n: prev.n ?? 0, values: keep(f) } : { ...r, n: (prev.n ?? 0) + 1, values: r.ok ? undefined : keep(f) };
+const formKey = (f: FormData) => String(f.get("idempotencyKey") ?? "").trim();
+
+// Ubah Syarat (19:128; HYG-AUDIT-48): new terms become the code's next version (promo_code_version); the old version stays frozen and the
+// uses already taken keep their terms.
+export async function versionPromoAction(prev: PromoActionState, f: FormData): Promise<PromoActionState> {
+  const promoId = String(f.get("promoId") ?? "").trim();
+  const key = formKey(f);
+  if (!UUID.test(promoId)) return { ...prev, error: "Kode promo tidak ditemukan.", ok: undefined };
+  if (!UUID.test(key)) return { ...prev, error: "Formulir kedaluwarsa. Muat ulang halaman lalu coba lagi.", ok: undefined };
+  const t = parseTerms(f);
+  if ("error" in t) return { error: t.error, n: (prev.n ?? 0) + 1, values: keep(f) };
+  const res = await runPromoAction(f, async (db) => {
+    await versionPromoCode(db, key, promoId, t.terms);
+    return { ok: "Syarat baru tersimpan. Pemakaian yang sudah tercatat tetap memakai syarat lama." };
+  });
+  if (res.ok) revalidatePath("/situs/promo");
+  return answer(prev, res, f);
+}
+
+// Ubah Kuota (promo_code_set: never below the uses already taken).
+export async function quotaPromoAction(prev: PromoActionState, f: FormData): Promise<PromoActionState> {
+  const promoId = String(f.get("promoId") ?? "").trim();
+  const key = formKey(f);
+  const quota = quotaOf(f);
+  if (!UUID.test(promoId)) return { ...prev, error: "Kode promo tidak ditemukan.", ok: undefined };
+  if (!UUID.test(key)) return { ...prev, error: "Formulir kedaluwarsa. Muat ulang halaman lalu coba lagi.", ok: undefined };
+  if (!Number.isSafeInteger(quota) || quota < 1 || quota > 1000000) return { error: "Kuota harus 1–1.000.000.", n: (prev.n ?? 0) + 1, values: keep(f) };
+  const res = await runPromoAction(f, async (db) => {
+    await setPromoCode(db, key, promoId, { quota });
+    return { ok: `Kuota diubah menjadi ${quota}.` };
+  });
+  if (res.ok) revalidatePath("/situs/promo");
+  return answer(prev, res, f);
+}
+
+export async function togglePromoAction(prev: PromoActionState, f: FormData): Promise<PromoActionState> {
   const promoId = String(f.get("promoId") ?? "").trim();
   const active = f.get("nextActive") === "true";
-  const key = String(f.get("idempotencyKey") ?? "").trim() || randomUUID();
-  if (!UUID.test(promoId)) return { error: "Kode promo tidak ditemukan." };
+  const key = formKey(f);
+  if (!UUID.test(promoId)) return { ...prev, error: "Kode promo tidak ditemukan.", ok: undefined };
+  if (!UUID.test(key)) return { ...prev, error: "Formulir kedaluwarsa. Muat ulang halaman lalu coba lagi.", ok: undefined };
   const res = await runPromoAction(f, async (db) => {
     await setPromoCode(db, key, promoId, { active });
     return { ok: active ? "Kode promo diaktifkan." : "Kode promo dinonaktifkan." };
   });
   if (res.ok) revalidatePath("/situs/promo");
-  return res;
+  return answer(prev, res, f);
 }

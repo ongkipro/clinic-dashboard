@@ -64,7 +64,8 @@ export async function book(
   };
 }
 
-// A live hold becomes a booking (the DP was paid; M4 calls this).
+// A live hold becomes a booking. No screen calls it: Kasir › Terima DP (deposit_receive) moves a held booking to booked itself. Kept
+// because the booking, appointment and residency suites drive booking_confirm through it (HYG-AUDIT-48: not dead, test-only).
 export async function confirm(db: pg.ClientBase, key: string, appointmentId: string): Promise<{ replayed: boolean }> {
   await assertProductionGoLive(db);
   await bindResidencyContext(db);

@@ -13,8 +13,9 @@ import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { Button } from "../../../components/ui/button";
 
 type Variant = ComponentProps<typeof Button>["variant"];
-export function ConfirmSubmit({ label, ask, pending, variant = "destructive", name, value }: {
+export function ConfirmSubmit({ label, ask, pending, variant = "destructive", name, value, ariaLabel }: {
   label: string; ask: string | ((f: FormData) => string | null); pending: boolean; variant?: Variant; name?: string; value?: string;
+  /** Accessible name for the step-1 button when its visible label repeats in a list (e.g. "Hapus libur 25 Des"). */ ariaLabel?: string;
 }) {
   const [q, setQ] = useState<string | null>(null);
   const first = useRef<HTMLButtonElement>(null);
@@ -35,7 +36,7 @@ export function ConfirmSubmit({ label, ask, pending, variant = "destructive", na
   }, [q]);
   if (q === null) {
     return (
-      <Button ref={first} type="submit" variant={variant} className="justify-self-start"
+      <Button ref={first} type="submit" variant={variant} className="justify-self-start" aria-label={ariaLabel}
         onClick={(e) => {
           const f = e.currentTarget.form;
           const now = typeof ask === "string" ? ask : ask(f ? new FormData(f) : new FormData());

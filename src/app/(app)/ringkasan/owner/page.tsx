@@ -22,14 +22,15 @@ async function Body({ searchParams }: { searchParams: Promise<SP> }) {
   if (r.kind !== "ok") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "ringkasan owner" }} />;
   const bulan = r.periods.kind === "bulan";
   const keep = r.scope.filtered && q.cabang ? `&cabang=${q.cabang}` : "";
-  // F1-14 (actions part, 19:46): Setujui → Persetujuan; Kirim Ringkasan → Kirim Laporan Terjadwal; both in the owner's menu. "Ekspor" waits for
-  // a report export (F1-01, OWNER: who may export): until then the sales report for the same window is offered under its own name.
-  const sales = `/laporan/penjualan?${new URLSearchParams({ dari: r.periods.cur.from, sampai: r.periods.cur.to, ...(r.scope.filtered && q.cabang ? { cabang: q.cabang } : {}) })}`;
+  // F1-14 (actions part, 19:46): Setujui → Persetujuan; Kirim Ringkasan → Kirim Laporan Terjadwal; both in the owner's menu. Ekspor
+  // (HYG-AUDIT-49) is the sales report's CSV (Laporan › Unduh, owner and finance, audited) for the same window and branch: a plain download
+  // link, never prefetched (the route writes an export audit row).
+  const sales = `/laporan/unduh/penjualan?${new URLSearchParams({ dari: r.periods.cur.from, sampai: r.periods.cur.to, ...(r.scope.filtered && q.cabang ? { cabang: q.cabang } : {}) })}`;
   return (
     <OwnerSummary
       as="section"
       title={TITLE}
-      actions={[{ label: "Setujui", href: "/persetujuan" }, { label: "Laporan Penjualan", href: sales }, { label: "Kirim Ringkasan", href: "/laporan/terjadwal" }]}
+      actions={[{ label: "Setujui", href: "/persetujuan" }, { label: "Ekspor", href: sales, download: true }, { label: "Kirim Ringkasan", href: "/laporan/terjadwal" }]}
       scope={r.scope}
       period={{ label: r.periods.label, basis: r.periods.basis, previousLabel: r.periods.previousLabel }}
       leagueHref={leagueHref(r.periods.kind)}

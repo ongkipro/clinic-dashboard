@@ -20,3 +20,10 @@ export const dayLabel = (d: string) => new Intl.DateTimeFormat("id-ID", { weekda
 export const dayTitle = (d: string) => new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
 export const dateText = (d: string) => new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${d.slice(0, 10)}T00:00:00Z`));
 export const localDate = (d: Date, tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(d);
+
+// Tandai Tidak Datang's question (HYG-AUDIT-48): no-show forfeits a held DP whatever the SET-10 cutoff (deposit_on_patient_change
+// p_no_show), so the question names the amount when the reader sees it, the rule when DP booking is on, else that it is final.
+export const rupiah = (n: number) => `${n < 0 ? "-" : ""}Rp${new Intl.NumberFormat("id-ID").format(Math.abs(n))}`;
+export const noShowQuestion = (label: string, held: { amount: number } | null, dpBooking: boolean) =>
+  `Tandai ${label} tidak datang? ${held ? `DP ${rupiah(held.amount)} hangus dan tidak bisa dikembalikan.`
+    : dpBooking ? "DP yang ditahan (bila ada) hangus dan tidak bisa dikembalikan." : "Status ini tidak bisa dibatalkan."}`;

@@ -8,37 +8,18 @@ import { NextResponse, type NextRequest } from "next/server";
 import { appPool } from "../../../../../../modules/org/context/store";
 import {
   requestPublicBookingOtp,
+  maskBookingPhone,
   resendPublicBookingOtp,
   signBookingCookiePayload,
 } from "../../../../../../modules/public-site/booking/db";
 import { isSameBookingOrigin } from "../../../../../../lib/public-origin";
 import { envOf } from "../../../../../../modules/platform/residency";
-import { normalizeSourceHint } from "../../../../../(public)/[slug]/booking/model";
+import { bookingChoices, normalizeSourceHint } from "../../../../../(public)/[slug]/booking/model";
 
 const INTENT_COOKIE = "cd_pub_booking_intent";
 const MASK_COOKIE = "cd_pub_booking_mask";
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const TOKEN_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
-const ISO_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
-
-// HYG-AUDIT-22: a step 2/3 refusal returns to that step with the patient's choices (treatment, branch, doctor, date, slot, source)
-// so the page can render it again; only opaque slugs, the date and the slot time travel, never the name, phone, birth date or sex.
-// The page re-checks every value against the published catalog (prefill), so a forged value only falls back to an earlier step.
-function choicesOf(form: FormData): string {
-  const p = new URLSearchParams();
-  const val = (k: string) => String(form.get(k) ?? "").trim();
-  const put = (k: string, v: string, re: RegExp) => {
-    if (re.test(v)) p.set(k, v);
-  };
-  put("layanan", val("layanan").toLowerCase(), TOKEN_RE);
-  put("cabang", val("cabang").toLowerCase(), TOKEN_RE);
-  put("dokter", val("dokter").toLowerCase(), TOKEN_RE);
-  put("tanggal", val("tanggal"), DATE_RE);
-  put("mulai", val("mulai"), ISO_TS_RE);
-  p.set("sumber", normalizeSourceHint(val("sumber")));
-  return p.toString();
-}
 
 const SEC_HEADERS = {
   "cache-control": "private, no-store",
@@ -53,9 +34,6 @@ function normalizePhoneId(raw: string): string | null {
   return m ? `+62${m[1]}` : null;
 }
 
-function maskPhone(e164: string): string {
-  return `${e164.slice(0, 6)}••••${e164.slice(-3)}`;
-}
 
 // S4: In production, require BOTH TRUSTED_IP_HEADER configured AND a non-empty header value (never fall back to loopback).
 function clientIpFrom(req: NextRequest): string | null {
@@ -128,6 +106,8 @@ export async function POST(request: NextRequest) {
   const isResend = request.nextUrl.searchParams.get("ulang") === "1";
 
   if (isResend) {
+    // The step-4 form's choices (no date or slot needed there) travel back so the page keeps the treatment and branch.
+    const choices4 = bookingChoices(await request.formData().catch(() => null), ["layanan", "cabang", "dokter", "tanggal"]);
     const intentToken = request.cookies.get(INTENT_COOKIE)?.value?.trim() ?? "";
     if (!intentToken) {
       return redirectTo("langkah=1&galat=tidak_tersedia");
@@ -142,7 +122,8 @@ export async function POST(request: NextRequest) {
         clientIp,
       });
       if (res.state === "not_found") {
-        return new NextResponse(null, { status: 404, headers: SEC_HEADERS });
+        // HYG-AUDIT-48: an unknown or finished intent starts over with a message, never a bare 404.
+        return clearBookingCookies(redirectTo("langkah=1&galat=tidak_tersedia"));
       }
       if (res.state === "otp_locked") {
         return clearBookingCookies(redirectTo("langkah=1&galat=otp_terkunci"));
@@ -151,21 +132,28 @@ export async function POST(request: NextRequest) {
         return clearBookingCookies(redirectTo("langkah=1&galat=otp_kedaluwarsa"));
       }
       if (res.state === "send_failed") {
-        return redirectTo("langkah=4&galat=kirim_gagal");
+        return redirectTo(`langkah=4&galat=kirim_gagal&${choices4}`);
       }
-      const resp = redirectTo("langkah=4");
-      resp.cookies.set(INTENT_COOKIE, intentToken, {
+      // HYG-AUDIT-48: a "new code sent" notice, and the masked number re-signed for the code's new lifetime.
+      const resp = redirectTo(`langkah=4&info=kode_baru&${choices4}`);
+      const cookieOpts = {
         httpOnly: true,
-        sameSite: "lax",
+        sameSite: "lax" as const,
         secure: process.env.NODE_ENV === "production",
         path: "/",
         maxAge: 300,
-      });
+      };
+      resp.cookies.set(INTENT_COOKIE, intentToken, cookieOpts);
+      resp.cookies.set(
+        MASK_COOKIE,
+        signBookingCookiePayload({ slug, maskedPhone: res.maskedPhone, exp: Math.floor(Date.now() / 1000) + 300 }),
+        cookieOpts,
+      );
       return resp;
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
       if (msg.includes("ERR_RATE_LIMITED")) {
-        return redirectTo("langkah=4&galat=batas_permintaan");
+        return redirectTo(`langkah=4&galat=batas_permintaan&${choices4}`);
       }
       return redirectTo("langkah=1&galat=tidak_tersedia");
     }
@@ -176,7 +164,7 @@ export async function POST(request: NextRequest) {
     return new NextResponse(null, { status: 400, headers: SEC_HEADERS });
   }
 
-  const choices = choicesOf(form);
+  const choices = bookingChoices(form);
   const back = (step: 2 | 3, code: string) => redirectTo(`langkah=${step}&galat=${code}&${choices}`);
   const turnstileToken = String(form.get("cf-turnstile-response") ?? "").trim();
   if (!(await verifyTurnstile(turnstileToken, clientIp))) {
@@ -242,6 +230,8 @@ export async function POST(request: NextRequest) {
       sumber: sourceTag,
     });
     if (doctorSlug) p.set("dokter", doctorSlug);
+    // the visit date travels on so a later "slot taken" (verify) can reopen step 2 on that date
+    if (DATE_RE.test(String(form.get("tanggal") ?? "").trim())) p.set("tanggal", String(form.get("tanggal")).trim());
 
     const cookieOpts = {
       httpOnly: true,
@@ -256,7 +246,7 @@ export async function POST(request: NextRequest) {
       MASK_COOKIE,
       signBookingCookiePayload({
         slug,
-        maskedPhone: maskPhone(phoneE164),
+        maskedPhone: maskBookingPhone(phoneE164),
         exp: Math.floor(Date.now() / 1000) + 300,
       }),
       cookieOpts,

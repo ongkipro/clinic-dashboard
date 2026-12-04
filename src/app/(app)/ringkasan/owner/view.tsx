@@ -4,7 +4,7 @@
 // records behind it through a caller-supplied href (PR-33); an unavailable figure reads "Belum tersedia", never Rp0.
 // Compact (< 700 px): single column. Regular: KPI grid. The league is one card per branch at every width (ten KPI columns never fit a row). No animation (DESIGN.md).
 import { cn } from "cn";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Download } from "lucide-react";
 import Link from "next/link";
 import { ListPage, Row, RowList } from "../../../../components/templates/templates";
 import {
@@ -307,7 +307,7 @@ function Context({ scope, period }: { scope: string; period: Period }) {
 
 // UX-20: consolidated or one-branch owner summary. `actions`: the owner's page actions of 19:46 (Setujui, Ekspor, Kirim Ringkasan), one
 // prominent (the first), the others plain links (DESIGN: one tinted action per view).
-export function OwnerSummary(p: OwnerSummaryProps & { filters?: { label: string; href: string; active?: boolean }[]; actions?: { label: string; href: string }[] }) {
+export function OwnerSummary(p: OwnerSummaryProps & { filters?: { label: string; href: string; active?: boolean }[]; actions?: { label: string; href: string; download?: boolean }[] }) {
   const title = p.title ?? "Ringkasan";
   if (p.state.kind !== "ready") return <ListPage as={p.as} title={title} state={p.state} />;
   const [primary, ...rest] = p.actions ?? [];
@@ -315,7 +315,13 @@ export function OwnerSummary(p: OwnerSummaryProps & { filters?: { label: string;
     <ListPage as={p.as} title={title} primaryAction={primary} filters={p.filters} state={{ kind: "rows" }}>
       {rest.length > 0 && (
         <ul aria-label="Tindakan" className="m-0 flex min-w-0 list-none flex-wrap gap-x-5 gap-y-1 p-0">
-          {rest.map((a) => <li key={a.href}><Link href={a.href} className={link}>{a.label}<ChevronRight aria-hidden="true" className="size-4" /></Link></li>)}
+          {rest.map((a) => (
+            <li key={a.href}>
+              {a.download
+                ? <a href={a.href} download className={link}>{a.label}<Download aria-hidden="true" className="size-4" /></a>
+                : <Link href={a.href} className={link}>{a.label}<ChevronRight aria-hidden="true" className="size-4" /></Link>}
+            </li>
+          ))}
         </ul>
       )}
       <Context scope={p.scope.label} period={p.period} />

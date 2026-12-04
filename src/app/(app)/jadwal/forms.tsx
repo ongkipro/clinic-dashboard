@@ -14,11 +14,12 @@ import {
   cancelAction, confirmAction, createAction, type FindState, findPatientAction, type JadwalState, noShowAction, rescheduleAction, type SlotState, slotsAction,
   waitlistAddAction, waitlistOutcomeAction, waitlistRemoveAction,
 } from "./actions";
-import { CHANNEL } from "./labels";
+import { CHANNEL, noShowQuestion } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormSegmented } from "../../../components/ui/form-segmented";
+import { ConfirmSubmit } from "../kasir/confirm";
 
 type Performer = { id: string; name: string };
 export type DpRule = { dp_booking: boolean; batas_ubah: number };
@@ -242,7 +243,13 @@ export function RowActions({ ctx, branch, tz, id, versionId, performerId, perfor
         <Button type="button" variant="plain" className={inline} aria-expanded={open === "ubah"} onClick={() => setOpen(open === "ubah" ? "" : "ubah")}>Ubah Jadwal</Button>
         <form action={actN} key={`n${n.n ?? 0}`} aria-label={`Tidak datang ${label}`}>
           <ContextFields ctx={ctx} /><Key /><input type="hidden" name="id" value={id} />
-          <Button type="submit" variant="plain" className={inline} disabled={!noShowReady} aria-disabled={pN || !noShowReady}>Tandai Tidak Datang</Button>
+          {/* HYG-AUDIT-48: no-show forfeits a held DP whatever the cutoff (deposit_on_patient_change p_no_show) and cannot be undone, so the
+              press first asks, naming the DP effect. */}
+          {noShowReady && pN
+            ? <Button type="button" variant="plain" className={inline} disabled>Menyimpan…</Button>
+            : noShowReady
+            ? <ConfirmSubmit label="Tandai Tidak Datang" variant="plain" pending={pN} ask={noShowQuestion(label, held, dp?.dp_booking === true)} />
+            : <Button type="submit" variant="plain" className={inline} disabled aria-disabled>Tandai Tidak Datang</Button>}
         </form>
         <Button type="button" variant="plain" className={`${inline} text-[var(--danger)] hover:bg-danger-soft`} aria-expanded={open === "batal"} onClick={() => setOpen(open === "batal" ? "" : "batal")}>Batalkan</Button>
       </div>

@@ -40,6 +40,26 @@ export function normalizeSourceHint(page: string | null | undefined): string {
 export const sourceTag = normalizeSourceHint;
 export const SOURCE_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+// HYG-AUDIT-22/48: a refusal returns to its step with the patient's choices (treatment, branch, doctor, date, slot, source) so the
+// page can render that step again; only opaque slugs, the date and the slot time travel, never the name, phone, birth date or sex.
+// The page re-checks every value against the published catalog (prefill), so a forged value only falls back to an earlier step.
+export function bookingChoices(form: FormData | null, keys: readonly string[] = ["layanan", "cabang", "dokter", "tanggal", "mulai"]): string {
+  const p = new URLSearchParams();
+  const val = (k: string) => String(form?.get(k) ?? "").trim();
+  const put = (k: string, v: string, re: RegExp) => {
+    if (keys.includes(k) && re.test(v)) p.set(k, v);
+  };
+  put("layanan", val("layanan").toLowerCase(), SLUG_TOKEN);
+  put("cabang", val("cabang").toLowerCase(), SLUG_TOKEN);
+  put("dokter", val("dokter").toLowerCase(), SLUG_TOKEN);
+  put("tanggal", val("tanggal"), DATE_RE);
+  put("mulai", val("mulai"), ISO_TS_RE);
+  p.set("sumber", normalizeSourceHint(val("sumber")));
+  return p.toString();
+}
+
 export function prefill(q: Query, pub: PublishedBookingCatalog): Prefill {
   const t = findBySlug(pub.treatments, one(q.layanan) || one(q.perawatan));
   let b = findBySlug(pub.branches, one(q.cabang));

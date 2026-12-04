@@ -15,6 +15,7 @@ import { FormSelect, FormCombobox } from "../../../../components/ui/form-select"
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { FormDatePicker, FormTimePicker } from "../../../../components/ui/form-date";
 import { FormInput } from "../../../../components/ui/form-input";
+import { ConfirmSubmit } from "../../kasir/confirm";
 
 const input = FIELD_INPUT;
 const hintCls = "text-xs text-muted-foreground";
@@ -187,7 +188,9 @@ export function RemoveClosure({ ctx, branch, id, label }: { ctx: RenderedContext
       <ContextFields ctx={ctx} />
       <input type="hidden" name="branch" value={branch} />
       <input type="hidden" name="id" value={id} />
-      <div><Button type="submit" variant="plain" aria-disabled={pending} aria-label={`Hapus libur ${label}`}>Hapus</Button></div>
+      {/* HYG-AUDIT-49 (2): asks first, naming the date; once removed, online and front-desk bookings may land on it again. */}
+      <ConfirmSubmit key={state.n ?? 0} label="Hapus" ariaLabel={`Hapus libur ${label}`} variant="plain" pending={pending}
+        ask={`Hapus libur ${label}? Cabang dianggap buka lagi pada waktu itu, jadi booking bisa masuk ke tanggal tersebut.`} />
       <Notice s={state} />
     </form>
   );

@@ -475,11 +475,12 @@ describe("readCsSummary on the real readers (PostgreSQL, synthetic; role and bra
       { state: "unavailable", reason: SEAMS.unconfirmed }, { state: "unavailable", reason: SEAMS.complaints }]);
     const one = await as(CS, (db) => csIn(db, { cabang: A.b1 }, new Date()));
     expect(one).toMatchObject({ kind: "ok", branchId: A.b1, props: { scope: "CS-A" } });
-    // T-113 nav fix: the real loader links nothing to an unbuilt page (/lead/tindak-lanjut) or one that ignores the filters (/lead?sumber=&cabang=)
+    // T-113 nav fix: the real loader links nothing to a page that ignores the filters (/lead?sumber=&cabang=). HYG-AUDIT-49: low surveys
+    // open 'survey_low' follow-ups in the CS queue, so the count links to Lead › Tindak Lanjut.
     const oct = await as(CS, (db) => csIn(db, {}, new Date("2026-10-31T09:00:00Z"))); // the fixture's month: its low survey and its K13 sources
     if (oct.kind !== "ok" || oct.props.state.kind !== "ready") throw new Error("unexpected");
     const d1 = oct.props.state.data;
-    expect(d1.lowSurveys).not.toHaveProperty("href");
+    expect(d1.lowSurveys.href).toBe("/lead?segmen=tindak-lanjut");
     expect(d1.lowSurveys.count).toEqual({ state: "value", n: 1 }); // the value stays
     if ("state" in d1.k13) throw new Error("k13 unavailable");
     expect(d1.k13.rows.length).toBeGreaterThan(0);

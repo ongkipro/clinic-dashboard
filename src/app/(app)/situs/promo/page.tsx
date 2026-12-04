@@ -13,7 +13,7 @@ import { renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { listPromoCodes, type PromoCodeRow } from "../../../../modules/promo/promo";
 import { getSiteAdminView } from "../../../../modules/public-site";
-import { CreatePromoForm, TogglePromoButton } from "./forms";
+import { CreatePromoForm, QuotaPromoForm, TogglePromoButton } from "./forms";
 
 export const metadata: Metadata = { title: "Kode Promo — Clinic Dashboard" };
 
@@ -92,6 +92,22 @@ async function Body() {
                     </p>
                   </div>
                   <TogglePromoButton ctx={ctx} promoId={p.id} active={p.active} />
+                  {/* Ubah Syarat / Kuota (19:128; HYG-AUDIT-48): new terms become the next version; the quota never drops below the uses. */}
+                  <details className="group grid min-w-0 basis-full">
+                    <summary className="inline-flex min-h-[var(--target)] cursor-pointer list-none items-center gap-1 text-sm font-semibold text-primary">
+                      Ubah Syarat atau Kuota <span aria-hidden="true" className="transition-transform group-open:rotate-90">›</span>
+                    </summary>
+                    <div className="grid min-w-0 gap-4 pt-2">
+                      <QuotaPromoForm ctx={ctx} promoId={p.id} code={p.code} quota={p.quota} used={p.used} />
+                      {p.versions[0] && services.length > 0 && (
+                        <CreatePromoForm ctx={ctx} services={services} branches={branches} edit={{
+                          promoId: p.id, code: p.code, validFrom: p.versions[0].valid_from, validTo: p.versions[0].valid_to, discountKind: p.versions[0].discount_kind,
+                          discountValue: Number(p.versions[0].discount_value), itemIds: p.versions[0].item_ids, branchIds: p.versions[0].branch_ids,
+                          perPatientLimit: p.versions[0].per_patient_limit, maxDiscount: p.versions[0].max_discount === null ? null : Number(p.versions[0].max_discount),
+                        }} />
+                      )}
+                    </div>
+                  </details>
                 </li>
               );
             })}

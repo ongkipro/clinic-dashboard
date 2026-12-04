@@ -1,9 +1,9 @@
 // DEL-2 cross-tenant negative cases for Situs Klinik admin & Kode Promo (/situs, /situs/promo; PR-64, PR-77; T-123).
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type pg from "pg";
 import { withTenantContext } from "../../../src/db/rls/context";
 import { assignRole, createMembership } from "../../../src/modules/org/identity";
-import { createPromoCode, listPromoCodes } from "../../../src/modules/promo/promo";
+import { createPromoCode, listPromoCodes, setPromoCode, versionPromoCode } from "../../../src/modules/promo/promo";
 import {
   approvePublicWebReview,
   getPublicWebReviewSource,
@@ -235,8 +235,22 @@ export default defineCases(
       env.victimSecret(v.promoCode);
       const promos = await asSitusOwner(env, env.actor.tenantId, (db) => listPromoCodes(db));
       const found = promos.find((p) => p.code === v.promoCode);
+      // HYG-AUDIT-48: Ubah Syarat (promo_code_version) and Ubah Kuota (promo_code_set) on the victim's code by its id.
+      const victimId = (await env.owner.query<{ id: string }>(`select id from promo_codes where tenant_id = $1 and code = $2`, [env.victim.tenantId, v.promoCode])).rows[0].id;
+      const attempt = async (fn: (db: pg.ClientBase) => Promise<unknown>) => {
+        try {
+          await asSitusOwner(env, env.actor.tenantId, fn);
+          return "done";
+        } catch (e) {
+          return (e as { code?: string }).code?.startsWith("ERR_") ? (e as { code: string }).code : ((e as { message?: string }).message ?? "").split(":")[0] || "refused";
+        }
+      };
+      const versionVictimPromo = await attempt((db) => versionPromoCode(db, randomUUID(), victimId, {
+        validFrom: "2026-01-01", validTo: "2030-12-31", discountKind: "percent", discountValue: 15, itemIds: [v.serviceItemId],
+      }));
+      const quotaVictimPromo = await attempt((db) => setPromoCode(db, randomUUID(), victimId, { quota: 10 }));
       return {
-        attempts: { readVictimPromo: found ? "done" : "ERR_NOT_FOUND" },
+        attempts: { readVictimPromo: found ? "done" : "ERR_NOT_FOUND", versionVictimPromo, quotaVictimPromo },
         body: found ? { code: found.code, id: found.id } : null,
       };
     },

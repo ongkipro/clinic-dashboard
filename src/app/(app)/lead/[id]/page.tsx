@@ -8,6 +8,7 @@ import { Suspense } from "react";
 import { ListPage, PageTitle } from "../../../../components/templates/templates";
 import { LoadingList, SuccessNotice } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
+import { WRITERS as JADWAL_WRITERS } from "../../jadwal/data";
 import { loadLead } from "../data";
 import { HandlingForms, MatchSearch, StageForms } from "../forms";
 import { LOST, NEXT, SOURCE, STAGE, when } from "../labels";
@@ -92,8 +93,9 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
             {l.patient_mrn && <p className={muted}>{`No. RM ${l.patient_mrn}`}</p>}
             {l.conversation_id && <Link href={`/pesan/${l.conversation_id}`} className={tint}>Hubungi di Pesan</Link>}
             {l.patient_id && !l.consent_masked && v.can_write && <Link href={`/pasien/${l.patient_id}`} className={tint}>Buka Pasien</Link>}
-            {/* /jadwal opens Buat Janji with the matched patient (?pasien=), or the empty form (?aksi=baru); the calendar decides who may book. */}
-            {v.can_write && <Link href={l.patient_id ? `/jadwal?pasien=${l.patient_id}` : "/jadwal?aksi=baru"} className={tint}>Buat Janji di Jadwal</Link>}
+            {/* /jadwal opens Buat Janji with the matched patient (?pasien=), or the empty form (?aksi=baru); only for the Jadwal writers
+                (HYG-AUDIT-48: a BC lands on a read-only calendar). */}
+            {v.can_write && JADWAL_WRITERS.includes(d.role) && <Link href={l.patient_id ? `/jadwal?pasien=${l.patient_id}` : "/jadwal?aksi=baru"} className={tint}>Buat Janji di Jadwal</Link>}
           </section>
           {v.can_write && open && (
             <section className={panel}>

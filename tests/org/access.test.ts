@@ -2,7 +2,7 @@
 // an already open session loses access within 60 s (here: on its next request).
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { Role } from "../../src/auth/policy";
+import { type Role, ROLES } from "../../src/auth/policy";
 import { APP_GROUP_ROLE, AUTH_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
@@ -10,7 +10,7 @@ import { accessLog, call, CAPABILITY_LABEL, duties, endMembership, permissionMat
 import { activeContext, ContextSwitchError, switchContext } from "../../src/modules/org/context/context";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { AccountExistsError, createAuth } from "../../src/auth/server";
-import { acceptInvite, acceptWithNewAccount, cancelInvite, invite, listInvitations, listStaff, lookupInvite, manageableSessions } from "../../src/modules/org/staff/staff";
+import { acceptInvite, acceptWithNewAccount, adminMayTouch, cancelInvite, invite, listInvitations, listStaff, lookupInvite, manageableSessions } from "../../src/modules/org/staff/staff";
 import { BASE_URL, Client, PASSWORD } from "../auth/helpers";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
@@ -573,5 +573,28 @@ describe("Pengguna & Akses views", () => {
     ]) {
       await expect(as(own, (db) => db.query(sql)), sql).rejects.toMatchObject({ code: "42501" });
     }
+  });
+});
+
+// HYG-AUDIT-49 (3): Pengguna & Akses offers Admin Pusat "Cabut Semua Sesi" only where staff_session_revoke would accept it. The screen's
+// adminMayTouch must equal the database's staff_admin_may_touch for a holder of every role, and the refused case stays refused.
+describe("adminMayTouch mirrors staff_admin_may_touch (HYG-AUDIT-49)", () => {
+  it("for a holder of each role, Admin Pusat's screen rule equals the database rule; the Owner may touch everyone", async () => {
+    const ap = await person(A, ["admin_pusat"]);
+    for (const role of ROLES) {
+      const level3 = ["manager", "facility_head", "records_officer", "fo_cashier", "bc", "doctor", "nurse", "therapist", "pharmacist"].includes(role);
+      const p = await person(A, [role], level3 ? A.b1 : undefined);
+      const row = (await listStaff(h.admin as never)).find((s) => s.staffId === p.staffId)!;
+      const db = (await h.admin.query(`select public.staff_admin_may_touch($1, 'admin_pusat', $2) as ok`, [A.tenantId, p.staffId])).rows[0].ok as boolean;
+      expect(adminMayTouch("admin_pusat", row), role).toBe(db);
+      expect(adminMayTouch("owner", row), role).toBe(true);
+      const outcome = await code(as(ap, (db2) => revokeSession(db2, p.staffId, null)));
+      expect(outcome, role).toBe(db ? "ok" : "ERR_FORBIDDEN");
+    }
+  });
+  it("cross-tenant: tenant B's Admin Pusat cannot revoke a tenant A member the screen rule would allow", async () => {
+    const apB = await person(B, ["admin_pusat"]);
+    const nurseA = await person(A, ["nurse"], A.b1);
+    expect(await code(as(apB, (db) => revokeSession(db, nurseA.staffId, null)))).not.toBe("ok");
   });
 });

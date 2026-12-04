@@ -64,7 +64,7 @@ export function scopeFor(v: Viewer): Scope {
   return branch ? { kind: "ok", branch } : { kind: "no-branch" };
 }
 
-// ---- drill-down targets (existing routes a manager may open; the staff target link is omitted until /staf/target exists) --
+// ---- drill-down targets (existing routes a manager may open) ------------------------------------------------------------
 const addDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 export function drill(today: string) {
   const tomorrow = addDay(today);
@@ -85,7 +85,7 @@ export function drill(today: string) {
     reorder: "/pembelian/po",
     expiring: "/stok/batch",
     variance: "/stok/opname",
-    staff: undefined as string | undefined, // Panel 2 decision 3: no /staf/target link until DEC-100 builds the page
+    staff: "/staf/target" as string | undefined, // HYG-AUDIT-49: /staf/target exists (DEC-100; menu O M)
   };
 }
 

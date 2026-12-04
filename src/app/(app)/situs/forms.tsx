@@ -5,6 +5,8 @@ import { useActionState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { FormInput } from "../../../components/ui/form-input";
 import { StatusBadge } from "../../../components/ui/status-badge";
+import { ConfirmSubmit } from "../kasir/confirm";
+import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import type { AdminServiceWebRow, SiteSettingsRow } from "../../../modules/public-site";
 import {
@@ -212,15 +214,14 @@ export function PublishControls({
         </form>
 
         {siteState === "published" && (
-          <form action={unpubAction}>
+          <form action={unpubAction} className="grid min-w-0">
             <ContextFields ctx={ctx} />
-            <button
-              type="submit"
-              disabled={unpubPending}
-              className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg bg-danger-soft px-4 text-sm font-medium text-destructive hover:bg-danger-pressed disabled:opacity-45"
-            >
-              {unpubPending ? "Menurunkan..." : "Turunkan Situs"}
-            </button>
+            {/* HYG-AUDIT-48: taking the whole public site (booking included) offline first asks; Batal goes back. */}
+            {/* while posting, one disabled button replaces the question, so "Ya" cannot post twice (review m2) */}
+            {unpubPending
+              ? <Button type="button" variant="destructive" disabled className="justify-self-start">Menurunkan…</Button>
+              : <ConfirmSubmit label="Turunkan Situs" pending={unpubPending}
+                  ask="Turunkan situs? Halaman publik klinik dan booking online tidak bisa dibuka sampai situs diterbitkan lagi." />}
           </form>
         )}
       </div>

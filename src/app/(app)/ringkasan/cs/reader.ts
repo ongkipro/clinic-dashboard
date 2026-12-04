@@ -126,7 +126,10 @@ export async function readCsSummary(db: pg.ClientBase, w: CsWindow): Promise<CsS
     inboxHref: { unassigned: "/lead?tahap=new&lingkup=unassigned", overdue: "/lead?tahap=new" },
     unconfirmed: { count: off(SEAMS.unconfirmed), href: "/jadwal" },
     complaints: { count: off(SEAMS.complaints), href: "/pesan" },
-    lowSurveys: { count: surveys === "forbidden" ? off(FORBIDDEN) : value(surveys.reduce((s, g) => s + num(g.low_count), 0)) }, // no link: /lead/tindak-lanjut is not built
+    // HYG-AUDIT-49: each low survey opens a 'survey_low' follow-up in the CS queue (0113), worked on Lead › Tindak Lanjut.
+    lowSurveys: surveys === "forbidden"
+      ? { count: off(FORBIDDEN) }
+      : { count: value(surveys.reduce((s, g) => s + num(g.low_count), 0)), href: "/lead?segmen=tindak-lanjut" },
     k14: k14 === "forbidden" ? k14From(null, "/lead") : k14From(k14.extra as K14Extra | null, "/lead", await k14Weeks(db, w.today, branchId)),
     k13: k13 === "forbidden" ? { state: "unavailable", reason: FORBIDDEN } : { period: w.label, rows: k13From(k13.by_grp1 as Record<string, Record<string, number>>, w.href) },
   };

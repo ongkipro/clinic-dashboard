@@ -1,6 +1,7 @@
 // Pengguna & Akses (PR-91, UX-3 ▸ Akses): read-only permission matrix (07), sessions per
 // staff with revoke, duty assignments (IAM-13) and the access change log.
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ROLE_LABEL } from "../../../components/shell/nav";
@@ -8,6 +9,7 @@ import { PageTitle, Row, RowList } from "../../../components/templates/templates
 import { LoadingList, PermissionState } from "../../../components/ui/states";
 import { CAPABILITY_LABEL, DUTY_LABEL, type Duty, permissionMatrix } from "../../../modules/org/access/access";
 import { loadAccessPage } from "../../../modules/org/staff/page-data";
+import { adminMayTouch } from "../../../modules/org/staff/staff";
 import { DutyToggle, RevokeSession } from "../staf/forms";
 
 export const metadata: Metadata = { title: "Pengguna & Akses — Clinic Dashboard" };
@@ -33,12 +35,15 @@ async function Body() {
     <Row key={s.staffId} href={`/staf/${s.staffId}`} title={s.name} subtitle={s.roles.map((r) => ROLE_LABEL[r.role]).join(", ")}>
       {s.staffId === p.selfId ? (
         <p className="m-0 text-sm text-muted-foreground">Akun Anda; sesi sendiri diakhiri di Profil &amp; Keamanan.</p>
+      ) : !adminMayTouch(p.isOwner ? "owner" : "admin_pusat", s) ? (
+        // HYG-AUDIT-49 (3): staff_session_revoke refuses Admin Pusat on these holders (IAM-11), so no control that can only be refused.
+        <p className="m-0 text-sm text-muted-foreground">Sesi pemegang peran ini hanya dapat dicabut oleh Owner.</p>
       ) : (
         <details className="relative z-10 justify-self-start text-sm">
           <summary className="inline-flex min-h-[var(--target)] cursor-pointer items-center font-medium text-[var(--danger)]">Cabut sesi…</summary>
           <div className="grid gap-2 pb-1">
             <p className="m-0 text-muted-foreground">Semua perangkat {s.name} keluar pada permintaan berikutnya. Sesi per perangkat ada di halaman staf.</p>
-            <RevokeSession staffId={s.staffId} label="Cabut Semua Sesi" ctx={p.ctx} />
+            <RevokeSession staffId={s.staffId} label="Cabut Semua Sesi" ask={`Cabut semua sesi ${s.name}? Semua perangkatnya keluar pada permintaan berikutnya.`} ctx={p.ctx} />
           </div>
         </details>
       )}
@@ -63,6 +68,15 @@ async function Body() {
       <section aria-labelledby="tugas-judul" className="grid gap-3">
         <h2 id="tugas-judul" className="m-0 text-base font-semibold text-foreground">Tugas</h2>
         <p className="m-0 text-[var(--label-2)]">Tugas pelindungan data dan admin IT diberikan Owner kepada Owner atau Admin Pusat.</p>
+        {/* HYG-AUDIT-49 (3): the menu rows of Privasi are Owner-only (the shell knows roles, not duties); an Admin Pusat holding the
+            data-protection duty (07 "Audit log, data requests": AP ◐ if duty) gets the entry here instead of typing the URL. */}
+        {!p.isOwner && p.duties.some((d) => d.staffId === p.selfId && d.duty === "data_protection") && (
+          <p className="m-0 flex flex-wrap items-center gap-x-4">
+            <span>Anda memegang tugas pelindungan data:</span>
+            <Link href="/privasi" className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Privasi &amp; Persetujuan</Link>
+            <Link href="/privasi/permintaan" className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Permintaan Data Pasien</Link>
+          </p>
+        )}
         <dl className="m-0 grid gap-1 text-sm">
           {holders.map(([duty, who]) => (
             <div key={duty} className="flex flex-wrap gap-x-2">
@@ -79,7 +93,7 @@ async function Body() {
                 {(Object.keys(DUTY_LABEL) as Duty[]).map((duty) => {
                   const assigned = p.duties.some((d) => d.staffId === s.staffId && d.duty === duty);
                   return p.isOwner ? (
-                    <DutyToggle key={duty} staffId={s.staffId} duty={duty} assigned={assigned} label={DUTY_LABEL[duty]} ctx={p.ctx} />
+                    <DutyToggle key={duty} staffId={s.staffId} name={s.name} duty={duty} assigned={assigned} label={DUTY_LABEL[duty]} ctx={p.ctx} />
                   ) : (
                     <span key={duty} className="text-[0.88rem] text-[var(--label-2)]">{DUTY_LABEL[duty]}: {assigned ? "ya" : "tidak"}</span>
                   );

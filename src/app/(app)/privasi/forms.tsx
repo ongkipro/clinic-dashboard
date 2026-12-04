@@ -16,6 +16,7 @@ import { FormSelect } from "../../../components/ui/form-select";
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
+import { ConfirmSubmit } from "../kasir/confirm";
 
 const input = FIELD_INPUT;
 const area = `${FIELD_TEXTAREA} min-h-24`;
@@ -48,7 +49,9 @@ function Hidden({ ctx, id }: { ctx: RenderedContext; id?: string }) {
   return <><ContextFields ctx={ctx} /><Key />{id && <input type="hidden" name="id" value={id} />}</>;
 }
 
-export function PublishText({ ctx }: { ctx: RenderedContext }) {
+// HYG-AUDIT-49 (2): a published version is permanent and in force at once, so the first press asks, naming the purpose and the version
+// it becomes (latest: the newest version per purpose on the page; the database assigns the number).
+export function PublishText({ ctx, latest }: { ctx: RenderedContext; latest: Record<string, number> }) {
   const [s, act, pending] = useActionState<PrivState, FormData>(publishTextAction, {});
   const v = s.values ?? {};
   return (
@@ -63,7 +66,10 @@ export function PublishText({ ctx }: { ctx: RenderedContext }) {
         {(id) => <textarea id={id} name="body" className={area} defaultValue={v.body ?? ""} placeholder="Tulis teks persetujuan untuk pasien" />}
       </Field>
       <Notice s={s} />
-      <div><Button type="submit" variant="secondary" aria-disabled={pending}>Terbitkan Versi Baru</Button></div>
+      <ConfirmSubmit label="Terbitkan Versi Baru" variant="secondary" pending={pending} ask={(f) => {
+        const purpose = String(f.get("purpose") ?? "");
+        return `Terbitkan ${PURPOSE[purpose] ?? "teks persetujuan"} versi ${(latest[purpose] ?? 0) + 1}? Teks ini langsung berlaku untuk persetujuan berikutnya dan tidak dapat ditarik; versi lama tetap tersimpan.`;
+      }} />
     </form>
   );
 }
@@ -170,7 +176,9 @@ export function BreachStep({ ctx, id, state, label }: { ctx: RenderedContext; id
   if (state === "notified" || state === "not_notifiable") {
     return (
       <form action={close} key={`c${x.n ?? 0}`} aria-label={`Tutup ${label}`} className="grid min-w-0 content-start gap-1">
-        <Hidden ctx={ctx} id={id} /><div><Button type="submit" variant="secondary" aria-disabled={px}>Tutup Kebocoran</Button></div><Notice s={x} />
+        <Hidden ctx={ctx} id={id} />
+        <ConfirmSubmit label="Tutup Kebocoran" variant="secondary" pending={px} ask={`Tutup ${label}? Catatan yang ditutup tidak dapat dibuka lagi.`} />
+        <Notice s={x} />
       </form>
     );
   }

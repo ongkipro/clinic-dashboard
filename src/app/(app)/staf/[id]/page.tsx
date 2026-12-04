@@ -157,7 +157,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
                               Terakhir aktif {fmt.format(s.lastActiveAt)}{s.revoked ? " · dicabut" : ""}
                             </span>
                           </span>
-                          {manage && !s.revoked && <RevokeSession staffId={d.staff.staffId} sessionId={s.sessionId} label="Cabut Sesi" ctx={d.ctx} />}
+                          {manage && !s.revoked && <RevokeSession staffId={d.staff.staffId} sessionId={s.sessionId} label="Cabut Sesi" ask={`Cabut sesi ${device(s.userAgent)}? ${d.staff.name} keluar dari perangkat itu pada permintaan berikutnya.`} ctx={d.ctx} />}
                         </li>
                       ))}
                     </ul>

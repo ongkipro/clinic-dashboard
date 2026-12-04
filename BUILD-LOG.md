@@ -1392,3 +1392,34 @@ commit's diff and message; review verdicts are quoted from the commit message or
   Vial with witness and owner approval; the spec had drifted — no supplier in the seed, uncosted receipts), pembelian 12, apotek 10,
   ruang 12; console clean; layout flags are the existing baseline. The out-of-repo browser seeds for apotek / ruang (audit notes, not in this
   diff) were updated for step-up signing and the examination a prescription needs.
+
+## 2026-12-04 — staging deploy of wave 10 (`548840ae`)
+
+- PR #5 (`audit-w10`, `HYG-AUDIT-46`/`-45`) CI `47230054040` green; fast-forwarded to `main` `548840ae`. `clinic-dashboard-docs`
+  `main` fast-forwarded to `e1fba4b9`.
+- Coolify `klinikmu-staging` deployment `iclgwr7m7docimzoe0m10rdv` finished (commit `548840ae`, migration `0165`). The first probe
+  right after the finish returned 503 on every host while the containers were replaced; the next probe was healthy.
+- Smoke: stg-app `/api/health` 200, `/api/health/db` 200, `/masuk` 200; stg-vendor `/vendor/masuk` 200; booking host `/masuk` 404.
+  Synthetic data only.
+
+## 2026-12-04 — audit follow-up wave 11: front office and admin (`HYG-AUDIT-48`, `HYG-AUDIT-49`, no migration)
+
+- Front office (child lane `w11-fo`, `REVIEW-W11-fo` APPROVED in two rounds): Jadwal "Tandai Tidak Datang" asks first and names the
+  DP forfeit; held rows lead to "Terima DP di Kasir"; Antrean "Cabut" confirm; Pendaftaran Pasien, Lead "Buat Janji" and Otomasi
+  service links only for roles the target admits; promo "Ubah Syarat / Kuota" (unlisted items and branches kept) with notices and the
+  wave 7 key rule (kept on `ERR_IDEMPOTENCY_CONFLICT`); "Turunkan Situs" confirm; public booking resend notice and masked-phone cookie,
+  single-submit lock, slot-full keeps the choice. Already fixed on `main`: clinic-caused Batalkan Janji, the promo `useId` key.
+- Admin (child lane `w11-admin`, `REVIEW-W11-admin` APPROVED in two rounds): confirms on Terbitkan Versi Baru, Tutup Kebocoran, Cabut
+  Sesi, Batalkan undangan, Akhiri duty, harga-cabang Batalkan and libur Hapus (the integrator added `ariaLabel` to `ConfirmSubmit` so
+  repeated buttons keep a distinct name); Admin Pusat not offered session revoke for Owner / Level-2 holders (SQL still refuses); privacy links for the
+  data-protection duty holder; dead Integrasi nav row removed; Simpan Target feedback; Ringkasan owner Ekspor (plain download), Target &
+  Scorecard and CS low-survey links; revoke / cancel-invite / duty commands keyed.
+- Decided by recommendation (TASKS rows): Google review replies not recorded in the app; Level-2 invitations and role removal stay
+  owner-only; auditor reader / export and "Kirim Pesan ke Staf" deferred; live WhatsApp still blocked on the Cloud API account.
+- Browser (synthetic, `/data/tmp/clinic-dashboard/system-audit/w11-ui/`, `W11-browser-report`): jadwal 10, situs 11, public-booking 8,
+  staf 11, privasi-permintaan 10, pengaturan 9, ringkasan-peran 17, harga-cabang 10, cabang 11 flows pass; specs and out-of-repo seeds
+  updated for drift and the new confirm steps; no app change needed; no new overflow. Antrean has no browser spec (its Cabut confirm and
+  role-gated link are unit-tested); a spec is a known gap.
+- Full-suite fixes at integration: the Jadwal `rupiah` formatter writes the sign before Rp (TEST-LOC-1); the public-booking browser
+  spec opens one raw client with its own `error` listener (plain node cannot load the harness) and is listed in the HYG-015 exemptions
+  with that listener asserted.

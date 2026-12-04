@@ -32,7 +32,7 @@ export function Segments({ active, cabang, waitlist }: { active: Segment; cabang
   return <LinkTabs as="nav" label="Bagian jadwal" ariaCurrent="page" items={items.map((i) => ({ label: i.label, href: i.href, active: i.id === active }))} />;
 }
 
-export function AppointmentRow({ a, tz, branchId, write }: { a: CalendarRow; tz: string; branchId: string; write: boolean }) {
+export function AppointmentRow({ a, tz, branchId, write, pay = false }: { a: CalendarRow; tz: string; branchId: string; write: boolean; pay?: boolean }) {
   const st = STATE[a.state] ?? { label: a.state, tone: "neutral" as const };
   const day = localDate(a.startsAt, tz);
   return (
@@ -43,8 +43,12 @@ export function AppointmentRow({ a, tz, branchId, write }: { a: CalendarRow; tz:
       </div>
       <span className="min-w-0 text-sm [overflow-wrap:anywhere]"><strong>{a.patientName}</strong> <span className={muted}>· {a.patientMrn}</span></span>
       <span className={`${muted} [overflow-wrap:anywhere]`}>{`${a.serviceName} · ${a.performerName} · via ${CHANNEL[a.channel] ?? (a.channel === "online" ? "booking online" : a.channel)}`}</span>
-      {/* Ubah Jadwal and Batalkan live on the Kalender day view (RowActions): the same booking has one place to change it. */}
-      {write && ["held", "booked", "confirmed"].includes(a.state) && (
+      {/* Ubah Jadwal and Batalkan live on the Kalender day view (RowActions): the same booking has one place to change it. A held booking
+          (Menunggu DP) has no Kalender action: deposit_receive moves it to Terjadwal, so the Kasir payers get Terima DP (HYG-AUDIT-48). */}
+      {write && a.state === "held" && (pay
+        ? <Link href={`/kasir/paket-saldo/${a.patientId}#dp`} className="inline-flex min-h-[var(--target)] items-center justify-self-start font-semibold text-[var(--tint)]">Terima DP di Kasir</Link>
+        : <span className={muted}>Menunggu DP: diterima di Kasir.</span>)}
+      {write && ["booked", "confirmed"].includes(a.state) && (
         <Link href={manageHref(branchId, day)} className="inline-flex min-h-[var(--target)] items-center justify-self-start font-semibold text-[var(--tint)]">Ubah atau batalkan di Kalender</Link>
       )}
     </li>

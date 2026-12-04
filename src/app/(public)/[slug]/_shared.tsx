@@ -104,6 +104,16 @@ export function PublicShell({
                 {item.label}
               </a>
             ))}
+            {/* PR-67 "every public page offers booking" (HYG-AUDIT-48): at regular widths the sticky bar is hidden, so the header
+                carries Buat Janji (soft, so a page's own inline action stays the prominent one). */}
+            {ctaBook && (
+              <a
+                href={ctaBook}
+                className="hidden min-h-[var(--target)] items-center rounded-full bg-[var(--tint-soft)] px-4 text-[0.9375rem] font-semibold text-[var(--tint)] no-underline hover:bg-[var(--surface-2)] min-[700px]:inline-flex"
+              >
+                Buat Janji
+              </a>
+            )}
           </nav>
         </div>
       </header>

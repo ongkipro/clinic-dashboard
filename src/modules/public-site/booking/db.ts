@@ -58,6 +58,9 @@ export function publicBookingHmacKey(env: Partial<Record<string, string>> = proc
 export const hmacHex = (s: string, env: Partial<Record<string, string>> = process.env) =>
   createHmac("sha256", publicBookingHmacKey(env)).update(s, "utf8").digest("hex");
 
+// The number shown on step 4 ("+62812••••789"): the first 6 and last 3 characters of the E.164 number, never the whole number.
+export const maskBookingPhone = (e164: string) => `${e164.slice(0, 6)}••••${e164.slice(-3)}`;
+
 // HMAC-signed short-lived HttpOnly cookie token (format: base64url(json).hexmac) so confirmation & masked phone
 // never live in spoofable URL query parameters (S1).
 export function signBookingCookiePayload(
@@ -162,7 +165,7 @@ export type PublicOtpResendResult =
   | { state: "otp_locked" }
   | { state: "otp_expired" }
   | { state: "send_failed" }
-  | { state: "otp_sent"; expiresAt: string; resendCount: number };
+  | { state: "otp_sent"; expiresAt: string; resendCount: number; maskedPhone: string };
 
 export type PublicVerifyAndBookResult =
   | { state: "not_found" }
@@ -312,13 +315,15 @@ export async function resendPublicBookingOtp(
     return { state: "send_failed" };
   }
 
-  return withResidencyTx(db, env, async (c) => {
+  const done = await withResidencyTx(db, env, async (c) => {
     const { rows } = await c.query<{ res: ResendCommitSqlResult }>(
       `SELECT public.public_booking_otp_resend_commit($1::text,$2::text,$3::text) AS res`,
       [params.slug, intentHash, sha256Hex(`otp:${params.intentToken}:${params.newOtpCode}`)],
     );
     return rows[0]?.res ?? { state: "not_found" as const };
   });
+  // HYG-AUDIT-48: the route re-signs the masked-number cookie for the new code's lifetime (only the mask leaves this module).
+  return done.state === "otp_sent" ? { ...done, maskedPhone: maskBookingPhone(prep.deliveryPhone) } : done;
 }
 
 export async function verifyPublicBookingOtpAndBook(

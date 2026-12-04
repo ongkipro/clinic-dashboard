@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PageTitle } from "../../../../components/templates/templates";
 import { BlockedState, LoadingList, PermissionState } from "../../../../components/ui/states";
+import { PAYERS } from "../../kasir/labels";
 import { WRITERS } from "../data";
 import { loadAppointments, WAITLIST_READERS } from "../daftar/data";
 import { onlineQueue } from "../daftar/model";
@@ -29,7 +30,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
       <p className={muted}>{p.branch.name} · 30 hari ke depan · menunggu DP atau konfirmasi</p>
       {rows.length === 0
         ? <Empty message="Belum ada booking online yang menunggu. Booking dari halaman booking klinik muncul di sini untuk dikonfirmasi." />
-        : <ul aria-label="Booking online menunggu" className="m-0 grid min-w-0 list-none gap-2 p-0">{rows.map((a) => <AppointmentRow key={a.id} a={a} tz={p.branch.timezone} branchId={p.branch.id} write={WRITERS.includes(p.role)} />)}</ul>}
+        : <ul aria-label="Booking online menunggu" className="m-0 grid min-w-0 list-none gap-2 p-0">{rows.map((a) => <AppointmentRow key={a.id} a={a} tz={p.branch.timezone} branchId={p.branch.id} write={WRITERS.includes(p.role)} pay={PAYERS.has(p.role)} />)}</ul>}
     </Main>
   );
 }

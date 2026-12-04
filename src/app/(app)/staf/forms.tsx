@@ -29,6 +29,7 @@ import {
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
 import { FormSelect } from "../../../components/ui/form-select";
+import { ConfirmSubmit } from "../kasir/confirm";
 
 function Message({ state }: { state: ActionState }) {
   if (state.error) return <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>;
@@ -113,26 +114,38 @@ export function InviteSheet({ roles, branches, ctx }: { roles: { value: string; 
   );
 }
 
-export function CancelInvite({ id, ctx }: { id: string; ctx: RenderedContext }) {
+// HYG-AUDIT-49 (2): the one-click destructive controls ask first (kasir ConfirmSubmit: the first press asks, "Ya, …" posts, Batal goes
+// back). The answer's n remounts the control, which closes the question.
+// m3: these session commands are keyed. Key is minted per mount and remounted when n moves (every known answer); an unknown outcome keeps
+// n, so a retry re-sends the same key and the action replays instead of running twice.
+function Key() {
+  const [k] = useState(() => crypto.randomUUID());
+  return <input type="hidden" name="key" value={k} />;
+}
+
+export function CancelInvite({ id, name, ctx }: { id: string; name: string; ctx: RenderedContext }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(cancelInviteAction, {});
   return (
-    <form action={action} className="grid gap-1">
+    <form action={action} className="grid gap-1" aria-label={`Batalkan undangan ${name}`}>
       <input type="hidden" name="id" value={id} />
       <ContextFields ctx={ctx} />
-      <Button type="submit" variant="plain" aria-disabled={pending}>Batalkan</Button>
+      <Key key={`k${state.n ?? 0}`} />
+      <ConfirmSubmit key={state.n ?? 0} label="Batalkan" variant="plain" pending={pending}
+        ask={`Batalkan undangan untuk ${name}? Tautannya tidak bisa dipakai lagi; untuk mengundang lagi perlu undangan baru.`} />
       <Message state={state} />
     </form>
   );
 }
 
-export function RevokeSession({ staffId, sessionId, label, ctx }: { staffId: string; sessionId?: string; label: string; ctx: RenderedContext }) {
+export function RevokeSession({ staffId, sessionId, label, ask, ctx }: { staffId: string; sessionId?: string; label: string; ask: string; ctx: RenderedContext }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(revokeSessionAction, {});
   return (
     <form action={action} className="grid gap-1">
       <input type="hidden" name="staff" value={staffId} />
       <ContextFields ctx={ctx} />
       <input type="hidden" name="session" value={sessionId ?? ""} />
-      <Button type="submit" variant="destructive" aria-disabled={pending}>{label}</Button>
+      <Key key={`k${state.n ?? 0}`} />
+      <ConfirmSubmit key={state.n ?? 0} label={label} pending={pending} ask={ask} />
       <Message state={state} />
     </form>
   );
@@ -189,7 +202,8 @@ export function EndMembership({ staffId, ctx }: { staffId: string; ctx: Rendered
   );
 }
 
-export function DutyToggle({ staffId, duty, assigned, label, ctx }: { staffId: string; duty: string; assigned: boolean; label: string; ctx: RenderedContext }) {
+// Ending a duty also signs the holder out (staff_duty_set → staff_revoke 'duty_removed'), so it asks first; giving one does not.
+export function DutyToggle({ staffId, name, duty, assigned, label, ctx }: { staffId: string; name: string; duty: string; assigned: boolean; label: string; ctx: RenderedContext }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(dutyAction, {});
   return (
     <form action={action} className="grid gap-1">
@@ -197,9 +211,13 @@ export function DutyToggle({ staffId, duty, assigned, label, ctx }: { staffId: s
       <ContextFields ctx={ctx} />
       <input type="hidden" name="duty" value={duty} />
       <input type="hidden" name="assign" value={assigned ? "0" : "1"} />
-      <Button type="submit" variant={assigned ? "plain" : "secondary"} aria-disabled={pending}>
-        {assigned ? `Akhiri ${label}` : `Tugaskan ${label}`}
-      </Button>
+      <Key key={`k${state.n ?? 0}`} />
+      {assigned ? (
+        <ConfirmSubmit key={state.n ?? 0} label={`Akhiri ${label}`} variant="plain" pending={pending}
+          ask={`Akhiri tugas ${label} untuk ${name}? Semua sesi ${name} ikut dicabut; ia perlu masuk lagi.`} />
+      ) : (
+        <Button type="submit" variant="secondary" aria-disabled={pending}>{`Tugaskan ${label}`}</Button>
+      )}
       <Message state={state} />
     </form>
   );

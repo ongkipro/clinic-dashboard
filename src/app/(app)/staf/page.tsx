@@ -70,7 +70,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
               <span className="text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]">
                 {i.email} · {i.roles.map((r) => ROLE_LABEL[r]).join(", ")} · berlaku sampai {fmt.format(i.expiresAt)}
               </span>
-              {i.state === "pending" && <CancelInvite id={i.id} ctx={page.ctx} />}
+              {i.state === "pending" && <CancelInvite id={i.id} name={i.name} ctx={page.ctx} />}
             </li>
           ))}
         </RowList>

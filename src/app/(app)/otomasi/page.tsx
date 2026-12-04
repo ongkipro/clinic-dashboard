@@ -4,6 +4,7 @@
 // empty, filtered-empty, error, success (the forms), blocked (a pending draft blocks a second; "Batas pesan per pasien tercapai").
 import type { Metadata } from "next";
 import Link from "next/link";
+import { READERS as LAYANAN_READERS } from "../layanan/data";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ListPage } from "../../../components/templates/templates";
@@ -76,7 +77,10 @@ async function Content({ sp }: { sp: SP }) {
           <ul className="m-0 grid list-none gap-2 p-0" aria-label="Layanan">
             {d.services.map((s) => (
               <li key={s.item_id} className="grid min-w-0 gap-1 rounded-[var(--radius-field)] bg-[var(--bg-grouped)] p-3 @[30rem]:flex @[30rem]:flex-wrap @[30rem]:items-center @[30rem]:justify-between">
-                <Link href={`/layanan/${s.item_id}`} className="inline-flex min-h-[var(--target)] min-w-0 items-center font-semibold text-[var(--tint)] [overflow-wrap:anywhere]">{s.name}</Link>
+                {/* HYG-AUDIT-48: the Master Layanan link only for its readers; marketing and central CS get the name alone. */}
+                {(LAYANAN_READERS as readonly string[]).includes(d.role)
+                  ? <Link href={`/layanan/${s.item_id}`} className="inline-flex min-h-[var(--target)] min-w-0 items-center font-semibold text-[var(--tint)] [overflow-wrap:anywhere]">{s.name}</Link>
+                  : <span className="inline-flex min-h-[var(--target)] min-w-0 items-center font-semibold [overflow-wrap:anywhere]">{s.name}</span>}
                 {s.pending ? <StatusBadge tone="warning">{AFTERCARE_PENDING}</StatusBadge>
                   : s.has_text === false ? <StatusBadge tone="neutral">Belum ada teks aftercare</StatusBadge>
                   : s.has_text ? <StatusBadge tone="success">Teks aftercare aktif</StatusBadge> : null}

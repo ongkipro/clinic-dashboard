@@ -633,11 +633,11 @@ describe("readBranchSummary on the real readers (PostgreSQL, synthetic)", () => 
     gate.rc = { kind: "ok", active: { context: { ...c, activeBranchId: D.b1 } } };
     await expect(cabangBody(Promise.resolve({}))).rejects.toThrow("NEXT_NOT_FOUND");
   });
-  it("Panel 2 decision 3: the staff section has no /staf/target link (omitted until the page exists)", () => {
-    expect(drill("2026-11-19").staff).toBeUndefined();
+  it("HYG-AUDIT-49: /staf/target exists, so the staff section links Target & Scorecard to it", () => {
+    expect(drill("2026-11-19").staff).toBe("/staf/target");
     const out = renderToStaticMarkup(createElement(BranchSummaryView, { state: ok(payload()) }));
-    expect(out).not.toContain("/staf/target");
-    expect(out).not.toContain("Target &amp; Scorecard");
+    expect(out).toContain('href="/staf/target"');
+    expect(out).toContain("Target &amp; Scorecard");
   });
   it("Menunggu pembayaran (UX-21): today's AND older unpaid open visits count (the tile's /hari-ini?tampilan=belum-bayar population), a failed board read stays 'Belum tersedia', a successful empty read is a real 0", async () => {
     // the older (yesterday) in_progress visit is in the 3; without it the count would be 2 — the tile is "waiting now", not T-109's

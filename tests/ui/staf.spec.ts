@@ -107,7 +107,7 @@ async function run() {
     flow.push(["invitation pending", (await page.locator("main").innerText()).includes("Dewi FO Baru") && (await page.locator("main").innerText()).includes("Menunggu")]);
     await page.goto(`${BASE}/staf?segmen=kredensial`);
     await page.getByRole("list", { name: "Status kredensial" }).waitFor();
-    flow.push(["credential segment", (await page.locator("main").innerText()).includes("Belum diverifikasi")]);
+    flow.push(["credential segment", (await page.locator("main").innerText()).includes("Belum ada kredensial")]); // T-050 statusBadge copy (licences.ts:150)
     await page.goto(`${BASE}/pengguna-akses`);
     await page.getByRole("heading", { name: "Matriks hak akses" }).waitFor();
     const access = await page.locator("main").innerText();
@@ -144,6 +144,7 @@ async function run() {
     await page.screenshot({ path: `${OUT}/detail-390.png`, fullPage: true });
     const started = Date.now();
     await page.getByRole("button", { name: "Cabut Sesi" }).first().click();
+    await page.getByRole("button", { name: "Ya, Cabut Sesi" }).click(); // HYG-AUDIT-49: the first press asks
     // The page re-renders with the session marked "dicabut" (the button goes away).
     await page.getByText(/· dicabut/).waitFor();
     await p2.goto(`${BASE}/saya/cabang`);

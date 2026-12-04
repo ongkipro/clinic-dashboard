@@ -10,6 +10,7 @@ import type { RenderedContext } from "../../../modules/org/context/context";
 import { callAction, type FindState, findPatientAction, pairAction, type QueueState, revokeAction, skipAction, walkInAction } from "./actions";
 import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { ConfirmSubmit } from "../kasir/confirm";
 
 const input = FIELD_INPUT;
 const hintCls = "m-0 text-xs text-muted-foreground";
@@ -32,7 +33,7 @@ function Branch({ branch }: { branch: string | null }) {
 
 // Pasien Datang tanpa janji: search an existing patient, then open a walk-in visit with the next number. `focus`: the quick action
 // (/antrean?aksi=datang) lands with the search field focused.
-export function WalkIn({ ctx, branch, focus = false }: { ctx: RenderedContext; branch: string | null; focus?: boolean }) {
+export function WalkIn({ ctx, branch, focus = false, register = false }: { ctx: RenderedContext; branch: string | null; focus?: boolean; register?: boolean }) {
   const [f, find, finding] = useActionState<FindState, FormData>(findPatientAction, {});
   const [s, act, pending] = useActionState<QueueState, FormData>(walkInAction, {});
   const id = useId();
@@ -51,7 +52,7 @@ export function WalkIn({ ctx, branch, focus = false }: { ctx: RenderedContext; b
         ? (
           <div className="grid min-w-0 content-start gap-1">
             <p className={hintCls}>Tidak ada pasien yang cocok.</p>
-            <Link className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]" href="/pasien/baru">Daftarkan pasien baru</Link>
+            {register && <Link className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]" href="/pasien/baru">Daftarkan pasien baru</Link>}
           </div>
         )
         : (
@@ -126,9 +127,12 @@ export function RevokeDisplay({ ctx, display, label }: { ctx: RenderedContext; d
   const [s, act, pending] = useActionState<QueueState, FormData>(revokeAction, {});
   return (
     <div className="grid min-w-0 content-start gap-1">
-      <form action={act} key={`r${s.n ?? 0}`} aria-label={`Cabut ${label}`}>
+      <form action={act} key={`r${s.n ?? 0}`} aria-label={`Cabut ${label}`} className="grid min-w-0">
         <ContextFields ctx={ctx} /><Key /><input type="hidden" name="display" value={display} />
-        <Button type="submit" variant="destructive" aria-disabled={pending}>Cabut</Button>
+        {/* HYG-AUDIT-48: revoking blanks the TV at once until it is paired again, so the press first asks. */}
+        {pending
+          ? <Button type="button" variant="destructive" disabled className="justify-self-start">Mencabut…</Button>
+          : <ConfirmSubmit label="Cabut" pending={pending} ask={`Cabut ${label}? Layar langsung kosong sampai dipasangkan lagi.`} />}
       </form>
       <Notice s={s} />
     </div>

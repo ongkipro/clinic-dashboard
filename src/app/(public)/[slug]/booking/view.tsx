@@ -11,6 +11,7 @@ import {
   type WaLink,
   zoneLabel,
 } from "./model";
+import { SubmitOnce } from "./submit-once";
 import { TurnstileWidget } from "./turnstile";
 
 // DESIGN.md tokens only (tenant accent through --tint, set by PublicShell) and rem type, so a larger user font scales the
@@ -50,7 +51,7 @@ export type BookingViewState =
   | { kind: "error"; message: string; retryHref: string }
   | { kind: "blocked"; reason: string; unblock: string }
   | { kind: "confirmed"; bookingCode: string; summary: string }
-  | { kind: "ready" };
+  | { kind: "ready"; notice?: string };
 
 export type BookingViewProps = {
   brand: string;
@@ -132,12 +133,17 @@ function HiddenContext({
 }
 
 // Compact: a bottom action bar above the safe area; regular: inline under the form.
-function PrimaryAction({ label }: { label: string }) {
+// `once`: the form submits a single time (SubmitOnce), for a POST that sends a WhatsApp code.
+function PrimaryAction({ label, once }: { label: string; once?: string }) {
   return (
     <div className="fixed inset-x-0 bottom-0 z-10 border-t border-[var(--separator)] bg-[var(--surface)] px-4 pb-[max(env(safe-area-inset-bottom),12px)] pt-3 min-[700px]:static min-[700px]:border-0 min-[700px]:bg-transparent min-[700px]:p-0">
-      <button type="submit" className={primary}>
-        {label}
-      </button>
+      {once ? (
+        <SubmitOnce label={label} busy={once} className={`${primary} aria-disabled:opacity-60`} />
+      ) : (
+        <button type="submit" className={primary}>
+          {label}
+        </button>
+      )}
     </div>
   );
 }
@@ -173,6 +179,8 @@ function StepBody({ p }: { p: BookingViewProps }) {
             </fieldset>
           )}
           {p.prefill.branchSlug && <input type="hidden" name="cabang" value={p.prefill.branchSlug} />}
+          {/* a doctor's "Buat Janji" (PR-67 prefill) keeps the doctor through the treatment choice (HYG-AUDIT-48) */}
+          {p.prefill.doctorSlug && <input type="hidden" name="dokter" value={p.prefill.doctorSlug} />}
           <input type="hidden" name="sumber" value={p.prefill.source} />
           {p.catalog.treatments.length > 0 && <PrimaryAction label="Lanjut" />}
         </form>
@@ -315,7 +323,7 @@ function StepBody({ p }: { p: BookingViewProps }) {
           {p.turnstileSiteKey && <TurnstileField siteKey={p.turnstileSiteKey} />}
           <input type="hidden" name="tanggal" value={p.chosenDate} />
           <HiddenContext prefill={p.prefill} chosenSlot={p.chosenSlot} />
-          <PrimaryAction label="Kirim Kode" />
+          <PrimaryAction label="Kirim Kode" once="Mengirim kode…" />
         </form>
       );
 
@@ -343,14 +351,15 @@ function StepBody({ p }: { p: BookingViewProps }) {
                 className={`${field} tabular-nums tracking-[0.25em]`}
               />
             </label>
+            <input type="hidden" name="tanggal" value={p.chosenDate} />
             <HiddenContext prefill={p.prefill} intentId={p.intentId} />
             <PrimaryAction label="Konfirmasi Jadwal" />
           </form>
 
           <form method="post" action={p.actions.resend} className="flex justify-start">
-            <button type="submit" className={secondary}>
-              Kirim Ulang Kode
-            </button>
+            <input type="hidden" name="tanggal" value={p.chosenDate} />
+            <HiddenContext prefill={p.prefill} />
+            <SubmitOnce label="Kirim Ulang Kode" busy="Mengirim kode…" className={`${secondary} aria-disabled:opacity-60`} />
           </form>
         </div>
       );
@@ -380,6 +389,12 @@ export function BookingView(p: BookingViewProps) {
           <p className="m-0 font-semibold">{p.state.reason}</p>
           <p className={muted}>{p.state.unblock}</p>
         </div>
+      )}
+
+      {p.state.kind === "ready" && p.state.notice && (
+        <p role="status" className={`${panelBase} m-0 border-[var(--success)] bg-[var(--success-soft)] font-semibold text-[var(--success)]`}>
+          {p.state.notice}
+        </p>
       )}
 
       {p.state.kind === "error" && (

@@ -188,7 +188,7 @@ export const NAV: readonly NavGroup[] = [
     ["satusehat", "SATUSEHAT", "/satusehat", "O AP M FH RO D"],
     ["whatsapp", "WhatsApp", "/pesan/nomor", "AP"],
     ["pembayaran", "Pembayaran", "/kasir/pengaturan-bayar", "O"],
-    ["email-google", "Email & Google Business", "/pengaturan/cabang/integrasi", "AP"],
+    // 19 §2.15 "Email & Google Business" has no page yet (owner decision H vs S pending, t130): no menu row leads to a 404 (HYG-AUDIT-49).
   ]),
   // §2.17: one page per §5 group, for exactly the roles that change or draft a SET row in it:
   // the settings registry (owner on every row but SET-48; the pharmacist drafts SET-48). The

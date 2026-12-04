@@ -174,6 +174,23 @@ async function run() {
     await checkLayout(appPage, "app-situs-promo", 390);
     await checkLayout(appPage, "app-situs-promo", 1440);
     flows.push("app:situs-promo:200");
+
+    // HYG-AUDIT-48: Nonaktifkan answers with a role=status success; Turunkan Situs asks first and Batal keeps the site up.
+    type Loc = { first(): Loc; click(): Promise<void>; waitFor(): Promise<void>; innerText(): Promise<string>; getByRole(r: string, o?: object): Loc; locator(s: string): Loc };
+    const ap = appPage as unknown as { getByRole(r: string, o?: object): Loc; locator(s: string): Loc };
+    await ap.getByRole("button", { name: "Nonaktifkan" }).first().click();
+    const ok = ap.locator("main form:has(input[name=promoId]) [role=status]").first();
+    await ok.waitFor();
+    flows.push(`app:situs-promo:toggle-feedback:${(await ok.innerText()).trim()}`);
+    await appPage.goto(`${APP_BASE}/situs`, { waitUntil: "networkidle" });
+    await ap.getByRole("button", { name: "Turunkan Situs" }).first().click();
+    const q = ap.locator("main p[role=alert]").first();
+    await q.waitFor();
+    const qText = await q.innerText();
+    if (!qText.startsWith("Turunkan situs?")) throw new Error(`Turunkan Situs did not ask first: ${qText}`);
+    await ap.getByRole("button", { name: "Batal" }).first().click();
+    await ap.getByRole("button", { name: "Turunkan Situs" }).first().waitFor();
+    flows.push("app:situs:takedown-asks-first-batal-keeps");
     await appCtx.close();
 
     writeFileSync(`${OUT}/report.json`, JSON.stringify({ flows, layouts, errors }, null, 2));

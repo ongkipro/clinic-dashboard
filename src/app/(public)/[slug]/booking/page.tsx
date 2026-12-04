@@ -91,6 +91,16 @@ async function BookingContent({
   if (step === 3 && (!pf.treatmentSlug || !effectiveBranchSlug || !chosenSlot)) {
     step = pf.treatmentSlug ? 2 : 1;
   }
+  // The step fallbacks run before the slot read, so a step 4 without its intent lands on a step 2 with its slots (HYG-AUDIT-48).
+  const jar = await cookies();
+  const hasIntent = Boolean(jar.get(INTENT_COOKIE)?.value);
+  if (step === 4 && !hasIntent) {
+    step = pf.treatmentSlug ? 2 : 1;
+  }
+  // Step 2 needs a treatment (a forged or stale link without one starts at the treatment choice).
+  if (step === 2 && !pf.treatmentSlug) {
+    step = 1;
+  }
 
   let slots: SlotOption[] = [];
   if (step === 2 && pf.treatmentSlug && effectiveBranchSlug) {
@@ -107,12 +117,6 @@ async function BookingContent({
         label: clockLabel(s.localTime),
       }));
     }
-  }
-
-  const jar = await cookies();
-  const hasIntent = Boolean(jar.get(INTENT_COOKIE)?.value);
-  if (step === 4 && !hasIntent) {
-    step = pf.treatmentSlug ? 2 : 1;
   }
 
   const errCode = one(q.galat);
@@ -142,7 +146,8 @@ async function BookingContent({
       ? maskPayload.maskedPhone
       : null;
 
-  let state: BookingViewState = { kind: "ready" };
+  // HYG-AUDIT-48: Kirim Ulang Kode answers with a notice (a fixed map; any other value shows nothing).
+  let state: BookingViewState = { kind: "ready", notice: step === 4 && one(q.info) === "kode_baru" ? "Kode baru sudah dikirim. Kode sebelumnya tidak berlaku lagi." : undefined };
   if (confirmedCode && confirmedKind) {
     state = {
       kind: "confirmed",

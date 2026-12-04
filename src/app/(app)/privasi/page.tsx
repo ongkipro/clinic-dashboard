@@ -73,7 +73,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
               </ul>
             )}
             <h3 className="m-0 text-base font-semibold">Terbitkan versi baru</h3>
-            <PublishText ctx={ctx} />
+            <PublishText ctx={ctx} latest={Object.fromEntries(purposes.map((x) => [x, Math.max(...o.texts.filter((t) => t.purpose === x).map((t) => t.version))]))} />
           </section>
           <section aria-labelledby="ledger" className="grid min-w-0 gap-2">
             <H2 id="ledger">Catatan persetujuan terbaru</H2>

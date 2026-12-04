@@ -28,7 +28,7 @@ export type CsSummaryData = {
   inboxHref: { unassigned: string; overdue: string }; // UX-17 Pesan filters
   unconfirmed: { count: Count; href: string }; // appointments not yet confirmed
   complaints: { count: Count; href: string }; // open service complaints (Layanan), counts only
-  lowSurveys: { count: Count; href?: string }; // href absent while the follow-up page is unbuilt: plain text, the count stays
+  lowSurveys: { count: Count; href?: string }; // href absent when the role cannot read surveys: plain text
   // K14 (T-107 r4): `within` counts each lead against the SET-20 in effect when it ENTERED; `slaMix` names those thresholds (the label);
   // `within15` is the fixed 15-minute literal. Today's SET-20 (slaMinutes) never labels this historical share.
   k14: { median: number | null; within: Ratio; within15: Ratio; slaMix: SlaMix[]; trend: { label: string; within: Ratio }[]; href: string }
