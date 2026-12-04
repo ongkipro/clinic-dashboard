@@ -3,8 +3,9 @@
 // examination · plans), below that a "Riwayat" disclosure (the forms stay mounted). The examination: today's
 // intake with Benar / Koreksi per fact, SOAP with a template, vitals and ICD-10, the face & body map with a dose
 // per point; plans in parallel with live prices and their consent state. A signed examination (T-053) is
-// read-only with the locked badge and its version; Tanda Tangani asks for the TOTP step-up (D-01, DEC-138); the author
-// corrects a signed record as a new version, and every version stays readable (D-03, PR-13). Later parts are shown
+// read-only with the locked badge and its version; Tanda Tangani asks for the TOTP step-up (D-01, DEC-138); within 2x24 h of
+// signing the author corrects it as a new version, afterwards a doctor adds a signed addendum under it (HYG-AUDIT-55, 0169,
+// Permenkes 24/2022 Pasal 30(6)); every version and addendum stays readable (D-03, PR-13). Later parts are shown
 // with their state, not dead buttons. Foto & Bandingkan (HYG-AUDIT-43): the patient's photos by angle across visits, Ambil Foto for the
 // doctor on this open visit, Bandingkan with plain warnings (_media/panel.tsx). Kirim ke Kasir (HYG-AUDIT-22): on a visit without a BC
 // the examining doctor confirms the selection after signing (selection_confirm, as the BC does). Resep (D-06): the examining doctor
@@ -18,11 +19,11 @@ import { PageTitle } from "../../../../components/templates/templates";
 import { LoadingList, PermissionState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import type { Mark, Sheet } from "../../../../modules/clinical/exam/exam";
-import type { RecordContent, SignedRecord } from "../../../../modules/clinical/records/records";
+import type { RecordAddendum, RecordContent, SignedRecord } from "../../../../modules/clinical/records/records";
 import { CHIP_LABEL } from "../../pendampingan/labels";
 import { CONSENT_STATE } from "../../persetujuan-tindakan/labels";
 import { loadSheet } from "../data";
-import { FaceMap, NewPlan, OpenExam, PlanCard, SendToKasir, SignExam, SoapForm, VerifyFact } from "../forms";
+import { AddendumForm, FaceMap, NewPlan, OpenExam, PlanCard, SendToKasir, SignExam, SoapForm, VerifyFact } from "../forms";
 import { MediaPanel } from "../_media/panel";
 import { ResepPanel } from "../resep";
 import { ageAt, FACT_LABEL, formatDose, formatVital, ICD10, isNegated, SECTION_LABEL, TEMPLATE_FIELDS, TEMPLATE_LABEL, UNIT_LABEL, VITALS } from "../labels";
@@ -70,6 +71,25 @@ function ReadOnlyExam({ exam }: { exam: Content & { marks?: Mark[] } }) {
   );
 }
 
+// Adendum (0169): after the signed content, oldest first, each with its author, time, reason and signature hash.
+function Addenda({ addenda }: { addenda: RecordAddendum[] }) {
+  if (addenda.length === 0) return null;
+  return (
+    <section aria-labelledby="adendum-h" className="grid min-w-0 gap-2 border-t border-[var(--separator)] pt-3">
+      <h3 id="adendum-h" className="m-0 text-base font-semibold text-foreground">Adendum</h3>
+      <ol className="m-0 grid min-w-0 list-none gap-3 p-0">
+        {addenda.map((a) => (
+          <li key={a.id} className="grid min-w-0 gap-1">
+            <span className="font-semibold">{`Adendum ${a.seq} · ${a.author_name}`} <span className="text-sm font-normal text-muted-foreground">{dateTime(a.created_at)}</span></span>
+            <p className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{a.body}</p>
+            <p className={`${muted} [overflow-wrap:anywhere]`}>{`Alasan: ${a.reason} · ditandatangani · sidik ${a.content_hash.slice(0, 12)}`}</p>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 // Riwayat versi (PR-13, 19:95): every version with its kind, date and reason, the content of each readable, and the
 // corrections waiting for or refused by the approver.
 const CORRECTION_STATE: Record<string, string> = { pending: "menunggu persetujuan", approved: "disetujui", rejected: "ditolak", cancelled: "dibatalkan" };
@@ -114,7 +134,11 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   const editable = own && exam.state === "draft" && !visit.closed;
   const signable = own && exam.state === "draft";
   const pending = d.record?.corrections.find((c) => c.state === "pending");
-  const correctable = own && exam.state === "signed" && !!d.record && !pending;
+  // Pasal 30(6) (0169): 2x24 h from signing (d.late, the database clock); after that the content is locked and a doctor of this
+  // branch adds an addendum. The database decides again (record_correct refuses correction_window_closed).
+  const late = d.late;
+  const correctable = own && exam.state === "signed" && !!d.record && !pending && !late;
+  const addable = !!exam && d.isDoctor && exam.state === "signed" && !!d.record && late;
   const ids = exam ? { ctx: d.ctx, visit: visit.id, exam: exam.id } : null;
   const timeline = <Timeline earlier={earlier} />;
   const age = ageAt(patient.birth_date, visit.checked_in_at);
@@ -226,14 +250,22 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
             {exam && ids && editable && <div className={card}><SoapForm ids={ids} exam={exam} /></div>}
             {exam && !editable && examBadge && <div className={card}>
               <StatusBadge tone={examBadge.tone} className={`${alertBadge} justify-self-start`}>{examBadge.label}</StatusBadge>
-              {pending && <StatusBadge tone="warning" className={`${alertBadge} justify-self-start`}>Koreksi menunggu persetujuan</StatusBadge>}
+              {pending && <StatusBadge tone="warning" className={`${alertBadge} justify-self-start`}>Koreksi lama menunggu keputusan</StatusBadge>}
               <ReadOnlyExam exam={exam} />
+              {d.record && <Addenda addenda={d.record.addenda ?? []} />}
             </div>}
             {correctable && ids && (
               <details className={card}>
                 <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold">Koreksi rekam medis</summary>
-                <p className={muted}>Dalam 48 jam sejak ditandatangani, koreksi langsung menjadi versi baru dengan alasannya; setelah itu koreksi menunggu persetujuan petugas rekam medis atau penanggung jawab klinik. Versi lama tetap dapat dibaca.</p>
+                <p className={muted}>Dalam 2×24 jam sejak ditandatangani, koreksi menjadi versi baru dengan alasannya. Setelah itu isi klinis terkunci; tambahkan adendum bertanda tangan. Versi dan adendum tetap dapat dibaca.</p>
                 <SoapForm ids={ids} exam={exam} correct />
+              </details>
+            )}
+            {addable && ids && (
+              <details className={card}>
+                <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold">Tambah Adendum</summary>
+                <p className={muted}>Sudah lewat 2×24 jam sejak ditandatangani, jadi isi klinis tidak dapat diubah (Permenkes 24/2022 Pasal 30). Adendum adalah catatan baru bertanda tangan di bawah rekam medis ini; isi aslinya tetap.</p>
+                <AddendumForm ids={ids} />
               </details>
             )}
             {d.record && <Versions record={d.record} />}
@@ -263,7 +295,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
                 ? <><p className={muted}>Centang yang diambil pasien dan sesuaikan jumlahnya, lalu kirim ke Kasir.</p><SendToKasir ctx={d.ctx} visit={visit.id} plans={plans} /></>
                 : <p className={muted}>{kasir}</p>}
               {exam.state === "signed" ? (
-                <p className={muted}>Pemeriksaan sudah ditandatangani dan terkunci; perubahan hanya lewat koreksi, dan tindakan di Ruang Tindakan dapat dimulai.</p>
+                <p className={muted}>Pemeriksaan sudah ditandatangani dan terkunci; perubahan lewat koreksi dalam 2×24 jam, setelah itu lewat adendum. Tindakan di Ruang Tindakan dapat dimulai.</p>
               ) : signable && ids ? (
                 <SignExam ids={ids} />
               ) : (

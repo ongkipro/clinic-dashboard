@@ -85,6 +85,7 @@ function Records({ tab }: { tab: Tabs["records"] }) {
                 {r.summary && (
                   <Facts rows={[
                     ["Asesmen", r.summary.assessment ?? "—"], ["ICD-10", r.summary.icd10.length ? r.summary.icd10.join(", ") : "—"], ["Rencana", r.summary.plan ?? "—"],
+                    ...r.summary.addenda.map((a, i): [string, string] => [`Adendum ${i + 1}`, a]),
                   ]} />
                 )}
                 {r.activeBranch && <Link href={`/pemeriksaan/${r.visitId}`} className={`${tint} justify-self-start`}>Buka Lembar Pemeriksaan</Link>}

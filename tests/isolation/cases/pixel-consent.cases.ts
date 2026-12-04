@@ -13,9 +13,9 @@ import type { Json } from "../../../src/lib/command";
 import { defineCases } from "../case";
 import { ensurePublishedSiteSeed } from "./situs.cases";
 
-const SECRET = "isolation-pixel-consent-secret-key-32b";
+const SIGNING_KEY = "isolation-pixel-consent-secret-key-32b";
 const PIXEL_CFG = { metaPixelId: "123456789012345", gaMeasurementId: null };
-const TEST_ENV = { DEPLOY_ENV: "local", PIXEL_CONSENT_SECRET: SECRET };
+const TEST_ENV = { DEPLOY_ENV: "local", PIXEL_CONSENT_SECRET: SIGNING_KEY };
 
 export default defineCases({
   kind: "route",
@@ -47,7 +47,7 @@ export default defineCases({
     vFd.set("slug", v.slug);
     vFd.set("pilihan", "terima");
     vFd.set("kembali", `/${v.slug}`);
-    vFd.set("t", signBannerPresentationToken(SECRET, { slug: v.slug, config: vCfg }));
+    vFd.set("t", signBannerPresentationToken(SIGNING_KEY, { slug: v.slug, config: vCfg }));
     const vPost = await handlePixelConsentPost(
       new NextRequest("http://booking.test.local/api/v1/public/pixel-consent", {
         method: "POST",
@@ -62,7 +62,7 @@ export default defineCases({
       vPost.status === 303 &&
       victimSetCookie.includes(`Path=/${v.slug};`) &&
       victimCookiePair.startsWith(`${PIXEL_CONSENT_COOKIE}=`) &&
-      verifyPixelConsentCookieForSite(SECRET, victimCookiePair, { slug: v.slug, config: vCfg }) === "terima";
+      verifyPixelConsentCookieForSite(SIGNING_KEY, victimCookiePair, { slug: v.slug, config: vCfg }) === "terima";
     if (!victimVerified) {
       throw new Error(`Victim positive control failed: status=${vPost.status} set-cookie=${victimSetCookie}`);
     }
@@ -75,14 +75,14 @@ export default defineCases({
       fd.set("slug", v.slug);
       fd.set("pilihan", "terima");
       fd.set("kembali", `/${v.slug}`);
-      fd.set("t", signBannerPresentationToken(SECRET, { slug: v.slug, config: vCfg }));
+      fd.set("t", signBannerPresentationToken(SIGNING_KEY, { slug: v.slug, config: vCfg }));
       const r = await handlePixelConsentPost(new NextRequest(url, { method: "POST", headers, body: fd }), { db: env.app, env: env_ });
       return r.status === 403 && !r.headers.get("set-cookie") && !r.headers.get("location");
     };
     const crossSiteRefused = await refusedPost({ host: "booking.test.local", origin: "null", "sec-fetch-site": "cross-site" }, TEST_ENV);
     const noHostRefused = await refusedPost(
       { host: "booking.klinik.example", origin: "https://booking.klinik.example", "sec-fetch-site": "same-origin" },
-      { DEPLOY_ENV: "production", PIXEL_CONSENT_SECRET: SECRET },
+      { DEPLOY_ENV: "production", PIXEL_CONSENT_SECRET: SIGNING_KEY },
       "https://booking.klinik.example/api/v1/public/pixel-consent",
     );
     if (!crossSiteRefused || !noHostRefused) {
@@ -116,7 +116,7 @@ export default defineCases({
     aFd.set("slug", a.slug);
     aFd.set("pilihan", "terima");
     aFd.set("kembali", `/${v.slug}`);
-    aFd.set("t", signBannerPresentationToken(SECRET, { slug: a.slug, config: aCfg }));
+    aFd.set("t", signBannerPresentationToken(SIGNING_KEY, { slug: a.slug, config: aCfg }));
     const aPost = await handlePixelConsentPost(
       new NextRequest("http://booking.test.local/api/v1/public/pixel-consent", {
         method: "POST",
@@ -130,9 +130,9 @@ export default defineCases({
     const actorLocation = aPost.headers.get("location") ?? "";
     const actorUrl = new URL(actorLocation);
     const actorCookieValidOnActor =
-      verifyPixelConsentCookieForSite(SECRET, actorCookiePair, { slug: a.slug, config: aCfg }) === "terima";
+      verifyPixelConsentCookieForSite(SIGNING_KEY, actorCookiePair, { slug: a.slug, config: aCfg }) === "terima";
     const actorCookieValidOnVictim =
-      verifyPixelConsentCookieForSite(SECRET, actorCookiePair, { slug: v.slug, config: vCfg }) === "terima";
+      verifyPixelConsentCookieForSite(SIGNING_KEY, actorCookiePair, { slug: v.slug, config: vCfg }) === "terima";
 
     const exactSingleCookiePath = (resp: Response, expectedPath: string): boolean => {
       const headers = typeof resp.headers.getSetCookie === "function" ? resp.headers.getSetCookie() : [];

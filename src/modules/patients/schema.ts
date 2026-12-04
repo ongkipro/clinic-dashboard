@@ -312,6 +312,8 @@ export const patientRevisions = pgTable(
     createdAs: text("created_as").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     txid: bigint("txid", { mode: "number" }).notNull().default(sql`txid_current()`),
+    // 0169 (Pasal 30(7)): 'change' (a real-world change) or 'error_fix' (a wrong input); NULL before 0169.
+    kind: text("kind", { enum: ["change", "error_fix"] }),
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -321,5 +323,6 @@ export const patientRevisions = pgTable(
     unique("patient_revisions_patient_revision_key").on(t.tenantId, t.patientId, t.revision),
     check("patient_revisions_check", sql`${t.revision} >= 1 and cardinality(${t.changed}) >= 1 and jsonb_typeof(${t.before}) = 'object' and jsonb_typeof(${t.after}) = 'object'
       and length(btrim(${t.reason})) between 3 and 300 and ${t.createdAs} in ('owner','manager','facility_head','records_officer','fo_cashier','doctor')`),
+    check("patient_revisions_kind_check", sql`${t.kind} is null or ${t.kind} in ('change','error_fix')`),
   ],
 );

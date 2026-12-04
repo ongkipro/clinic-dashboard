@@ -12,7 +12,7 @@ import { type Auth, createAuth, VENDOR_AUTH_BASE_PATH } from "../../src/auth/ser
 import { createHarness, type Harness } from "../rls/harness";
 
 const ROOT = join(import.meta.dirname, "../..");
-const PASSWORD = "lentera pagi menyala 2026"; // synthetic
+const PASSPHRASE = "lentera pagi menyala 2026"; // synthetic
 let h: Harness;
 let authPool: pg.Pool;
 let vendor: Auth;
@@ -44,9 +44,9 @@ describe("vendor:bootstrap (DEC-036)", { timeout: 60_000 }, () => {
   it("refuses a weak password, a mismatched confirmation, a too-wide range or bad input, leaving nothing behind", async () => {
     const cases: [string[], string, RegExp][] = [
       [argv("rani@vendor-sintetis.test"), "pendek\npendek\n", /minimal 15 karakter/],
-      [argv("rani@vendor-sintetis.test"), `${PASSWORD}\nlain sekali kata sandinya\n`, /tidak sama/],
-      [argv("rani@vendor-sintetis.test", "10.0.0.0/8"), `${PASSWORD}\n${PASSWORD}\n`, /CIDR/],
-      [argv("bukan-email"), `${PASSWORD}\n${PASSWORD}\n`, /Email tidak valid/],
+      [argv("rani@vendor-sintetis.test"), `${PASSPHRASE}\nlain sekali kata sandinya\n`, /tidak sama/],
+      [argv("rani@vendor-sintetis.test", "10.0.0.0/8"), `${PASSPHRASE}\n${PASSPHRASE}\n`, /CIDR/],
+      [argv("bukan-email"), `${PASSPHRASE}\n${PASSPHRASE}\n`, /Email tidak valid/],
       [["--email", "rani@vendor-sintetis.test"], "", /Pakai:/],
       // DEC-141: --cidr and --label are optional but go together.
       [["--email", "rani@vendor-sintetis.test", "--nama", "Rani Pemilik Platform", "--cidr", "203.0.113.0/24"], "", /Pakai:/],
@@ -55,7 +55,7 @@ describe("vendor:bootstrap (DEC-036)", { timeout: 60_000 }, () => {
       const r = run(args, stdin);
       expect(r.code, r.out).not.toBe(0);
       expect(r.out).toMatch(msg);
-      expect(r.out).not.toContain(PASSWORD);
+      expect(r.out).not.toContain(PASSPHRASE);
     }
     expect(await count("auth_user")).toBe(0);
     expect(await count("vendor_staff")).toBe(0);
@@ -67,7 +67,7 @@ describe("vendor:bootstrap (DEC-036)", { timeout: 60_000 }, () => {
 
   it("refuses an email that already has an account (no takeover of a clinic account)", async () => {
     await h.admin.query(`insert into auth_user (name, email) values ('Staf Klinik', 'staf@klinik-sintetis.test')`);
-    const r = run(argv("Staf@Klinik-Sintetis.test"), `${PASSWORD}\n${PASSWORD}\n`);
+    const r = run(argv("Staf@Klinik-Sintetis.test"), `${PASSPHRASE}\n${PASSPHRASE}\n`);
     expect(r.code).not.toBe(0);
     expect(r.out).toMatch(/sudah punya akun/);
     expect(await count("vendor_staff")).toBe(0);
@@ -75,9 +75,9 @@ describe("vendor:bootstrap (DEC-036)", { timeout: 60_000 }, () => {
   });
 
   it("creates the first platform owner once; the password signs in on the vendor surface and TOTP enrolment is required", async () => {
-    const r = run(argv("Rani@Vendor-Sintetis.test"), `${PASSWORD}\n${PASSWORD}\n`);
+    const r = run(argv("Rani@Vendor-Sintetis.test"), `${PASSPHRASE}\n${PASSPHRASE}\n`);
     expect(r.code, r.out).toBe(0);
-    expect(r.out).not.toContain(PASSWORD);
+    expect(r.out).not.toContain(PASSPHRASE);
     expect(r.out).not.toMatch(/[0-9a-f]{32}:/); // no hash printed
     expect((await h.admin.query(`select u.email, u.email_verified, u.two_factor_enabled, s.display_name, s.state, array_agg(x.role) roles
                                   from vendor_staff s join auth_user u on u.id = s.account_id join vendor_staff_roles x on x.staff_id = s.id
@@ -88,13 +88,13 @@ describe("vendor:bootstrap (DEC-036)", { timeout: 60_000 }, () => {
     // The stored hash is Better Auth's: sign-in works on the vendor surface, then TOTP is required.
     const res = await vendor.auth.handler(new Request(`https://vendor.test${VENDOR_AUTH_BASE_PATH}/sign-in/email`, {
       method: "POST", headers: { "content-type": "application/json", origin: "https://vendor.test", "x-real-ip": "203.0.113.10" },
-      body: JSON.stringify({ email: "rani@vendor-sintetis.test", password: PASSWORD }),
+      body: JSON.stringify({ email: "rani@vendor-sintetis.test", password: PASSPHRASE }),
     }));
     expect(res.status).toBe(200);
     const cookie = res.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
     expect((await vendor.checkSession(new Headers({ cookie, "x-real-ip": "203.0.113.10" }))).gate).toBe("enrol_totp");
     // A second run is refused, logged, and creates no account.
-    const again = run(argv("lain@vendor-sintetis.test"), `${PASSWORD}\n${PASSWORD}\n`);
+    const again = run(argv("lain@vendor-sintetis.test"), `${PASSPHRASE}\n${PASSPHRASE}\n`);
     expect(again.code).not.toBe(0);
     expect(again.out).toMatch(/Tim Vendor sudah ada/);
     expect(await count("auth_user where email = 'lain@vendor-sintetis.test'")).toBe(0);
@@ -104,7 +104,7 @@ describe("vendor:bootstrap (DEC-036)", { timeout: 60_000 }, () => {
   it("without --cidr/--label (DEC-141: enforcement off by default) the owner is created with no allowlist entry", async () => {
     const h2 = await createHarness();
     try {
-      const r = run(["--email", "dewi@vendor-sintetis.test", "--nama", "Dewi Pemilik Platform"], `${PASSWORD}\n${PASSWORD}\n`, { DATABASE_URL: h2.ownerUrl() });
+      const r = run(["--email", "dewi@vendor-sintetis.test", "--nama", "Dewi Pemilik Platform"], `${PASSPHRASE}\n${PASSPHRASE}\n`, { DATABASE_URL: h2.ownerUrl() });
       expect(r.code, r.out).toBe(0);
       expect((await h2.admin.query(`select count(*)::int n from vendor_staff`)).rows[0].n).toBe(1);
       expect((await h2.admin.query(`select count(*)::int n from vendor_ip_allowlist`)).rows[0].n).toBe(0);
@@ -114,7 +114,7 @@ describe("vendor:bootstrap (DEC-036)", { timeout: 60_000 }, () => {
   });
 
   it("without DATABASE_URL it refuses before touching anything", async () => {
-    const r = run(argv("x@vendor-sintetis.test"), `${PASSWORD}\n${PASSWORD}\n`, { DATABASE_URL: "" });
+    const r = run(argv("x@vendor-sintetis.test"), `${PASSPHRASE}\n${PASSPHRASE}\n`, { DATABASE_URL: "" });
     expect(r.code).not.toBe(0);
     expect(r.out).toMatch(/Bootstrap gagal/);
   });

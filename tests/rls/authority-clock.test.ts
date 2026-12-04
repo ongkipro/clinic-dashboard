@@ -229,6 +229,7 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["plan_close", async () => ["select plan_close($1, gen_random_uuid(), 'completed')", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
     ["record_sign", async () => ["select record_sign($1)", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
     ["record_correct", async () => ["select record_correct($1, '{}'::jsonb, 'alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
+    ["record_addendum_add", async () => ["select record_addendum_add($1, 'isi adendum uji', 'alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]], // HYG-AUDIT-55 (0169)
     ["record_copy_request", async () => ["select record_copy_request(gen_random_uuid(), 'alasan uji')", []], ["fo_cashier"]],
     ["media_blob_put", async () => ["select media_blob_put(repeat('0', 64), 'application/pdf', '\\x255044462d'::bytea)", []], ["doctor"]],
     ["media_object_put", async () => ["select media_object_put(repeat('0', 64), 'application/pdf', 5)", []], ["doctor"]], // HYG-AUDIT-53 (0168)

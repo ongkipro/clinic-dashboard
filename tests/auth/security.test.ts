@@ -5,26 +5,26 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { deviceLabel, type Role } from "../../src/auth/policy";
 import { PASSWORD_POLICY_CODE } from "../../src/auth/server";
-import { type AuthEnv, Client, createAuthEnv, PASSWORD, secretFromUri, totp } from "./helpers";
+import { type AuthEnv, Client, createAuthEnv, PASSPHRASE, secretFromUri, totp } from "./helpers";
 
 let env: AuthEnv;
 let n = 0;
-const NEW_PASSWORD = "perahu layar menepi 2027";
+const NEW_PASSPHRASE = "perahu layar menepi 2027";
 
 async function staff(roles: Role[]): Promise<{ id: string; email: string }> {
   const email = `keamanan${++n}@klinik-sintetis.test`;
-  const user = await env.auth.createStaffAccount({ email, name: `Staf ${n}`, password: PASSWORD });
+  const user = await env.auth.createStaffAccount({ email, name: `Staf ${n}`, password: PASSPHRASE });
   env.roles.set(user.id, roles);
   return { id: user.id, email };
 }
-async function enrol(c: Client, password = PASSWORD): Promise<string> {
+async function enrol(c: Client, password = PASSPHRASE): Promise<string> {
   const enable = await c.post("/two-factor/enable", { password });
   expect(enable.status).toBe(200);
   const secret = secretFromUri(String(enable.json.totpURI));
   expect((await c.post("/two-factor/verify-totp", { code: totp(secret) })).status).toBe(200);
   return secret;
 }
-async function signedIn(email: string, secret?: string, password = PASSWORD): Promise<Client> {
+async function signedIn(email: string, secret?: string, password = PASSPHRASE): Promise<Client> {
   const c = new Client(env.auth);
   const r = await c.signIn(email, password);
   expect(r.status).toBe(200);
@@ -46,25 +46,25 @@ describe("change password", () => {
     const b = await signedIn(u.email);
     // Weak or email-derived new passwords are refused before the current one is checked.
     for (const weak of ["pendek", "password12345678", `${u.email}xx`]) {
-      const r = await a.post("/change-password", { currentPassword: PASSWORD, newPassword: weak });
+      const r = await a.post("/change-password", { currentPassword: PASSPHRASE, newPassword: weak });
       expect(r.status, weak).toBe(400);
       expect(r.json.code).toBe(PASSWORD_POLICY_CODE);
     }
-    expect((await a.post("/change-password", { currentPassword: "salah sekali kata sandinya", newPassword: NEW_PASSWORD })).status).toBe(400);
+    expect((await a.post("/change-password", { currentPassword: "salah sekali kata sandinya", newPassword: NEW_PASSPHRASE })).status).toBe(400);
     // revokeOtherSessions: false from the client is overridden.
-    const ok = await a.post("/change-password", { currentPassword: PASSWORD, newPassword: NEW_PASSWORD, revokeOtherSessions: false });
+    const ok = await a.post("/change-password", { currentPassword: PASSPHRASE, newPassword: NEW_PASSPHRASE, revokeOtherSessions: false });
     expect(ok.status).toBe(200);
     expect((await env.auth.checkSession(a.headers())).gate).toBe("ok");
     expect(await env.auth.checkSession(b.headers())).toEqual({ gate: "anonymous" });
-    expect((await new Client(env.auth).signIn(u.email, PASSWORD)).status).toBe(401);
-    expect((await new Client(env.auth).signIn(u.email, NEW_PASSWORD)).status).toBe(200);
+    expect((await new Client(env.auth).signIn(u.email, PASSPHRASE)).status).toBe(401);
+    expect((await new Client(env.auth).signIn(u.email, NEW_PASSPHRASE)).status).toBe(200);
   });
 
   it("wrong current passwords count toward the RATE-2 lockout", async () => {
     const u = await staff(["nurse"]);
     const a = await signedIn(u.email);
-    for (let i = 0; i < 5; i++) await a.post("/change-password", { currentPassword: `salah ${i} kata sandinya`, newPassword: NEW_PASSWORD });
-    expect((await a.post("/change-password", { currentPassword: PASSWORD, newPassword: NEW_PASSWORD })).status).toBe(429);
+    for (let i = 0; i < 5; i++) await a.post("/change-password", { currentPassword: `salah ${i} kata sandinya`, newPassword: NEW_PASSPHRASE });
+    expect((await a.post("/change-password", { currentPassword: PASSPHRASE, newPassword: NEW_PASSPHRASE })).status).toBe(429);
   });
 });
 
@@ -73,10 +73,10 @@ describe("authenticator", () => {
     const u = await staff(["nurse"]);
     const c = await signedIn(u.email);
     const secret = await enrol(c);
-    expect((await c.post("/two-factor/disable", { password: PASSWORD })).status).toBe(401);
-    expect((await c.post("/two-factor/disable", { password: PASSWORD, code: "000000" })).status).toBe(401);
+    expect((await c.post("/two-factor/disable", { password: PASSPHRASE })).status).toBe(401);
+    expect((await c.post("/two-factor/disable", { password: PASSPHRASE, code: "000000" })).status).toBe(401);
     expect((await c.post("/two-factor/disable", { password: "salah sekali kata sandinya", code: totp(secret) })).status).toBe(400);
-    expect((await c.post("/two-factor/disable", { password: PASSWORD, code: totp(secret) })).status).toBe(200);
+    expect((await c.post("/two-factor/disable", { password: PASSPHRASE, code: totp(secret) })).status).toBe(200);
     expect((await new Client(env.auth).signIn(u.email)).json.twoFactorRedirect).toBeUndefined();
   });
 
@@ -85,7 +85,7 @@ describe("authenticator", () => {
     const first = await signedIn(u.email);
     const old = await enrol(first);
     const c = await signedIn(u.email, old);
-    expect((await c.post("/two-factor/disable", { password: PASSWORD, code: totp(old) })).status).toBe(200);
+    expect((await c.post("/two-factor/disable", { password: PASSPHRASE, code: totp(old) })).status).toBe(200);
     expect((await env.auth.checkSession(c.headers())).gate).toBe("enrol_totp");
     expect((await c.post("/update-user", { name: "Nama Baru" })).status).toBe(403);
     const fresh = await enrol(c);
@@ -101,7 +101,7 @@ describe("authenticator", () => {
     const u = await staff(["nurse"]);
     const c = await signedIn(u.email);
     const secret = await enrol(c);
-    const again = await c.post("/two-factor/enable", { password: PASSWORD });
+    const again = await c.post("/two-factor/enable", { password: PASSPHRASE });
     expect(again.status).toBe(400);
     expect(again.json.totpURI).toBeUndefined();
     // The old authenticator still signs in.
@@ -113,15 +113,15 @@ describe("authenticator", () => {
   it("new backup codes need the password and a current code, and replace the old ones; each works once", async () => {
     const u = await staff(["finance"]);
     const c = await signedIn(u.email);
-    const enable = await c.post("/two-factor/enable", { password: PASSWORD });
+    const enable = await c.post("/two-factor/enable", { password: PASSPHRASE });
     const oldCodes = enable.json.backupCodes as string[];
     const secret = secretFromUri(String(enable.json.totpURI));
     expect((await c.post("/two-factor/verify-totp", { code: totp(secret) })).status).toBe(200);
     // HYG-007 (DEC-041 (1)): a current authenticator code is required as well as the password.
-    expect((await c.post("/two-factor/generate-backup-codes", { password: PASSWORD })).status).toBe(401);
+    expect((await c.post("/two-factor/generate-backup-codes", { password: PASSPHRASE })).status).toBe(401);
     expect((await c.post("/two-factor/generate-backup-codes", { code: totp(secret) })).status).toBe(400);
     expect((await c.post("/two-factor/generate-backup-codes", { password: "salah sekali kata sandinya", code: totp(secret) })).status).toBe(400);
-    const r = await c.post("/two-factor/generate-backup-codes", { password: PASSWORD, code: totp(secret) });
+    const r = await c.post("/two-factor/generate-backup-codes", { password: PASSPHRASE, code: totp(secret) });
     expect(r.status).toBe(200);
     const fresh = r.json.backupCodes as string[];
     expect(fresh).toHaveLength(10);

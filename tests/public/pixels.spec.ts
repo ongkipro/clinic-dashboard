@@ -25,7 +25,7 @@ import {
 import { handlePixelConsentPost } from "../../src/app/api/v1/public/pixel-consent/handler";
 import { proxy } from "../../src/proxy";
 
-const SECRET = "test-pixel-hmac-secret-32-bytes-minimum";
+const SIGNING_KEY = "test-pixel-hmac-secret-32-bytes-minimum";
 const META_ONLY = { metaPixelId: "123456789012345", gaMeasurementId: null };
 const ROTATED_META = { metaPixelId: "999888777666555", gaMeasurementId: null };
 const BOTH_PIXELS = { metaPixelId: "123456789012345", gaMeasurementId: "G-ABCDEF1234" };
@@ -86,7 +86,7 @@ describe("T-127 r2 public pixel policy (PR-39, R3 Findings #1–#5)", () => {
 
   it("Finding #2: HMAC cookie binds slug, policy version, providers, and fingerprint; fails closed with zero hardcoded secret in ALL environments", () => {
     const now = Date.parse("2026-11-25T00:00:00Z");
-    const signed = signPixelConsentCookie(SECRET, {
+    const signed = signPixelConsentCookie(SIGNING_KEY, {
       slug: "klinik-a",
       config: META_ONLY,
       choice: "terima",
@@ -94,21 +94,21 @@ describe("T-127 r2 public pixel policy (PR-39, R3 Findings #1–#5)", () => {
     });
     const header = `${PIXEL_CONSENT_COOKIE}=${signed}`;
 
-    expect(verifyPixelConsentCookieForSite(SECRET, header, { slug: "klinik-a", config: META_ONLY, nowMs: now + 60_000 })).toBe("terima");
-    expect(verifyPixelConsentCookieForProxy(SECRET, header, "klinik-a", now + 60_000)).toEqual({
+    expect(verifyPixelConsentCookieForSite(SIGNING_KEY, header, { slug: "klinik-a", config: META_ONLY, nowMs: now + 60_000 })).toBe("terima");
+    expect(verifyPixelConsentCookieForProxy(SIGNING_KEY, header, "klinik-a", now + 60_000)).toEqual({
       meta: true,
       ga4: false,
       slug: "klinik-a",
     });
 
     // Cross-tenant, rotated ID, added provider, duplicate cookie, and expiry all fail closed
-    expect(verifyPixelConsentCookieForSite(SECRET, header, { slug: "klinik-b", config: META_ONLY, nowMs: now + 60_000 })).toBe("unset");
-    expect(verifyPixelConsentCookieForProxy(SECRET, header, "klinik-b", now + 60_000)).toBeNull();
-    expect(verifyPixelConsentCookieForSite(SECRET, header, { slug: "klinik-a", config: ROTATED_META, nowMs: now + 60_000 })).toBe("unset");
+    expect(verifyPixelConsentCookieForSite(SIGNING_KEY, header, { slug: "klinik-b", config: META_ONLY, nowMs: now + 60_000 })).toBe("unset");
+    expect(verifyPixelConsentCookieForProxy(SIGNING_KEY, header, "klinik-b", now + 60_000)).toBeNull();
+    expect(verifyPixelConsentCookieForSite(SIGNING_KEY, header, { slug: "klinik-a", config: ROTATED_META, nowMs: now + 60_000 })).toBe("unset");
     expect(pixelConfigFingerprint(META_ONLY)).not.toBe(pixelConfigFingerprint(BOTH_PIXELS));
-    expect(verifyPixelConsentCookieForSite(SECRET, header, { slug: "klinik-a", config: BOTH_PIXELS, nowMs: now + 60_000 })).toBe("unset");
-    expect(verifyPixelConsentCookieForSite(SECRET, `${header}; ${header}`, { slug: "klinik-a", config: META_ONLY, nowMs: now + 60_000 })).toBe("unset");
-    expect(verifyPixelConsentCookieForSite(SECRET, header, { slug: "klinik-a", config: META_ONLY, nowMs: now + 200 * 24 * 3600 * 1000 })).toBe("unset");
+    expect(verifyPixelConsentCookieForSite(SIGNING_KEY, header, { slug: "klinik-a", config: BOTH_PIXELS, nowMs: now + 60_000 })).toBe("unset");
+    expect(verifyPixelConsentCookieForSite(SIGNING_KEY, `${header}; ${header}`, { slug: "klinik-a", config: META_ONLY, nowMs: now + 60_000 })).toBe("unset");
+    expect(verifyPixelConsentCookieForSite(SIGNING_KEY, header, { slug: "klinik-a", config: META_ONLY, nowMs: now + 200 * 24 * 3600 * 1000 })).toBe("unset");
 
     // Finding #2 & r3 Finding #5: Missing dedicated PIXEL_CONSENT_SECRET fails closed across ALL environments,
     // NEVER falling back to BETTER_AUTH_SECRET!
@@ -123,35 +123,35 @@ describe("T-127 r2 public pixel policy (PR-39, R3 Findings #1–#5)", () => {
       ).toBeNull();
     }
     expect(pixelConsentSecret({ DEPLOY_ENV: "staging", PIXEL_CONSENT_SECRET: "short" })).toBeNull();
-    expect(pixelConsentSecret({ DEPLOY_ENV: "staging", PIXEL_CONSENT_SECRET: SECRET })).toBe(SECRET);
+    expect(pixelConsentSecret({ DEPLOY_ENV: "staging", PIXEL_CONSENT_SECRET: SIGNING_KEY })).toBe(SIGNING_KEY);
 
     // r4 Finding #1: A -> B -> A and disable -> re-enable advance pixelConfigRevision so old cookies & old banner tokens NEVER revive!
     const cfgRev1 = { ...META_ONLY, revision: 1 };
     const cfgRev3SameId = { ...META_ONLY, revision: 3 };
     expect(pixelConfigFingerprint(cfgRev1)).not.toBe(pixelConfigFingerprint(cfgRev3SameId));
-    const cookieRev1 = `${PIXEL_CONSENT_COOKIE}=${signPixelConsentCookie(SECRET, { slug: "klinik-a", config: cfgRev1, choice: "terima", nowMs: now })}`;
-    const bannerRev1 = signBannerPresentationToken(SECRET, { slug: "klinik-a", config: cfgRev1, nowMs: now });
-    expect(verifyPixelConsentCookieForSite(SECRET, cookieRev1, { slug: "klinik-a", config: cfgRev1, nowMs: now + 60_000 })).toBe("terima");
-    expect(verifyPixelConsentCookieForSite(SECRET, cookieRev1, { slug: "klinik-a", config: cfgRev3SameId, nowMs: now + 60_000 })).toBe("unset");
-    expect(verifyBannerPresentationToken(SECRET, bannerRev1, { slug: "klinik-a", config: cfgRev3SameId, nowMs: now + 60_000 })).toBe(false);
+    const cookieRev1 = `${PIXEL_CONSENT_COOKIE}=${signPixelConsentCookie(SIGNING_KEY, { slug: "klinik-a", config: cfgRev1, choice: "terima", nowMs: now })}`;
+    const bannerRev1 = signBannerPresentationToken(SIGNING_KEY, { slug: "klinik-a", config: cfgRev1, nowMs: now });
+    expect(verifyPixelConsentCookieForSite(SIGNING_KEY, cookieRev1, { slug: "klinik-a", config: cfgRev1, nowMs: now + 60_000 })).toBe("terima");
+    expect(verifyPixelConsentCookieForSite(SIGNING_KEY, cookieRev1, { slug: "klinik-a", config: cfgRev3SameId, nowMs: now + 60_000 })).toBe("unset");
+    expect(verifyBannerPresentationToken(SIGNING_KEY, bannerRev1, { slug: "klinik-a", config: cfgRev3SameId, nowMs: now + 60_000 })).toBe(false);
     expect(
       resolveBookingHostCsp({
         pathname: "/klinik-a",
         cookieHeader: cookieRev1,
         nonce: "n123",
-        env: { DEPLOY_ENV: "local", PIXEL_CONSENT_SECRET: SECRET },
+        env: { DEPLOY_ENV: "local", PIXEL_CONSENT_SECRET: SIGNING_KEY },
         liveConfig: cfgRev3SameId,
         nowMs: now + 60_000,
       }).consentedProviders,
     ).toBeNull();
 
     // r3 Finding #1: Banner presentation token binds slug + policyVersion + fingerprint & rejects cross-purpose cookie reuse
-    const bannerTok = signBannerPresentationToken(SECRET, { slug: "klinik-a", config: META_ONLY, nowMs: now });
-    expect(verifyBannerPresentationToken(SECRET, bannerTok, { slug: "klinik-a", config: META_ONLY, nowMs: now + 60_000 })).toBe(true);
-    expect(verifyBannerPresentationToken(SECRET, bannerTok, { slug: "klinik-a", config: ROTATED_META, nowMs: now + 60_000 })).toBe(false);
-    expect(verifyBannerPresentationToken(SECRET, bannerTok, { slug: "klinik-b", config: META_ONLY, nowMs: now + 60_000 })).toBe(false);
-    expect(verifyBannerPresentationToken(SECRET, signed, { slug: "klinik-a", config: META_ONLY, nowMs: now + 60_000 })).toBe(false);
-    expect(verifyBannerPresentationToken(SECRET, bannerTok, { slug: "klinik-a", config: META_ONLY, nowMs: now + 4000_000 })).toBe(false);
+    const bannerTok = signBannerPresentationToken(SIGNING_KEY, { slug: "klinik-a", config: META_ONLY, nowMs: now });
+    expect(verifyBannerPresentationToken(SIGNING_KEY, bannerTok, { slug: "klinik-a", config: META_ONLY, nowMs: now + 60_000 })).toBe(true);
+    expect(verifyBannerPresentationToken(SIGNING_KEY, bannerTok, { slug: "klinik-a", config: ROTATED_META, nowMs: now + 60_000 })).toBe(false);
+    expect(verifyBannerPresentationToken(SIGNING_KEY, bannerTok, { slug: "klinik-b", config: META_ONLY, nowMs: now + 60_000 })).toBe(false);
+    expect(verifyBannerPresentationToken(SIGNING_KEY, signed, { slug: "klinik-a", config: META_ONLY, nowMs: now + 60_000 })).toBe(false);
+    expect(verifyBannerPresentationToken(SIGNING_KEY, bannerTok, { slug: "klinik-a", config: META_ONLY, nowMs: now + 4000_000 })).toBe(false);
 
     // Per-tenant cookie Path=/{slug}
     expect(buildSetConsentCookieHeader("klinik-a", signed, true)).toContain("Path=/klinik-a;");
@@ -163,9 +163,9 @@ describe("T-127 r2 public pixel policy (PR-39, R3 Findings #1–#5)", () => {
   });
 
   it("Finding #3: single CSP authority restricts CSP on /{slug}/cabang, health routes, pixel ID rotation, and missing DB", async () => {
-    const env = { DEPLOY_ENV: "local", PIXEL_CONSENT_SECRET: SECRET };
-    const signedTerima = signPixelConsentCookie(SECRET, { slug: "klinik-a", config: META_ONLY, choice: "terima" });
-    const signedTolak = signPixelConsentCookie(SECRET, { slug: "klinik-a", config: META_ONLY, choice: "tolak" });
+    const env = { DEPLOY_ENV: "local", PIXEL_CONSENT_SECRET: SIGNING_KEY };
+    const signedTerima = signPixelConsentCookie(SIGNING_KEY, { slug: "klinik-a", config: META_ONLY, choice: "terima" });
+    const signedTolak = signPixelConsentCookie(SIGNING_KEY, { slug: "klinik-a", config: META_ONLY, choice: "tolak" });
 
     // Eligible home + verified terima + matching liveConfig -> unlocks connect-src Meta ONLY (never script-src!)
     const okHome = resolveBookingHostCsp({
@@ -242,11 +242,10 @@ describe("T-127 r2 public pixel policy (PR-39, R3 Findings #1–#5)", () => {
       APP_DATABASE_URL: process.env.APP_DATABASE_URL,
     };
     try {
-      process.env.APP_HOST = "app.test.local";
-      process.env.BOOKING_HOST = "booking.test.local";
-      process.env.VENDOR_HOST = "vendor.test.local";
-      process.env.DEPLOY_ENV = "local";
-      process.env.PIXEL_CONSENT_SECRET = SECRET;
+      Object.assign(process.env, {
+        APP_HOST: "app.test.local", BOOKING_HOST: "booking.test.local", VENDOR_HOST: "vendor.test.local",
+        DEPLOY_ENV: "local", PIXEL_CONSENT_SECRET: SIGNING_KEY,
+      });
       delete process.env.APP_DATABASE_URL;
 
       const rHomeNoDb = await proxy(
@@ -267,8 +266,8 @@ describe("T-127 r2 public pixel policy (PR-39, R3 Findings #1–#5)", () => {
   });
 
   it("Finding #4 & #5: POST enforces full Origin scheme+host equality (403 on http->https mismatch), Fetch Metadata, and per-tenant Path=/{slug} cookies", async () => {
-    const localEnv = { DEPLOY_ENV: "local", PIXEL_CONSENT_SECRET: SECRET };
-    const prodEnv = { DEPLOY_ENV: "production", PIXEL_CONSENT_SECRET: SECRET };
+    const localEnv = { DEPLOY_ENV: "local", PIXEL_CONSENT_SECRET: SIGNING_KEY };
+    const prodEnv = { DEPLOY_ENV: "production", PIXEL_CONSENT_SECRET: SIGNING_KEY };
 
     // Cross-origin host -> 403
     const cross = await handlePixelConsentPost(
@@ -398,7 +397,7 @@ describe("T-127 r2 public pixel policy (PR-39, R3 Findings #1–#5)", () => {
         ],
       }),
     };
-    const staleToken = signBannerPresentationToken(SECRET, { slug: "klinik-a", config: META_ONLY });
+    const staleToken = signBannerPresentationToken(SIGNING_KEY, { slug: "klinik-a", config: META_ONLY });
     const staleFd = new FormData();
     staleFd.set("slug", "klinik-a");
     staleFd.set("pilihan", "terima");
@@ -417,7 +416,7 @@ describe("T-127 r2 public pixel policy (PR-39, R3 Findings #1–#5)", () => {
     expect(staleRes.headers.get("set-cookie")).toBeNull();
 
     // Fresh presentation token matching ROTATED_META signs consent cookie cleanly!
-    const freshToken = signBannerPresentationToken(SECRET, { slug: "klinik-a", config: ROTATED_META });
+    const freshToken = signBannerPresentationToken(SIGNING_KEY, { slug: "klinik-a", config: ROTATED_META });
     const freshFd = new FormData();
     freshFd.set("slug", "klinik-a");
     freshFd.set("pilihan", "terima");
@@ -436,7 +435,7 @@ describe("T-127 r2 public pixel policy (PR-39, R3 Findings #1–#5)", () => {
     expect(freshSetCookie).toContain("Path=/klinik-a;");
     expect(freshSetCookie).not.toContain("Max-Age=0");
     expect(
-      verifyPixelConsentCookieForSite(SECRET, freshSetCookie.split(";", 1)[0], { slug: "klinik-a", config: ROTATED_META }),
+      verifyPixelConsentCookieForSite(SIGNING_KEY, freshSetCookie.split(";", 1)[0], { slug: "klinik-a", config: ROTATED_META }),
     ).toBe("terima");
 
     // r3 Finding #5 + r5 Finding #2: BETTER_AUTH_SECRET alone without PIXEL_CONSENT_SECRET refuses to sign AND emits no Set-Cookie!

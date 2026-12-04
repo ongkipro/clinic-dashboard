@@ -71,7 +71,7 @@ import { AuthSessionClient, seedStagingDemo, totp, type SeedSummary } from "../.
 const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const TEST_APP_URL = "http://127.0.0.1:3000";
 const TEST_VENDOR_URL = "https://vendor.staging.test";
-const TEST_AUTH_SECRET = randomBytes(32).toString("base64");
+const TEST_AUTH_KEY = randomBytes(32).toString("base64");
 const TEST_VENDOR_CIDR = "203.0.113.0/24";
 
 const PAIRS: { sub: Ledger; accounts: string[]; side: "debit" | "credit" }[] = [
@@ -181,7 +181,7 @@ const baseSeedOpts = (credentialsOutputPath: string) => ({
   credentialsOutputPath,
   appUrl: TEST_APP_URL,
   vendorUrl: TEST_VENDOR_URL,
-  authSecret: TEST_AUTH_SECRET,
+  authSecret: TEST_AUTH_KEY,
   vendorAllowlistCidr: TEST_VENDOR_CIDR,
   env: { DEPLOY_ENV: "staging" },
 });
@@ -637,7 +637,7 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
       const appAuth = createAuth({
         pool: authVerifyPool,
         baseURL: TEST_APP_URL,
-        secret: TEST_AUTH_SECRET,
+        secret: TEST_AUTH_KEY,
         roles: roleSource(appPool),
       });
       const ownerCred = creds.accounts.find((a) => a.role === "owner")!;
@@ -652,7 +652,7 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
         pool: authVerifyPool,
         baseURL: TEST_VENDOR_URL,
         surface: "vendor",
-        secret: TEST_AUTH_SECRET,
+        secret: TEST_AUTH_KEY,
         roles: async () => [],
         allowAddress: async (ip) =>
           (await vendorVerifyPool.query<{ ok: boolean }>(`select public.vendor_console_ip_allowed($1) as ok`, [ip])).rows[0].ok,

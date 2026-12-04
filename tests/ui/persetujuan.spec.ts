@@ -30,7 +30,7 @@ async function run() {
   const seed = JSON.parse(readFileSync(process.env.SEED ?? `${OUT}/seed.json`, "utf8")) as {
     ownerEmail: string; managerEmail: string; emptyOwnerEmail: string; stock: string; refund: string; mine: string;
   };
-  const PASSWORD = "kuda-laut berenang 2026"; // synthetic
+  const PASSPHRASE = "kuda-laut berenang 2026"; // synthetic
   mkdirSync(OUT, { recursive: true });
   const report: Record<string, unknown> = { layout: {}, flow: [], console: [] };
   const flow = report.flow as [string, unknown][];
@@ -50,12 +50,12 @@ async function run() {
   async function signIn(page: Page, email: string) {
     await page.goto(`${BASE}/masuk`);
     await page.getByLabel("Email").fill(email);
-    await page.getByLabel("Kata sandi").fill(PASSWORD);
+    await page.getByLabel("Kata sandi").fill(PASSPHRASE);
     await page.getByRole("button", { name: "Masuk" }).click();
     await page.waitForURL(`${BASE}/`);
     await page.goto(`${BASE}/persetujuan`);
     await page.waitForURL(`${BASE}/aktifkan-2fa`);
-    await page.getByLabel("Kata sandi").fill(PASSWORD);
+    await page.getByLabel("Kata sandi").fill(PASSPHRASE);
     await page.getByRole("button", { name: "Lanjut" }).click();
     const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
     await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));

@@ -12,7 +12,7 @@ import { openAppPool } from "../../src/db/rls/pool";
 import { assignBranch, assignRole, createMembership, resolveContext, roleSource } from "../../src/modules/org/identity";
 import { changeSetting } from "../../src/modules/settings/settings";
 import { createHarness, type Harness, testPool } from "../rls/harness";
-import { BASE_URL, Client, PASSWORD, secretFromUri, totp } from "./helpers";
+import { BASE_URL, Client, PASSPHRASE, secretFromUri, totp } from "./helpers";
 
 const MIN = 60_000;
 let h: Harness;
@@ -45,7 +45,7 @@ async function member(acc: string, t: T, role: Role): Promise<void> {
 
 async function account(memberships: [T, Role][]): Promise<{ id: string; email: string }> {
   const email = `idle${++n}@klinik-sintetis.test`;
-  const user = await auth.createStaffAccount({ email, name: `Staf Idle ${n}`, password: PASSWORD });
+  const user = await auth.createStaffAccount({ email, name: `Staf Idle ${n}`, password: PASSPHRASE });
   for (const [t, role] of memberships) await member(user.id, t, role);
   return { id: user.id, email };
 }
@@ -64,7 +64,7 @@ async function signedIn(a: Auth, memberships: [T, Role][]): Promise<Client> {
   const c = new Client(a);
   expect((await c.signIn(u.email)).status).toBe(200);
   if ((await a.checkSession(c.headers(), { activity: false })).gate === "enrol_totp") {
-    const enable = await c.post("/two-factor/enable", { password: PASSWORD });
+    const enable = await c.post("/two-factor/enable", { password: PASSPHRASE });
     const secret = secretFromUri(String(enable.json.totpURI));
     const verify = await c.post("/two-factor/verify-totp", { code: totp(secret) });
     expect(verify.status).toBe(200);
@@ -123,7 +123,7 @@ describe("HYG-AUDIT-3: SET-35 idle cutoff for non-FO sessions", () => {
     expect((await auth.checkSession(c.headers())).gate).toBe("locked");
     // Server-side: stays locked and closes account endpoints until the password is re-entered.
     expect((await c.post("/update-user", { name: "X" })).json.code).toBe(SESSION_LOCKED_CODE);
-    expect(await auth.unlock(c.headers(), PASSWORD)).toBe(true);
+    expect(await auth.unlock(c.headers(), PASSPHRASE)).toBe(true);
     expect((await auth.checkSession(c.headers())).gate).toBe("ok");
   });
 

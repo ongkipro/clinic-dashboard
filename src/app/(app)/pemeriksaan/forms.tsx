@@ -8,8 +8,9 @@ import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import type { Mark, Plan, SheetFact } from "../../../modules/clinical/exam/exam";
 import type { RenderedContext } from "../../../modules/org/context/context";
+import { ConfirmSubmit } from "../kasir/confirm";
 import {
-  closePlanAction, correctAction, type ExamState, itemAction, markAction, openAction, planAction, removeItemAction, removeMarkAction, type RxState, saveAction,
+  addendumAction, closePlanAction, correctAction, type ExamState, itemAction, markAction, openAction, planAction, removeItemAction, removeMarkAction, type RxState, saveAction,
   sendToKasirAction, signAction, verifyAction,
 } from "./actions";
 import type { CatalogOption } from "./data";
@@ -205,9 +206,44 @@ export function StepUpSign({ action, label, hint, children }: {
 export function SignExam({ ids }: { ids: Ids }) {
   return (
     <StepUpSign action={signAction} label="Tanda tangani pemeriksaan"
-      hint="Dari aplikasi autentikator di ponsel Anda; boleh kosong bila Anda memverifikasi dalam 5 menit terakhir. Setelah ditandatangani, pemeriksaan terkunci dan perubahan hanya lewat koreksi.">
+      hint="Dari aplikasi autentikator di ponsel Anda; boleh kosong bila Anda memverifikasi dalam 5 menit terakhir. Setelah ditandatangani, pemeriksaan terkunci: koreksi dalam 2×24 jam, setelah itu hanya adendum.">
       <Hidden {...ids} />
     </StepUpSign>
+  );
+}
+
+// ── Tambah Adendum (HYG-AUDIT-55, 0169; Permenkes 24/2022 Pasal 30(6)) ─────────────────────────────────
+// After 2x24 h a signed record never changes; a doctor adds a signed note under it. The same TOTP step-up as signing. An addendum
+// cannot be changed or removed, so the first press only asks (ConfirmSubmit). The text fields are controlled, so a refusal (a wrong
+// code) keeps what was typed; they clear after a saved addendum. The key rotates after a known answer only (n, kasir/retry.ts).
+export function AddendumForm({ ids }: { ids: Ids }) {
+  const [s, act, pending] = useActionState<ExamState, FormData>(addendumAction, {});
+  const [body, setBody] = useState("");
+  const [reason, setReason] = useState("");
+  const [seen, setSeen] = useState(0);
+  if ((s.n ?? 0) !== seen) {
+    setSeen(s.n ?? 0);
+    if (s.ok) { setBody(""); setReason(""); }
+  }
+  const id = useId();
+  return (
+    <form action={act} aria-label="Tambah adendum" className="grid min-w-0 gap-3">
+      <Hidden {...ids} /><Key key={`k${s.n ?? 0}`} />
+      <div className="grid min-w-0 content-start gap-1.5">
+        <label htmlFor={`${id}-body`} className="font-semibold">Isi adendum</label>
+        <textarea id={`${id}-body`} name="body" rows={4} required minLength={3} maxLength={2000} value={body} onChange={(e) => setBody(e.target.value)}
+          placeholder="Tulis catatan tambahan atau klarifikasi atas rekam medis ini" className={`${input} py-3`} />
+      </div>
+      <div className="grid min-w-0 content-start gap-1.5">
+        <label htmlFor={`${id}-reason`} className="font-semibold">Alasan adendum</label>
+        <input id={`${id}-reason`} name="reason" required minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)}
+          placeholder="Contoh: kode diagnosis perlu diperjelas" className={input} />
+      </div>
+      <TotpField id={id} hint="Adendum ditandatangani dengan kode autentikator seperti rekam medis; boleh kosong bila Anda memverifikasi dalam 5 menit terakhir." />
+      <Notice s={s} />
+      <ConfirmSubmit label="Tambah Adendum" variant="default" pending={pending}
+        ask="Adendum tersimpan permanen dan tidak dapat diubah atau dihapus. Tambahkan sekarang?" />
+    </form>
   );
 }
 

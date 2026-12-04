@@ -12,7 +12,7 @@ import { openAppPool } from "../../src/db/rls/pool";
 import { type Auth, createAuth, VENDOR_AUTH_BASE_PATH } from "../../src/auth/server";
 import { bootstrapVendor, createVendorStaff } from "../../src/modules/vendor/staff/staff";
 import { createHarness, type Harness, testPool } from "../rls/harness";
-import { PASSWORD, secretFromUri, totp } from "../auth/helpers";
+import { PASSPHRASE, secretFromUri, totp } from "../auth/helpers";
 
 const APP = "http://app.test";
 const VENDOR = "https://vendor.test";
@@ -25,7 +25,7 @@ let ownerPool: pg.Pool; // platform operator (database owner) for setup only
 let app: Auth;
 let vendor: Auth;
 let n = 0;
-const SECRET = randomBytes(32).toString("base64");
+const SIGNING_KEY = randomBytes(32).toString("base64");
 
 // A cookie jar per browser and per surface: the browser keeps host-only cookies apart,
 // so each client talks to one surface; tests then move tokens across on purpose.
@@ -63,13 +63,13 @@ const vendorBrowser = () => new Browser(vendor, VENDOR, VENDOR_AUTH_BASE_PATH);
 
 async function account(): Promise<{ id: string; email: string }> {
   const email = `vendor${++n}@vendor-sintetis.test`;
-  const user = await app.createStaffAccount({ email, name: `Akun ${n}`, password: PASSWORD });
+  const user = await app.createStaffAccount({ email, name: `Akun ${n}`, password: PASSPHRASE });
   return { id: user.id, email };
 }
 
 // Enrol TOTP through the given surface and return the secret.
 async function enrol(b: Browser): Promise<string> {
-  const e = await b.post("/two-factor/enable", { password: PASSWORD });
+  const e = await b.post("/two-factor/enable", { password: PASSPHRASE });
   expect(e.status).toBe(200);
   const secret = secretFromUri(String(e.json.totpURI));
   expect((await b.post("/two-factor/verify-totp", { code: totp(secret) })).status).toBe(200);
@@ -79,7 +79,7 @@ async function enrol(b: Browser): Promise<string> {
 // Sign in on the vendor surface with TOTP; returns the browser.
 async function vendorSignIn(email: string, secret: string): Promise<Browser> {
   const b = vendorBrowser();
-  const r = await b.post("/sign-in/email", { email, password: PASSWORD });
+  const r = await b.post("/sign-in/email", { email, password: PASSPHRASE });
   expect(r.status).toBe(200);
   expect(r.json.twoFactorRedirect).toBe(true);
   expect((await b.post("/two-factor/verify-totp", { code: totp(secret) })).status).toBe(200);
@@ -97,7 +97,7 @@ beforeAll(async () => {
   authPool = await openAppPool({ connectionString: h.urlAs(await h.createLoginRole("", [AUTH_GROUP_ROLE])), max: 4 }, AUTH_GROUP_ROLE);
   vendorDb = await openAppPool({ connectionString: h.urlAs(await h.createLoginRole("", [VENDOR_GROUP_ROLE])), max: 2 }, VENDOR_GROUP_ROLE);
   ownerPool = testPool({ connectionString: h.ownerUrl(), max: 2 });
-  const common = { pool: authPool, secret: SECRET, rateLimit: false, sleep: async () => {} };
+  const common = { pool: authPool, secret: SIGNING_KEY, rateLimit: false, sleep: async () => {} };
   app = createAuth({ ...common, baseURL: APP, roles: async () => [] });
   vendor = createAuth({ ...common, baseURL: VENDOR, surface: "vendor", roles: async () => [], allowAddress: async () => true });
 });
@@ -113,7 +113,7 @@ describe("separate sessions per surface (SEC-21)", () => {
   it("vendor cookies are __Host-, Secure, SameSite=Strict, HttpOnly, host-only, Path=/", async () => {
     const a = await account();
     const b = vendorBrowser();
-    expect((await b.post("/sign-in/email", { email: a.email, password: PASSWORD })).status).toBe(200);
+    expect((await b.post("/sign-in/email", { email: a.email, password: PASSPHRASE })).status).toBe(200);
     expect(b.setCookies.length).toBeGreaterThan(0);
     for (const c of b.setCookies) {
       expect(c, c).toMatch(/^__Host-vendor\./);
@@ -125,18 +125,18 @@ describe("separate sessions per surface (SEC-21)", () => {
     }
     // The clinic app's cookies never share a name with the vendor's.
     const c = appBrowser();
-    await c.post("/sign-in/email", { email: a.email, password: PASSWORD });
+    await c.post("/sign-in/email", { email: a.email, password: PASSPHRASE });
     expect([...c.cookies.keys()].every((k) => !k.startsWith("__Host-vendor"))).toBe(true);
   });
 
   it("every vendor account must enrol TOTP, whatever clinic roles it holds; the second factor time is recorded", async () => {
     const a = await account();
     const b = vendorBrowser();
-    await b.post("/sign-in/email", { email: a.email, password: PASSWORD });
+    await b.post("/sign-in/email", { email: a.email, password: PASSPHRASE });
     expect((await vendor.checkSession(b.headers())).gate).toBe("enrol_totp");
     // The same account on the clinic app (no TOTP role) is not asked.
     const c = appBrowser();
-    await c.post("/sign-in/email", { email: a.email, password: PASSWORD });
+    await c.post("/sign-in/email", { email: a.email, password: PASSPHRASE });
     expect((await app.checkSession(c.headers())).gate).toBe("ok");
     const secret = await enrol(b);
     const after = await vendor.checkSession(b.headers());
@@ -157,7 +157,7 @@ describe("separate sessions per surface (SEC-21)", () => {
   it("a clinic session is rejected on the vendor host, whatever name its cookie is sent under", async () => {
     const a = await account();
     const c = appBrowser();
-    await c.post("/sign-in/email", { email: a.email, password: PASSWORD });
+    await c.post("/sign-in/email", { email: a.email, password: PASSPHRASE });
     expect((await app.checkSession(c.headers())).gate).toBe("ok");
     const [, token] = sessionCookie(c);
     // As-is (the clinic cookie name): the vendor surface does not read it.
@@ -168,13 +168,13 @@ describe("separate sessions per surface (SEC-21)", () => {
     v.cookies = new Map([["__Host-vendor.session_token", token]]);
     expect(await vendor.checkSession(v.headers())).toEqual({ gate: "anonymous" });
     expect((await v.get("/get-session")).status).toBe(401);
-    expect((await v.post("/two-factor/enable", { password: PASSWORD })).status).toBe(401);
+    expect((await v.post("/two-factor/enable", { password: PASSPHRASE })).status).toBe(401);
   });
 
   it("a vendor session is rejected on the clinic app, whatever name its cookie is sent under", async () => {
     const a = await account();
     const b = vendorBrowser();
-    await b.post("/sign-in/email", { email: a.email, password: PASSWORD });
+    await b.post("/sign-in/email", { email: a.email, password: PASSPHRASE });
     const sec = await enrol(b);
     const v = await vendorSignIn(a.email, sec);
     expect((await vendor.checkSession(v.headers())).gate).toBe("ok");
@@ -212,11 +212,11 @@ describe("separate sessions per surface (SEC-21)", () => {
   it("signing out of one surface leaves the other signed in", async () => {
     const a = await account();
     const b = vendorBrowser();
-    await b.post("/sign-in/email", { email: a.email, password: PASSWORD });
+    await b.post("/sign-in/email", { email: a.email, password: PASSPHRASE });
     const sec = await enrol(b);
     const v = await vendorSignIn(a.email, sec);
     const c = appBrowser();
-    await c.post("/sign-in/email", { email: a.email, password: PASSWORD });
+    await c.post("/sign-in/email", { email: a.email, password: PASSPHRASE });
     await c.post("/two-factor/verify-totp", { code: totp(sec, Date.now() + 30_000) });
     expect((await app.checkSession(c.headers())).gate).toBe("ok");
     expect((await v.post("/sign-out", {})).status).toBe(200);
@@ -227,11 +227,11 @@ describe("separate sessions per surface (SEC-21)", () => {
   it("Keamanan (DEC-033): each surface lists and ends only its own sessions; TOTP off needs a current code on the vendor surface too", async () => {
     const a = await account();
     const b = vendorBrowser();
-    await b.post("/sign-in/email", { email: a.email, password: PASSWORD });
+    await b.post("/sign-in/email", { email: a.email, password: PASSPHRASE });
     const sec = await enrol(b);
     const v = await vendorSignIn(a.email, sec);
     const c = appBrowser();
-    await c.post("/sign-in/email", { email: a.email, password: PASSWORD });
+    await c.post("/sign-in/email", { email: a.email, password: PASSPHRASE });
     await c.post("/two-factor/verify-totp", { code: totp(sec, Date.now() + 30_000) });
     const vendorSessions = await vendor.ownSecurity(v.headers());
     const appSessions = await app.ownSessions(c.headers());
@@ -244,7 +244,7 @@ describe("separate sessions per surface (SEC-21)", () => {
     expect(await vendor.endOwnSession(v.headers(), aIds[0])).toBe(false);
     expect(await app.endOwnSession(c.headers(), vIds[0])).toBe(false);
     expect((await app.checkSession(c.headers())).gate).toBe("ok");
-    expect((await v.post("/two-factor/disable", { password: PASSWORD })).status).toBe(401);
+    expect((await v.post("/two-factor/disable", { password: PASSPHRASE })).status).toBe(401);
   });
 });
 
@@ -265,7 +265,7 @@ describe("console functions under clinic_vendor: the caller is its session token
       op.release();
     }
     const b = vendorBrowser();
-    await b.post("/sign-in/email", { email: poEmail, password: PASSWORD });
+    await b.post("/sign-in/email", { email: poEmail, password: PASSPHRASE });
     secret = await enrol(b);
     token = tokenOf(b);
   });
@@ -284,7 +284,7 @@ describe("console functions under clinic_vendor: the caller is its session token
     expect(await me(null)).toMatchObject({ ok: false, reason: "no_session" });
     expect(await me("x".repeat(32))).toMatchObject({ ok: false, reason: "no_session" });
     const c = appBrowser();
-    await c.post("/sign-in/email", { email: poEmail, password: PASSWORD });
+    await c.post("/sign-in/email", { email: poEmail, password: PASSPHRASE });
     await c.post("/two-factor/verify-totp", { code: totp(secret) });
     expect(await me(tokenOf(c))).toMatchObject({ ok: false, reason: "no_session" });
     const v = await vendorSignIn(poEmail, secret);
@@ -334,7 +334,7 @@ describe("console functions under clinic_vendor: the caller is its session token
       op.release();
     }
     const b = vendorBrowser();
-    await b.post("/sign-in/email", { email: aud.email, password: PASSWORD });
+    await b.post("/sign-in/email", { email: aud.email, password: PASSPHRASE });
     await enrol(b);
     for (const tok of [token, tokenOf(b)]) {
       const r = await tenants(tok);
@@ -368,7 +368,7 @@ describe("console functions under clinic_vendor: the caller is its session token
   });
 
   it("a vendor-surface auth instance cannot be built without the IP gate", () => {
-    expect(() => createAuth({ pool: authPool, secret: SECRET, baseURL: VENDOR, surface: "vendor", roles: async () => [] })).toThrow(/allowAddress/);
+    expect(() => createAuth({ pool: authPool, secret: SIGNING_KEY, baseURL: VENDOR, surface: "vendor", roles: async () => [] })).toThrow(/allowAddress/);
   });
 
   it("refusals precomputed for dedupe match vendor_guard's, for every refusal state", async () => {
@@ -402,11 +402,11 @@ describe("console functions under clinic_vendor: the caller is its session token
 
   it("sign-in and second factor on the vendor surface only from the allowlist", async () => {
     const guarded = createAuth({
-      pool: authPool, secret: SECRET, rateLimit: false, sleep: async () => {}, baseURL: VENDOR, surface: "vendor", roles: async () => [],
+      pool: authPool, secret: SIGNING_KEY, rateLimit: false, sleep: async () => {}, baseURL: VENDOR, surface: "vendor", roles: async () => [],
       allowAddress: async (ip) => (await vendorDb.query(`select vendor_console_ip_allowed($1) as ok`, [ip])).rows[0].ok,
     });
     const outside = new Browser(guarded, VENDOR, VENDOR_AUTH_BASE_PATH, "198.51.100.7");
-    const r = await outside.post("/sign-in/email", { email: poEmail, password: PASSWORD });
+    const r = await outside.post("/sign-in/email", { email: poEmail, password: PASSPHRASE });
     expect(r).toMatchObject({ status: 403, json: { code: "ADDRESS_NOT_ALLOWED" } });
     expect(outside.cookies.size).toBe(0);
     expect((await outside.post("/two-factor/verify-totp", { code: "000000" })).status).toBe(403);
@@ -417,13 +417,13 @@ describe("console functions under clinic_vendor: the caller is its session token
     }
     // Endpoints that do not exist answer 404 before any hook.
     expect((await outside.post("/forget-password", {})).status).toBe(404);
-    expect((await new Browser(guarded, VENDOR, VENDOR_AUTH_BASE_PATH, "").post("/sign-in/email", { email: poEmail, password: PASSWORD })).status).toBe(403);
+    expect((await new Browser(guarded, VENDOR, VENDOR_AUTH_BASE_PATH, "").post("/sign-in/email", { email: poEmail, password: PASSPHRASE })).status).toBe(403);
     expect((await outside.get("/get-session")).status).toBe(200);
     const inside = new Browser(guarded, VENDOR, VENDOR_AUTH_BASE_PATH);
-    expect((await inside.post("/sign-in/email", { email: poEmail, password: PASSWORD })).json.twoFactorRedirect).toBe(true);
+    expect((await inside.post("/sign-in/email", { email: poEmail, password: PASSPHRASE })).json.twoFactorRedirect).toBe(true);
     // The clinic app does not apply the vendor allowlist.
     const c = new Browser(app, APP, "/api/auth", "198.51.100.7");
-    expect((await c.post("/sign-in/email", { email: poEmail, password: PASSWORD })).status).toBe(200);
+    expect((await c.post("/sign-in/email", { email: poEmail, password: PASSPHRASE })).status).toBe(200);
   });
 });
 

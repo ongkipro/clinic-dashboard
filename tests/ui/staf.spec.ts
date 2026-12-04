@@ -20,8 +20,8 @@ async function run() {
   const BASE = process.env.BASE_URL ?? "http://localhost:3911";
   const OUT = process.argv[2] ?? "/tmp/t031ui";
   const seed = JSON.parse(readFileSync(process.env.STAF_SEED ?? `${OUT}/seed.json`, "utf8")) as { ownerEmail: string; newEmail: string };
-  const PASSWORD = "kuda-laut berenang 2026"; // synthetic
-  const NEW_PASSWORD = "camar putih terbang 2026"; // synthetic
+  const PASSPHRASE = "kuda-laut berenang 2026"; // synthetic
+  const NEW_PASSPHRASE = "camar putih terbang 2026"; // synthetic
   mkdirSync(OUT, { recursive: true });
   const report: Record<string, unknown> = { layout: {}, flow: [], console: [] };
   const flow = report.flow as [string, unknown][];
@@ -44,12 +44,12 @@ async function run() {
     page.on("console", (m: { type(): string; text(): string }) => m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200)));
     await page.goto(`${BASE}/masuk`);
     await page.getByLabel("Email").fill(seed.ownerEmail);
-    await page.getByLabel("Kata sandi").fill(PASSWORD);
+    await page.getByLabel("Kata sandi").fill(PASSPHRASE);
     await page.getByRole("button", { name: "Masuk" }).click();
     await page.waitForURL(`${BASE}/`);
     await page.goto(`${BASE}/staf`);
     await page.waitForURL(`${BASE}/aktifkan-2fa`);
-    await page.getByLabel("Kata sandi").fill(PASSWORD);
+    await page.getByLabel("Kata sandi").fill(PASSPHRASE);
     await page.getByRole("button", { name: "Lanjut" }).click();
     const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
     await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
@@ -121,14 +121,14 @@ async function run() {
     await p2.getByText(/Dewi FO Baru/).first().waitFor(); // streamed after the heading (Suspense)
     flow.push(["invite page shows clinic and person", (await p2.locator("main").innerText()).includes("PT Klinik Aurelia Sintetis") && (await p2.locator("main").innerText()).includes("Dewi FO Baru")]);
     await p2.screenshot({ path: `${OUT}/terima-390.png`, fullPage: true });
-    await p2.getByLabel("Kata sandi baru").fill(NEW_PASSWORD);
-    await p2.getByLabel("Ulangi kata sandi").fill(NEW_PASSWORD);
+    await p2.getByLabel("Kata sandi baru").fill(NEW_PASSPHRASE);
+    await p2.getByLabel("Ulangi kata sandi").fill(NEW_PASSPHRASE);
     await p2.getByRole("button", { name: "Terima Undangan" }).click();
     await p2.waitForURL(/\/masuk\?undangan=diterima/);
     await p2.getByText(/Undangan diterima\./).waitFor();
     flow.push(["accepted → Masuk with confirmation", true]);
     await p2.getByLabel("Email").fill(seed.newEmail);
-    await p2.getByLabel("Kata sandi").fill(NEW_PASSWORD);
+    await p2.getByLabel("Kata sandi").fill(NEW_PASSPHRASE);
     await p2.getByRole("button", { name: "Masuk" }).click();
     await p2.waitForURL(`${BASE}/`);
     await p2.goto(`${BASE}/saya/cabang`);

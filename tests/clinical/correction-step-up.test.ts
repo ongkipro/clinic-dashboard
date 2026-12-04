@@ -187,6 +187,62 @@ describe("DEC-145 (3): Koreksi of a signed examination record needs the TOTP ste
   });
 });
 
+// HYG-AUDIT-55 (0169, Permenkes 24/2022 Pasal 30(6)): after 2x24 h Koreksi is refused with its own copy; Tambah Adendum takes the
+// same step-up, writes one addendum per key (a resend with the same key replays) and never changes the record.
+async function ageExam(examId: string, hours: number) {
+  await h.admin.query(`alter table examinations disable trigger examinations_guard`);
+  try {
+    await h.admin.query(`update examinations set signed_at = signed_at - make_interval(hours => $2) where id = $1`, [examId, hours]);
+  } finally {
+    await h.admin.query(`alter table examinations enable always trigger examinations_guard`);
+  }
+}
+const addenda = async (examId: string) => (await h.admin.query(`select count(*)::int c from record_addenda where examination_id = $1`, [examId])).rows[0].c as number;
+const addendumForm = (p: P, x: { v: string; examId: string }, code: string, extra: Record<string, string> = {}) =>
+  form(p, { visit: x.v, exam: x.examId, body: "Kode diagnosis yang tepat L70.1.", reason: "Kode ICD-10 keliru", totp_code: code, ...extra });
+
+describe("HYG-AUDIT-55: after 2x24 h only a signed addendum", () => {
+  it("Koreksi after 50 h is refused with the addendum copy; nothing is written", async () => {
+    const x = await signedExam();
+    await ageExam(x.examId, 50);
+    expect(await correctExam(DOC, x, GOOD)).toMatchObject({ error: expect.stringMatching(/^Lewat 2×24 jam sejak ditandatangani, isi klinis tidak dapat diubah/) });
+    expect(await versions(x.examId)).toBe(1);
+  });
+
+  it("Tambah Adendum refuses without a valid step-up; a current code adds one; the same key replays; the record is unchanged", async () => {
+    const x = await signedExam();
+    await ageExam(x.examId, 50);
+    for (const c of ["", "12ab56", "000000", FAKE]) expect(await exam.addendumAction({}, await addendumForm(DOC, x, c)), `code "${c}"`).toMatchObject({ error: REFUSED });
+    expect(await addenda(x.examId)).toBe(0);
+    const f = await addendumForm(DOC, x, GOOD);
+    expect(await exam.addendumAction({}, f)).toMatchObject({ ok: expect.stringMatching(/^Adendum tersimpan/), n: 1 });
+    // A resend of the same form (same key) replays: still one addendum.
+    expect(await exam.addendumAction({ n: 1 }, f)).toMatchObject({ ok: expect.stringMatching(/^Adendum tersimpan/) });
+    expect(await addenda(x.examId)).toBe(1);
+    expect(await versions(x.examId)).toBe(1);
+    const r = await as(DOC, (db) => getRecord(db, x.examId));
+    expect(r.addenda.map((a) => [a.body, a.reason])).toEqual([["Kode diagnosis yang tepat L70.1.", "Kode ICD-10 keliru"]]);
+    expect(r.current.assessment).toBe("Akne ringan");
+    // Input bounds before any step-up is asked.
+    io.asked = [];
+    expect(await exam.addendumAction({}, await addendumForm(DOC, x, "", { body: "ab" }))).toMatchObject({ error: "Tulis isi adendum (3–2000 huruf)." });
+    expect(await exam.addendumAction({}, await addendumForm(DOC, x, "", { reason: "ab" }))).toMatchObject({ error: "Tulis alasannya (3–500 huruf)." });
+    expect(io.asked).toEqual([]);
+  });
+
+  it("another tenant's doctor, even with a current code, cannot add an addendum; a stale form is refused first", async () => {
+    const x = await signedExam();
+    await ageExam(x.examId, 50);
+    const r = await exam.addendumAction({}, await addendumForm(BDOC, x, GOOD));
+    expect(r.error).toBeTruthy();
+    expect(r.ok).toBeUndefined();
+    io.ageMs = 0;
+    const stale = await form(DOC, { visit: x.v, exam: x.examId, body: "Isi basi sekali", reason: "Uji konteks", totp_code: GOOD }, true);
+    expect(await exam.addendumAction({}, stale)).toMatchObject({ error: STALE_CONTEXT });
+    expect(await addenda(x.examId)).toBe(0);
+  });
+});
+
 describe("DEC-145 (3): Koreksi of a signed letter needs the TOTP step-up", () => {
   it("refuses without a step-up, with a malformed or refused code, and with an unminted proof; nothing is written", async () => {
     const id = await signedLetter();

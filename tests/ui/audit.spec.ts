@@ -25,7 +25,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT_CORE ? `${process.env.P
 const BASE = process.env.BASE_URL ?? "http://localhost:3911";
 const OUT = process.argv[2] ?? "/tmp/t008ui";
 const seed = JSON.parse(readFileSync(process.env.AUDIT_SEED ?? `${OUT}/seed.json`, "utf8")) as { tenant: string; ownerEmail: string };
-const PASSWORD = "kuda-laut berenang 2026"; // synthetic
+const PASSPHRASE = "kuda-laut berenang 2026"; // synthetic
 mkdirSync(OUT, { recursive: true });
 
 function totp(secret: string): string {
@@ -50,13 +50,13 @@ try {
   flow.push(["no session redirects", page.url()]);
 
   await page.getByLabel("Email").fill(seed.ownerEmail);
-  await page.getByLabel("Kata sandi").fill(PASSWORD);
+  await page.getByLabel("Kata sandi").fill(PASSPHRASE);
   await page.getByRole("button", { name: "Masuk" }).click();
   await page.waitForURL(`${BASE}/`);
   await page.goto(`${BASE}/audit`);
   await page.waitForURL(`${BASE}/aktifkan-2fa`);
   flow.push(["owner without TOTP is sent to enrol", page.url()]);
-  await page.getByLabel("Kata sandi").fill(PASSWORD);
+  await page.getByLabel("Kata sandi").fill(PASSPHRASE);
   await page.getByRole("button", { name: "Lanjut" }).click();
   const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
   await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));

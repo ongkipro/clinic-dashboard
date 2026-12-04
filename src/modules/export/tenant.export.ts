@@ -282,6 +282,23 @@ export type TenantSnapshot = {
     created_at: string;
     content: Record<string, unknown>;
   }[];
+  // HYG-AUDIT-55 (0169): signed addenda, the only late clinical entry (Pasal 30(6)). Optional for snapshots built before 0169.
+  record_addenda?: {
+    id: string;
+    branch_id: string;
+    branch_name: string;
+    examination_id: string;
+    visit_id: string;
+    patient_id: string;
+    seq: number;
+    base_version_id: string;
+    body: string;
+    reason: string;
+    content_hash: string;
+    author_name: string;
+    created_as: string;
+    created_at: string;
+  }[];
   media: {
     id: string;
     patient_id: string;
@@ -527,6 +544,7 @@ function buildRecordPdf(
   clinicName: string,
   patient: TenantSnapshot["patients"][number],
   rv: TenantSnapshot["record_versions"][number],
+  addenda: NonNullable<TenantSnapshot["record_addenda"]> = [],
 ): Uint8Array {
   const c = rv.content ?? {};
   const lines: PdfLine[] = [
@@ -546,6 +564,13 @@ function buildRecordPdf(
   }
   if (Array.isArray(c.icd10_codes) && c.icd10_codes.length > 0) {
     lines.push({ text: `Diagnosis (ICD-10): ${(c.icd10_codes as string[]).join(", ")}` });
+  }
+  // 0169: the examination's signed addenda after the content (only on its latest version's PDF), oldest first.
+  for (const a of addenda) {
+    lines.push({ text: "" });
+    lines.push({ text: `Adendum ${a.seq} - ${a.author_name}, ${a.created_at}`, bold: true });
+    for (const ln of a.body.split(/\r?\n/)) lines.push({ text: ln });
+    lines.push({ text: `Alasan: ${a.reason} - sidik isi ${a.content_hash.slice(0, 16)}` });
   }
   return new Uint8Array(renderPdf(lines));
 }
@@ -611,12 +636,17 @@ export function buildTenantExportFiles(
       kind: "fhir",
       bytes: buildPatientFhirBundle(p, nikPlain, pVisits, pVersions),
     });
+    const latest = new Map<string, number>();
+    for (const rv of pVersions) latest.set(rv.examination_id, Math.max(latest.get(rv.examination_id) ?? 0, rv.version));
     for (const rv of pVersions) {
       checkEntrySlot();
+      const addenda = latest.get(rv.examination_id) === rv.version
+        ? (snapshot.record_addenda ?? []).filter((a) => a.examination_id === rv.examination_id).sort((a, b) => a.seq - b.seq)
+        : [];
       pushFile({
         path: pdfPath(n, rv.version, rv.id),
         kind: "pdf",
-        bytes: buildRecordPdf(snapshot.tenant.legal_name, p, rv),
+        bytes: buildRecordPdf(snapshot.tenant.legal_name, p, rv, addenda),
       });
     }
   }
@@ -689,6 +719,13 @@ export function buildTenantExportFiles(
       p.registered_branch_id,
       p.created_at,
     ]),
+  ]);
+
+  // HYG-AUDIT-55 (0169): every signed addendum as rows too (also printed on the record PDF above).
+  addCsv("adendum_rekam_medis", () => [
+    ["id", "branch_id", "patient_id", "visit_id", "examination_id", "seq", "base_version_id", "body", "reason", "content_hash", "author_name", "created_as", "created_at"],
+    ...(snapshot.record_addenda ?? []).map((a) => [a.id, a.branch_id, a.patient_id, a.visit_id, a.examination_id, s(a.seq), a.base_version_id, a.body, a.reason,
+      a.content_hash, a.author_name, a.created_as, a.created_at]),
   ]);
 
   addCsv("kunjungan", () => [

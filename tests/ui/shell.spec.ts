@@ -188,7 +188,7 @@ async function browserRun() {
   const BASE = process.env.BASE_URL ?? "http://localhost:3911";
   const OUT = process.argv[2] ?? "/tmp/t013ui";
   const seed = JSON.parse(readFileSync(process.env.SHELL_SEED ?? `${OUT}/seed.json`, "utf8")) as { ownerEmail: string; pharmacistEmail: string };
-  const PASSWORD = "kuda-laut berenang 2026"; // synthetic
+  const PASSPHRASE = "kuda-laut berenang 2026"; // synthetic
   mkdirSync(OUT, { recursive: true });
   const report: Record<string, unknown> = { layout: {}, flow: [], console: [] };
   const flow = report.flow as unknown[];
@@ -209,7 +209,7 @@ async function browserRun() {
   async function signIn(page: Page, email: string) {
     await page.goto(`${BASE}/masuk`);
     await page.getByLabel("Email").fill(email);
-    await page.getByLabel("Kata sandi").fill(PASSWORD);
+    await page.getByLabel("Kata sandi").fill(PASSPHRASE);
     await page.getByRole("button", { name: "Masuk" }).click();
     await page.waitForURL(`${BASE}/`);
   }
@@ -256,7 +256,7 @@ async function browserRun() {
         await page.goto(`${BASE}/audit`);
         await page.waitForURL(`${BASE}/aktifkan-2fa`);
         flow.push(["owner: shell refuses until TOTP is enrolled", true]);
-        await page.getByLabel("Kata sandi").fill(PASSWORD);
+        await page.getByLabel("Kata sandi").fill(PASSPHRASE);
         await page.getByRole("button", { name: "Lanjut" }).click();
         const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
         await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));

@@ -170,6 +170,12 @@ describe("T-122 tenant export PostgreSQL integration (PR-52, Findings #1–#9)",
         [t.tenantId, t.branchId, exam2Id, JSON.stringify({ subjective: `Catatan kedua ${sentinel}`, icd10_codes: ["L70.0"] }), t.doc.staffId],
       )
     ).rows[0].id;
+    // HYG-AUDIT-55 (0169): a signed addendum on the second record; exported as rows and on that record's PDF.
+    await h.admin.query(
+      `insert into record_addenda (tenant_id, branch_id, examination_id, seq, base_version_id, body, reason, content_hash, created_by, created_as)
+       values ($1, $2, $3, 1, $4, $5, 'Kode ICD-10 keliru', repeat('c', 64), $6, 'doctor')`,
+      [t.tenantId, t.branchId, exam2Id, rec2Id, `Adendum ${sentinel}`, t.doc.staffId],
+    );
 
     // Burst clinical media (two photos of the same patient uploaded within the same second; R3 P0-1)
     const mediaBytes = Buffer.from(`PNG-SYNTHETIC-${sentinel}`, "utf8");
@@ -353,6 +359,15 @@ describe("T-122 tenant export PostgreSQL integration (PR-52, Findings #1–#9)",
     expect(entries.has(`rekam-medis/pasien-00001/rekam-${seedA.rec2Id}-v1.pdf`)).toBe(true);
     expect(entries.has(`media/pasien-00001/media-${seedA.media1Id}.png`)).toBe(true);
     expect(entries.has(`media/pasien-00001/media-${seedA.media2Id}.png`)).toBe(true);
+    // HYG-AUDIT-55 (0169): addenda as their own CSV family (listed in the manifest) and on the record's PDF; never B's.
+    const manifestText = Buffer.from(entries.get("manifest.json")!).toString("utf8");
+    expect(manifestText).toContain("csv/adendum_rekam_medis.csv");
+    const addCsv = Buffer.from(entries.get("csv/adendum_rekam_medis.csv")!).toString("utf8");
+    expect(addCsv).toContain("Adendum SENTINEL_ALPHA_901");
+    expect(addCsv).toContain("Kode ICD-10 keliru");
+    expect(addCsv).not.toContain("SENTINEL_BETA_902");
+    expect(Buffer.from(entries.get(`rekam-medis/pasien-00001/rekam-${seedA.rec2Id}-v1.pdf`)!).toString("latin1")).toContain("Adendum SENTINEL_ALPHA_901");
+    expect(Buffer.from(entries.get(`rekam-medis/pasien-00001/rekam-${seedA.rec1Id}-v1.pdf`)!).toString("latin1")).not.toContain("Adendum");
 
     const allText = [...entries.values()].map((b) => Buffer.from(b).toString("utf8")).join("\n");
     expect(allText).toContain("SENTINEL_ALPHA_901");

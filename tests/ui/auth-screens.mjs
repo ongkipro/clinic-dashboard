@@ -11,7 +11,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT_CORE ? `${process.env.P
 const BASE = process.env.BASE_URL ?? "http://localhost:3911";
 const OUT = process.argv[2] ?? "/tmp/t006ui";
 const EMAIL = process.env.UI_EMAIL ?? "dokter.ui@klinik-sintetis.test";
-const PASSWORD = "kuda-laut berenang 2026"; // synthetic
+const PASSPHRASE = "kuda-laut berenang 2026"; // synthetic
 mkdirSync(OUT, { recursive: true });
 
 function totp(secret) {
@@ -77,14 +77,14 @@ try {
   report.flow.push(["wrong password", await page.locator("main").getByRole("alert").textContent()]);
   await page.screenshot({ path: `${OUT}/masuk-error-390.png` });
 
-  await page.getByLabel("Kata sandi").fill(PASSWORD);
+  await page.getByLabel("Kata sandi").fill(PASSPHRASE);
   await pause(SIGN_IN_GAP);
   await page.keyboard.press("Enter"); // keyboard submit
   await page.waitForURL(BASE + "/");
   report.flow.push(["signed in", page.url()]);
 
   await page.goto(BASE + "/aktifkan-2fa");
-  await page.getByLabel("Kata sandi").fill(PASSWORD);
+  await page.getByLabel("Kata sandi").fill(PASSPHRASE);
   await page.getByRole("button", { name: "Lanjut" }).click();
   const secret = (await page.getByLabel("Kunci autentikator").textContent()).trim();
   report.flow.push(["enrol secret shown", secret.length >= 16]);
@@ -99,7 +99,7 @@ try {
   await pause(SIGN_IN_GAP);
   await page.goto(BASE + "/masuk");
   await page.getByLabel("Email").fill(EMAIL);
-  await page.getByLabel("Kata sandi").fill(PASSWORD);
+  await page.getByLabel("Kata sandi").fill(PASSPHRASE);
   await page.getByRole("button", { name: "Masuk" }).click();
   await page.waitForURL(BASE + "/verifikasi");
   report.flow.push(["second sign-in asks for code", page.url()]);
@@ -127,7 +127,7 @@ try {
   await page.getByRole("button", { name: "Buka Kunci" }).click();
   await alertIn(page, "Kata sandi salah.").waitFor();
   report.flow.push(["unlock wrong", await page.locator("main").getByRole("alert").textContent()]);
-  await page.getByLabel("Kata sandi").fill(PASSWORD);
+  await page.getByLabel("Kata sandi").fill(PASSPHRASE);
   await page.getByRole("button", { name: "Buka Kunci" }).click();
   await page.getByText("Hello world!").waitFor(); // placeholder home page until T-013
   report.flow.push(["unlock ok", page.url()]);

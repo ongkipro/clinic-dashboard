@@ -10,7 +10,7 @@ import type { Role } from "../../src/auth/policy";
 import { createHarness, type Harness } from "../rls/harness";
 
 export const BASE_URL = "http://app.test";
-export const PASSWORD = "kuda-laut berenang 2026"; // synthetic, policy-compliant
+export const PASSPHRASE = "kuda-laut berenang 2026"; // synthetic, policy-compliant
 
 export type AuthEnv = {
   h: Harness;
@@ -84,7 +84,7 @@ export class Client {
     return { status: res.status, json: text ? JSON.parse(text) : {} };
   }
 
-  signIn(email: string, password = PASSWORD) {
+  signIn(email: string, password = PASSPHRASE) {
     return this.post("/sign-in/email", { email, password });
   }
 }

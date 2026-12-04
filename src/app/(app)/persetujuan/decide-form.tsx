@@ -8,9 +8,11 @@ import { Button } from "../../../components/ui/button";
 import { FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { decideAction, type DecideState } from "./actions";
 
-export function DecideForm({ id, ctx }: { id: string; ctx: RenderedContext }) {
+// `rejectOnly`: the request can only be refused (a retired type, e.g. a late record correction, 0169); the text says why and
+// Tolak is the one action, its reason field open.
+export function DecideForm({ id, ctx, rejectOnly }: { id: string; ctx: RenderedContext; rejectOnly?: string }) {
   const [state, action, pending] = useActionState<DecideState, FormData>(decideAction, {});
-  const [rejecting, setRejecting] = useState(Boolean(state.reason));
+  const [rejecting, setRejecting] = useState(Boolean(state.reason) || !!rejectOnly);
   // The decision buttons are disabled while one is in flight: a second click would only
   // come back as "sudah diputuskan" over the real result.
 
@@ -21,6 +23,7 @@ export function DecideForm({ id, ctx }: { id: string; ctx: RenderedContext }) {
     <form action={action} className="grid gap-3">
       <input type="hidden" name="id" value={id} />
       <ContextFields ctx={ctx} />
+      {rejectOnly && <p className="m-0 text-sm text-foreground">{rejectOnly}</p>}
       {rejecting && (
         <label className="grid min-w-0 max-w-xl gap-1.5">
           <span className="text-sm font-medium text-foreground">Alasan penolakan</span>
@@ -43,7 +46,7 @@ export function DecideForm({ id, ctx }: { id: string; ctx: RenderedContext }) {
             <Button type="submit" name="decision" value="reject" variant="destructive" disabled={pending}>
               {pending ? "Menyimpan…" : "Tolak"}
             </Button>
-            <Button type="button" variant="outline" onClick={() => setRejecting(false)}>Batal</Button>
+            {!rejectOnly && <Button type="button" variant="outline" onClick={() => setRejecting(false)}>Batal</Button>}
           </>
         ) : (
           <>

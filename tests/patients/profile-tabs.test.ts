@@ -9,7 +9,7 @@ import type { Role } from "../../src/auth/policy";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { openExam, saveExam } from "../../src/modules/clinical/exam/exam";
-import { signRecord } from "../../src/modules/clinical/records/records";
+import { addRecordAddendum, signRecord } from "../../src/modules/clinical/records/records";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { mergePatients, unmergePatients } from "../../src/modules/patients/merge/merge";
 import { contactView, CONTACT_MASKED, loadTabs, type Tabs } from "../../src/app/(app)/pasien/[id]/tabs";
@@ -140,16 +140,22 @@ describe("Profil Pasien 360° tabs per role (07)", () => {
     const before = await recordViews(examId);
     const doc = await tabs(R.doctor!, patientId);
     expect(doc.records.kind === "ok" && doc.records.data.map((r) => [r.state, r.activeBranch, r.summary])).toEqual([
-      ["signed", true, { assessment: "Akne vulgaris ringan", icd10: ["L70.0"], plan: "Kontrol dua minggu" }],
+      ["signed", true, { assessment: "Akne vulgaris ringan", icd10: ["L70.0"], plan: "Kontrol dua minggu", addenda: [] }],
     ]);
     expect(await recordViews(examId)).toBe(before + 1);
+    // HYG-AUDIT-55 (0169): a signed addendum shows after the summary, with its author and date; the content is unchanged.
+    await as(R.doctor!, (db) => addRecordAddendum(db, key(), examId, "Jerawat membaik, lanjut Kontrol dua minggu.", "Tambahan catatan", stepUpForTests()));
+    const withAdd = await tabs(R.doctor!, patientId);
+    const sum = withAdd.records.kind === "ok" ? withAdd.records.data[0].summary : null;
+    expect(sum?.assessment).toBe("Akne vulgaris ringan");
+    expect(sum?.addenda).toEqual([expect.stringMatching(/^Jerawat membaik, lanjut Kontrol dua minggu\. \(.+, \d+ .+ \d{4}\)$/)]);
     // Roles without the 07 clinical-content cell: no record tab, no audited read, nothing clinical anywhere in their tabs.
     for (const r of ["nurse", "fo_cashier", "owner", "finance", "bc", "central_cs", "manager"] as Role[]) {
       const t = await tabs(R[r]!, patientId);
       expect(t.records.kind, r).toBe("none");
       expect(JSON.stringify(t), r).not.toMatch(/Akne|L70|Kontrol dua|Jerawat/);
     }
-    expect(await recordViews(examId)).toBe(before + 1);
+    expect(await recordViews(examId)).toBe(before + 2); // the two doctor opens above
   });
 
   it("another tenant's owner, finance, doctor and FO get nothing for this patient id on any tab", async () => {

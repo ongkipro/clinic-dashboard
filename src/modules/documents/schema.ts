@@ -3,8 +3,8 @@
 // with insert-only versions; a version is frozen once a letter used it ("Versi sudah dipakai — buat versi
 // baru"). Policy kind: config (no patient data; the writer refuses MRN and NIK patterns). Letters: a doctor's
 // surat keterangan, rujukan or resume medis for a visit, drafted from a letter template, signed by its author and
-// stored as part of the medical record; a signed letter changes only by a new version (within 48 h by the author,
-// later through the record_late_correction approval). Policy kind: clinical.
+// stored as part of the medical record; a signed letter changes only by a new version within 48 h by the author. Later it
+// never changes (0169, Pasal 30(6)): a wrong letter is replaced by a new letter. Policy kind: clinical.
 import { sql } from "drizzle-orm";
 import { check, foreignKey, index, integer, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { approvals } from "../approvals/schema";

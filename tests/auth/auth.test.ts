@@ -16,20 +16,20 @@ const SPEC_TOTP_ROLES: Role[] = [
 // IAM-7 / CD-10:
 const IDLE_LOCK_MS = 120_000;
 import { LOGIN_LOCKED_CODE, PasswordPolicyError, SESSION_LOCKED_CODE } from "../../src/auth/server";
-import { type AuthEnv, Client, createAuthEnv, PASSWORD, secretFromUri, totp } from "./helpers";
+import { type AuthEnv, Client, createAuthEnv, PASSPHRASE, secretFromUri, totp } from "./helpers";
 
 let env: AuthEnv;
 let n = 0;
 
 async function staff(roles: Role[]): Promise<{ id: string; email: string }> {
   const email = `staf${++n}@klinik-sintetis.test`;
-  const user = await env.auth.createStaffAccount({ email, name: `Staf ${n}`, password: PASSWORD });
+  const user = await env.auth.createStaffAccount({ email, name: `Staf ${n}`, password: PASSPHRASE });
   env.roles.set(user.id, roles);
   return { id: user.id, email };
 }
 
 async function enrolTotp(c: Client): Promise<string> {
-  const enable = await c.post("/two-factor/enable", { password: PASSWORD });
+  const enable = await c.post("/two-factor/enable", { password: PASSPHRASE });
   expect(enable.status).toBe(200);
   const secret = secretFromUri(String(enable.json.totpURI));
   const verify = await c.post("/two-factor/verify-totp", { code: totp(secret) });
@@ -52,7 +52,7 @@ describe("password policy (IAM-1)", () => {
     expect(passwordProblem("Password Password")).toContain("terlalu umum");
     expect(passwordProblem("aaaaaaaaaaaaaaaa")).toContain("mudah ditebak");
     expect(passwordProblem("dewi.lestari-2026-ok", "dewi.lestari@x.test")).toContain("email");
-    expect(passwordProblem(PASSWORD)).toBeUndefined();
+    expect(passwordProblem(PASSPHRASE)).toBeUndefined();
   });
 
   it("is enforced when an account is created", async () => {
@@ -65,7 +65,7 @@ describe("password policy (IAM-1)", () => {
     const r = await new Client(env.auth).post("/sign-up/email", {
       email: "baru@x.test",
       name: "Baru",
-      password: PASSWORD,
+      password: PASSPHRASE,
     });
     expect(r.status).toBe(400);
   });
@@ -108,7 +108,7 @@ describe("second factor (PR-3, IAM-1)", () => {
     const u = await staff(["owner"]);
     const c = new Client(env.auth);
     await c.signIn(u.email);
-    expect((await c.post("/two-factor/enable", { password: PASSWORD })).status).toBe(200);
+    expect((await c.post("/two-factor/enable", { password: PASSPHRASE })).status).toBe(200);
     expect((await env.auth.checkSession(c.headers())).gate).toBe("enrol_totp");
   });
 
@@ -134,7 +134,7 @@ describe("second factor (PR-3, IAM-1)", () => {
     const r = await c.post("/update-user", { name: "Ganti Nama" });
     expect(r.status).toBe(403);
     expect(r.json.code).toBe(SESSION_LOCKED_CODE);
-    expect((await c.post("/two-factor/enable", { password: PASSWORD })).status).toBe(200);
+    expect((await c.post("/two-factor/enable", { password: PASSPHRASE })).status).toBe(200);
   });
 
   it("after enrolment, sign-in issues no session until the TOTP code is given", async () => {
@@ -217,7 +217,7 @@ describe("sign-in lockout (RATE-2)", () => {
       const r = await c.post("/two-factor/enable", { password: "salah salah salah 1" });
       expect(r.status).toBe(400);
     }
-    expect((await c.post("/two-factor/enable", { password: PASSWORD })).status).toBe(429);
+    expect((await c.post("/two-factor/enable", { password: PASSPHRASE })).status).toBe(429);
     expect((await new Client(env.auth).signIn(u.email)).status).toBe(429);
   });
 
@@ -267,7 +267,7 @@ describe("front-desk idle lock (IAM-7, CD-10)", () => {
     expect((await env.auth.checkSession(c.headers())).gate).toBe("locked");
     expect(await env.auth.unlock(c.headers(), "salah salah salah 1")).toBe(false);
     expect((await env.auth.checkSession(c.headers())).gate).toBe("locked");
-    expect(await env.auth.unlock(c.headers(), PASSWORD)).toBe(true);
+    expect(await env.auth.unlock(c.headers(), PASSPHRASE)).toBe(true);
     expect((await env.auth.checkSession(c.headers())).gate).toBe("ok");
   });
 
@@ -276,7 +276,7 @@ describe("front-desk idle lock (IAM-7, CD-10)", () => {
     advance(IDLE_LOCK_MS);
     await env.auth.checkSession(c.headers());
     for (let i = 0; i < 5; i++) expect(await env.auth.unlock(c.headers(), "salah salah salah 1")).toBe(false);
-    expect(await env.auth.unlock(c.headers(), PASSWORD)).toBe(false);
+    expect(await env.auth.unlock(c.headers(), PASSPHRASE)).toBe(false);
     expect(await env.auth.checkSession(c.headers())).toEqual({ gate: "anonymous" });
     expect((await new Client(env.auth).signIn(u.email)).status).toBe(429);
   });
@@ -294,15 +294,15 @@ describe("front-desk idle lock (IAM-7, CD-10)", () => {
     advance(IDLE_LOCK_MS);
     for (const [path, body] of [
       ["/update-user", { name: "X" }],
-      ["/change-password", { currentPassword: PASSWORD, newPassword: "ombak tenang pagi 2027" }],
+      ["/change-password", { currentPassword: PASSPHRASE, newPassword: "ombak tenang pagi 2027" }],
       ["/revoke-other-sessions", {}],
-      ["/two-factor/enable", { password: PASSWORD }],
+      ["/two-factor/enable", { password: PASSPHRASE }],
     ] as const) {
       const r = await c.post(path, body);
       expect(r.status, path).toBe(403);
       expect(r.json.code, path).toBe(SESSION_LOCKED_CODE);
     }
-    expect(await env.auth.unlock(c.headers(), PASSWORD)).toBe(true);
+    expect(await env.auth.unlock(c.headers(), PASSPHRASE)).toBe(true);
     expect((await c.post("/update-user", { name: "X" })).status).toBe(200);
   });
 
@@ -326,7 +326,7 @@ describe("storage and secrets", () => {
       [u.email],
     );
     expect(rows[0].id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
-    expect(rows[0].password).not.toContain(PASSWORD);
+    expect(rows[0].password).not.toContain(PASSPHRASE);
     expect(rows[0].password.startsWith("$") || rows[0].password.includes(":")).toBe(true);
     expect(rows[0].secret).not.toContain(secret);
   });

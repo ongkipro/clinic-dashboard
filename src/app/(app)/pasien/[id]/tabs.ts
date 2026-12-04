@@ -51,7 +51,8 @@ export type Tab<T> = { kind: "none" } | { kind: "unavailable" } | { kind: "ok"; 
 export type VisitRow = { id: string; checkedInAt: string; branch: string; kind: "booked" | "walk_in"; closed: boolean };
 export type RecordRow = {
   id: string; visitId: string; branch: string; activeBranch: boolean; state: "draft" | "signed"; at: string;
-  summary: { assessment: string | null; icd10: string[]; plan: string | null } | null;
+  // addenda (0169): the signed addenda under the record, oldest first (text shown after the summary).
+  summary: { assessment: string | null; icd10: string[]; plan: string | null; addenda: string[] } | null;
 };
 export type RxRow = { id: string; branch: string; activeBranch: boolean; state: "draft" | "signed"; at: string; items: { name: string; quantity: number; signa: string }[] | null };
 export type InvoiceRow = { id: string; number: string | null; state: "issued" | "void"; at: string; branch: string; total: number; outstanding: number | null };
@@ -104,7 +105,8 @@ export async function loadTabs(db: pg.ClientBase, role: string, patientId: strin
       if (here && r.state === "signed" && opened < OPENED) {
         opened++;
         const rec = await guarded(db, "profile_record", () => getRecord(db, r.id));
-        if (rec.kind === "ok") summary = { assessment: rec.data.current.assessment, icd10: rec.data.current.icd10_codes ?? [], plan: rec.data.current.plan_note };
+        if (rec.kind === "ok") summary = { assessment: rec.data.current.assessment, icd10: rec.data.current.icd10_codes ?? [], plan: rec.data.current.plan_note,
+          addenda: (rec.data.addenda ?? []).map((a) => `${a.body} (${a.author_name}, ${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(a.created_at))})`) };
       }
       out.push({ id: r.id, visitId: r.visit_id, branch: r.branch, activeBranch: here, state: r.state, at: iso(r.at), summary });
     }

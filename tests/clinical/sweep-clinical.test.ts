@@ -6,7 +6,8 @@
 //    doctor is refused and writes nothing.
 // 2. A late record correction in Persetujuan shows the approver the correction field by field (before / after), read
 //    through record_get (one audited clinical read); another tenant's approver gets nothing; an approver who cannot read
-//    the record here is not offered Setujui.
+//    the record here is not offered Setujui. HYG-AUDIT-55 (0169): record_correct no longer opens one, so the pending row is
+//    seeded as 0071 wrote it; approving it is refused (correction_window_closed), rejecting closes it.
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Role } from "../../src/auth/policy";
@@ -27,7 +28,7 @@ const { addPlanItem, createPlan, openExam, saveExam } = await import("../../src/
 const { openIntake } = await import("../../src/modules/clinical/intake/intake");
 const { confirmSelection } = await import("../../src/modules/pharmacy/pharmacy");
 const { CommandError } = await import("../../src/lib/command");
-const { correctRecord, signRecord } = await import("../../src/modules/clinical/records/records");
+const { signRecord } = await import("../../src/modules/clinical/records/records");
 const { assignBranch, assignRole, createMembership, resolveContext } = await import("../../src/modules/org/identity");
 const { renderedContext } = await import("../../src/modules/org/context/context");
 const { createHarness, testPool } = await import("../rls/harness");
@@ -218,9 +219,17 @@ describe("late record correction in Persetujuan shows the correction", () => {
     } finally {
       await h.admin.query(`alter table examinations enable always trigger examinations_guard`);
     }
-    const c = await as(DOC, (db) => correctRecord(db, key(), s.examId, { assessment: "Melasma campuran", icd10_codes: ["L81.1", "L81.4"] }, "Salah ketik asesmen"));
-    if (c.kind !== "pending") throw new Error("expected a pending correction");
-    return { ...s, approval: c.approval_id };
+    // A pending late correction requested before 0169 (the approval and the row as 0071 wrote them).
+    const id = crypto.randomUUID();
+    const approval = (await h.admin.query(
+      `insert into approvals (tenant_id, branch_id, type, subject_kind, subject_id, state, requested_by, requested_as, request_reason)
+       values ($1, $2, 'record_late_correction', 'record_correction', $3, 'pending', $4, 'doctor', 'Salah ketik asesmen') returning id`,
+      [A.tenantId, A.b1, id, DOC.staffId])).rows[0].id as string;
+    await h.admin.query(
+      `insert into record_corrections (id, tenant_id, branch_id, examination_id, delta, reason, approval_id, requested_by, requested_as)
+       values ($1, $2, $3, $4, $5::jsonb, 'Salah ketik asesmen', $6, $7, 'doctor')`,
+      [id, A.tenantId, A.b1, s.examId, JSON.stringify({ assessment: "Melasma campuran", icd10_codes: ["L81.1", "L81.4"] }), approval, DOC.staffId]);
+    return { ...s, approval };
   }
   const audited = async (examId: string, role: string) =>
     (await h.admin.query(`select count(*)::int c from audit_events where object_id = $1 and reason_code = 'record_viewed' and acting_role = $2`, [examId, role])).rows[0].c as number;
@@ -239,12 +248,14 @@ describe("late record correction in Persetujuan shows the correction", () => {
       ],
     });
     expect(await audited(s.examId, "records_officer")).toBe(1);
-    // Approved: the version before it and the version it made.
-    await as(FH, (db) => decideApproval(db, s.approval, true));
+    // 0169: approving is refused (no version is written); rejecting closes it; the record stays at version 1.
+    expect(await why(as(FH, (db) => decideApproval(db, s.approval, true)))).toBe("ERR_VERSION_CONFLICT:");
+    await as(FH, (db) => decideApproval(db, s.approval, false, "Lewat 2x24 jam, gunakan adendum"));
     await actAs(FH);
     const done = await persetujuan.loadDetail(s.approval);
     if (done.kind !== "ok") throw new Error(done.kind);
-    expect(done.correction).toMatchObject({ kind: "ok", applied: true, examVersion: 2, rows: [{ label: "Asesmen", before: "Melasma epidermal", after: "Melasma campuran" }, { label: "ICD-10" }] });
+    expect(done.correction).toMatchObject({ kind: "ok", applied: false, examVersion: 1, rows: [{ label: "Asesmen", before: "Melasma epidermal", after: "Melasma campuran" }, { label: "ICD-10" }] });
+    expect((await h.admin.query(`select count(*)::int c from record_versions where examination_id = $1`, [s.examId])).rows[0].c).toBe(1);
   });
 
   it("another tenant's approver gets nothing; an approver at another branch is not offered the decision blind", async () => {
@@ -276,7 +287,8 @@ describe("late record correction in Persetujuan shows the correction", () => {
     await actAs(at1);
     const d1 = await persetujuan.loadDetail(s.approval);
     expect(d1.kind === "ok" && d1.correction?.kind).toBe("ok");
-    expect(await why(as(at1, (db) => decideApproval(db, s.approval, true)))).toBe("ok");
+    expect(await why(as(at1, (db) => decideApproval(db, s.approval, true)))).toBe("ERR_VERSION_CONFLICT:");
+    expect(await why(as(at1, (db) => decideApproval(db, s.approval, false, "Lewat 2x24 jam")))).toBe("ok");
   });
 
   it("clinical reads unavailable (tenant closed for them): nothing shown, no decision", async () => {

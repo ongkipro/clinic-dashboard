@@ -94,7 +94,8 @@ export async function signLetter(db: pg.ClientBase, key: string, letterId: strin
   const out = await command<string>(db, "letter_sign", key, { letter_id: letterId }, `select letter_sign($1) as r`, [letterId]);
   return { versionId: out.result, replayed: out.replayed };
 }
-export type LetterCorrection = { kind: "version"; id: string } | { kind: "pending"; id: string; approval_id: string };
+// After 48 h letter_correct refuses with ERR_VERSION_CONFLICT correction_window_closed (0169): a new letter replaces it.
+export type LetterCorrection = { kind: "version"; id: string };
 export async function correctLetter(db: pg.ClientBase, key: string, letterId: string, body: string, reason: string) {
   const out = await command<LetterCorrection>(db, "letter_correct", key, { letter_id: letterId, body, reason },
     `select letter_correct($1, $2, $3) as r`, [letterId, body, reason]);

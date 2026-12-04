@@ -14,7 +14,8 @@ import {
 } from "../../../modules/clinical/exam/exam";
 import { NO_ALLERGY } from "../../../modules/clinical/intake/intake";
 import { verifyStepUp } from "../../../auth/server";
-import { correctRecord, RecordError, signRecord, type StepUp } from "../../../modules/clinical/records/records";
+import { addRecordAddendum, correctRecord, RecordError, signRecord, type StepUp } from "../../../modules/clinical/records/records";
+import { nAfter } from "../kasir/retry";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { addPrescriptionItem, confirmSelection, createPrescription, removePrescriptionItem, type SelectionItem, signPrescription } from "../../../modules/pharmacy/pharmacy";
@@ -131,10 +132,12 @@ const SIGN_COPY: Record<string, string> = {
   second_factor_required: "Aktifkan autentikasi dua faktor (2FA) di Keamanan Akun sebelum menandatangani.",
   "only the doctor who examined signs": "Hanya dokter pemeriksa yang menandatangani pemeriksaan ini.",
   "only the doctor who signed corrects": "Hanya dokter penanda tangan yang mengoreksi rekam medis ini.",
-  correction_pending: "Masih ada koreksi yang menunggu persetujuan.",
+  correction_pending: "Masih ada koreksi lama yang menunggu keputusan petugas rekam medis.",
+  correction_window_closed: "Lewat 2×24 jam sejak ditandatangani, isi klinis tidak dapat diubah (Permenkes 24/2022 Pasal 30). Tambahkan adendum.",
+  body: "Tulis isi adendum (3–2000 huruf).",
   no_change: "Isi koreksi sama dengan versi sekarang.",
   not_signed: "Pemeriksaan belum ditandatangani.",
-  reason: "Tulis alasan koreksi (3–500 huruf).",
+  reason: "Tulis alasannya (3–500 huruf).",
 };
 const signMessage = (e: unknown) => (e instanceof CommandError ? SIGN_COPY[(e as { reason?: string }).reason ?? ""] : undefined) ?? message(e);
 async function stepUpProof(f: FormData): Promise<StepUp | null> {
@@ -167,9 +170,9 @@ export async function signAction(p: ExamState, f: FormData): Promise<ExamState> 
 }
 
 // ── Koreksi (D-03, PR-13, CLIN-023) ──────────────────────────────────────────────────────────────────
-// The author corrects a signed record with the sheet's fields and a reason: within 48 h of signing a new version at
-// once (the net delta), later a pending correction for the records officer or facility head (record_late_correction).
-// The prior versions stay readable (Riwayat versi).
+// The author corrects a signed record with the sheet's fields and a reason within 48 h of signing: a new version at once
+// (the net delta). Later the database refuses (correction_window_closed, 0169, Permenkes 24/2022 Pasal 30(6)); only an
+// addendum is left (addendumAction). The prior versions stay readable (Riwayat versi).
 // DEC-145 (3): a correction needs the same TOTP step-up as signing (a current code, or none within 5 minutes of this
 // session's last step-up), minted before the tenant transaction and verified inside it (verifyStepUp: session, account,
 // deadline, live session) before record_correct runs; the module command is unchanged.
@@ -193,9 +196,35 @@ export async function correctAction(p: ExamState, f: FormData): Promise<ExamStat
   }, signMessage);
   if (r.error) return next(p, { error: r.error });
   revalidatePath(`/pemeriksaan/${x.visit}`);
-  return next(p, { ok: r.value?.kind === "pending"
-    ? "Koreksi dikirim untuk persetujuan petugas rekam medis atau penanggung jawab klinik. Versi sekarang tetap berlaku sampai disetujui."
-    : "Koreksi tersimpan sebagai versi baru; versi lama tetap dapat dibaca." });
+  return next(p, { ok: "Koreksi tersimpan sebagai versi baru; versi lama tetap dapat dibaca." });
+}
+
+// ── Adendum (HYG-AUDIT-55, 0169; Pasal 16(1)-(3), 30(4)) ─────────────────────────────────────────────
+// A doctor of the examination's branch adds a signed note to a signed record: body and reason, with the same TOTP step-up as
+// signing (verified inside the transaction). The record and its versions never change. A known answer rotates the form's key;
+// an unknown outcome keeps it, so a resend replays instead of writing a second addendum (kasir/retry.ts).
+export async function addendumAction(p: ExamState, f: FormData): Promise<ExamState> {
+  const body = str(f, "body");
+  const reason = str(f, "reason");
+  if (body.length < 3 || body.length > 2000) return next(p, { error: SIGN_COPY.body });
+  if (reason.length < 3 || reason.length > 500) return next(p, { error: SIGN_COPY.reason });
+  const x = ids(f);
+  const key = str(f, "key");
+  if (!x) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  const rc = await requestContext();
+  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
+  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  const proof = await stepUpProof(f);
+  if (!proof) return next(p, { error: SIGN_COPY.step_up_required });
+  try {
+    await withTenantContext(await appPool(), rc.active.context, (db) => addRecordAddendum(db, key, x.exam, body, reason, proof));
+  } catch (e) {
+    return { error: signMessage(e), n: nAfter(p, e) };
+  }
+  revalidatePath(`/pemeriksaan/${x.visit}`);
+  return next(p, { ok: "Adendum tersimpan dan ditandatangani; isi rekam medis tidak berubah." });
 }
 
 export async function verifyAction(p: ExamState, f: FormData): Promise<ExamState> {

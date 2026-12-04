@@ -17,7 +17,7 @@ import { openAppPool } from "../../src/db/rls/pool";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { testPool } from "../rls/harness";
 import { stepUpForTests } from "../support/step-up";
-import { type AuthEnv, BASE_URL, Client, createAuthEnv, PASSWORD, secretFromUri, totp } from "./helpers";
+import { type AuthEnv, BASE_URL, Client, createAuthEnv, PASSPHRASE, secretFromUri, totp } from "./helpers";
 
 let env: AuthEnv;
 let app: pg.Pool; // clinic_app
@@ -31,7 +31,7 @@ type Person = { id: string; email: string; staffId?: string; role: Role };
 // An account; with a tenant role it also gets a membership in the fixture tenant (so verifyStepUp can bind to it).
 async function staff(role: Role = "doctor", opts: { member?: boolean } = {}): Promise<Person> {
   const email = `stepup${++n}@klinik-sintetis.test`;
-  const user = await env.auth.createStaffAccount({ email, name: `Staf ${n}`, password: PASSWORD });
+  const user = await env.auth.createStaffAccount({ email, name: `Staf ${n}`, password: PASSPHRASE });
   env.roles.set(user.id, [role]);
   if (opts.member === false) return { id: user.id, email, role };
   const { staffId } = await createMembership(owner, { tenantId, accountId: user.id, displayName: `Staf ${n}` });
@@ -42,7 +42,7 @@ async function staff(role: Role = "doctor", opts: { member?: boolean } = {}): Pr
 async function enrolled(email: string, auth = env.auth): Promise<{ c: Client; secret: string }> {
   const c = new Client(auth);
   expect((await c.signIn(email)).status).toBe(200);
-  const enable = await c.post("/two-factor/enable", { password: PASSWORD });
+  const enable = await c.post("/two-factor/enable", { password: PASSPHRASE });
   expect(enable.status).toBe(200);
   const secret = secretFromUri(String(enable.json.totpURI));
   expect((await c.post("/two-factor/verify-totp", { code: totp(secret) })).status).toBe(200);
@@ -186,7 +186,7 @@ describe("stepUp: a current TOTP for the exact signed-in session", () => {
     const c = new Client(env.auth);
     expect((await c.signIn(u.email)).status).toBe(200);
     expect(await env.auth.stepUp(c.headers(), "123456")).toBeNull();
-    const enable = await c.post("/two-factor/enable", { password: PASSWORD });
+    const enable = await c.post("/two-factor/enable", { password: PASSPHRASE });
     const secret = secretFromUri(String(enable.json.totpURI));
     expect(await env.auth.stepUp(c.headers(), totp(secret))).toBeNull();
     expect((await env.h.admin.query(`select two_factor_enabled from auth_user where id = $1`, [u.id])).rows[0].two_factor_enabled).toBe(false);
@@ -851,7 +851,7 @@ describe("freshStepUp: the session's last gated step-up within the window", () =
     const u = await staff();
     const c = new Client(env.auth);
     expect((await c.signIn(u.email)).status).toBe(200);
-    const enable = await c.post("/two-factor/enable", { password: PASSWORD });
+    const enable = await c.post("/two-factor/enable", { password: PASSPHRASE });
     const secret = secretFromUri(String(enable.json.totpURI));
     expect((await c.post("/two-factor/verify-totp", { code: totp(secret) })).status).toBe(200);
     const backup = enable.json.backupCodes as string[];
@@ -872,11 +872,11 @@ describe("freshStepUp: the session's last gated step-up within the window", () =
     const b = await another(u.email, secret);
     await proved(b, secret);
     expect(await env.auth.freshStepUp(b.headers())).not.toBeNull();
-    expect((await a.post("/two-factor/disable", { password: PASSWORD, code: totp(secret) })).status).toBe(200);
+    expect((await a.post("/two-factor/disable", { password: PASSPHRASE, code: totp(secret) })).status).toBe(200);
     expect(await env.auth.freshStepUp(b.headers())).toBeNull();
     const a2 = new Client(env.auth);
     expect((await a2.signIn(u.email)).status).toBe(200);
-    const enable = await a2.post("/two-factor/enable", { password: PASSWORD });
+    const enable = await a2.post("/two-factor/enable", { password: PASSPHRASE });
     expect((await a2.post("/two-factor/verify-totp", { code: totp(secretFromUri(String(enable.json.totpURI))) })).status).toBe(200);
     expect(await env.auth.freshStepUp(b.headers())).toBeNull();
   });
@@ -983,14 +983,14 @@ describe("freshStepUp: the session's last gated step-up within the window", () =
 });
 
 describe("other surface", () => {
-  const SECRET = randomBytes(32).toString("base64");
+  const SIGNING_KEY = randomBytes(32).toString("base64");
   const VENDOR_URL = "https://vendor.test";
   let pool: Awaited<ReturnType<typeof openAppPool>>;
   let clinic: ReturnType<typeof createAuth>;
   let vendor: ReturnType<typeof createAuth>;
   beforeAll(async () => {
     pool = await openAppPool({ connectionString: env.h.urlAs(await env.h.createLoginRole("", [AUTH_GROUP_ROLE])), max: 4 }, AUTH_GROUP_ROLE);
-    const common = { pool, secret: SECRET, rateLimit: false, sleep: async () => {} };
+    const common = { pool, secret: SIGNING_KEY, rateLimit: false, sleep: async () => {} };
     clinic = createAuth({ ...common, baseURL: BASE_URL, roles: async () => ["doctor"] });
     vendor = createAuth({ ...common, baseURL: VENDOR_URL, surface: "vendor", roles: async () => [], allowAddress: async () => true });
   });
@@ -1000,7 +1000,7 @@ describe("other surface", () => {
 
   it("the vendor factory never mints; tokens moved across surfaces are null and uncounted", async () => {
     const email = `stepup-surface${++n}@klinik-sintetis.test`;
-    const user = await clinic.createStaffAccount({ email, name: "Lintas", password: PASSWORD });
+    const user = await clinic.createStaffAccount({ email, name: "Lintas", password: PASSPHRASE });
     const { c, secret } = await enrolled(email, clinic);
     expect(await clinic.stepUp(c.headers(), totp(secret))).not.toBeNull();
     const clinicToken = [...c.cookies].find(([k]) => k.endsWith("session_token"))![1];
@@ -1009,7 +1009,7 @@ describe("other surface", () => {
     expect(await vendor.freshStepUp(renamed)).toBeNull();
 
     const v = await vendor.auth.handler(new Request(`${VENDOR_URL}/vendor/api/auth/sign-in/email`, {
-      method: "POST", headers: { origin: VENDOR_URL, "x-real-ip": "198.51.100.7", "content-type": "application/json" }, body: JSON.stringify({ email, password: PASSWORD }),
+      method: "POST", headers: { origin: VENDOR_URL, "x-real-ip": "198.51.100.7", "content-type": "application/json" }, body: JSON.stringify({ email, password: PASSPHRASE }),
     }));
     expect(((await v.json()) as { twoFactorRedirect?: boolean }).twoFactorRedirect).toBe(true);
     const challenge = v.headers.getSetCookie().map((s) => s.split(";")[0]).join("; ");

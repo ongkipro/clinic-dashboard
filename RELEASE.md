@@ -1,15 +1,18 @@
 # Release Manifest — clinic-dashboard
 
 Release-ID: UNSET
-Base: UNSET
+Base: fa33bb38c34a1e80d0f7da93533c54ccefdf2c3d
 Environment: production
-Declared-Risk: R0
-Rollback-Ref: UNSET
+Declared-Risk: R4
+Rollback-Ref: fa33bb38c34a1e80d0f7da93533c54ccefdf2c3d
 Rollback-Command: UNSET
-Backup-Proof: NOT_REQUIRED
+Backup-Proof: UNSET
 Status: DRAFT
 
-No release is approved. Nothing is deployed. The first deployment requires the owner's explicit approval, `production-gate`, and for real patient data the ARCH-10 residency gate. When this file is first filled, the expected Declared-Risk is R4 (tenant isolation, money, clinical data).
+Candidate: **Release 1 pilot** (first production release). This is a DRAFT candidate, not an approved release. Nothing is
+deployed. `Release-ID` stays `UNSET` and `Status` stays `DRAFT` on purpose: `production-gate` must keep blocking until every
+owner gate below is closed and the owner explicitly approves the deployment. Real patient data additionally needs the ARCH-10
+residency gate (owner gate 8).
 
 ## Contract
 
@@ -21,3 +24,70 @@ This file defines the current release boundary. It is repository truth for relea
 - `Rollback-Command` is an explicit supported repository/runbook command, not an assertion such as `true`; runbook entries live in `OBSERVABILITY.md`. Do not put secrets here.
 - `Backup-Proof` is `NOT_REQUIRED` unless migration risk requires a structured `backup://`, `snapshot://`, or artifact reference.
 - Set `Status: READY` only after the release scope is frozen for production gating.
+
+## Release 1 pilot — field rationale
+
+- **Base** — no production release exists, so there is no "last deployed commit". The release-tooling docs do not define a
+  first-release base; this draft uses the repository root commit `fa33bb38` (2026-11-02, spec pack promotion, no application code),
+  so the release delta is the whole product. Staging deploys (latest `537997f8`) are not production bases.
+- **Declared-Risk R4** — tenant isolation, money, clinical records, auth/vendor access and 170 migrations (expected value noted
+  since the first draft).
+- **Rollback-Ref** equals `Base`: for a first release, "roll back" means returning production to *no running application*;
+  there is no previous production image to redeploy (see the application-only rollback below).
+- **Rollback-Command `UNSET`** — no production rollback script exists in the repository, and the production Coolify application
+  and host do not exist yet (TSK-083). It is set when the script below is written and tested against the production host
+  (owner gate 9). No assertion (`true`) or drill script is put here as a stand-in.
+- **Backup-Proof `UNSET`** — `migration-risk` classifies `Base..HEAD` as **M4**. The M4 match comes from the `BEFORE TRUNCATE`
+  guard triggers that *forbid* truncation of history tables (for example `0011_audit_chain.sql`), not from a data-loss statement,
+  and production starts empty; the tool still requires a structured `backup://`/`snapshot://` reference, which only exists after
+  the production pgBackRest stanza takes its first full backup (owner gate 2).
+
+## Rollback procedure (to be scripted before `Status: READY`)
+
+A database restore to a point before the release **discards every patient, clinical and financial record written after the release**
+(AGENTS.md: never delete clinical, financial or commission history; Permenkes 24/2022 retention). The default rollback is therefore
+**application-only**; a database restore is a last resort that needs an explicit owner decision.
+
+Default — application-only (every release):
+
+1. Release 1 (no previous image): stop the production `app`, `worker` and `migrate` services in Coolify and keep the database as it is.
+   Release 2 onwards: Coolify redeploy of the previous release's image (the image of `Rollback-Ref`; `app`, `worker` and `migrate` share
+   one image, `deploy/staging/README.md`). Migrations stay expand-only/forward-compatible so the previous image runs on the current schema.
+2. Take a fresh pgBackRest backup of the current state before any further action:
+   `pgbackrest --stanza=$PGBACKREST_STANZA --repo=2 --type=full backup` (the configured production stanza, `deploy/object-storage.md`;
+   never the drill's stanza).
+3. Record the incident in `BUILD-LOG.md` per `OBSERVABILITY.md`.
+
+Last resort — database point-in-time restore (owner decision required, in writing, naming the records that will be lost):
+
+- Restore into a stopped instance to the pre-release point, never to the end of the WAL archive (which would replay every post-release
+  write and migration): `pgbackrest --stanza=$PGBACKREST_STANZA --set=<pre-release backup label> --type=immediate restore`, or
+  `pgbackrest --stanza=$PGBACKREST_STANZA --type=time --target="<pre-release timestamp, Asia/Jakarta>" restore`. The pre-release backup
+  label is `Backup-Proof`.
+- Release 1: restore to the empty pre-release state only if no real records exist; otherwise keep the database (step 1–2 above).
+- Exercised only by `ops/pgbackrest/restore-drill.sh` on throwaway containers; it must never point at a real repository.
+
+## Migrations in this release
+
+All of `drizzle/` from `0000_uuid_v7.sql` (170 files, `0000`–`0169`, at this draft's head), applied in order by `src/db/migrate.ts`
+from `drizzle/meta/_journal.json`. At freeze, record the exact list with `ls drizzle/*.sql` and the journal's last entry here (`0169_rme_addendum.sql`, DEC-159, is
+the last today).
+
+## Owner gates (OPEN — the release stays DRAFT until each is closed with evidence)
+
+1. **TSK-083 server hardening** of the production host, including the Cloudflare-IP origin lock (`STATUS.md`).
+2. **Object storage and backups**: Biznet Gio production bucket, second-region copy and a restore drill against it (DEC-153,
+   DEC-158, `deploy/object-storage.md`); the first production pgBackRest full backup supplies `Backup-Proof`.
+3. **WhatsApp Cloud API account** (Meta business verification, number, templates) for the live adapter.
+4. **Processor agreement** with the clinic tenants, covering the sub-processors (hosting, object storage, messaging).
+5. **Acceptance of the process-only ledger FAILs** of waves 14 and 15 (`BUILD-LOG.md`; checks and review passed, the ledger
+   recorded a process FAIL).
+6. **DEC-159 / HYG-AUDIT-55 (Pasal 30 RME addendum)**: the change (migration `0169`) is merged (wave 16); the clinical lead or compliance
+   advisor confirms the addendum form (Permenkes 24/2022 Pasal 30).
+7. **Pilot pharmacist SOP confirmation** for leftover opened vials (DEC-157, CD-21; HYG-AUDIT-52 follow-up).
+8. **ARCH-10 real-patient-data residency gate** passed before any real patient data enters production.
+9. **Production rollback script** written, tested on the production host and named in `Rollback-Command` (application-only
+   default as above).
+10. **Independent review of the frozen release head**: `STATUS.md` `Independent-Review-Head` set to the reviewed commit, with
+   only `STATUS.md` / `.delivery/reviews/` changing after it.
+11. **Release-ID and `Status: READY`** set only after gates 1–10 close and the owner approves the deployment.

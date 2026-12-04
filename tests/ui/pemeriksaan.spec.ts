@@ -4,7 +4,9 @@
 // fact confirmed and one corrected (CLIN-004); SOAP with a template saves; a face-map point placed by tap and
 // one by the keyboard form with a dose; a second plan with an item and live prices (CLIN-012); another doctor's
 // examination is read-only; Tanda Tangani with the TOTP step-up locks the sheet with version 1, the Koreksi form and
-// the Riwayat versi (D-01, D-03, HYG-AUDIT-2); a patient with three earlier allergies and today's "Tidak ada alergi"
+// the Riwayat versi (D-01, D-03, HYG-AUDIT-2); HYG-AUDIT-55 (0169, Pasal 30(6)): a record signed more than 2x24 h ago
+// (seed.visits.lama, signed by the same doctor) shows Tambah Adendum instead of Koreksi, and a signed addendum appears under
+// the unchanged content; a patient with three earlier allergies and today's "Tidak ada alergi"
 // shows all three cautions (count in the queue, wrap-safe badges and one Verifikasi Alergi row named by each allergy) at 390
 // and 1440 (HYG-AUDIT-15, 0149); Resep (D-06, HYG-AUDIT-8): a draft from the plan's product, a second line removed,
 // signed with the TOTP step-up and shown locked, while the pharmacist's Siapkan first shows the unsigned blocker with
@@ -26,7 +28,7 @@ async function run() {
 const { chromium } = await import(`${process.env.PLAYWRIGHT_CORE}/index.mjs`);
 const BASE = process.env.BASE_URL!;
 const OUT = process.argv[2];
-const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { password: string; people: Record<string, { email: string; staffId: string }>; branch: string; visits: Record<string, string> };
+const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { password: string; people: Record<string, { email: string; staffId: string }>; branch: string; visits: Record<string, string>; patients?: Record<string, string> };
 mkdirSync(OUT, { recursive: true });
 const report: Record<string, unknown> = { layout: {}, flow: [], console: [] };
 const flow = report.flow as [string, unknown][];
@@ -80,6 +82,9 @@ async function measure(page: Page, key: string, shot?: string) {
       overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
       // A checkbox's target is its label (clicking the label toggles it; the label is 44 px high).
       minTarget: ctl.length ? Math.min(...ctl.map((e) => Math.round((["checkbox", "radio"].includes((e as HTMLInputElement).type) && e.closest("label") ? e.closest("label")! : e).getBoundingClientRect().height))) : null,
+      // Which control is the smallest (diagnostic only; not a failure by itself).
+      minEl: ctl.map((e) => ({ h: Math.round((["checkbox", "radio"].includes((e as HTMLInputElement).type) && e.closest("label") ? e.closest("label")! : e).getBoundingClientRect().height), d: `${e.tagName}.${(e.getAttribute("aria-label") || e.textContent || (e as HTMLInputElement).name || "").trim().slice(0, 30)}` }))
+        .sort((a, b) => a.h - b.h).slice(0, 2).map((x) => `${x.h}:${x.d}`),
       unnamed: ctl.filter((e) => !(e.getAttribute("aria-label") || e.textContent?.trim() || (e as HTMLInputElement).labels?.length)).length,
       // Text squeezed to a sliver (one letter per line at 200 %): a value cell narrower than four
       // characters of its own font while holding more text than that.
@@ -269,7 +274,7 @@ try {
   await d.getByText(/Ditandatangani · versi 1/).first().waitFor();
   const locked = await main(d);
   flow.push(["D-01: signed, locked with version 1; no SOAP form; the room may start", locked.includes("Ditandatangani · versi 1")
-    && (await d.getByRole("form", { name: "Pemeriksaan SOAP" }).count()) === 0 && locked.includes("tindakan di Ruang Tindakan dapat dimulai")]);
+    && (await d.getByRole("form", { name: "Pemeriksaan SOAP" }).count()) === 0 && /tindakan di Ruang Tindakan dapat dimulai/i.test(locked)]);
   await d.getByText("Koreksi rekam medis").click();
   const kf = d.getByRole("form", { name: "Koreksi rekam medis" });
   await kf.getByLabel("Asesmen").fill("Akne vulgaris sedang");
@@ -280,6 +285,74 @@ try {
   await d.getByText(/Ditandatangani · versi 2/).first().waitFor();
   const versions = await d.getByRole("region", { name: "Riwayat versi" }).innerText();
   flow.push(["D-03: version 2 with its reason; version 1 kept in Riwayat versi", /Versi 2 · koreksi[\s\S]*Versi 1 · asli/.test(versions)]);
+  // HYG-AUDIT-55 (0169, Pasal 30(6)): a record signed 50 h ago (seed.visits.lama, dr. Ayu) has no Koreksi; Tambah Adendum with the
+  // Pasal 30 copy; the addendum signs with a current TOTP code and shows under the unchanged record, on the patient profile and
+  // in the Salinan Rekam Medis PDF; layouts at 390/820/1180/1440 and 200 % before and after.
+  if (seed.visits.lama && seed.patients?.lama) {
+    const LAMA = `/pemeriksaan/${seed.visits.lama}`;
+    await d.goto(`${BASE}${LAMA}`);
+    await d.getByText(/Ditandatangani · versi 1/).first().waitFor();
+    const lateSheet = await main(d);
+    flow.push(["HYG-AUDIT-55: past 2x24 h no Koreksi form; Tambah Adendum offered; the next-step copy names the 2x24 h rule",
+      (await d.getByText("Koreksi rekam medis").count()) === 0 && (await d.getByRole("form", { name: "Koreksi rekam medis" }).count()) === 0
+      && (await d.locator("summary", { hasText: "Tambah Adendum" }).count()) === 1 && !lateSheet.includes("Adendum 1")
+      && lateSheet.includes("perubahan lewat koreksi dalam 2×24 jam, setelah itu lewat adendum")]);
+    await layouts(d, LAMA, "lama");
+    await d.locator("summary", { hasText: "Tambah Adendum" }).click();
+    const af2 = d.getByRole("form", { name: "Tambah adendum" });
+    await af2.waitFor();
+    const opened = await main(d);
+    flow.push(["HYG-AUDIT-55: the Tambah Adendum panel carries the Pasal 30 copy (content cannot be changed; the original stays)",
+      opened.includes("Sudah lewat 2×24 jam sejak ditandatangani, jadi isi klinis tidak dapat diubah (Permenkes 24/2022 Pasal 30)")
+      && opened.includes("isi aslinya tetap")]);
+    await d.setViewportSize({ width: 390, height: 900 });
+    await measure(d, "lama-form-390", "lama-form-390");
+    await d.setViewportSize({ width: 1440, height: 900 });
+    await af2.getByLabel("Isi adendum").fill("Kode diagnosis yang tepat L70.1; asesmen tetap.");
+    await af2.getByLabel("Alasan adendum").fill("Kode ICD-10 keliru");
+    // A wrong code is refused and keeps the typed text; then a current code from a fresh 30-second window signs it.
+    await af2.getByLabel("Kode autentikator").fill("000000");
+    await af2.getByRole("button", { name: "Tambah Adendum" }).click();
+    await af2.getByRole("button", { name: "Ya, Tambah Adendum" }).click();
+    await af2.getByText("Masukkan kode autentikator 6 digit yang masih berlaku.").waitFor();
+    flow.push(["HYG-AUDIT-55: a wrong TOTP code is refused, the typed addendum kept, nothing written",
+      (await af2.getByLabel("Isi adendum").inputValue()) === "Kode diagnosis yang tepat L70.1; asesmen tetap." && (await d.getByRole("region", { name: "Adendum" }).count()) === 0]);
+    await d.waitForTimeout(31_000); // a new TOTP window: the signing code above is not accepted twice
+    await af2.getByLabel("Kode autentikator").fill(totp(docSecret));
+    await af2.getByRole("button", { name: "Tambah Adendum" }).click();
+    const ask = await af2.getByRole("alert").filter({ hasText: "Adendum tersimpan permanen" }).innerText();
+    await af2.getByRole("button", { name: "Ya, Tambah Adendum" }).click();
+    await d.getByRole("region", { name: "Adendum" }).waitFor();
+    flow.push(["HYG-AUDIT-55: the first press only asks (permanent, cannot be changed or removed)", ask.includes("tidak dapat diubah atau dihapus")]);
+    await d.goto(`${BASE}${LAMA}`);
+    await d.getByRole("region", { name: "Adendum" }).waitFor();
+    const withAddendum = await d.getByRole("region", { name: "Adendum" }).innerText();
+    const after = await main(d);
+    flow.push(["HYG-AUDIT-55: the signed addendum shows under the record (author, reason, signature); the record stays version 1 with its assessment",
+      withAddendum.includes("Adendum 1 · dr. Ayu") && withAddendum.includes("Kode diagnosis yang tepat L70.1; asesmen tetap.")
+      && withAddendum.includes("Alasan: Kode ICD-10 keliru · ditandatangani") && after.includes("Ditandatangani · versi 1")
+      && after.includes("Bekas jerawat atrofik ringan") && after.indexOf("Bekas jerawat atrofik ringan") < after.indexOf("Adendum 1")]);
+    await layouts(d, LAMA, "adendum");
+    // The patient profile (Rekam Medis summary) and the Salinan Rekam Medis PDF (the form's own POST, as its submit sends it).
+    const PROFIL = `/pasien/${seed.patients.lama}`;
+    await d.goto(`${BASE}${PROFIL}`);
+    await d.getByRole("heading", { name: "Laila Rekam Lama", level: 1 }).waitFor();
+    const profil = await main(d);
+    flow.push(["HYG-AUDIT-55: the patient profile shows the addendum after the record summary", profil.includes("Adendum 1")
+      && profil.includes("Kode diagnosis yang tepat L70.1; asesmen tetap.") && profil.indexOf("Bekas jerawat atrofik ringan") < profil.indexOf("Adendum 1")]);
+    const copy = d.getByRole("form", { name: "Salinan rekam medis" });
+    await copy.getByLabel("Alasan permintaan").fill("Permintaan pasien untuk arsip pribadi");
+    const pdf = await d.evaluate(async () => {
+      const f = document.querySelector('form[aria-label="Salinan rekam medis"]') as HTMLFormElement;
+      const res = await fetch(f.getAttribute("action")!, { method: "POST", body: new FormData(f) });
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      return { status: res.status, type: res.headers.get("content-type"), text: Array.from(bytes, (b) => String.fromCharCode(b)).join("") };
+    });
+    writeFileSync(`${OUT}/salinan-lama.pdf`, Buffer.from(pdf.text, "latin1"));
+    flow.push(["HYG-AUDIT-55: the Salinan Rekam Medis PDF prints the addendum after the signed content", pdf.status === 200 && pdf.text.startsWith("%PDF-")
+      && pdf.text.includes("Adendum 1 - dr. Ayu") && pdf.text.includes("Kode diagnosis yang tepat L70.1; asesmen tetap.")
+      && pdf.text.indexOf("Bekas jerawat atrofik ringan") < pdf.text.indexOf("Adendum 1")]);
+  } else flow.push(["HYG-AUDIT-55 addendum check skipped: seed.visits.lama / patients.lama missing (a visit signed > 48 h ago by this doctor)", false]);
   await layouts(d, `/pemeriksaan/${seed.visits.sari}`, "tertanda");
 
   // D-06 (HYG-AUDIT-8): Resep on the sheet, signed with the same step-up; the pharmacist sees it in Siapkan.

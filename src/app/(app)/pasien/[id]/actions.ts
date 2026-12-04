@@ -10,7 +10,7 @@ import { CommandError } from "../../../../lib/command";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { type ConsentChannel, type GrantablePurpose, grantConsent } from "../../../../modules/patients/consents/consents";
-import { type PatientEdit, updatePatient } from "../../../../modules/patients/patients";
+import { PATIENT_EDIT_KINDS, type PatientEdit, type PatientEditKind, updatePatient } from "../../../../modules/patients/patients";
 import { withdrawFromProfile } from "../../../../modules/patients/profile";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
 
@@ -98,6 +98,9 @@ const EDIT_COPY: Record<string, string> = {
   patient_changed: "Data pasien sudah diubah orang lain. Muat ulang halaman, lalu ulangi perubahan.",
   no_change: "Tidak ada data yang berubah.",
   reason: "Tulis alasan perubahan (minimal 3 huruf).",
+  kind: "Pilih jenis perubahan: data memang berubah, atau koreksi salah input.",
+  late_identity_needs_records_officer: "Nama, tanggal lahir dan jenis kelamin yang diinput lebih dari 2×24 jam lalu hanya diubah petugas rekam medis atau penanggung jawab klinik (Permenkes 24/2022 Pasal 30), juga untuk perubahan seperti nama setelah menikah.",
+  late_admin_fix_needs_records_officer: "Data ini diinput lebih dari 2×24 jam lalu. Koreksi salah input dilakukan petugas rekam medis atau penanggung jawab klinik (Permenkes 24/2022 Pasal 30). Bila datanya memang berubah, pilih \"Data berubah\".",
   phone: "Nomor HP tidak valid. Contoh: 081234567890.",
   "birth date": "Tanggal lahir tidak valid.",
   guardian_required: "Pasien di bawah 18 tahun memerlukan wali tercatat. Catat wali lebih dulu.",
@@ -122,12 +125,13 @@ function parseBefore(raw: string): PatientEdit | null {
 }
 
 export async function updateAction(prev: EditState, f: FormData): Promise<EditState> {
-  const values: Record<string, string> = Object.fromEntries([...EDIT_FIELDS, "reason"].map((k) => [k, str(f, k)]));
+  const values: Record<string, string> = Object.fromEntries([...EDIT_FIELDS, "reason", "kind"].map((k) => [k, str(f, k)]));
   const key = str(f, "key");
   const patient = str(f, "patient");
   const before = parseBefore(str(f, "before"));
   if (!UUID.test(key) || !UUID.test(patient) || !before) return done(prev, { error: EDIT_COPY.ERR_VERSION_CONFLICT, values });
   if (values.reason.length < 3) return done(prev, { error: EDIT_COPY.reason, values });
+  if (!(PATIENT_EDIT_KINDS as readonly string[]).includes(values.kind)) return done(prev, { error: EDIT_COPY.kind, values });
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
   if (rc.kind === "blocked") return done(prev, { error: EDIT_COPY.ERR_FORBIDDEN, values });
@@ -138,7 +142,7 @@ export async function updateAction(prev: EditState, f: FormData): Promise<EditSt
   };
   let changed: string[];
   try {
-    ({ changed } = await withTenantContext(await appPool(), rc.active.context, (db) => updatePatient(db, key, patient, before, after, values.reason)));
+    ({ changed } = await withTenantContext(await appPool(), rc.active.context, (db) => updatePatient(db, key, patient, before, after, values.reason, values.kind as PatientEditKind)));
   } catch (e) {
     // An unknown outcome may have committed: keep the form's key so a resend replays instead of writing twice.
     if (!(e instanceof CommandError || e instanceof GoLiveBlockedError)) return done(prev, { error: editMessage(e), values, keep: true });

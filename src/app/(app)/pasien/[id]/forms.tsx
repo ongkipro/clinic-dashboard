@@ -181,6 +181,19 @@ export function EditPatient({ ctx, patient, before }: { ctx: RenderedContext; pa
           )}
         </Field>
       </div>
+      {/* Permenkes 24/2022 Pasal 30(7) (0169): after 2x24 h identity fields (name, birth date, sex) change only by the records
+          officer or facility head, whatever the kind; a wrong input of another field too; a real change (phone, address) is direct.
+          No default: the editor chooses. The database decides. */}
+      <Field label="Jenis perubahan">
+        {(id) => (
+          <FormSelect id={id} name="kind" defaultValue={v.kind ?? ""}>
+            <option value="">Pilih jenis perubahan</option>
+            <option value="change">Data berubah (mis. nomor HP atau alamat baru)</option>
+            <option value="error_fix">Koreksi salah input</option>
+          </FormSelect>
+        )}
+      </Field>
+      <p className={hintCls}>Data yang diinput lebih dari 2×24 jam lalu: nama, tanggal lahir dan jenis kelamin hanya diubah petugas rekam medis atau penanggung jawab klinik; koreksi salah input data lain juga. Nomor HP, alamat dan perubahan nyata lain tetap langsung.</p>
       <Field label="Alasan perubahan">{(id) => <input id={id} className={input} name="reason" defaultValue={v.reason ?? ""} maxLength={300} placeholder="Contoh: salah ketik nama saat pendaftaran" />}</Field>
       <Notice s={s} />
       <div className="flex flex-wrap gap-2">

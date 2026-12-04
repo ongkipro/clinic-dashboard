@@ -16,7 +16,7 @@ import { kasirQueue } from "../../src/modules/cashier/kasir/kasir";
 import { publish } from "../../src/modules/catalog/catalog";
 import { addPlanItem, createPlan, examQueue, examSheet, openExam, planOptions, saveExam, verifyFact } from "../../src/modules/clinical/exam/exam";
 import { NO_ALLERGY, openIntake, patientCautions, saveIntake, sendIntake } from "../../src/modules/clinical/intake/intake";
-import { correctRecord, getRecord, signRecord } from "../../src/modules/clinical/records/records";
+import { addRecordAddendum, correctRecord, getRecord, signRecord } from "../../src/modules/clinical/records/records";
 import { createLetter, saveTemplate, signLetter } from "../../src/modules/documents/documents";
 import { saveItem } from "../../src/modules/inventory/stock";
 import { getTreatment } from "../../src/modules/treatment/treatment";
@@ -240,7 +240,7 @@ describe("D-01 / D-03: signing and the versioned correction the sheet shows", ()
     expect(r.versions[1].delta).toEqual({ assessment: "Akne sedang" }); // the net delta only (CLIN-023)
   });
 
-  it("after 48 h the correction waits for approval and the record is unchanged", async () => {
+  it("after 48 h the correction is refused (HYG-AUDIT-55, 0169); a signed addendum is added and the record is unchanged", async () => {
     const x = await examined("Amoksisilin", "Pasien Koreksi Lambat");
     await as(DOC, (db) => saveExam(db, key(), x.examId, { assessment: "Akne ringan" }));
     await as(DOC, (db) => signRecord(db, key(), x.examId, STEP));
@@ -250,11 +250,13 @@ describe("D-01 / D-03: signing and the versioned correction the sheet shows", ()
     } finally {
       await h.admin.query(`alter table examinations enable always trigger examinations_guard`);
     }
-    const out = await as(DOC, (db) => correctRecord(db, key(), x.examId, { assessment: "Akne sedang" }, "Koreksi lambat"));
-    expect(out.kind).toBe("pending");
+    const refused = await as(DOC, (db) => correctRecord(db, key(), x.examId, { assessment: "Akne sedang" }, "Koreksi lambat")).then(() => "ok", (e) => `${e.code}:${e.reason}`);
+    expect(refused).toBe("ERR_VERSION_CONFLICT:correction_window_closed");
+    await as(DOC, (db) => addRecordAddendum(db, key(), x.examId, "Derajat akne sedang pada kontrol berikut.", "Koreksi lambat", STEP));
     const r = await as(DOC, (db) => getRecord(db, x.examId));
     expect(r.versions).toHaveLength(1);
-    expect(r.corrections.map((c) => [c.state, c.reason])).toEqual([["pending", "Koreksi lambat"]]);
+    expect(r.corrections).toEqual([]);
+    expect(r.addenda.map((a) => [a.seq, a.reason])).toEqual([[1, "Koreksi lambat"]]);
     expect((await as(DOC, (db) => examSheet(db, x.v))).examination).toMatchObject({ version: 1, assessment: "Akne ringan" });
   });
 });

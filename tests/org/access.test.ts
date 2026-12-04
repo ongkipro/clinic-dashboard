@@ -11,7 +11,7 @@ import { activeContext, ContextSwitchError, switchContext } from "../../src/modu
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { AccountExistsError, createAuth } from "../../src/auth/server";
 import { acceptInvite, acceptWithNewAccount, adminMayTouch, cancelInvite, invite, listInvitations, listStaff, lookupInvite, manageableSessions } from "../../src/modules/org/staff/staff";
-import { BASE_URL, Client, PASSWORD } from "../auth/helpers";
+import { BASE_URL, Client, PASSPHRASE } from "../auth/helpers";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
 // Invitations are open only outside production (DEC-024 gate); these tests run as local.
@@ -464,7 +464,7 @@ describe("invite link flow (account + membership)", () => {
   it("creates the account and membership; the person signs in right away (email unverified is not required)", async () => {
     const own = await person(A, ["owner"]);
     const l = await as(own, (db) => invite(db, { email: "l.flow@klinik-sintetis.test", name: "L Flow", roles: ["bc"], branchIds: [A.b1] }));
-    const r = await acceptWithNewAccount(app, auth, l.token, PASSWORD);
+    const r = await acceptWithNewAccount(app, auth, l.token, PASSPHRASE);
     expect(r).toMatchObject({ tenantId: A.tenantId });
     expect((await new Client(auth).signIn("l.flow@klinik-sintetis.test")).status).toBe(200);
     expect((await h.admin.query(`select email_verified from auth_user where id = $1`, [r!.accountId])).rows[0].email_verified).toBe(false);
@@ -483,18 +483,18 @@ describe("invite link flow (account + membership)", () => {
       },
       discardNewAccount: auth.discardNewAccount,
     };
-    expect(await acceptWithNewAccount(app, maker, m.token, PASSWORD)).toBeNull();
+    expect(await acceptWithNewAccount(app, maker, m.token, PASSPHRASE)).toBeNull();
     expect((await h.admin.query(`select count(*)::int n from auth_user where email = 'm.flow@klinik-sintetis.test'`)).rows[0].n).toBe(0);
     // Mixed-case existing account for the invited email.
-    await auth.createStaffAccount({ email: "N.Flow@Klinik-Sintetis.test", name: "N", password: PASSWORD });
+    await auth.createStaffAccount({ email: "N.Flow@Klinik-Sintetis.test", name: "N", password: PASSPHRASE });
     const n2 = await as(own, (db) => invite(db, { email: "n.flow@klinik-sintetis.test", name: "N Flow", roles: ["bc"], branchIds: [A.b1] }));
-    await expect(acceptWithNewAccount(app, auth, n2.token, PASSWORD)).rejects.toBeInstanceOf(AccountExistsError);
+    await expect(acceptWithNewAccount(app, auth, n2.token, PASSPHRASE)).rejects.toBeInstanceOf(AccountExistsError);
   });
 
   it("a discard after an accept that did commit (lost response) leaves the member's account intact", async () => {
     const own = await person(A, ["owner"]);
     const q = await as(own, (db) => invite(db, { email: "q.late@klinik-sintetis.test", name: "Q Late", roles: ["bc"], branchIds: [A.b1] }));
-    const u = await auth.createStaffAccount({ email: "q.late@klinik-sintetis.test", name: "Q", password: PASSWORD });
+    const u = await auth.createStaffAccount({ email: "q.late@klinik-sintetis.test", name: "Q", password: PASSPHRASE });
     await acceptInvite(app, q.token, u.id);
     await expect(auth.discardNewAccount(u.id)).rejects.toMatchObject({ code: "23503" });
     expect((await new Client(auth).signIn("q.late@klinik-sintetis.test")).status).toBe(200); // credential still there
@@ -505,8 +505,8 @@ describe("invite link flow (account + membership)", () => {
     process.env.DEPLOY_ENV = "production";
     try {
       const r = await as(own, (db) => invite(db, { email: "p.gate@klinik-sintetis.test", name: "P Gate", roles: ["bc"], branchIds: [A.b1] }));
-      expect(await acceptWithNewAccount(app, auth, r.token, PASSWORD)).toMatchObject({ tenantId: A.tenantId });
-      expect(await acceptWithNewAccount(app, auth, r.token, PASSWORD)).toBeNull();
+      expect(await acceptWithNewAccount(app, auth, r.token, PASSPHRASE)).toMatchObject({ tenantId: A.tenantId });
+      expect(await acceptWithNewAccount(app, auth, r.token, PASSPHRASE)).toBeNull();
       expect(await lookupInvite(app, r.token)).toBeNull();
     } finally {
       process.env.DEPLOY_ENV = "local";
@@ -518,8 +518,8 @@ describe("invite link flow (account + membership)", () => {
     const ap = await person(A, ["admin_pusat"]);
     const byAp = await as(ap, (db) => invite(db, { email: `ap.inv${Date.now()}@klinik-sintetis.test`, name: "Dokter Baru", roles: ["doctor"], branchIds: [A.b1] }));
     const byOwner = await as(own, (db) => invite(db, { email: `own.inv${Date.now()}@klinik-sintetis.test`, name: "Perawat Baru", roles: ["nurse"], branchIds: [A.b1] }));
-    await acceptWithNewAccount(app, auth, byAp.token, PASSWORD);
-    await acceptWithNewAccount(app, auth, byOwner.token, PASSWORD);
+    await acceptWithNewAccount(app, auth, byAp.token, PASSPHRASE);
+    await acceptWithNewAccount(app, auth, byOwner.token, PASSPHRASE);
     const rows = (await h.admin.query(
       `select subject_id, recipient_role from notifications where tenant_id = $1 and type = 'staff_joined_by_admin_invite'`, [A.tenantId])).rows;
     expect(rows).toEqual([{ subject_id: byAp.invitationId, recipient_role: "owner" }]);

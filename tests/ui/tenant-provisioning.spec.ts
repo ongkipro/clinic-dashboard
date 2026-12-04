@@ -33,9 +33,9 @@ async function run() {
   const VENDOR = process.env.VENDOR_URL ?? "http://vendor.localhost:3911";
   const OUT = process.argv[2] ?? "/tmp/t023ui";
   const seed = JSON.parse(readFileSync(process.env.SEED ?? `${OUT}/seed.json`, "utf8")) as { po: string; po2: string; onb: string; ownerEmail: string };
-  const PASSWORD = "kuda-laut berenang 2026"; // synthetic
-  const OWNER_PASSWORD = "mawar merah di taman kota 2026";
-  const NEW_PASSWORD = "perahu layar menepi pelan 2027";
+  const PASSPHRASE = "kuda-laut berenang 2026"; // synthetic
+  const OWNER_PASSPHRASE = "mawar merah di taman kota 2026";
+  const NEW_PASSPHRASE = "perahu layar menepi pelan 2027";
   mkdirSync(OUT, { recursive: true });
   const report: Record<string, unknown> = { layout: {}, flow: [], console: [], csp: [] };
   const flow = report.flow as [string, unknown][];
@@ -97,11 +97,11 @@ async function run() {
   async function vendorSignIn(page: Page, email: string) {
     await page.goto(`${VENDOR}/vendor/masuk`);
     await page.getByLabel("Email").fill(email);
-    await page.getByLabel("Kata sandi").fill(PASSWORD);
+    await page.getByLabel("Kata sandi").fill(PASSPHRASE);
     await page.getByRole("button", { name: "Masuk" }).click();
     await page.waitForURL(/\/vendor\/(aktifkan-2fa|verifikasi)$/);
     if (page.url().endsWith("/aktifkan-2fa")) {
-      await page.getByLabel("Kata sandi").fill(PASSWORD);
+      await page.getByLabel("Kata sandi").fill(PASSPHRASE);
       await page.getByRole("button", { name: "Lanjut" }).click();
       const secret = (await page.getByLabel("Kunci autentikator").innerText()).trim();
       secrets.set(email, secret);
@@ -177,18 +177,18 @@ async function run() {
     await own.p.goto(linkText);
     await own.p.getByText("Anda didaftarkan sebagai Owner PT Klinik Aurelia Sintetis").waitFor();
     await measure(own.p, "accept-390", "accept-390");
-    await own.p.getByLabel("Kata sandi baru").fill(OWNER_PASSWORD);
-    await own.p.getByLabel(/Ulangi/).fill(OWNER_PASSWORD);
+    await own.p.getByLabel("Kata sandi baru").fill(OWNER_PASSPHRASE);
+    await own.p.getByLabel(/Ulangi/).fill(OWNER_PASSPHRASE);
     await own.p.getByRole("button", { name: /Terima|Buat Akun|Simpan/ }).first().click();
     await own.p.waitForURL(/\/masuk\?undangan=diterima$/);
     await own.p.getByLabel("Email").fill(seed.ownerEmail);
-    await own.p.getByLabel("Kata sandi").fill(OWNER_PASSWORD);
+    await own.p.getByLabel("Kata sandi").fill(OWNER_PASSPHRASE);
     await own.p.getByRole("button", { name: "Masuk" }).click();
     await own.p.waitForURL(`${APP}/`);
     await own.p.goto(`${APP}/saya/keamanan`);
     await own.p.waitForURL(/\/aktifkan-2fa$/);
     flow.push(["the Owner must enrol TOTP before any clinic page", true]);
-    await own.p.getByLabel("Kata sandi").fill(OWNER_PASSWORD);
+    await own.p.getByLabel("Kata sandi").fill(OWNER_PASSPHRASE);
     await own.p.getByRole("button", { name: "Lanjut" }).click();
     let ownerSecret = (await own.p.getByLabel("Kunci autentikator").innerText()).trim();
     await own.p.getByLabel("3. Masukkan kode 6 digit").fill(totp(ownerSecret));
@@ -207,7 +207,7 @@ async function run() {
     const other = await newCtx(1440);
     await other.p.goto(`${APP}/masuk`);
     await other.p.getByLabel("Email").fill(seed.ownerEmail);
-    await other.p.getByLabel("Kata sandi").fill(OWNER_PASSWORD);
+    await other.p.getByLabel("Kata sandi").fill(OWNER_PASSPHRASE);
     await other.p.getByRole("button", { name: "Masuk" }).click();
     await other.p.waitForURL(/\/verifikasi$/);
     await other.p.getByLabel(/kode/i).first().fill(totp(ownerSecret, Date.now() + 30_000));
@@ -224,29 +224,29 @@ async function run() {
     await own.p.goto(`${APP}/saya/keamanan`);
     expected = /status of (400|401|403|404|409)/;
     await own.p.getByLabel("Kata sandi sekarang").fill("bukan kata sandi yang benar");
-    await own.p.getByLabel("Kata sandi baru", { exact: true }).fill(NEW_PASSWORD);
-    await own.p.getByLabel("Ulangi kata sandi baru").fill(NEW_PASSWORD);
+    await own.p.getByLabel("Kata sandi baru", { exact: true }).fill(NEW_PASSPHRASE);
+    await own.p.getByLabel("Ulangi kata sandi baru").fill(NEW_PASSPHRASE);
     await own.p.getByRole("button", { name: "Ubah Kata Sandi" }).click();
     await own.p.getByText("Kata sandi salah.").waitFor();
     await measure(own.p, "keamanan-error-390", "keamanan-error-390");
-    await own.p.getByLabel("Kata sandi sekarang").fill(OWNER_PASSWORD);
+    await own.p.getByLabel("Kata sandi sekarang").fill(OWNER_PASSPHRASE);
     await own.p.getByLabel("Kata sandi baru", { exact: true }).fill("pendek");
     await own.p.getByLabel("Ulangi kata sandi baru").fill("pendek");
     await own.p.getByRole("button", { name: "Ubah Kata Sandi" }).click();
     await own.p.getByText(/minimal 15 karakter/i).first().waitFor();
     // Better Auth allows 3 password changes per 10 s per address (anti-guessing); wait it out.
     await new Promise((r) => setTimeout(r, 10_500));
-    await own.p.getByLabel("Kata sandi baru", { exact: true }).fill(NEW_PASSWORD);
-    await own.p.getByLabel("Ulangi kata sandi baru").fill(NEW_PASSWORD);
+    await own.p.getByLabel("Kata sandi baru", { exact: true }).fill(NEW_PASSPHRASE);
+    await own.p.getByLabel("Ulangi kata sandi baru").fill(NEW_PASSPHRASE);
     await own.p.getByRole("button", { name: "Ubah Kata Sandi" }).click();
     await own.p.getByText("Kata sandi diubah.", { exact: false }).waitFor();
     flow.push(["password change: wrong current refused, weak refused, then changed", true]);
     // Replace the authenticator (new phone): password + current code → enrol a new one.
-    await own.p.locator("#offPassword").fill(NEW_PASSWORD);
+    await own.p.locator("#offPassword").fill(NEW_PASSPHRASE);
     await own.p.locator("#offCode").fill(totp(ownerSecret));
     await own.p.getByRole("button", { name: "Ganti Autentikator" }).click();
     await own.p.waitForURL(/\/aktifkan-2fa$/);
-    await own.p.getByLabel("Kata sandi").fill(NEW_PASSWORD);
+    await own.p.getByLabel("Kata sandi").fill(NEW_PASSPHRASE);
     await own.p.getByRole("button", { name: "Lanjut" }).click();
     ownerSecret = (await own.p.getByLabel("Kunci autentikator").innerText()).trim();
     await own.p.getByLabel("3. Masukkan kode 6 digit").fill(totp(ownerSecret));

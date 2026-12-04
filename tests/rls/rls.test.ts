@@ -418,6 +418,7 @@ describe("functions (TEN-16)", () => {
     "plan_options(uuid)",
     "record_sign(uuid)", // T-053: signing, corrections, patient copy, retention (PR-13, PR-49)
     "record_correct(uuid,jsonb,text)",
+    "record_addendum_add(uuid,text,text)", // HYG-AUDIT-55 (0169): signed addendum after 2x24 h — actor lock, Dokter at the exam's branch, 2FA enrolled, record_correction capability
     "record_get(uuid)",
     "record_copy_request(uuid,text)",
     "record_copy_data(uuid)",
@@ -1033,7 +1034,7 @@ describe("functions (TEN-16)", () => {
     "kasir_sale_attribution(uuid)", // HYG-AUDIT-2 R3 cashier (0148): Atribusi BC card
     "kasir_addition_queue(uuid)", // HYG-AUDIT-2 R3 cashier (0148): Tindakan tambahan list
     "kasir_patient_sale_options(uuid,uuid)", // HYG-AUDIT-2 R3 cashier (0148): Jual Paket / Terima DP
-    "patient_update(uuid,jsonb,jsonb,text)", // HYG-AUDIT-22 (0158): Ubah Data — actor lock, 07 ● identity roles, data_request capability, real-patient gate
+    "patient_update(uuid,jsonb,jsonb,text,text)", // HYG-AUDIT-22 (0158): Ubah Data — actor lock, 07 ● identity roles, data_request capability, real-patient gate; HYG-AUDIT-55 (0169): kind, late error_fix by RO/FH only
     "package_substitution_pending()", // HYG-AUDIT-22 S5 money (0159): Permintaan Tukar Sesi decision list (doctor/facility head, active branch)
     "package_substitution_states(uuid)", // HYG-AUDIT-22 S5 money (0159): Paket & Saldo Tukar Sesi state and billed flag (Kasir readers)
     "guiding_bc_plans(uuid)", // HYG-AUDIT-42 (0163): Pendampingan BC Pendamping card — actor lock, BC of the visit's branch, no amounts

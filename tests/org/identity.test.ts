@@ -20,7 +20,7 @@ import {
   resolveContext,
   roleSource,
 } from "../../src/modules/org/identity";
-import { BASE_URL, Client, PASSWORD } from "../auth/helpers";
+import { BASE_URL, Client, PASSPHRASE } from "../auth/helpers";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
 let h: Harness;
@@ -475,8 +475,8 @@ describe("the T-006 TOTP gate uses the real roles (PR-3 with memberships)", () =
         rateLimit: false,
         sleep: async () => {},
       });
-      const doc = await auth.createStaffAccount({ email: "dokter.t007@klinik-sintetis.test", name: "Dok", password: PASSWORD });
-      const plain = await auth.createStaffAccount({ email: "tanpa.peran@klinik-sintetis.test", name: "X", password: PASSWORD });
+      const doc = await auth.createStaffAccount({ email: "dokter.t007@klinik-sintetis.test", name: "Dok", password: PASSPHRASE });
+      const plain = await auth.createStaffAccount({ email: "tanpa.peran@klinik-sintetis.test", name: "X", password: PASSPHRASE });
       const a = await tenant();
       const s = await createMembership(owner, { tenantId: a.tenantId, accountId: doc.id, displayName: "Dok" });
       const r = await assignRole(h.admin, { tenantId: a.tenantId, staffId: s.staffId, role: "doctor" });

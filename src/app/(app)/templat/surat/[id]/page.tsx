@@ -1,6 +1,6 @@
 // One letter (19:92, PR-74; T-058). Draft: the author edits it and signs it with the TOTP step-up (D-04, DEC-138). Signed: locked,
 // the current version, the version history and reasons, the correction form for the author (a new version within
-// 48 h, later through the record-correction approval), and the PDF.
+// 48 h; later the letter never changes: 0169, Permenkes 24/2022 Pasal 30(6)), and the PDF.
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -33,7 +33,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span className="font-semibold">{`${l.patient_mrn} · ${LETTER_TYPE_LABEL[l.letter_type]}`}</span>
         <StatusBadge tone={signed ? "locked" : "neutral"}>{signed ? `Ditandatangani · versi ${l.versions[0]?.version ?? 1}` : "Draf"}</StatusBadge>
-        {l.pending_correction && <StatusBadge tone="warning">Koreksi menunggu persetujuan</StatusBadge>}
+        {l.pending_correction && <StatusBadge tone="warning">Koreksi lama menunggu keputusan</StatusBadge>}
       </div>
       <p className={muted}>{`${l.branch_name} · ${l.author_name} · ${l.template_name}${l.signed_at ? ` · ditandatangani ${when(l.signed_at)}` : ""}`}</p>
       {(signed || !l.own) && (
@@ -51,8 +51,14 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       {signed && l.own && !l.pending_correction && (
         <section aria-label="Koreksi" className={card}>
           <h2 className="m-0 text-base font-semibold text-foreground">Koreksi</h2>
-          <p className={muted}>{l.correctable_direct ? "Koreksi disimpan sebagai versi baru; versi lama tetap tersimpan." : "Lewat 48 jam: koreksi menunggu persetujuan petugas rekam medis atau penanggung jawab klinik."}</p>
-          <LetterBodyForm ctx={d.ctx} letter={l.id} body={l.body} mode="correct" />
+          {l.correctable_direct ? (
+            <>
+              <p className={muted}>Dalam 2×24 jam sejak ditandatangani, koreksi disimpan sebagai versi baru; versi lama tetap tersimpan.</p>
+              <LetterBodyForm ctx={d.ctx} letter={l.id} body={l.body} mode="correct" />
+            </>
+          ) : (
+            <p className={muted}>Sudah lewat 2×24 jam sejak ditandatangani, jadi isi surat tidak dapat diubah (Permenkes 24/2022 Pasal 30). Bila ada kekeliruan, tambahkan adendum pada rekam medis kunjungannya.</p>
+          )}
         </section>
       )}
       {l.versions.length > 0 && (

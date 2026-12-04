@@ -16,7 +16,7 @@ import {
   acceptMemberWithNewAccount, cancelMemberInvite, inviteMember, listTeam, lookupMemberInvite, setMemberState,
 } from "../../src/modules/vendor/team/team";
 import { createHarness, type Harness, testPool } from "../rls/harness";
-import { PASSWORD } from "../auth/helpers";
+import { PASSPHRASE } from "../auth/helpers";
 
 let h: Harness;
 let consoleDb: pg.Pool;
@@ -89,7 +89,7 @@ describe("Tim Vendor invitation (DEC-036)", () => {
     const token = (r as { data: { token: string } }).data.token;
     expect((await h.admin.query(`select token_hash, roles, email from vendor_staff_invitations where email = $1`, [e])).rows[0]).toEqual({ token_hash: hashToken(token), roles: ["onboarding", "support"], email: e });
     expect(await lookupMemberInvite(consoleDb, token)).toEqual({ email: e, name: "Sari Onboarding", roles: ["onboarding", "support"] });
-    const a = await acceptMemberWithNewAccount(consoleDb, auth, token, PASSWORD);
+    const a = await acceptMemberWithNewAccount(consoleDb, auth, token, PASSPHRASE);
     expect(a.ok).toBe(true);
     const staff = (await h.admin.query(`select s.state, array_agg(x.role order by x.role) roles, u.two_factor_enabled from vendor_staff s join auth_user u on u.id = s.account_id
                                           join vendor_staff_roles x on x.staff_id = s.id where u.email = $1 group by 1, 3`, [e])).rows;
@@ -97,11 +97,11 @@ describe("Tim Vendor invitation (DEC-036)", () => {
     expect((await h.admin.query(`select state from vendor_staff_invitations where email = $1`, [e])).rows[0].state).toBe("accepted");
     // Once only.
     expect(await lookupMemberInvite(consoleDb, token)).toBeNull();
-    expect(await acceptMemberWithNewAccount(consoleDb, auth, token, PASSWORD)).toMatchObject({ ok: false, code: "ERR_NOT_FOUND" });
+    expect(await acceptMemberWithNewAccount(consoleDb, auth, token, PASSPHRASE)).toMatchObject({ ok: false, code: "ERR_NOT_FOUND" });
     // The replay is logged against the invitation (once per 10 minutes, no token or account).
     const invId = (await h.admin.query(`select id from vendor_staff_invitations where email = $1`, [e])).rows[0].id;
     expect(await lastAction()).toMatchObject({ action: "vendor_staff_invite_accept", outcome: "denied", reason_code: "not_open" });
-    await acceptMemberWithNewAccount(consoleDb, auth, token, PASSWORD);
+    await acceptMemberWithNewAccount(consoleDb, auth, token, PASSPHRASE);
     expect((await h.admin.query(`select count(*)::int n, count(account_id)::int a from vendor_actions where object_id = $1 and outcome = 'denied'`, [invId])).rows[0]).toEqual({ n: 1, a: 0 });
     // A direct accept of a cancelled link (the database function on its own) is refused and logged too.
     const ce = email();
@@ -113,7 +113,7 @@ describe("Tim Vendor invitation (DEC-036)", () => {
     expect((await h.admin.query(`select reason_code from vendor_actions where object_id = $1 and outcome = 'denied'`, [cid])).rows).toEqual([{ reason_code: "not_open" }]);
     // An unknown token logs nothing.
     const before = (await h.admin.query(`select count(*)::int n from vendor_actions`)).rows[0].n;
-    expect(await acceptMemberWithNewAccount(consoleDb, auth, "x".repeat(43), PASSWORD)).toMatchObject({ ok: false, code: "ERR_NOT_FOUND" });
+    expect(await acceptMemberWithNewAccount(consoleDb, auth, "x".repeat(43), PASSPHRASE)).toMatchObject({ ok: false, code: "ERR_NOT_FOUND" });
     expect((await h.admin.query(`select count(*)::int n from vendor_actions`)).rows[0].n).toBe(before);
     // The new member shows in the list with TOTP not yet enrolled.
     const list = await listTeam(consoleDb, as(poTok));
@@ -136,7 +136,7 @@ describe("Tim Vendor invitation (DEC-036)", () => {
     const invitee = await account(false, e1);
     expect((await consoleDb.query(`select vendor_staff_invite_accept($1, $2) as r`, [hashToken(t1), invitee])).rows[0].r).toMatchObject({ ok: false, code: "ERR_NOT_FOUND" });
     await h.admin.query(`delete from auth_user where id = $1`, [invitee]);
-    expect(await acceptMemberWithNewAccount(consoleDb, auth, t1, PASSWORD)).toMatchObject({ ok: false });
+    expect(await acceptMemberWithNewAccount(consoleDb, auth, t1, PASSPHRASE)).toMatchObject({ ok: false });
     expect((await h.admin.query(`select count(*)::int n from auth_user where email = $1`, [e1])).rows[0].n).toBe(0);
     // Cancelled.
     const e2 = email();
@@ -145,7 +145,7 @@ describe("Tim Vendor invitation (DEC-036)", () => {
     const inv2 = (await h.admin.query(`select id from vendor_staff_invitations where email = $1`, [e2])).rows[0].id;
     expect(await cancelMemberInvite(consoleDb, as(po2Tok), inv2)).toMatchObject({ ok: true });
     expect(await cancelMemberInvite(consoleDb, as(po2Tok), inv2)).toMatchObject({ ok: false, code: "ERR_NOT_FOUND" });
-    expect(await acceptMemberWithNewAccount(consoleDb, auth, t2, PASSWORD)).toMatchObject({ ok: false, code: "ERR_NOT_FOUND" });
+    expect(await acceptMemberWithNewAccount(consoleDb, auth, t2, PASSPHRASE)).toMatchObject({ ok: false, code: "ERR_NOT_FOUND" });
     expect(await lastAction()).toMatchObject({ action: "vendor_staff_invite_accept", outcome: "denied", reason_code: "not_open" });
     // Inviter lost the platform owner role: the account created by the flow is removed again.
     const tmpPo = await account();
@@ -164,13 +164,13 @@ describe("Tim Vendor invitation (DEC-036)", () => {
     } finally {
       c2.release();
     }
-    expect(await acceptMemberWithNewAccount(consoleDb, auth, t3, PASSWORD)).toMatchObject({ ok: false, reason: "inviter_not_authorised" });
+    expect(await acceptMemberWithNewAccount(consoleDb, auth, t3, PASSPHRASE)).toMatchObject({ ok: false, reason: "inviter_not_authorised" });
     expect((await h.admin.query(`select count(*)::int n from auth_user where email = $1`, [e3])).rows[0].n).toBe(0);
     // The invited email already has an account: refused through the link flow, logged.
     const e6 = email();
     const t6 = ((await inviteMember(consoleDb, as(poTok), e6, "Orang Enam", ["support"])) as { data: { token: string } }).data.token;
     await account(false, e6);
-    await expect(acceptMemberWithNewAccount(consoleDb, auth, t6, PASSWORD)).rejects.toThrow(/account for this email exists/);
+    await expect(acceptMemberWithNewAccount(consoleDb, auth, t6, PASSPHRASE)).rejects.toThrow(/account for this email exists/);
     expect(await lastAction()).toMatchObject({ action: "vendor_staff_invite_accept", outcome: "denied", reason_code: "account_exists" });
     // Already vendor staff / an unapproved clinic membership (IAM-10): direct accept with that account.
     const e4 = email();

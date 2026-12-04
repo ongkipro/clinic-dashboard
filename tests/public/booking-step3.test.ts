@@ -14,8 +14,9 @@ const SLOT = "2026-12-10T03:00:00.000Z";
 const prev = { secret: process.env.TURNSTILE_SECRET_KEY, deploy: process.env.DEPLOY_ENV };
 beforeEach(() => { process.env.DEPLOY_ENV = "local"; });
 afterEach(() => {
-  if (prev.secret === undefined) delete process.env.TURNSTILE_SECRET_KEY; else process.env.TURNSTILE_SECRET_KEY = prev.secret;
-  if (prev.deploy === undefined) delete process.env.DEPLOY_ENV; else process.env.DEPLOY_ENV = prev.deploy;
+  for (const [k, v] of Object.entries({ TURNSTILE_SECRET_KEY: prev.secret, DEPLOY_ENV: prev.deploy })) {
+    if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
 });
 
 const post = (fields: Record<string, string>) => {
@@ -37,7 +38,7 @@ const params = (res: Response) => {
 
 describe("booking step 3 refusals keep the choices (HYG-AUDIT-22)", () => {
   it("a failed security check returns to step 3 with every choice and no personal data", async () => {
-    process.env.TURNSTILE_SECRET_KEY = "synthetic-turnstile-secret-never-called";
+    process.env.TURNSTILE_SECRET_KEY = "test-turnstile-secret-never-called";
     const res = await post({ ...choices, ...personal });
     expect(res.status).toBe(303);
     expect(res.headers.get("cache-control")).toBe("private, no-store");

@@ -187,35 +187,46 @@ describe("scenario PR-74: signed letter", () => {
     expect(JSON.stringify(idem)).not.toMatch(/rahasia|istirahat/i);
   });
 
-  it("a late correction waits for the record-correction approval; the record correction trigger ignores it", async () => {
+  it("HYG-AUDIT-55 (0169, Pasal 30(6)): after 48 h a letter never changes; a pending late correction from before is only rejected or cancelled", async () => {
     const pid = await patient(A);
     const v = await visit(A, pid);
     const { letterId } = await as(DOC2, (db) => createLetter(db, key(), v, tplVersion));
     await as(DOC2, (db) => signLetter(db, key(), letterId, STEP));
     await age(letterId, 49);
     const body = (await as(DOC2, (db) => getLetter(db, letterId))).body;
-    const o = await as(DOC2, (db) => correctLetter(db, key(), letterId, `${body}\nTambahan terlambat.`, "Terlambat menambahkan"));
-    expect(o.kind).toBe("pending");
-    const approvalId = (o as { approval_id: string }).approval_id;
-    expect((await h.admin.query(`select type, subject_kind from approvals where id = $1`, [approvalId])).rows[0]).toEqual({ type: "record_late_correction", subject_kind: "letter_correction" });
-    expect(await code(as(DOC2, (db) => correctLetter(db, key(), letterId, `${body}\nLagi.`, "Alasan lain")))).toBe("ERR_VERSION_CONFLICT");
+    const refused = await as(DOC2, (db) => correctLetter(db, key(), letterId, `${body}\nTambahan terlambat.`, "Terlambat menambahkan")).then(() => "ok", (e) => `${e.code}:${e.reason}`);
+    expect(refused).toBe("ERR_VERSION_CONFLICT:correction_window_closed");
+    expect(await code(as(DOC2, (db) => db.query(`select letter_correct($1, $2, 'Lewat SQL langsung')`, [letterId, `${body}\nLewat SQL.`])))).not.toBe("ok");
+    expect((await h.admin.query(`select count(*)::int c from approvals where subject_kind = 'letter_correction' and requested_by = $1`, [DOC2.staffId])).rows[0].c).toBe(0);
+    expect((await as(DOC2, (db) => getLetter(db, letterId))).correctable_direct).toBe(false);
+    // Pending ones requested before 0169 (seeded as 0075 wrote them): approve refused, reject and cancel close them.
+    const legacy = async (text: string) => {
+      const id = crypto.randomUUID();
+      const l = (await h.admin.query(`select tenant_id, branch_id from medical_letters where id = $1`, [letterId])).rows[0];
+      const approvalId = (await h.admin.query(
+        `insert into approvals (tenant_id, branch_id, type, subject_kind, subject_id, state, requested_by, requested_as, request_reason)
+         values ($1, $2, 'record_late_correction', 'letter_correction', $3, 'pending', $4, 'doctor', 'Terlambat') returning id`,
+        [l.tenant_id, l.branch_id, id, DOC2.staffId])).rows[0].id as string;
+      await h.admin.query(
+        `insert into medical_letter_corrections (id, tenant_id, branch_id, letter_id, body, reason, approval_id, requested_by, requested_as)
+         values ($1, $2, $3, $4, $5, 'Terlambat', $6, $7, 'doctor')`, [id, l.tenant_id, l.branch_id, letterId, `${body}\n${text}`, approvalId, DOC2.staffId]);
+      return approvalId;
+    };
+    const a1 = await legacy("Satu.");
     expect((await as(DOC2, (db) => getLetter(db, letterId))).pending_correction).toBe(true);
-    expect(await code(as(DOC2, (db) => decideApproval(db, approvalId, true)))).not.toBe("ok");
-    await as(RO, (db) => decideApproval(db, approvalId, true));
+    expect(await code(as(RO, (db) => decideApproval(db, a1, true)))).toBe("ERR_VERSION_CONFLICT");
+    expect((await h.admin.query(`select state from approvals where id = $1`, [a1])).rows[0].state).toBe("pending");
+    await as(FH, (db) => decideApproval(db, a1, false, "Lewat 2x24 jam"));
+    const a2 = await legacy("Dua.");
+    await as(DOC2, (db) => cancelApproval(db, a2));
     const l = await as(RO, (db) => getLetter(db, letterId));
-    expect(l.versions.map((x) => [x.version, x.kind, x.approved])).toEqual([[2, "correction", true], [1, "original", false]]);
-    expect(l.body).toContain("Tambahan terlambat.");
-    expect((await h.admin.query(`select count(*)::int as n from record_corrections where approval_id = $1`, [approvalId])).rows[0].n).toBe(0);
-    // Rejected and cancelled leave the letter as it was.
-    const o2 = await as(DOC2, (db) => correctLetter(db, key(), letterId, `${l.body}\nDua.`, "Alasan dua"));
-    await as(FH, (db) => decideApproval(db, (o2 as { approval_id: string }).approval_id, false, "Tidak perlu"));
-    const o3 = await as(DOC2, (db) => correctLetter(db, key(), letterId, `${l.body}\nTiga.`, "Alasan tiga"));
-    await as(DOC2, (db) => cancelApproval(db, (o3 as { approval_id: string }).approval_id));
-    expect((await as(RO, (db) => getLetter(db, letterId))).versions).toHaveLength(2);
-    expect((await h.admin.query(`select state from medical_letter_corrections where letter_id = $1 order by requested_at`, [letterId])).rows.map((r) => r.state))
-      .toEqual(["approved", "rejected", "cancelled"]);
-    // The letter trigger acts on letter corrections only: approving a record correction leaves a pending letter one.
-    const o4 = await as(DOC2, (db) => correctLetter(db, key(), letterId, `${l.body}\nEmpat.`, "Alasan empat"));
+    expect(l.versions).toHaveLength(1);
+    expect(l.body).toBe(body);
+    expect((await h.admin.query(`select state from medical_letter_corrections where letter_id = $1 order by state`, [letterId])).rows.map((r) => r.state))
+      .toEqual(["cancelled", "rejected"]);
+    // The record trigger ignores letter corrections: rejecting the letter one leaves record rows alone, and a record exam
+    // signed 49 h ago refuses correction too.
+    expect((await h.admin.query(`select count(*)::int as n from record_corrections where approval_id = any($1::uuid[])`, [[a1, a2]])).rows[0].n).toBe(0);
     const ev = await visit(A, await patient(A));
     const { examId } = await as(DOC2, (db) => openExam(db, key(), ev));
     await as(DOC2, (db) => saveExam(db, key(), examId, { subjective: "Keluhan awal" }));
@@ -226,10 +237,7 @@ describe("scenario PR-74: signed letter", () => {
     } finally {
       await h.admin.query(`alter table examinations enable always trigger examinations_guard`);
     }
-    const rc = await as(DOC2, (db) => correctRecord(db, key(), examId, { subjective: "Keluhan dikoreksi" }, "Koreksi rekam medis"));
-    await as(RO, (db) => decideApproval(db, (rc as { approval_id: string }).approval_id, true));
-    expect((await h.admin.query(`select state from medical_letter_corrections where approval_id = $1`, [(o4 as { approval_id: string }).approval_id])).rows[0].state).toBe("pending");
-    expect((await as(RO, (db) => getLetter(db, letterId))).versions).toHaveLength(2);
+    expect(await code(as(DOC2, (db) => correctRecord(db, key(), examId, { subjective: "Keluhan dikoreksi" }, "Koreksi rekam medis")))).toBe("ERR_VERSION_CONFLICT");
   });
 });
 

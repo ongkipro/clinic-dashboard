@@ -1570,7 +1570,7 @@ describe("T-126 public booking PostgreSQL seam & HTTP routes (PR-67, OD-1 Option
       expect(crossVer.headers.get("cache-control")).toBe("private, no-store");
 
       // Turnstile configured with missing token -> 403 fail-closed
-      process.env.TURNSTILE_SECRET_KEY = "synthetic-turnstile-secret-never-called";
+      process.env.TURNSTILE_SECRET_KEY = "test-turnstile-secret-never-called";
       const fd = new FormData();
       fd.set("layanan", "facial-oksigen");
       fd.set("cabang", "cab1");
@@ -1588,12 +1588,10 @@ describe("T-126 public booking PostgreSQL seam & HTTP routes (PR-67, OD-1 Option
       expect(noTokenRes.headers.get("location")).toMatch(/^\/klinik-alpha\/booking\?/);
       expect(noTokenRes.headers.get("cache-control")).toBe("private, no-store");
     } finally {
-      if (prevSecret === undefined) delete process.env.TURNSTILE_SECRET_KEY;
-      else process.env.TURNSTILE_SECRET_KEY = prevSecret;
-      if (prevTrusted === undefined) delete process.env.TRUSTED_IP_HEADER;
-      else process.env.TRUSTED_IP_HEADER = prevTrusted;
-      if (prevDeploy === undefined) delete process.env.DEPLOY_ENV;
-      else process.env.DEPLOY_ENV = prevDeploy;
+      for (const [k, v] of Object.entries({ TURNSTILE_SECRET_KEY: prevSecret, TRUSTED_IP_HEADER: prevTrusted, DEPLOY_ENV: prevDeploy })) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
     }
   });
 });

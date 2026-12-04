@@ -1,6 +1,6 @@
 // Clinical records (PR-13, CLIN-014, CLIN-023, PR-49, PR-3; T-053): signing with a second-factor step-up,
-// corrections as versions (within 48 h directly, later through the approval record_late_correction), the
-// patient record copy (logged, rendered as a PDF here) and retention. Every call runs inside
+// corrections as versions within 48 h of signing, later only a signed addendum (Permenkes 24/2022 Pasal 30(6),
+// HYG-AUDIT-55 / 0169: the record_late_correction path is retired), the patient record copy (logged, rendered as a PDF here) and retention. Every call runs inside
 // withTenantContext; the database decides authority. Writers go through runCommand (idempotency key, go-live
 // gate); their stored results hold ids and codes only.
 import type pg from "pg";
@@ -54,10 +54,21 @@ export type CorrectionDelta = {
   subjective?: string | null; objective?: string | null; assessment?: string | null; plan_note?: string | null;
   template_key?: string | null; template_values?: Record<string, string>; vitals?: Record<string, number>; icd10_codes?: string[];
 };
-export type CorrectionOutcome = { kind: "version"; id: string } | { kind: "pending"; id: string; approval_id: string };
+// After 48 h record_correct refuses with ERR_VERSION_CONFLICT correction_window_closed (0169): only an addendum is left.
+export type CorrectionOutcome = { kind: "version"; id: string };
 export async function correctRecord(db: pg.ClientBase, key: string, examId: string, delta: CorrectionDelta | Record<string, unknown>, reason: string) {
   const out = await command<CorrectionOutcome>(db, "record_correct", key, { examination_id: examId, delta: delta as Json, reason },
     `select record_correct($1, $2::jsonb, $3) as r`, [examId, JSON.stringify(delta), reason]);
+  return { ...out.result, replayed: out.replayed };
+}
+
+// ── Adendum (Pasal 16(1)-(3), 30(4); HYG-AUDIT-55 / 0169) ────────────────────────────────────────────
+// A new signed note on a signed examination: body and reason, by a doctor acting at its branch, with the same TOTP step-up as
+// signing (verified here, inside the tenant transaction). The examination and its versions never change; insert-only.
+export async function addRecordAddendum(db: pg.ClientBase, key: string, examId: string, body: string, reason: string, stepUp: StepUp) {
+  if (!(await verifyStepUp(db, stepUp))) throw new RecordError("ERR_FORBIDDEN", "step_up_required");
+  const out = await command<{ id: string; seq: number }>(db, "record_addendum", key, { examination_id: examId, body, reason },
+    `select record_addendum_add($1, $2, $3) as r`, [examId, body, reason]);
   return { ...out.result, replayed: out.replayed };
 }
 
@@ -74,9 +85,13 @@ export type RecordCorrection = {
   id: string; state: (typeof CORRECTION_STATES)[number]; delta: Partial<RecordContent>; reason: string; approval_id: string; requested_by: string;
   requested_at: string; decided_at?: string; version_id?: string;
 };
+export type RecordAddendum = {
+  id: string; seq: number; body: string; reason: string; content_hash: string; base_version_id: string; created_by: string; created_as: "doctor";
+  created_at: string; author_name: string;
+};
 export type SignedRecord = {
   id: string; visit_id: string; patient_id: string; author_id: string; signed_at: string; signed_by: string; signed_as: "doctor"; content_hash: string;
-  current: RecordContent; versions: RecordVersion[]; corrections: RecordCorrection[];
+  current: RecordContent; versions: RecordVersion[]; corrections: RecordCorrection[]; addenda: RecordAddendum[];
 };
 // A signed record with every version (audited clinical read).
 export async function getRecord(db: pg.ClientBase, examId: string): Promise<SignedRecord> {
@@ -101,6 +116,7 @@ type CopyData = {
     signer_sip: string | null; version: number; version_at: string; version_hash: string; content: Omit<RecordContent, "marks" | "verifications">;
     treatments: { name: string; outcome: string; finished_at: string; performer: string | null }[];
     prescriptions: { name: string; quantity: string | number; signa: string; external_use: boolean }[];
+    addenda?: Pick<RecordAddendum, "seq" | "body" | "reason" | "content_hash" | "created_at" | "author_name">[];
   }[];
 };
 const SECTIONS: ["subjective" | "objective" | "assessment" | "plan_note", string][] = [["subjective", "Subjektif"], ["objective", "Hasil pemeriksaan (objektif)"], ["assessment", "Asesmen"], ["plan_note", "Rencana"]];
@@ -138,6 +154,12 @@ export function copyLines(d: CopyData): PdfLine[] {
       text: `Ditandatangani secara elektronik oleh ${r.signer_name}, ${SIGNER_ROLE[r.signed_as] ?? r.signed_as}${r.signer_sip ? `, SIP ${r.signer_sip}` : ""}, pada ${at(r.signed_at, r.timezone)}`
         + ` - versi ${r.version}${r.version > 1 ? ` (koreksi ${at(r.version_at, r.timezone)})` : ""}, sidik isi ${r.version_hash.slice(0, 16)}`,
     });
+    // Adendum (0169): after the signed content, oldest first; each its own signature line. The content above never changes.
+    for (const a of r.addenda ?? []) {
+      lines.push({ text: `Adendum ${a.seq} - ${a.author_name}, ${at(a.created_at, r.timezone)}`, bold: true });
+      for (const ln of a.body.split(/\r?\n/)) lines.push({ text: ln });
+      lines.push({ text: `Alasan: ${a.reason} - ditandatangani secara elektronik, sidik isi ${a.content_hash.slice(0, 16)}` });
+    }
     lines.push({ text: "" });
   }
   return lines;

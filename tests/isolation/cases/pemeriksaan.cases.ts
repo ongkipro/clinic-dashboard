@@ -5,7 +5,7 @@
 // projection are not found; every write on B's visit, examination or plan is refused. As B's doctor (positive
 // control) everything succeeds. HYG-AUDIT-2 (D-01/D-03): each run also seeds a second visit whose examination B's
 // doctor signed (TOTP step-up seam); the sheet route reads its signed record (record_get), and the actions add
-// correcting that signed record and signing B's draft. HYG-AUDIT-8 / W4 fix A (Resep, D-06): B's doctor also drafts a prescription with
+// correcting that signed record, adding a signed addendum to it (HYG-AUDIT-55) and signing B's draft. HYG-AUDIT-8 / W4 fix A (Resep, D-06): B's doctor also drafts a prescription with
 // one line on B's visit; the sheet route reads it (getPrescription, and the sheet's own prescriptions lookup), and the actions add
 // creating a Resep on B's visit, adding to and removing from B's draft, and signing it. Synthetic data on a local database (MIG-2).
 import { withTenantContext } from "../../../src/db/rls/context";
@@ -15,7 +15,7 @@ import {
 } from "../../../src/modules/clinical/exam/exam";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { openIntake, saveIntake, sendIntake } from "../../../src/modules/clinical/intake/intake";
-import { correctRecord, getRecord, signRecord } from "../../../src/modules/clinical/records/records";
+import { addRecordAddendum, correctRecord, getRecord, signRecord } from "../../../src/modules/clinical/records/records";
 import { saveItem } from "../../../src/modules/inventory/stock";
 import { addPrescriptionItem, confirmSelection, createPrescription, getPrescription, removePrescriptionItem, signPrescription } from "../../../src/modules/pharmacy/pharmacy";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
@@ -184,6 +184,8 @@ export default defineCases(
         unitem: await outcome(asDoctor(env, (db) => removePlanItem(db as never, k(), v.exam, v.item))),
         close: await outcome(asDoctor(env, (db) => closePlan(db as never, k(), v.exam, v.plan, "stopped"))),
         correct: await outcome(asDoctor(env, (db) => correctRecord(db as never, k(), v.signed, { assessment: "Koreksi uji isolasi" }, "Uji isolasi"))),
+        // HYG-AUDIT-55 (addendumAction, 0169): a signed addendum on B's signed record.
+        addendum: await outcome(asDoctor(env, (db) => addRecordAddendum(db as never, k(), v.signed, "Adendum uji isolasi", "Uji isolasi", stepUpForTests()))),
         // Resep (createRxAction, addRxItemAction, removeRxItemAction, signRxAction): add a line, remove the seeded one, sign.
         rxCreate: await outcome(asDoctor(env, (db) => createPrescription(db as never, k(), v.visit))),
         rxAdd: await outcome(asDoctor(env, (db) => addPrescriptionItem(db as never, k(), v.rx, { catalogVersionId: v.version, quantity: "2", signa: "Uji isolasi 1x sehari" }))),

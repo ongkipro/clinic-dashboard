@@ -113,7 +113,7 @@ export default defineCases(
       const withdraw = await outcome(w);
       const returned = await w.then((r) => (r.ok ? r.consentId : null), () => null);
       const snap = { full_name: v.name, birth_date: "1990-01-01", sex: "female", religion: "islam", occupation: "Karyawan", education: "s1", marital_status: "kawin", address: null, phone: null };
-      const update = await outcome(as(env, env.actor.tenantId, (db) => updatePatient(db, crypto.randomUUID(), v.id, snap, { ...snap, occupation: "Guru Lintas", phone: "+6281200000001" }, "Uji isolasi")));
+      const update = await outcome(as(env, env.actor.tenantId, (db) => updatePatient(db, crypto.randomUUID(), v.id, snap, { ...snap, occupation: "Guru Lintas", phone: "+6281200000001" }, "Uji isolasi", "change")));
       return { attempts: { grant, withdraw, update }, body: { grant, withdraw, update, returned } };
     },
   },

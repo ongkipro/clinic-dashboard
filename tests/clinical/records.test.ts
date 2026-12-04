@@ -1,5 +1,5 @@
-// T-053 Done-when: scenario PR-13 (a record signed 50 hours ago is corrected only through records-officer or
-// facility-head approval; the prior version stays readable), CLIN-014 (a new visit's examination is a new
+// T-053 Done-when, as amended by HYG-AUDIT-55 / 0169 (Permenkes 24/2022 Pasal 30(6)): scenario PR-13 (a record signed
+// 50 hours ago is never changed; only a signed addendum is added, and a pending late correction from before is rejected), CLIN-014 (a new visit's examination is a new
 // timepoint; the old record unchanged), CLIN-023 (a correction is a new version holding the net delta), the
 // patient record copy of PR-49 (FO request logged; a PDF of record content), and PR-3 acting role (an owner who
 // also holds Dokter signs as Dokter). Plus the plan review: second factor, author only, 48 h boundary, one
@@ -13,7 +13,7 @@ import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { cancelApproval, decideApproval } from "../../src/modules/approvals/approvals";
 import { examSheet, openExam, saveExam, setMark } from "../../src/modules/clinical/exam/exam";
-import { correctRecord, getRecord, requestRecordCopy, retentionUntil, signRecord, type StepUp } from "../../src/modules/clinical/records/records";
+import { addRecordAddendum, correctRecord, getRecord, requestRecordCopy, retentionUntil, signRecord, type StepUp } from "../../src/modules/clinical/records/records";
 import { switchContext } from "../../src/modules/org/context/context";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { mergePatients } from "../../src/modules/patients/merge/merge";
@@ -29,7 +29,7 @@ let n = 0;
 type T = { tenantId: string; b1: string; b2: string };
 type P = { acc: string; staffId: string; tenantId: string; role: Role; branch?: string };
 const TENANT_WIDE = ["owner", "finance", "admin_pusat", "purchasing", "marketing", "central_cs", "auditor"];
-const TABLES = ["record_versions", "record_corrections", "record_copy_requests"];
+const TABLES = ["record_versions", "record_corrections", "record_copy_requests", "record_addenda"];
 const STEP: StepUp = stepUpForTests(); // the step-up proof a server action produces after a TOTP check (UI task)
 
 async function tenant(state = "live"): Promise<T> {
@@ -87,6 +87,21 @@ async function age(examId: string, hours: number) {
     await h.admin.query(`alter table examinations enable always trigger examinations_guard`);
   }
 }
+// A late correction requested before 0169 (record_correct no longer opens one): the approval and the pending row as 0071 wrote them.
+async function legacyLate(doc: P, examId: string, delta: Record<string, unknown>, reason: string) {
+  const e = (await h.admin.query(`select tenant_id, branch_id from examinations where id = $1`, [examId])).rows[0];
+  const id = crypto.randomUUID();
+  const approval_id = (await h.admin.query(
+    `insert into approvals (tenant_id, branch_id, type, subject_kind, subject_id, state, requested_by, requested_as, request_reason)
+     values ($1, $2, 'record_late_correction', 'record_correction', $3, 'pending', $4, 'doctor', $5) returning id`,
+    [e.tenant_id, e.branch_id, id, doc.staffId, reason])).rows[0].id as string;
+  await h.admin.query(
+    `insert into record_corrections (id, tenant_id, branch_id, examination_id, delta, reason, approval_id, requested_by, requested_as)
+     values ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, 'doctor')`,
+    [id, e.tenant_id, e.branch_id, examId, JSON.stringify(delta), reason, approval_id, doc.staffId]);
+  return { id, approval_id };
+}
+const why = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof CommandError ? `${e.code}:${(e as { reason?: string }).reason ?? ""}` : `raw:${e.code ?? e.message}`));
 const audits = async (id: string) => (await h.admin.query(`select action, outcome, reason_code, acting_role from audit_events where object_id = $1 order by seq`, [id])).rows;
 
 let A: T;
@@ -223,49 +238,94 @@ describe("corrections (PR-13, CLIN-023)", () => {
     expect(await code(as(DOC, (db) => getRecord(db, d)))).toBe("ERR_NOT_FOUND");
   });
 
-  it("scenario PR-13: 50 h after signing a correction needs RO or FH approval; the prior version stays readable", async () => {
+  it("scenario PR-13 (Pasal 30(6)): 50 h after signing clinical content never changes, even through SQL; a signed addendum is added", async () => {
+    const p = await patient(A, "Pasien Adendum");
+    const { examId } = await draft(A, DOC, p);
+    await as(DOC, (db) => signRecord(db, key(), examId, STEP));
+    await age(examId, 50);
+    const before = await as(DOC, (db) => getRecord(db, examId));
+    // The module and a bypassing direct SQL call are refused alike; nothing is written and no approval opens.
+    expect(await why(as(DOC, (db) => correctRecord(db, key(), examId, { icd10_codes: ["L70.1"] }, "Kode diagnosis keliru")))).toBe("ERR_VERSION_CONFLICT:correction_window_closed");
+    expect(await code(as(DOC, (db) => db.query(`select record_correct($1, '{"assessment":"Diubah lewat SQL"}'::jsonb, 'Lewat SQL langsung')`, [examId]))))
+      .toBe("raw:55000");
+    expect((await h.admin.query(`select count(*)::int c from approvals where requested_by = $1 and type = 'record_late_correction'`, [DOC.staffId])).rows[0].c).toBe(0);
+    // The addendum: body and reason, the step-up, linked to the current version; the record and its versions unchanged.
+    const k = key();
+    const a1 = await as(DOC, (db) => addRecordAddendum(db, k, examId, "  Kode diagnosis yang tepat L70.1; asesmen tetap.  ", " Kode ICD-10 keliru ", STEP));
+    expect(a1).toMatchObject({ seq: 1, replayed: false });
+    // Key replay: the same key and body replays (one row); the same key with another body is refused.
+    expect(await as(DOC, (db) => addRecordAddendum(db, k, examId, "  Kode diagnosis yang tepat L70.1; asesmen tetap.  ", " Kode ICD-10 keliru ", STEP)))
+      .toEqual({ id: a1.id, seq: 1, replayed: true });
+    expect(await code(as(DOC, (db) => addRecordAddendum(db, k, examId, "Isi lain dengan kunci sama", "Alasan lain", STEP)))).toBe("ERR_IDEMPOTENCY_CONFLICT");
+    const r = await as(RO, (db) => getRecord(db, examId));
+    expect(r.versions).toEqual(before.versions);
+    expect(r.current).toEqual(before.current);
+    expect(r.content_hash).toBe(before.content_hash);
+    expect(r.addenda).toEqual([expect.objectContaining({
+      id: a1.id, seq: 1, body: "Kode diagnosis yang tepat L70.1; asesmen tetap.", reason: "Kode ICD-10 keliru", base_version_id: before.versions[0].id,
+      created_by: DOC.staffId, created_as: "doctor", author_name: expect.stringMatching(/^Staf Rekam/), content_hash: expect.stringMatching(/^[0-9a-f]{64}$/),
+    })]);
+    expect((await as(FH, (db) => getRecord(db, examId))).addenda).toHaveLength(1);
+    // Another doctor of the branch writes their own signed note (Pasal 16(3)); seq 2. Not a doctor of another branch, not a
+    // non-doctor, not the author acting in another role.
+    expect((await as(DOC2, (db) => addRecordAddendum(db, key(), examId, "Kontrol 2 minggu oleh dokter kedua.", "Tambahan tindak lanjut", STEP))).seq).toBe(2);
+    expect(await code(as(DOCB2, (db) => addRecordAddendum(db, key(), examId, "Cabang lain menulis", "Alasan uji", STEP)))).toBe("ERR_NOT_FOUND");
+    for (const who of [RO, FH, FO, NUR, BC]) expect(await code(as(who, (db) => addRecordAddendum(db, key(), examId, "Bukan dokter menulis", "Alasan uji", STEP))), who.role).toBe("ERR_FORBIDDEN");
+    // Input bounds; a draft; the step-up proof; a doctor without a second factor.
+    for (const [b, why2] of [["ab", "Alasan uji"], ["x".repeat(2001), "Alasan uji"], ["Isi adendum cukup", "ab"], ["Isi adendum cukup", "x".repeat(501)]]) {
+      expect(await code(as(DOC, (db) => addRecordAddendum(db, key(), examId, b, why2, STEP))), `${b.length}/${why2.length}`).toBe("ERR_INVALID_INPUT");
+    }
+    const { examId: d } = await draft(A, DOC, await patient(A));
+    expect(await code(as(DOC, (db) => addRecordAddendum(db, key(), d, "Adendum pada draf", "Alasan uji", STEP)))).toBe("ERR_VERSION_CONFLICT");
+    expect(await why(as(DOC, (db) => addRecordAddendum(db, key(), examId, "Tanpa bukti step-up", "Alasan uji", Object.freeze({ verified: true }) as unknown as StepUp))))
+      .toBe("ERR_FORBIDDEN:step_up_required");
+    const no2fa = await person(A, "doctor", A.b1);
+    await h.admin.query(`update auth_user set two_factor_enabled = false where id = $1`, [no2fa.acc]);
+    expect(await why(as(no2fa, (db) => addRecordAddendum(db, key(), examId, "Tanpa faktor kedua", "Alasan uji", STEP)))).toBe("ERR_FORBIDDEN:second_factor_required");
+    // Audited content-free; no domain event, no SATUSEHAT item: the addendum is sent nowhere.
+    expect((await audits(examId)).filter((x) => x.reason_code === "record_addendum_added")).toEqual([
+      { action: "sign", outcome: "success", reason_code: "record_addendum_added", acting_role: "doctor" },
+      { action: "sign", outcome: "success", reason_code: "record_addendum_added", acting_role: "doctor" }]);
+    expect((await h.admin.query(`select type from domain_events where aggregate_id = $1 order by occurred_at, id`, [examId])).rows.map((x) => x.type)).toEqual(["ExaminationOpened", "ExaminationSigned"]);
+    const idem = (await h.admin.query(`select result from idempotency_records where key = $1`, [k])).rows;
+    expect(JSON.stringify(idem)).not.toMatch(/L70\.1|diagnosis/);
+    // Insert-only, never truncated.
+    await expect(h.admin.query(`update record_addenda set body = 'diubah' where id = $1`, [a1.id])).rejects.toThrow(/never changes/);
+    await expect(h.admin.query(`delete from record_addenda where id = $1`, [a1.id])).rejects.toThrow(/never deleted/);
+    await expect(h.admin.query(`truncate record_addenda cascade`)).rejects.toThrow();
+    // The patient copy shows the addenda after the signed content.
+    const pdf = (await as(RO, (db) => requestRecordCopy(db, key(), p, "Permintaan pasien"))).pdf.toString("latin1");
+    expect(pdf).toContain("Adendum 1");
+    expect(pdf).toContain("Kode diagnosis yang tepat L70.1; asesmen tetap.");
+    expect(pdf).toContain("Kontrol 2 minggu oleh dokter kedua.");
+    expect(pdf.indexOf("Akne vulgaris ringan")).toBeLessThan(pdf.indexOf("Adendum 1"));
+  });
+
+  it("a pending late correction from before 0169 is never applied: Setujui is refused, Tolak closes it, the record unchanged", async () => {
     const { examId } = await draft(A, DOC, await patient(A));
     await as(DOC, (db) => signRecord(db, key(), examId, STEP));
     await age(examId, 50);
-    const out = await as(DOC, (db) => correctRecord(db, key(), examId, { icd10_codes: ["L70.1"] }, "Kode diagnosis keliru"));
-    expect(out.kind).toBe("pending");
-    const approvalId = (out as { approval_id: string }).approval_id;
-    let r = await as(DOC, (db) => getRecord(db, examId));
+    const o = await legacyLate(DOC, examId, { icd10_codes: ["L70.1"] }, "Kode diagnosis keliru");
+    // The pending row still blocks a correction; the addendum is not blocked.
+    expect(await why(as(DOC, (db) => correctRecord(db, key(), examId, { plan_note: "Kontrol" }, "Alasan lain")))).toBe("ERR_VERSION_CONFLICT:correction_pending");
+    expect(await code(as(RO, (db) => decideApproval(db, o.approval_id, true)))).toBe("ERR_VERSION_CONFLICT");
+    expect(await code(as(RO, (db) => db.query(`select approval_decide($1, true, null)`, [o.approval_id])))).toBe("raw:55000");
+    expect((await h.admin.query(`select state from approvals where id = $1`, [o.approval_id])).rows[0].state).toBe("pending");
+    await as(FH, (db) => decideApproval(db, o.approval_id, false, "Lewat 2x24 jam, gunakan adendum"));
+    const r = await as(RO, (db) => getRecord(db, examId));
     expect(r.versions).toHaveLength(1);
-    expect(r.corrections).toEqual([expect.objectContaining({ state: "pending", delta: { icd10_codes: ["L70.1"] }, approval_id: approvalId })]);
-    // The approval type: requested by the doctor, decided by the records officer or the facility head.
-    expect((await h.admin.query(`select requester_roles, approver_roles, owner_self from approval_types where key = 'record_late_correction'`)).rows[0])
-      .toEqual({ requester_roles: ["doctor"], approver_roles: ["records_officer", "facility_head"], owner_self: false });
-    // One pending correction per examination.
-    expect(await code(as(DOC, (db) => correctRecord(db, key(), examId, { plan_note: "Kontrol" }, "Alasan lain")))).toBe("ERR_VERSION_CONFLICT");
-    // The requesting doctor cannot decide; a nurse or FO cannot either; the records officer approves.
-    expect(await code(as(DOC, (db) => decideApproval(db, approvalId, true)))).not.toBe("ok");
-    expect(await code(as(FO, (db) => decideApproval(db, approvalId, true)))).not.toBe("ok");
-    await as(RO, (db) => decideApproval(db, approvalId, true));
-    r = await as(RO, (db) => getRecord(db, examId));
-    expect(r.versions.map((x) => [x.version, x.kind, x.approval_id ?? null])).toEqual([[1, "original", null], [2, "correction", approvalId]]);
-    expect(r.versions[1]).toMatchObject({ created_by: DOC.staffId, created_as: "doctor", delta: { icd10_codes: ["L70.1"] } });
-    expect(r.versions[0].content.icd10_codes).toEqual(["L70.0"]);
-    expect(r.current.icd10_codes).toEqual(["L70.1"]);
-    expect(r.corrections[0]).toMatchObject({ state: "approved", version_id: r.versions[1].id });
-    // A late no-op (the current content already says so) is refused before any approval is opened.
-    expect(await code(as(DOC, (db) => correctRecord(db, key(), examId, { icd10_codes: ["L70.1"] }, "Sudah sama")))).toBe("ERR_INVALID_INPUT");
-    // A rejected late correction leaves the record as it was; a cancelled one too.
-    const o2 = await as(DOC, (db) => correctRecord(db, key(), examId, { plan_note: " Kontrol 2 minggu ", icd10_codes: ["L70.1"] }, "Rencana terlewat"));
-    // The pending request stores the net delta (trimmed; the unchanged codes dropped).
-    expect((await as(RO, (db) => getRecord(db, examId))).corrections[1]).toMatchObject({ state: "pending", delta: { plan_note: "Kontrol 2 minggu" } });
-    expect(Object.keys((await as(RO, (db) => getRecord(db, examId))).corrections[1].delta)).toEqual(["plan_note"]);
-    await as(FH, (db) => decideApproval(db, (o2 as { approval_id: string }).approval_id, false, "Tidak perlu"));
-    const o3 = await as(DOC, (db) => correctRecord(db, key(), examId, { plan_note: "Kontrol 3 minggu" }, "Rencana terlewat"));
-    await as(DOC, (db) => cancelApproval(db, (o3 as { approval_id: string }).approval_id));
-    r = await as(FH, (db) => getRecord(db, examId));
-    expect(r.versions).toHaveLength(2);
-    expect(r.corrections.map((c) => c.state)).toEqual(["approved", "rejected", "cancelled"]);
-    expect(r.current.plan_note).toBeNull();
+    expect(r.current.icd10_codes).toEqual(["L70.0"]);
+    expect(r.corrections).toEqual([expect.objectContaining({ state: "rejected", approval_id: o.approval_id })]);
+    expect((await audits(examId)).map((x) => x.reason_code)).toContain("record_correction_rejected");
+    // A cancelled one closes too.
+    const o2 = await legacyLate(DOC, examId, { plan_note: "Kontrol 3 minggu" }, "Rencana terlewat");
+    await as(DOC, (db) => cancelApproval(db, o2.approval_id));
+    expect((await as(FH, (db) => getRecord(db, examId))).corrections.map((c) => c.state).sort()).toEqual(["cancelled", "rejected"]);
+    expect((await as(DOC, (db) => addRecordAddendum(db, key(), examId, "Kode yang tepat L70.1.", "Pengganti koreksi lama", STEP))).seq).toBe(1);
   });
 
-  it("the 48 h boundary: 47:59 direct, 48:01 approval", async () => {
-    for (const [mins, kind] of [[47 * 60 + 59, "version"], [48 * 60 + 1, "pending"]] as const) {
+  it("the 48 h boundary: 47:59 direct, 48:01 refused (correction_window_closed)", async () => {
+    for (const [mins, kind] of [[47 * 60 + 59, "version"], [48 * 60 + 1, "ERR_VERSION_CONFLICT:correction_window_closed"]] as const) {
       const { examId } = await draft(A, DOC, await patient(A));
       await as(DOC, (db) => signRecord(db, key(), examId, STEP));
       await h.admin.query(`alter table examinations disable trigger examinations_guard`);
@@ -274,7 +334,7 @@ describe("corrections (PR-13, CLIN-023)", () => {
       } finally {
         await h.admin.query(`alter table examinations enable always trigger examinations_guard`);
       }
-      expect((await as(DOC, (db) => correctRecord(db, key(), examId, { plan_note: `Batas ${mins}` }, "Uji batas waktu"))).kind, String(mins)).toBe(kind);
+      expect(await as(DOC, (db) => correctRecord(db, key(), examId, { plan_note: `Batas ${mins}` }, "Uji batas waktu")).then((x) => x.kind, (e) => `${e.code}:${e.reason}`), String(mins)).toBe(kind);
     }
   });
 });
@@ -368,11 +428,11 @@ describe("retention, guards, readers, events, cross-tenant", () => {
     expect(await code(as(RO, (db) => retentionUntil(db, crypto.randomUUID())))).toBe("ERR_NOT_FOUND");
   });
 
-  it("versions, corrections and copy requests are never deleted or rewritten; triggers always enabled", async () => {
+  it("versions, corrections, addenda and copy requests are never deleted or rewritten; triggers always enabled", async () => {
     const { examId } = await draft(A, DOC, await patient(A));
     await as(DOC, (db) => signRecord(db, key(), examId, STEP));
     await age(examId, 50);
-    const o = await as(DOC, (db) => correctRecord(db, key(), examId, { plan_note: "Kontrol" }, "Terlewat"));
+    const o = await legacyLate(DOC, examId, { plan_note: "Kontrol" }, "Terlewat");
     await expect(h.admin.query(`delete from record_versions where examination_id = $1`, [examId])).rejects.toThrow(/never deleted/);
     await expect(h.admin.query(`update record_versions set reason = 'x' where examination_id = $1`, [examId])).rejects.toThrow(/never changes/);
     await expect(h.admin.query(`delete from examinations where id = $1`, [examId])).rejects.toThrow(/never deleted/);
@@ -380,12 +440,12 @@ describe("retention, guards, readers, events, cross-tenant", () => {
     await expect(h.admin.query(`update record_corrections set state = 'cancelled', decided_at = now(), reason = 'diganti' where id = $1`, [o.id])).rejects.toThrow(/decided once/);
     await expect(h.admin.query(`update record_corrections set state = 'cancelled', decided_at = now(), delta = '{"plan_note":"lain"}' where id = $1`, [o.id])).rejects.toThrow(/decided once/);
     await expect(h.admin.query(`delete from record_corrections where id = $1`, [o.id])).rejects.toThrow(/never deleted/);
-    await as(RO, (db) => decideApproval(db, (o as { approval_id: string }).approval_id, false, "Tidak perlu"));
+    await as(RO, (db) => decideApproval(db, o.approval_id, false, "Tidak perlu"));
     await expect(h.admin.query(`update record_corrections set state = 'approved' where id = $1`, [o.id])).rejects.toThrow(/decided once/);
     for (const t of TABLES) await expect(h.admin.query(`truncate ${t} cascade`)).rejects.toThrow();
     const trig = (await h.admin.query(`select tgname, tgenabled from pg_trigger where tgrelid = any($1::regclass[]) and not tgisinternal order by 1`, [TABLES])).rows;
     expect(trig.map((r) => `${r.tgname}:${r.tgenabled}`)).toEqual([
-      "record_copy_requests_guard:A", "record_copy_requests_no_truncate:A", "record_corrections_guard:A", "record_corrections_no_truncate:A",
+      "record_addenda_guard:A", "record_addenda_no_truncate:A", "record_copy_requests_guard:A", "record_copy_requests_no_truncate:A", "record_corrections_guard:A", "record_corrections_no_truncate:A",
       "record_versions_guard:A", "record_versions_no_truncate:A", "satusehat_on_record_version:A"]);
     expect((await h.admin.query(`select tgenabled from pg_trigger where tgname = 'approvals_record_correction_sync'`)).rows[0].tgenabled).toBe("A");
   });
@@ -419,8 +479,8 @@ describe("retention, guards, readers, events, cross-tenant", () => {
 
   it("vendor class clinical; helpers not executable; cross-tenant reads and writes nothing", async () => {
     const kinds = (await h.admin.query(`select support_class from support_object_kinds where table_name = any($1::text[])`, [TABLES.map((t) => `public.${t}`)])).rows;
-    expect(kinds.map((k) => k.support_class)).toEqual(["clinical", "clinical", "clinical"]);
-    for (const f of ["records_guard()", "record_correction_sync()", "record_content(examinations)", "record_hash(jsonb)", "record_apply(jsonb,jsonb)",
+    expect(kinds.map((k) => k.support_class)).toEqual(["clinical", "clinical", "clinical", "clinical"]);
+    for (const f of ["records_guard()", "record_correction_sync()", "record_addenda_json(uuid,uuid)", "record_content(examinations)", "record_hash(jsonb)", "record_apply(jsonb,jsonb)",
       "record_delta(jsonb,jsonb)", "record_current(uuid,uuid)", "record_write_version(examinations,jsonb,text,uuid,text,uuid)", "record_copy_rows(uuid,uuid)", "record_copy_actor()"]) {
       for (const r of ["clinic_app", "clinic_vendor", "clinic_operator"]) {
         expect((await h.admin.query(`select has_function_privilege($1, $2, 'execute') as ok`, [r, `public.${f}`])).rows[0].ok, `${r} ${f}`).toBe(false);
@@ -432,6 +492,9 @@ describe("retention, guards, readers, events, cross-tenant", () => {
     for (const t of TABLES) expect(await as(BDOC, async (db) => (await db.query(`select count(*)::int as n from ${t}`)).rows[0].n)).toBe(0);
     expect(await code(as(BDOC, (db) => signRecord(db, key(), examId, STEP)))).toBe("ERR_NOT_FOUND");
     expect(await code(as(BDOC, (db) => correctRecord(db, key(), examId, { plan_note: "x" }, "Alasan uji")))).toBe("ERR_NOT_FOUND");
+    await age(examId, 50);
+    expect(await code(as(BDOC, (db) => addRecordAddendum(db, key(), examId, "Adendum lintas tenant", "Alasan uji", STEP)))).toBe("ERR_NOT_FOUND");
+    expect((await h.admin.query(`select count(*)::int c from record_addenda where examination_id = $1`, [examId])).rows[0].c).toBe(0);
     expect(await code(as(BDOC, (db) => getRecord(db, examId)))).toBe("ERR_NOT_FOUND");
     expect(await code(as(BDOC, (db) => requestRecordCopy(db, key(), p, "Permintaan pasien")))).toBe("ERR_NOT_FOUND"); // B's FO is refused by role first (DEC-147)
   });

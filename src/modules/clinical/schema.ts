@@ -296,8 +296,9 @@ export const planItems = pgTable(
 
 // T-053 (PR-13, CLIN-014, CLIN-023, PR-49; migration 0071): a signed examination never changes; its content
 // lives in versions. Version 1 is the signed snapshot; a correction is version n+1 with the net delta, written
-// at once within 48 h of signing by the author, later only after a records officer or facility head approves
-// (`record_corrections` + approval `record_late_correction`). A patient copy request is logged, content-free.
+// at once within 48 h of signing by the author. The late path (`record_corrections` + approval `record_late_correction`) is
+// retired by 0169 (Pasal 30(6)): its rows stay as history, a pending one can only be rejected or cancelled; after 48 h a
+// signed addendum (`record_addenda`) is the only clinical entry. A patient copy request is logged, content-free.
 export const RECORD_VERSION_KINDS = ["original", "correction"] as const;
 export const CORRECTION_STATES = ["pending", "approved", "rejected", "cancelled"] as const;
 
@@ -332,6 +333,38 @@ export const recordVersions = pgTable(
       and ((${t.kind} = 'original') = (${t.version} = 1 and ${t.delta} is null and ${t.reason} is null and ${t.approvalId} is null))
       and ((${t.kind} = 'correction') = (${t.version} > 1 and ${t.delta} is not null and jsonb_typeof(${t.delta}) = 'object' and ${t.delta} <> '{}'::jsonb
            and length(btrim(coalesce(${t.reason}, ''))) between 3 and 500))`),
+  ],
+);
+
+// HYG-AUDIT-55 (migration 0169, Permenkes 24/2022 Pasal 30(6)): after 48 h clinical content never changes; a doctor of the
+// examination's branch adds a signed addendum (body + reason), linked to the version current then. Insert-only, hashed.
+export const recordAddenda = pgTable(
+  "record_addenda",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    examinationId: uuid("examination_id").notNull(),
+    seq: integer("seq").notNull(),
+    baseVersionId: uuid("base_version_id").notNull(),
+    body: text("body").notNull(),
+    reason: text("reason").notNull(),
+    contentHash: text("content_hash").notNull(),
+    createdBy: uuid("created_by").notNull(),
+    createdAs: text("created_as").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "record_addenda_exam_fk", columns: [t.tenantId, t.branchId, t.examinationId], foreignColumns: [examinations.tenantId, examinations.branchId, examinations.id] }).onDelete("restrict"),
+    foreignKey({ name: "record_addenda_version_fk", columns: [t.tenantId, t.baseVersionId], foreignColumns: [recordVersions.tenantId, recordVersions.id] }).onDelete("restrict"),
+    foreignKey({ name: "record_addenda_by_fk", columns: [t.tenantId, t.createdBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("record_addenda_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("record_addenda_seq_key").on(t.tenantId, t.examinationId, t.seq),
+    check("record_addenda_check", sql`${t.seq} >= 1 and ${t.createdAs} = 'doctor'
+      and ${t.body} = btrim(${t.body}) and length(${t.body}) between 3 and 2000
+      and ${t.reason} = btrim(${t.reason}) and length(${t.reason}) between 3 and 500
+      and ${t.contentHash} ~ '^[0-9a-f]{64}$'`),
   ],
 );
 

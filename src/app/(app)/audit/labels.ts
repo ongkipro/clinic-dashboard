@@ -67,7 +67,7 @@ const REASON_LABEL: Record<string, string> = {
   media_compared: "Membandingkan foto klinis", treatment_viewed: "Membuka ceklis tindakan", treatment_start_checked: "Memeriksa kesiapan tindakan",
   recall_traced: "Melacak penarikan batch", satusehat_error_body: "Membuka galat SATUSEHAT", consent_signature_viewed: "Melihat tanda tangan persetujuan",
   // Signing and clinical documents
-  record_signed: "Menandatangani rekam medis", record_correction_requested: "Mengajukan koreksi rekam medis", record_corrected: "Koreksi rekam medis diterapkan",
+  record_signed: "Menandatangani rekam medis", record_correction_requested: "Mengajukan koreksi rekam medis", record_corrected: "Koreksi rekam medis diterapkan", record_addendum_added: "Menambahkan adendum rekam medis",
   record_correction_rejected: "Koreksi rekam medis ditolak", record_correction_cancelled: "Koreksi rekam medis dibatalkan",
   letter_created: "Membuat surat medis", letter_saved: "Menyimpan draf surat medis", letter_signed: "Menandatangani surat medis",
   letter_correction_requested: "Mengajukan koreksi surat medis", letter_corrected: "Koreksi surat medis diterapkan",

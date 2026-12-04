@@ -170,14 +170,20 @@ export const editSnapshot = (p: PatientView): PatientEdit => ({
 });
 
 // One edit: `before` is the snapshot the form showed (a difference is ERR_VERSION_CONFLICT patient_changed). The
-// database records a revision (who, role, when, reason, before/after), rewrites the row and audits patient_updated.
+// database records a revision (who, role, when, reason, kind, before/after), rewrites the row and audits patient_updated.
 // The idempotency key makes a retry replay; the stored result holds the revision number and field names only.
-export async function updatePatient(db: pg.ClientBase, key: string, patientId: string, before: PatientEdit, after: PatientEdit, reason: string) {
+// `kind` (0169, Permenkes 24/2022 Pasal 30(7)): "change" = the data really changed (new phone, new address), always direct;
+// "error_fix" = a wrong input. For a field input more than 2x24 h ago only the records officer or the facility head may: change
+// an identity field (name, birth date, sex) whatever the kind (late_identity_needs_records_officer), or fix any other field
+// (late_admin_fix_needs_records_officer).
+export const PATIENT_EDIT_KINDS = ["change", "error_fix"] as const;
+export type PatientEditKind = (typeof PATIENT_EDIT_KINDS)[number];
+export async function updatePatient(db: pg.ClientBase, key: string, patientId: string, before: PatientEdit, after: PatientEdit, reason: string, kind: PatientEditKind) {
   await assertProductionGoLive(db);
   await bindResidencyContext(db);
   const out = await call(() =>
-    runCommand<{ revision: number; changed: string[] }>(db, { command: "patient_update", key, body: { patient_id: patientId, before, after, reason } }, async (c) =>
-      (await c.query(`select patient_update($1, $2::jsonb, $3::jsonb, $4) as r`, [patientId, JSON.stringify(before), JSON.stringify(after), reason])).rows[0].r),
+    runCommand<{ revision: number; changed: string[] }>(db, { command: "patient_update", key, body: { patient_id: patientId, before, after, reason, kind } }, async (c) =>
+      (await c.query(`select patient_update($1, $2::jsonb, $3::jsonb, $4, $5) as r`, [patientId, JSON.stringify(before), JSON.stringify(after), reason, kind])).rows[0].r),
   );
   if (!out.ok) throw out.error;
   return { revision: out.result.revision, changed: out.result.changed, replayed: out.replayed };

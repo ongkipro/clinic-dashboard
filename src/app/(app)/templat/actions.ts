@@ -39,7 +39,8 @@ const REASON: Record<string, string> = {
   unresolved_placeholder: "Masih ada isian yang belum terisi. Ganti teks {{…}} dengan isi surat.",
   visit_closed: "Kunjungan sudah ditutup sebelum hari ini.",
   no_change: "Isi koreksi sama dengan versi sekarang.",
-  correction_pending: "Masih ada koreksi yang menunggu persetujuan.",
+  correction_pending: "Masih ada koreksi lama yang menunggu keputusan petugas rekam medis.",
+  correction_window_closed: "Lewat 2×24 jam sejak ditandatangani, isi surat tidak dapat diubah (Permenkes 24/2022 Pasal 30). Bila ada kekeliruan, tambahkan adendum pada rekam medis kunjungannya.",
   signed: "Surat sudah ditandatangani; ubah dengan koreksi.",
   not_signed: "Surat belum ditandatangani.",
   step_up_required: "Masukkan kode autentikator 6 digit yang masih berlaku.",
@@ -129,8 +130,8 @@ export async function correctLetterAction(p: DocFormState, f: FormData): Promise
     if (!(await verifyStepUp(db, proof.ok))) throw new DocumentError("ERR_FORBIDDEN", "step_up_required");
     return correctLetter(db, key, letter, body, reason);
   }, (r) => r.kind);
-  // After 48 hours the correction waits for the record-correction approval (records officer or facility head).
-  return s.id === "pending" ? { ...s, ok: "Koreksi dikirim untuk persetujuan petugas rekam medis atau penanggung jawab klinik." } : s;
+  // After 48 hours letter_correct refuses (correction_window_closed, 0169): the copy above says so.
+  return s;
 }
 
 // Tanda Tangani (D-04, PR-74): the author signs the draft with a current 6-digit code, or none within 5 minutes of

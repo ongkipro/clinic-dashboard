@@ -39,7 +39,7 @@ export type SheetData =
   | { kind: "forbidden" }
   | { kind: "not-found" }
   | { kind: "ok"; ctx: RenderedContext; sheet: Sheet; staffId: string; isDoctor: boolean; catalog: CatalogOption[]; consents: PlanConsents; record: SignedRecord | null;
-      prescriptions: SheetRx[] | null; selection: string | null };
+      prescriptions: SheetRx[] | null; selection: string | null; late: boolean };
 // The visit's prescriptions for the Resep panel (D-06): `mine` marks the prescriber's own (only they edit or sign).
 export type SheetRx = Prescription & { mine: boolean };
 
@@ -109,13 +109,18 @@ export async function loadSheet(visitId: string): Promise<SheetData> {
         : [];
       const consents = isDoctor && sheet.plans.length > 0 ? await planConsents(db, visitId) : null;
       const record = sheet.examination?.state === "signed" ? await signedRecord(db, sheet.examination.id) : null;
+      // Pasal 30(6) (HYG-AUDIT-55, 0169): more than 2x24 h since signing, on the database clock record_correct judges by. Only
+      // chooses Koreksi or Tambah Adendum on the sheet; the database decides again.
+      const late = sheet.examination?.state === "signed"
+        ? (await db.query<{ late: boolean }>(`select clock_timestamp() > $1::timestamptz + interval '48 hours' as late`, [sheet.examination.signed_at])).rows[0].late
+        : false;
       const prescriptions = isDoctor && sheet.examination ? await visitPrescriptions(db, visitId, c.staffId) : null;
       // HYG-AUDIT-22: the visit's selection step (visits_read admits the doctor at the branch; no clinical field), so
       // the examining doctor's Kirim ke Kasir shows only while nothing is chosen yet (the BC's Diskusi Pilihan rule).
       const selection = isDoctor
         ? (await db.query<{ selection: string }>(`select selection from visits where id = $1`, [visitId])).rows[0]?.selection ?? null
         : null;
-      return { kind: "ok" as const, ctx: renderedContext(c), sheet, staffId: c.staffId, isDoctor, catalog, consents, record, prescriptions, selection };
+      return { kind: "ok" as const, ctx: renderedContext(c), sheet, staffId: c.staffId, isDoctor, catalog, consents, record, prescriptions, selection, late };
     });
   } catch (e) {
     if (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN")) return { kind: "not-found" };

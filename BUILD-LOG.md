@@ -1521,3 +1521,18 @@ commit's diff and message; review verdicts are quoted from the commit message or
 - Coolify `klinikmu-staging` deployment `7tr3ps7naq79aecw5qwsmkri` finished 07:38 UTC (commit `537997f8`, no migration).
 - Smoke: stg-app `/api/health` 200, `/api/health/db` 200, `/masuk` 200; stg-vendor `/vendor/masuk` 200; booking host `/masuk` 404.
   Synthetic data only.
+
+## 2026-12-04 — wave 16: RME late correction (Pasal 30) and release readiness (`HYG-AUDIT-55`, `HYG-AUDIT-56`, migration `0169`)
+
+- RME (child lane `w16-addendum`, `REVIEW-W16-addendum` APPROVED in two rounds; `DEC-159`): after 2×24 h clinical content is immutable
+  in SQL (`correction_window_closed`); a signed addendum (`record_addenda`, insert-only, TOTP) is the only addition and appears on the
+  sheet, the profile, the record-copy PDF and the tenant export; identity fields after 2×24 h need PMIK / facility-head approval,
+  other administrative fields: real-world changes direct, late input-error fixes need PMIK / facility head; pending late clinical corrections can be rejected or cancelled. Research `RESEARCH-PASAL30`.
+- Release readiness (child lane `w16-release`, `REVIEW-W16-release` APPROVED in two rounds): project-check passes 4/4; secret-scan false
+  positives renamed in 25 test files (values unchanged; the AWS SigV4 vector key split but byte-identical); TASKS "In progress"
+  section; `RELEASE.md` Release 1 pilot candidate, still DRAFT, rollback application-only by default; new `tests/ui/antrean.spec.ts`
+  (15 flows); vendor spec flakes fixed at the cause (3 consecutive green runs). `production-gate` stays BLOCKED on owner gates only.
+- Browser (synthetic, `/data/tmp/clinic-dashboard/system-audit/w16-ui/`): pemeriksaan 29 flows incl. the addendum on a record signed
+  more than 48 h ago (Koreksi refused with the Pasal 30 copy, Tambah Adendum signed with TOTP, shown on the sheet, the profile and the
+  Salinan PDF) at 390/820/1180/1440 and 200 %; layout flags are the existing baseline.
+- Queued: `HYG-AUDIT-57` (NIK correction path).

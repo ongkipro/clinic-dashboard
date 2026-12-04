@@ -14,7 +14,7 @@ import { acceptOwnerWithNewAccount, invite, lookupOwnerInvite } from "../../src/
 import { bootstrapVendor, createVendorStaff, type VendorCaller } from "../../src/modules/vendor/staff/staff";
 import { advanceTenant, approveOwnerInvite, cancelOwnerInvite, createTenant, type NewTenant, requestOwnerInvite, tenantDetail } from "../../src/modules/vendor/tenants/tenants";
 import { createHarness, type Harness, testPool } from "../rls/harness";
-import { PASSWORD } from "../auth/helpers";
+import { PASSPHRASE } from "../auth/helpers";
 
 let h: Harness;
 let app: pg.Pool;
@@ -133,7 +133,7 @@ describe("first-owner invitation (DEC-033)", () => {
     expect((await h.admin.query(`select token_hash from tenant_owner_invitations where id = $1`, [t.invitation_id])).rows[0].token_hash).not.toContain(token);
     const info = await lookupOwnerInvite(app, token);
     expect(info).toMatchObject({ displayName: "Ibu Pemilik Sintetis", clinic: expect.stringMatching(/^PT Klinik Sintetis/) });
-    const accepted = await acceptOwnerWithNewAccount(app, auth, token, PASSWORD);
+    const accepted = await acceptOwnerWithNewAccount(app, auth, token, PASSPHRASE);
     expect(accepted).toMatchObject({ tenantId: t.tenant_id });
     // The person is the Owner (no D7 confirmation step), audited as the first owner.
     await expect(resolveContext(app, accepted!.accountId, { tenantId: t.tenant_id, actingRole: "owner" })).resolves.toMatchObject({ actingRole: "owner" });
@@ -141,7 +141,7 @@ describe("first-owner invitation (DEC-033)", () => {
     expect((await h.admin.query(`select state, accepted_account from tenant_owner_invitations where id = $1`, [t.invitation_id])).rows[0]).toEqual({ state: "accepted", accepted_account: accepted!.accountId });
     // Single use; and no new first-owner invitation while an Owner exists.
     expect(await lookupOwnerInvite(app, token)).toBeNull();
-    expect(await acceptOwnerWithNewAccount(app, auth, token, PASSWORD)).toBeNull();
+    expect(await acceptOwnerWithNewAccount(app, auth, token, PASSPHRASE)).toBeNull();
     const usedHash = (await h.admin.query(`select token_hash from tenant_owner_invitations where id = $1`, [t.invitation_id])).rows[0].token_hash;
     const late = (await h.admin.query(`insert into auth_user (name, email) values ('L', $1) returning id`, [`late${++n}@klinik-sintetis.test`])).rows[0].id;
     await expect(app.query(`select * from tenant_owner_invite_accept($1, $2)`, [usedHash, late])).rejects.toMatchObject({ code: "P0002" });
@@ -208,7 +208,7 @@ describe("first-owner invitation (DEC-033)", () => {
       await op.end();
     }
     expect(await lookupOwnerInvite(app, token)).toBeNull();
-    expect(await acceptOwnerWithNewAccount(app, auth, token, PASSWORD)).toBeNull();
+    expect(await acceptOwnerWithNewAccount(app, auth, token, PASSPHRASE)).toBeNull();
     // Closed in the same transaction as the Owner role, so it stays closed even after that
     // Owner's membership ends.
     expect((await h.admin.query(`select state from tenant_owner_invitations where tenant_id in ($1, $2) order by tenant_id`, [t.tenant_id, second.tenant_id])).rows.map((x) => x.state)).toEqual(["cancelled", "cancelled"]);
@@ -239,7 +239,7 @@ describe("onboarding gate (TEN-12, Done-when)", () => {
     const tenantId = t.data.tenant_id;
     expect(await advanceTenant(consoleDb, as(onbTok), tenantId, "onboarding", "Mulai onboarding klinik baru")).toMatchObject({ ok: false, reason: "processor_agreement" });
     const token = ((await approveOwnerInvite(consoleDb, as(poTok), t.data.invitation_id)) as { data: { token: string } }).data.token;
-    const owner = await acceptOwnerWithNewAccount(app, auth, token, PASSWORD);
+    const owner = await acceptOwnerWithNewAccount(app, auth, token, PASSPHRASE);
     const ctx = await resolveContext(app, owner!.accountId, { tenantId, actingRole: "owner" });
     const pdf = Buffer.from("%PDF-1.7\nPerjanjian pengolahan data sintetis\n%%EOF\n");
     const file = await withTenantContext(app, ctx, (db) => uploadEvidence(db, { obligationKey: "processor_agreement_signed", fileName: "dpa.pdf", content: pdf, expertName: "Konsultan Hukum Sintetis", documentDate: "2026-10-01" }));

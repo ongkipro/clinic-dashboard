@@ -12,7 +12,7 @@ import type { Role } from "../../src/auth/policy";
 import { createAuth, TOTP_URI_UNAVAILABLE_CODE, TWO_FACTOR_LOCKED_CODE } from "../../src/auth/server";
 import { AUTH_GROUP_ROLE } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
-import { type AuthEnv, BASE_URL, Client, createAuthEnv, PASSWORD, secretFromUri, totp } from "./helpers";
+import { type AuthEnv, BASE_URL, Client, createAuthEnv, PASSPHRASE, secretFromUri, totp } from "./helpers";
 
 let env: AuthEnv;
 let n = 0;
@@ -20,7 +20,7 @@ const MIN = 60_000;
 
 async function staff(roles: Role[] = ["finance"]): Promise<{ id: string; email: string }> {
   const email = `faktor${++n}@klinik-sintetis.test`;
-  const user = await env.auth.createStaffAccount({ email, name: `Staf ${n}`, password: PASSWORD });
+  const user = await env.auth.createStaffAccount({ email, name: `Staf ${n}`, password: PASSPHRASE });
   env.roles.set(user.id, roles);
   return { id: user.id, email };
 }
@@ -28,7 +28,7 @@ async function staff(roles: Role[] = ["finance"]): Promise<{ id: string; email: 
 async function enrolled(email: string): Promise<{ c: Client; secret: string; backup: string[] }> {
   const c = new Client(env.auth);
   expect((await c.signIn(email)).status).toBe(200);
-  const enable = await c.post("/two-factor/enable", { password: PASSWORD });
+  const enable = await c.post("/two-factor/enable", { password: PASSPHRASE });
   expect(enable.status).toBe(200);
   const secret = secretFromUri(String(enable.json.totpURI));
   expect((await c.post("/two-factor/verify-totp", { code: totp(secret) })).status).toBe(200);
@@ -83,7 +83,7 @@ describe("F1: the authenticator secret is shown once", () => {
     const u = await staff();
     const { c } = await enrolled(u.email);
     const before = await rate2Rows(u.email);
-    const r = await c.post("/two-factor/get-totp-uri", { password: PASSWORD });
+    const r = await c.post("/two-factor/get-totp-uri", { password: PASSPHRASE });
     expect(r.status).toBe(403);
     expect(r.json.code).toBe(TOTP_URI_UNAVAILABLE_CODE);
     expect(r.json.totpURI).toBeUndefined();
@@ -94,8 +94,8 @@ describe("F1: the authenticator secret is shown once", () => {
     const u = await staff(["nurse"]); // a role that must enrol
     const c = new Client(env.auth);
     await c.signIn(u.email);
-    expect((await c.post("/two-factor/enable", { password: PASSWORD })).status).toBe(200);
-    const r = await c.post("/two-factor/get-totp-uri", { password: PASSWORD });
+    expect((await c.post("/two-factor/enable", { password: PASSPHRASE })).status).toBe(200);
+    const r = await c.post("/two-factor/get-totp-uri", { password: PASSPHRASE });
     expect(r.status).toBe(403);
     expect(r.json.code).toBe(TOTP_URI_UNAVAILABLE_CODE);
   });
@@ -105,11 +105,11 @@ describe("F1b: new backup codes need the device", () => {
   it("password without a code, or with a wrong code, makes no codes; a current code does", async () => {
     const u = await staff();
     const { c, secret, backup } = await enrolled(u.email);
-    const none = await c.post("/two-factor/generate-backup-codes", { password: PASSWORD });
+    const none = await c.post("/two-factor/generate-backup-codes", { password: PASSPHRASE });
     expect(none.status).toBe(401);
     expect(none.json.backupCodes).toBeUndefined();
     const rateBefore = await rate2Rows(u.email);
-    const bad = await c.post("/two-factor/generate-backup-codes", { password: PASSWORD, code: wrong(secret) });
+    const bad = await c.post("/two-factor/generate-backup-codes", { password: PASSPHRASE, code: wrong(secret) });
     expect(bad.status).toBe(401);
     expect(bad.json.backupCodes).toBeUndefined();
     // Exactly one RATE-2 claim and one second-factor failure for the wrong code.
@@ -118,7 +118,7 @@ describe("F1b: new backup codes need the device", () => {
     // The old codes still work.
     const d = await challenge(u.email);
     expect((await d.post("/two-factor/verify-backup-code", { code: backup[0] })).status).toBe(200);
-    const ok = await c.post("/two-factor/generate-backup-codes", { password: PASSWORD, code: totp(secret) });
+    const ok = await c.post("/two-factor/generate-backup-codes", { password: PASSPHRASE, code: totp(secret) });
     expect(ok.status).toBe(200);
     expect(ok.json.backupCodes as string[]).toHaveLength(10);
   });
@@ -203,7 +203,7 @@ describe("F2: one per-account budget for codes, at sign-in and from an open sess
     const u = await staff();
     const c = new Client(env.auth);
     await c.signIn(u.email);
-    const enable = await c.post("/two-factor/enable", { password: PASSWORD });
+    const enable = await c.post("/two-factor/enable", { password: PASSPHRASE });
     const secret = secretFromUri(String(enable.json.totpURI));
     for (let i = 0; i < 5; i++) expect((await c.post("/two-factor/verify-totp", { code: wrong(secret) })).status).toBe(401);
     expect((await c.post("/two-factor/verify-totp", { code: totp(secret) })).status).toBe(429);
@@ -217,7 +217,7 @@ describe("F2: one per-account budget for codes, at sign-in and from an open sess
     const u = await staff();
     const c = new Client(env.auth);
     await c.signIn(u.email);
-    const enable = await c.post("/two-factor/enable", { password: PASSWORD });
+    const enable = await c.post("/two-factor/enable", { password: PASSPHRASE });
     const secret = secretFromUri(String(enable.json.totpURI));
     for (let i = 0; i < 2; i++) await c.post("/two-factor/verify-totp", { code: wrong(secret) });
     expect((await row(u.id)).n).toBe(2);
@@ -240,13 +240,13 @@ describe("F2: one per-account budget for codes, at sign-in and from an open sess
   it("turning off and making backup codes are refused while locked; a wrong code to turn off counts once", async () => {
     const u = await staff();
     const { c, secret } = await enrolled(u.email);
-    expect((await c.post("/two-factor/disable", { password: PASSWORD, code: wrong(secret) })).status).toBe(401);
+    expect((await c.post("/two-factor/disable", { password: PASSPHRASE, code: wrong(secret) })).status).toBe(401);
     expect((await row(u.id)).n).toBe(1);
     for (let i = 0; i < 4; i++) await c.post("/two-factor/verify-totp", { code: wrong(secret) });
-    const off = await c.post("/two-factor/disable", { password: PASSWORD, code: totp(secret) });
+    const off = await c.post("/two-factor/disable", { password: PASSPHRASE, code: totp(secret) });
     expect(off.status).toBe(429);
     expect(off.json.code).toBe(TWO_FACTOR_LOCKED_CODE);
-    const regen = await c.post("/two-factor/generate-backup-codes", { password: PASSWORD, code: totp(secret) });
+    const regen = await c.post("/two-factor/generate-backup-codes", { password: PASSPHRASE, code: totp(secret) });
     expect(regen.status).toBe(429);
     expect(regen.json.backupCodes).toBeUndefined();
   });
@@ -277,7 +277,7 @@ describe("F2 on the vendor surface", () => {
   // Both surfaces over one account store and one signing secret, as in production
   // (tests/vendor/host.test.ts does the same), so a clinic token can be presented to the
   // vendor surface with a valid signature and be refused for its surface.
-  const SECRET = randomBytes(32).toString("base64");
+  const SIGNING_KEY = randomBytes(32).toString("base64");
   const VENDOR_URL = "https://vendor.test";
   let app: ReturnType<typeof createAuth>;
   let vendor: ReturnType<typeof createAuth>;
@@ -285,7 +285,7 @@ describe("F2 on the vendor surface", () => {
   let allow = true;
   beforeAll(async () => {
     pool = await openAppPool({ connectionString: env.h.urlAs(await env.h.createLoginRole("", [AUTH_GROUP_ROLE])), max: 4 }, AUTH_GROUP_ROLE);
-    const common = { pool, secret: SECRET, rateLimit: false, sleep: async () => {} };
+    const common = { pool, secret: SIGNING_KEY, rateLimit: false, sleep: async () => {} };
     app = createAuth({ ...common, baseURL: BASE_URL, roles: async () => [] });
     vendor = createAuth({ ...common, baseURL: VENDOR_URL, surface: "vendor", roles: async () => [], allowAddress: async () => allow });
   });
@@ -317,14 +317,14 @@ describe("F2 on the vendor surface", () => {
     const email = `vendor-faktor${++n}@vendor-sintetis.test`;
     // The clinic session is made before TOTP is enrolled, so sign-in gives a session, not a challenge.
     const clinic = new Client(app);
-    const user = await app.createStaffAccount({ email, name: "Vendor", password: PASSWORD });
+    const user = await app.createStaffAccount({ email, name: "Vendor", password: PASSPHRASE });
     expect((await clinic.signIn(email)).status).toBe(200);
     const clinicCookie = [...clinic.cookies].find(([k]) => k.endsWith("session_token"));
     expect(clinicCookie).toBeDefined();
 
     const v = new VendorClient(vendor as never, "198.51.100.7");
     expect((await v.signIn(email)).status).toBe(200);
-    const enable = await v.post("/two-factor/enable", { password: PASSWORD });
+    const enable = await v.post("/two-factor/enable", { password: PASSPHRASE });
     const secret = secretFromUri(String(enable.json.totpURI));
     expect((await v.post("/two-factor/verify-totp", { code: totp(secret) })).status).toBe(200);
     const before = await snapshot(user.id, v);
@@ -395,7 +395,7 @@ describe("F2 concurrency: the row lock serializes counts (deterministic)", () =>
     try {
       const c = new Client(hooked);
       expect((await c.signIn(u.email)).status).toBe(200);
-      const enable = await c.post("/two-factor/enable", { password: PASSWORD });
+      const enable = await c.post("/two-factor/enable", { password: PASSPHRASE });
       expect(enable.status).toBe(200);
       const secret = secretFromUri(String(enable.json.totpURI));
       expect((await c.post("/two-factor/verify-totp", { code: totp(secret) })).status).toBe(200);

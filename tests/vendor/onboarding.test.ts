@@ -17,7 +17,7 @@ import { bootstrapVendor, createVendorStaff, type VendorCaller } from "../../src
 import { advanceTenant } from "../../src/modules/vendor/tenants/tenants";
 import { createHarness, type Harness, testClient, testPool } from "../rls/harness";
 import { clearGoLiveBlockers, completeVendorProfile } from "./go-live-ready";
-import { PASSWORD } from "../auth/helpers";
+import { PASSPHRASE } from "../auth/helpers";
 
 let h: Harness;
 let app: pg.Pool;
@@ -453,7 +453,7 @@ describe("draft invitations (TEN-13)", () => {
     expect((await h.admin.query(`select state, invitation_id from onboarding_invitation_drafts where id = $1`, [draftId])).rows[0]).toEqual({ state: "confirmed", invitation_id: invitationId });
     expect(await code(asOwner(c, (db) => confirmDraft(db, draftId)))).toBe("ERR_NOT_FOUND");
     expect(await lookupInvite(app, token)).toMatchObject({ email: e, roles: ["doctor"] });
-    expect(await acceptWithNewAccount(app, auth, token, PASSWORD)).toMatchObject({ tenantId: c.tenantId });
+    expect(await acceptWithNewAccount(app, auth, token, PASSPHRASE)).toMatchObject({ tenantId: c.tenantId });
     expect((await h.admin.query(`select reason_code from audit_events where tenant_id = $1 and reason_code = 'onboarding_draft_confirmed'`, [c.tenantId])).rows).toHaveLength(1);
   });
 

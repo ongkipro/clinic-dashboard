@@ -32,7 +32,7 @@ async function run() {
   const VENDOR = process.env.VENDOR_URL ?? "http://vendor.localhost:3911";
   const OUT = process.argv[2] ?? "/tmp/t021ui";
   const seed = JSON.parse(readFileSync(process.env.SEED ?? `${OUT}/seed.json`, "utf8")) as { ownerEmail: string; clinicEmail: string; hostile: string };
-  const PASSWORD = "kuda-laut berenang 2026"; // synthetic
+  const PASSPHRASE = "kuda-laut berenang 2026"; // synthetic
   mkdirSync(OUT, { recursive: true });
   const report: Record<string, unknown> = { layout: {}, flow: [], console: [], csp: [] };
   const flow = report.flow as [string, unknown][];
@@ -112,13 +112,13 @@ async function run() {
     // Sign in; enrol TOTP (every vendor account must).
     await page.goto(`${VENDOR}/vendor/masuk`);
     await page.getByLabel("Email").fill(seed.ownerEmail);
-    await page.getByLabel("Kata sandi").fill(PASSWORD);
+    await page.getByLabel("Kata sandi").fill(PASSPHRASE);
     await page.getByRole("button", { name: "Masuk" }).click();
-    await page.waitForURL(`${VENDOR}/vendor/tenant`);
+    // W16 round 2: /vendor/tenant is only a stop on the way to enrolment; wait for where sign-in ends (as the clinic Owner below).
     await page.waitForURL(`${VENDOR}/vendor/aktifkan-2fa`);
     flow.push(["vendor account without TOTP is sent to enrolment", page.url().endsWith("/vendor/aktifkan-2fa")]);
     await measure(page, "enrol-1440", "enrol-1440");
-    await page.getByLabel("Kata sandi").fill(PASSWORD);
+    await page.getByLabel("Kata sandi").fill(PASSPHRASE);
     await page.getByRole("button", { name: "Lanjut" }).click();
     const secret = (await page.getByLabel("Kunci autentikator").innerText()).trim();
     await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
@@ -203,9 +203,11 @@ async function run() {
     pc.on("console", onConsole);
     await pc.goto(`${APP}/masuk`);
     await pc.getByLabel("Email").fill(seed.clinicEmail);
-    await pc.getByLabel("Kata sandi").fill(PASSWORD);
+    await pc.getByLabel("Kata sandi").fill(PASSPHRASE);
     await pc.getByRole("button", { name: "Masuk" }).click();
-    await pc.waitForURL(`${APP}/`);
+    // W16: the clinic Owner is a TOTP role without TOTP, so "/" is only a stop on the way to /aktifkan-2fa. Waiting for "/" timed out
+    // whenever this process reached the wait after the app had already moved on (2 of 4 W12 runs); wait for where sign-in ends.
+    await pc.waitForURL(`${APP}/aktifkan-2fa`);
     const appCookie = (await ctxC.cookies()).find((c) => c.name.endsWith("session_token"));
     await pc.goto(`${VENDOR}/vendor/tenant`);
     await pc.waitForURL(/\/vendor\/masuk$/);
@@ -224,7 +226,7 @@ async function run() {
     px.on("console", (m) => { if (!m.text().includes("status of 403")) onConsole(m); });
     await px.goto(`${VENDOR}/vendor/masuk`);
     await px.getByLabel("Email").fill(seed.ownerEmail);
-    await px.getByLabel("Kata sandi").fill(PASSWORD);
+    await px.getByLabel("Kata sandi").fill(PASSPHRASE);
     await px.getByRole("button", { name: "Masuk" }).click();
     await px.locator("main").getByText("Masuk hanya dari jaringan kantor yang diizinkan").waitFor();
     const refused = await px.locator("main").innerText();
@@ -249,7 +251,7 @@ async function run() {
     flow.push(["Keluar returns to the vendor sign-in", true]);
     // Sign in again: the second-factor screen.
     await page.getByLabel("Email").fill(seed.ownerEmail);
-    await page.getByLabel("Kata sandi").fill(PASSWORD);
+    await page.getByLabel("Kata sandi").fill(PASSPHRASE);
     await page.getByRole("button", { name: "Masuk" }).click();
     await page.waitForURL(`${VENDOR}/vendor/verifikasi`);
     await page.setViewportSize({ width: 390, height: 844 });
