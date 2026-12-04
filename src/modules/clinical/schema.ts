@@ -474,7 +474,7 @@ export const clinicalMediaBlobs = pgTable(
     sha256: text("sha256").notNull(),
     contentType: text("content_type", { enum: MEDIA_TYPES }).notNull(),
     sizeBytes: integer("size_bytes").notNull(),
-    content: bytea("content").notNull(),
+    content: bytea("content"), // null: the bytes are in the object store (0168, HYG-AUDIT-53)
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
   },
   (t) => [

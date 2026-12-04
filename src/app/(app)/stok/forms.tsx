@@ -419,8 +419,8 @@ export function SpecialForm({ ctx, catalog, name }: { ctx: RenderedContext; cata
   );
 }
 
-// Buang Sisa Vial (HYG-AUDIT-45, PR-18): pharmacist only, with a witness (as Pemusnahan). CD-21: always a second approval (Owner from
-// SET-43); the vial stays as it is until approved. The reason is followed by the shared two-step confirm naming what is asked
+// Buang Sisa Vial (HYG-AUDIT-45, PR-18): pharmacist only, with a witness (as Pemusnahan). DEC-157: a lapsed leftover under the SET-43
+// thresholds is wasted at once; otherwise a second approval (Owner from SET-43) and the vial stays as it is until approved. The reason is followed by the shared two-step confirm naming what is asked
 // (kasir ConfirmSubmit: Enter only asks; "Ya" re-reads the form).
 export function VialDisposeForm({ ctx, vial, label, remaining, depot, lapsed, witnesses, pending: waiting = false }: {
   ctx: RenderedContext; vial: string; label: string; remaining: string; depot: string; lapsed: boolean; witnesses: { id: string; name: string }[]; pending?: boolean;
@@ -444,12 +444,16 @@ export function VialDisposeForm({ ctx, vial, label, remaining, depot, lapsed, wi
           <label htmlFor={`${id}-r`}>Alasan</label>
           <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} defaultValue={lapsed ? "Lewat batas pakai setelah dibuka" : ""}
             placeholder="Contoh: sisa vial tidak terpakai, terkontaminasi" className={input} />
-          <p className={hint}>Selalu menunggu persetujuan kedua (Owner untuk nilai tinggi); vial tetap seperti sekarang sampai disetujui.</p>
+          <p className={hint}>{lapsed
+            ? "Lewat batas pakai: langsung dibuang bila nilainya di bawah ambang persetujuan kedua (per kejadian dan per bulan); selain itu menunggu persetujuan."
+            : "Alasan selain lewat batas pakai selalu menunggu persetujuan kedua (Owner untuk nilai tinggi); vial tetap seperti sekarang sampai disetujui."}</p>
         </div>
         <Notice s={s} />
         <ConfirmSubmit label="Ajukan Buang Sisa Vial" pending={pending}
           ask={(f) => String(f.get("reason") ?? "").trim().length < 3 || !f.get("witness") ? null
-            : `Ajukan buang sisa vial batch ${label} (${remaining}) di ${depot}? Vial tidak dipakai lagi; setelah disetujui, stok depot dikurangi dan tidak dapat dibatalkan.`} />
+            : `Ajukan buang sisa vial batch ${label} (${remaining}) di ${depot}? Vial tidak dipakai lagi; ${lapsed
+              ? "stok depot langsung dikurangi bila nilainya di bawah ambang, selain itu setelah disetujui. Tidak dapat dibatalkan."
+              : "setelah disetujui, stok depot dikurangi dan tidak dapat dibatalkan."}`} />
       </form>
     </Sheet>
   );

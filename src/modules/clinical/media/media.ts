@@ -1,5 +1,5 @@
 // Private clinical media (PR-32, CLIN-015, CLIN-021, CLIN-026; T-055). Every call runs inside withTenantContext;
-// the database decides who may upload, read and remove. Bytes go to the MediaStore (the database store in M2);
+// the database decides who may upload, read and remove. Bytes go to the MediaStore (the database store, or the S3-compatible store when configured);
 // access is only through a short-lived token: a random 32-byte value shown once to the caller, of which the
 // database keeps only the sha256 (≤ 10 minutes, bound to the staff and acting role, access re-checked at use).
 // Idempotency records hold ids and metadata only — never bytes or a raw token.
@@ -9,7 +9,7 @@ import { CommandError, runCommand, type ErrorCode, type Json } from "../../../li
 import { assertProductionGoLive } from "../../vendor/profile/profile";
 import { MEDIA_MAX_BYTES, type MEDIA_KINDS, type PHOTO_ANGLES, THUMB_MAX_BYTES, THUMB_MAX_SIDE } from "../schema";
 import { hasExif, sniff } from "./image";
-import { dbMediaStore, type MediaStore } from "./store";
+import { configuredMediaStore, type MediaStore } from "./store";
 
 const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT"]);
@@ -59,7 +59,7 @@ function thumbFits(t: Image, full: Image): boolean {
 }
 // The type and pixel size come from the bytes; a photo must be a PNG, JPEG or WebP. The bytes are stored first (the
 // same bytes twice are stored once), then the metadata names them; a thumbnail is stored as its own blob.
-export async function addMedia(db: pg.ClientBase, key: string, m: MediaInput, store: MediaStore = dbMediaStore) {
+export async function addMedia(db: pg.ClientBase, key: string, m: MediaInput, store: MediaStore = configuredMediaStore()) {
   if (!Buffer.isBuffer(m.bytes) || m.bytes.length < 1 || m.bytes.length > MEDIA_MAX_BYTES) throw new MediaError("ERR_INVALID_INPUT", "size");
   const s = sniff(m.bytes);
   if (!s || (m.kind === "photo" && s.contentType === "application/pdf")) throw new MediaError("ERR_INVALID_INPUT", "type");
@@ -110,7 +110,7 @@ export type Served = { mediaId: string; purpose: "view" | "download"; contentTyp
 // Opens a link: the caller's own live token, access re-checked now; audited view or download. Not idempotent
 // by design (every opening is a use and an audit row). `thumb`: the photo's thumbnail when it has one, else the full
 // image (`Served.thumb` says which was served); the same redeem, checks and audit either way.
-export async function redeemToken(db: pg.ClientBase, token: string, store: MediaStore = dbMediaStore, opts: { thumb?: boolean } = {}): Promise<Served> {
+export async function redeemToken(db: pg.ClientBase, token: string, store: MediaStore = configuredMediaStore(), opts: { thumb?: boolean } = {}): Promise<Served> {
   if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw new MediaError("ERR_NOT_FOUND", "link");
   const tokenHash = sha256(token);
   const r = (await call(() => db.query(`select media_token_redeem($1) as r`, [tokenHash]))).rows[0].r as Record<string, string | number | null>;

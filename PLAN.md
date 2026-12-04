@@ -108,7 +108,7 @@ Class: S = tenant setting (PR-38 registry, `19` §5; the SET row holds the canon
 | CD-18 | Photo protocol | Front, 45°, lateral; comparability flag | D | RG-18 |
 | CD-19 | Pharmacist checks and labels | Kliniknuma RG-21, RG-24, RG-25 | F/D | RG-21–RG-25 |
 | CD-20 | Open-vial use-by | Product-specific, catalog field; extension needs pharmacist + facility head (penanggung jawab) | D | RG-26 |
-| CD-21 | Disposal approvals | Pharmacist + witness; second approval for vials, injectables, narcotics, non-expiry reasons or ≥ Rp1,000,000 per event or Rp5,000,000 per month; owner from Rp10,000,000 (SET-43; the trigger types are fixed) | S (thresholds) / F (types) | RG-27, Numa brief A4 |
+| CD-21 | Disposal approvals | Pharmacist + witness; second approval for vials, injectables, narcotics, non-expiry reasons or ≥ Rp1,000,000 per event or Rp5,000,000 per month; owner from Rp10,000,000 (SET-43; the trigger types are fixed). Leftover of an opened vial (Buang Sisa Vial, DEC-157): pharmacist + witness + reason always; posts at once when it is past its use-by, costed, under the per-event threshold and the branch's disposals this month (leftovers and batches, one shared total) stay under the per-month threshold; any other reason or over either threshold takes the second approval (owner from SET-43) | S (thresholds) / F (types) | RG-27, Numa brief A4 |
 | CD-22 | Stock counts | Daily for open vials/toxins, weekly high value, monthly rest | F | RG-28, B-16 |
 | CD-23 | Second-visit window / dormant | 60 / 90 days | S → SET-22 | D-06 |
 | CD-24 | Lead SLA | 15 min in opening hours | S → SET-20 | D-08 |

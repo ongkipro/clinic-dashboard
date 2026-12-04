@@ -1475,3 +1475,19 @@ commit's diff and message; review verdicts are quoted from the commit message or
 - Coolify `klinikmu-staging` deployment `xywzgwofeni4ghcijfwnx7gc` finished 05:00 UTC (commit `69b571cf`, no migration).
 - Smoke: stg-app `/api/health` 200, `/api/health/db` 200, `/masuk` 200; stg-vendor `/vendor/masuk` 200; booking host `/masuk` 404.
   Synthetic data only.
+
+## 2026-12-04 — wave 14: S3 object store port and CD-21 vial tier (`HYG-AUDIT-53`, `HYG-AUDIT-52`, migrations `0167`, `0168`)
+
+- CD-21 vial tier (child lane `w14-vial`, `REVIEW-W14-vial` APPROVED in two rounds; `DEC-157`): Buang Sisa Vial always needs the
+  pharmacist, a witness and a reason; it posts at once only for a lapsed, costed leftover under the SET-43 per-event threshold whose
+  branch-month total (vial leftovers and whole-batch Pemusnahan together, posted and pending) stays under the per-month threshold;
+  otherwise the second approval and owner tier apply. Legal analogue: Permenkes 73/2016 for apotek (pharmacist + witness + berita
+  acara; it replaced 35/2014); the clinic standard Permenkes 34/2021 names no second approver. PLAN.md CD-21 row updated.
+- S3 port (child lane `w14-s3`, `REVIEW-W14-s3` APPROVED in three rounds; `DEC-158`): native SigV4 client, `s3MediaStore` /
+  `s3ExportStore` chosen by `OBJECT_STORE_*` (all six or none, checked at app and worker start; unset = PostgreSQL stores, so staging is
+  unchanged), per-object AES-256-GCM with the data key wrapped by the KEK ring and AAD bound to the tenant object key, the database
+  authorises every read and write (`0168`), expired export objects deleted in bounded passes (100 objects / 10 s, back-off after a
+  transport failure). Ops guide `deploy/object-storage.md` (Biznet / R2, pgBackRest S3 repository template for H-07); staging compose
+  passes the variables through empty. MinIO round-trip guarded by `RUN_S3` (5/5 runs green); a fake-store test runs in CI.
+- Ledger note: the S3 child was registered with a mistyped boundary (`src/worker/**`), closed as FAIL and its reviewed patch applied
+  under the parent run boundary unchanged.

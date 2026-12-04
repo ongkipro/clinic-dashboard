@@ -1170,6 +1170,20 @@
       "when": 1795713605000,
       "tag": "0166_sweep_vendor",
       "breakpoints": true
+    },
+    {
+      "idx": 167,
+      "version": "7",
+      "when": 1795713606000,
+      "tag": "0167_vial_disposal_tier",
+      "breakpoints": true
+    },
+    {
+      "idx": 168,
+      "version": "7",
+      "when": 1795713607000,
+      "tag": "0168_object_store",
+      "breakpoints": true
     }
   ]
 }

@@ -9,7 +9,6 @@
 import { withTenantContext } from "../../../../../db/rls/context";
 import { CommandError } from "../../../../../lib/command";
 import { issueToken, redeemToken } from "../../../../../modules/clinical/media/media";
-import { dbMediaStore } from "../../../../../modules/clinical/media/store";
 import { appPool, requestContext } from "../../../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../../../modules/vendor/profile/profile";
 
@@ -31,7 +30,7 @@ export async function GET(req: Request, ctx: RouteContext<"/pasien/foto/[mediaId
     // a batch definer that issues view tokens for a page's media ids in one transaction, with the route only redeeming.
     const f = await withTenantContext(await appPool(), rc.active.context, async (db) => {
       const t = await issueToken(db, crypto.randomUUID(), mediaId, download ? "download" : "view", 60);
-      return redeemToken(db, t.token, dbMediaStore, { thumb });
+      return redeemToken(db, t.token, undefined, { thumb }); // the configured MediaStore (HYG-AUDIT-53)
     });
     const inline = !download && IMAGES.has(f.contentType);
     const name = f.fileName.replace(/[^\w.-]/g, "_");

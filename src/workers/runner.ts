@@ -14,6 +14,8 @@ import { renameSync, unlinkSync, writeFileSync } from "node:fs";
 import pg from "pg";
 import { openAppPool } from "../db/rls/pool";
 import { kekRing } from "../lib/keys/runtime";
+import { configuredObjects } from "../lib/object-store";
+import { parseObjectStoreConfig } from "../lib/object-store/config";
 import { ledgerPostingConsumer } from "../modules/accounting/ledger/posting";
 import { runAutomationScan } from "../modules/crm/automation/automation";
 import { runFollowupScan } from "../modules/crm/followups/scan";
@@ -301,6 +303,15 @@ export async function runWorkerLoop(
   return lastSummary;
 }
 
+// Startup checks, before any pool or job: KEK custody (ARCH-7) and the object store's all-or-nothing OBJECT_STORE_* rule, the same
+// rule src/instrumentation.ts applies to the app (HYG-AUDIT-53). A partial set or a store without KEK_FILE stops the worker (the
+// error names variables only, never values) instead of failing export.build / export.expire on every tick.
+export function assertWorkerStartup(env: Partial<Record<string, string | undefined>> = process.env): void {
+  kekRing();
+  parseObjectStoreConfig(env);
+  if (env === process.env) configuredObjects();
+}
+
 async function main(): Promise<void> {
   const cfg = parseWorkerConfig(process.env);
   // Clear any leftover heartbeat from a prior container restart BEFORE config/KEK/DB startup so
@@ -311,8 +322,8 @@ async function main(): Promise<void> {
   if (!url) {
     throw new Error("APP_DATABASE_URL is required for worker");
   }
-  // Fail fast if KEK_FILE is configured with broken custody/permissions (ARCH-7).
-  kekRing();
+  // Fail fast if KEK_FILE is configured with broken custody/permissions (ARCH-7) or OBJECT_STORE_* is partial (HYG-AUDIT-53).
+  assertWorkerStartup();
   const pool = await openAppPool({ connectionString: url, max: 4 });
   // HYG-AUDIT-4: the lifecycle executor runs on a clinic_executor login (configuration, ARCH-9), checked before first use. Without
   // EXECUTOR_DATABASE_URL the job is skipped (logged once); a misconfigured login is fatal, as a wrong APP_DATABASE_URL is.

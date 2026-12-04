@@ -100,6 +100,14 @@ services:
       RESIDENCY_BACKUPS_PROVIDER: ${RESIDENCY_BACKUPS_PROVIDER:-Biznet Gio}
       RESIDENCY_BACKUPS_REGION: ${RESIDENCY_BACKUPS_REGION:-Jakarta}
       RESIDENCY_BACKUPS_COUNTRY: ${RESIDENCY_BACKUPS_COUNTRY:-ID}
+      # S3-compatible object store (HYG-AUDIT-53, deploy/object-storage.md): all six or none. Unset = media and exports stay in
+      # PostgreSQL; a partial set stops the process. Never a production bucket here (synthetic data only, MIG-2).
+      OBJECT_STORE_ENDPOINT: ${OBJECT_STORE_ENDPOINT:-}
+      OBJECT_STORE_REGION: ${OBJECT_STORE_REGION:-}
+      OBJECT_STORE_BUCKET: ${OBJECT_STORE_BUCKET:-}
+      OBJECT_STORE_ACCESS_KEY_ID: ${OBJECT_STORE_ACCESS_KEY_ID:-}
+      OBJECT_STORE_SECRET_ACCESS_KEY: ${OBJECT_STORE_SECRET_ACCESS_KEY:-}
+      OBJECT_STORE_PATH_STYLE: ${OBJECT_STORE_PATH_STYLE:-}
       RESIDENCY_LOGS_PROVIDER: ${RESIDENCY_LOGS_PROVIDER:-Biznet Gio}
       RESIDENCY_LOGS_REGION: ${RESIDENCY_LOGS_REGION:-Jakarta}
       RESIDENCY_LOGS_COUNTRY: ${RESIDENCY_LOGS_COUNTRY:-ID}
@@ -149,6 +157,14 @@ services:
       EXECUTOR_DATABASE_URL: ${EXECUTOR_DATABASE_URL:-}
       KEK_FILE: /run/secrets/kek
       WORKER_HEARTBEAT_FILE: /tmp/clinic-worker-heartbeat.json
+      # S3-compatible object store (HYG-AUDIT-53, deploy/object-storage.md): all six or none. Unset = media and exports stay in
+      # PostgreSQL; a partial set stops the process. Never a production bucket here (synthetic data only, MIG-2).
+      OBJECT_STORE_ENDPOINT: ${OBJECT_STORE_ENDPOINT:-}
+      OBJECT_STORE_REGION: ${OBJECT_STORE_REGION:-}
+      OBJECT_STORE_BUCKET: ${OBJECT_STORE_BUCKET:-}
+      OBJECT_STORE_ACCESS_KEY_ID: ${OBJECT_STORE_ACCESS_KEY_ID:-}
+      OBJECT_STORE_SECRET_ACCESS_KEY: ${OBJECT_STORE_SECRET_ACCESS_KEY:-}
+      OBJECT_STORE_PATH_STYLE: ${OBJECT_STORE_PATH_STYLE:-}
       NEXT_TELEMETRY_DISABLED: "1"
     volumes:
       - /data/klinikmu/staging/kek:/run/secrets/kek:ro

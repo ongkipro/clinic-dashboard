@@ -48,6 +48,11 @@ SEC-18; set it together with the secret key), `APP_RELEASE_DIGEST` (residency at
 | `worker` | yes (`${EXECUTOR_DATABASE_URL:-}`, HYG-AUDIT-4, DEC-144) | the PR-56 lifecycle executor is skipped (`worker_lifecycle_executor_disabled`) and approved suspend/resume/close requests are not applied; a login of any other role stops the worker |
 | `app` | not yet (HYG-AUDIT-2, pending a deploy change) | Impor Pasien's stage and apply steps refuse |
 
+`OBJECT_STORE_*` (six variables, all or none; HYG-AUDIT-53, [`../object-storage.md`](../object-storage.md)): unset keeps clinical
+media and exports in PostgreSQL (today's staging). Set only with a synthetic staging bucket (R2 allowed; never a production bucket
+or key); a partial set stops `app` and `worker`, and a set store needs `KEK_FILE` (already mounted). Set the same values on both
+services.
+
 Never in Coolify: the KEK.
 
 ## One-time host preparation (KEK)

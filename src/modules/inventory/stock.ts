@@ -126,8 +126,9 @@ export async function disposeBatch(db: pg.ClientBase, key: string, d: { batchId:
   return { ...out.result, replayed: out.replayed };
 }
 // Buang Sisa Vial (HYG-AUDIT-45, PR-18): the pharmacist wastes the remainder of one opened vial of the active branch, in its own depot,
-// with a witness and a reason. CD-21 (vials a fixed trigger): always a `disposal` approval (second, or owner from SET-43); the decision
-// posts it and closes the vial; until then the vial is unchanged.
+// with a witness and a reason. DEC-157 (0167, CD-21 vial-leftover tier): a lapsed, costed leftover under both SET-43 second-approval
+// thresholds (per event, and the branch's disposals this month, leftovers and batches together) posts at once ("posted", level none) and closes the vial; else a
+// `disposal` approval (second, or owner from SET-43) whose decision posts it; until then the vial is unchanged.
 export async function disposeVial(db: pg.ClientBase, key: string, d: { vialId: string; witnessId: string; reason: string }) {
   const out = await command<{ id: string; state: "posted" | "pending_approval"; level: DisposalLevel }>(db, "stock_vial_dispose", key,
     { vial_id: d.vialId, witness_id: d.witnessId, reason: d.reason }, `select stock_vial_dispose($1, $2, $3, $4) as r`, [key, d.vialId, d.witnessId, d.reason]);

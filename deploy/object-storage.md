@@ -1,0 +1,95 @@
+# Object storage (S3-compatible) and the off-server backup repository
+
+HYG-AUDIT-53 (owner 2026-12-04: prepare S3 now), DEC-153, ARCH-9, H-07. Configuration template only: no bucket, key or endpoint
+exists yet, and nothing here is a secret. Until all six variables are set, clinical media and tenant exports stay in PostgreSQL
+exactly as before.
+
+## Application variables
+
+Set all six or none, as **runtime** variables in Coolify (never build arguments), on `app` and `worker` alike. A partial set stops
+the process (the app in `src/instrumentation.ts`, the worker in `runner.ts` `assertWorkerStartup`) with the names
+of the missing variables (never their values). A configured store also needs `KEK_FILE`: every object is encrypted before upload.
+
+| Variable | Example (not real) | Notes |
+|---|---|---|
+| `OBJECT_STORE_ENDPOINT` | `https://<provider S3 endpoint>` | `https://host[:port]`, no path, no credentials; `http://` only for a loopback test server |
+| `OBJECT_STORE_REGION` | `id-jkt-1` / `auto` | the region string the provider signs with (R2: `auto`) |
+| `OBJECT_STORE_BUCKET` | `klinikmu-prod-clinical` | private bucket, 3–63 lower-case letters, digits, `.`, `-` |
+| `OBJECT_STORE_ACCESS_KEY_ID` | — | a key scoped to this one bucket: `GetObject`, `PutObject`, `DeleteObject` and `ListBucket` (without `ListBucket` S3-style providers answer 403 instead of 404 for a missing key, and the photo route then answers 500 instead of 404) |
+| `OBJECT_STORE_SECRET_ACCESS_KEY` | — | Coolify secret; never in the repository, a log or a ticket |
+| `OBJECT_STORE_PATH_STYLE` | `true` / `false` | `true`: `https://endpoint/bucket/key` (Biznet Gio, MinIO); `false`: `https://bucket.endpoint/key` (R2, AWS) |
+
+Code: `src/lib/object-store/` (SigV4 over `fetch`, no SDK), adapters in `src/modules/clinical/media/store.ts` and
+`src/modules/export/store.ts`, migration `0168_object_store.sql`.
+
+## Bucket layout (TEN-4: the tenant is in every key)
+
+```
+tenants/<tenant-uuid>/clinical-media/<sha256>                         photos, thumbnails, documents (content-addressed)
+tenants/<tenant-uuid>/exports/<export-uuid>/g<generation>/<path>      tenant export files (PR-52, 24 h TTL)
+```
+
+- Every object is encrypted in the app before upload (AES-256-GCM, a fresh data key per object wrapped by the KEK ring from
+  `KEK_FILE`, both bound to the object key). The provider never sees plaintext or a key; an object copied under another tenant's
+  key does not decrypt. Losing the KEK loses the objects: the KEK backup (ARCH-7) covers them too.
+- The database authorises every read (media token redeem, export release) and names the key; the app then fetches, decrypts and
+  checks the sha256 the database recorded.
+- Media rows stored in PostgreSQL before the switch keep being served from PostgreSQL; there is no bulk copy job yet.
+- Bucket settings: private (no public access, no website hosting, no public `r2.dev` URL), versioning on where the provider has
+  it, no CORS (the browser never talks to the bucket).
+- Expired exports: the worker's export-expiry job (every maintenance tick) deletes the objects of purged exports (expired, failed
+  past 24 h; every generation) under the export's own tenant prefix, idempotently, and logs counts only. A delete that fails is
+  recorded and retried on a later run, behind the rows that never failed; it never fails the maintenance job. With bucket
+  versioning on, a DELETE only adds a delete marker: add a lifecycle rule that expires noncurrent versions after 1 day, or the
+  export bytes stay in old versions.
+- Known gap (`// lazy:` in the code): an object uploaded by a media upload whose transaction then rolled back stays in the bucket
+  unreferenced (encrypted, unreachable through the app) until a GC is built.
+
+## Which provider holds what
+
+| Data | Provider | Why |
+|---|---|---|
+| Clinical media, tenant exports, signed PDFs (patient data) | Biznet Gio object storage, Jakarta | residency (DEC-134, ARCH-10); one bucket per environment |
+| Public site media, synthetic staging | Cloudflare R2 allowed | no patient data; R2 region is not Indonesia, so never patient data |
+| PostgreSQL backups (pgBackRest repo2) | Biznet Gio object storage, Jakarta, a **separate** bucket and key | backups encrypted by pgBackRest; separate key so an app key cannot read or delete backups |
+
+Biznet Gio: confirm with the provider the S3 endpoint host, the region string it expects in SigV4, and that path-style addressing
+is supported before setting the variables (the code supports both styles). R2: endpoint
+`https://<account-id>.r2.cloudflarestorage.com`, region `auto`, either style; R2 has no object versioning.
+
+## pgBackRest off-server repository (H-07) — template
+
+`repo1` stays the local repository on the database host; `repo2` is the off-server copy in the backup bucket. Values in `<...>`
+come from the owner; the cipher pass and the S3 key live in the host's root-only pgBackRest config (mode 0600), never in Coolify or
+the repository.
+
+```ini
+[global]
+repo2-type=s3
+repo2-s3-endpoint=<biznet object storage endpoint host, no scheme>
+repo2-s3-bucket=<klinikmu-prod-pgbackrest>
+repo2-s3-region=<region string>
+repo2-s3-uri-style=path
+repo2-path=/klinikmu/prod
+repo2-s3-key=<backup bucket access key id>
+repo2-s3-key-secret=<backup bucket secret>
+repo2-cipher-type=aes-256-cbc
+repo2-cipher-pass=<openssl rand -base64 48, kept with the KEK escrow>
+repo2-retention-full-type=count
+repo2-retention-full=4
+repo2-retention-diff=14
+repo2-bundle=y
+repo2-block=y
+start-fast=y
+process-max=2
+compress-type=zst
+
+[klinikmu]
+pg1-path=/var/lib/postgresql/data
+```
+
+WAL archiving in `postgresql.conf`: `archive_mode = on` and
+`archive_command = 'pgbackrest --stanza=klinikmu archive-push %p'`. Schedule (cron on the host or the sidecar): weekly
+`pgbackrest --stanza=klinikmu --repo=2 --type=full backup` and daily `pgbackrest --stanza=klinikmu --repo=2 --type=diff backup`.
+After the first backup, run `pgbackrest --stanza=klinikmu check` and a restore drill into a scratch instance (RELEASE.md); record both. The retention above keeps about four weeks of fulls with
+point-in-time recovery inside that window; change it only with an owner decision (privacy 13 retention).

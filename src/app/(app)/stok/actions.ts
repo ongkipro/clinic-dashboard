@@ -187,8 +187,8 @@ export async function openVialAction(p: StockFormState, f: FormData): Promise<St
   return run(p, f, "Vial dibuka; batas pakai mulai berjalan.", (db, key) => openVialIn(db, key, batch, depot));
 }
 
-// Buang Sisa Vial (HYG-AUDIT-45, PR-18): the pharmacist wastes an opened vial's remainder in its depot with a witness and a reason. CD-21:
-// always a second approval (owner from SET-43); the decision posts it and closes the vial.
+// Buang Sisa Vial (HYG-AUDIT-45, PR-18): the pharmacist wastes an opened vial's remainder in its depot with a witness and a reason.
+// DEC-157 (0167): a lapsed leftover under the SET-43 thresholds posts at once; otherwise a second approval (owner from SET-43).
 export async function disposeVialAction(p: StockFormState, f: FormData): Promise<StockFormState> {
   const vial = str(f, "vial");
   const witness = str(f, "witness");
@@ -197,7 +197,8 @@ export async function disposeVialAction(p: StockFormState, f: FormData): Promise
   if (!UUID.test(witness)) return next(p, { error: "Pilih saksi." });
   if (reason.length < 3 || reason.length > 500) return next(p, { error: "Tulis alasan membuang sisa vial (3–500 huruf)." });
   return run(p, f, "", (db, key) => disposeVial(db, key, { vialId: vial, witnessId: witness, reason }), (r) => ({
-    ok: r.level === "owner" ? "Diajukan; sisa vial dibuang setelah Owner menyetujui di Persetujuan."
+    ok: r.state === "posted" ? "Sisa vial dibuang; stok depot dikurangi."
+      : r.level === "owner" ? "Diajukan; sisa vial dibuang setelah Owner menyetujui di Persetujuan."
       : "Diajukan; sisa vial dibuang setelah persetujuan kedua di Persetujuan.",
   }));
 }

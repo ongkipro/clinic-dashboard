@@ -160,7 +160,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
             ))}
           </ul>
           {/* HYG-AUDIT-45: the room roles cannot waste stock; the pharmacist does (Buang Sisa Vial on the item page of Stok). */}
-          <p className={muted}>Sisa vial yang lewat batas pakai atau tidak dipakai lagi dibuang oleh apoteker cabang ini dengan saksi di Stok › Item › Buang Sisa Vial, setelah persetujuan kedua. Beri tahu apoteker.</p>
+          <p className={muted}>Sisa vial yang lewat batas pakai atau tidak dipakai lagi dibuang oleh apoteker cabang ini dengan saksi di Stok › Item › Buang Sisa Vial (langsung bila lewat batas pakai dan bernilai kecil, selain itu setelah persetujuan kedua). Beri tahu apoteker.</p>
         </section>
       )}
       <Link href="/ruang" className="inline-flex min-h-[var(--target-clinical)] items-center justify-self-start font-semibold text-[var(--tint)]">Kembali ke Ruang Tindakan</Link>

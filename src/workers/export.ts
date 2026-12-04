@@ -17,8 +17,10 @@ import {
   manifestJsonString,
   sha256,
 } from "../modules/export/export";
-import { dbExportStore, type ExportStore } from "../modules/export/store";
-import { buildTenantExportFiles, type TenantSnapshot } from "../modules/export/tenant.export";
+import { configuredObjects, type ConfiguredObjects } from "../lib/object-store";
+import { ObjectStoreError } from "../lib/object-store/client";
+import { configuredExportStore, exportObjectKey, type ExportStore } from "../modules/export/store";
+import { buildTenantExportFiles, hydrateSnapshotMedia, type TenantSnapshot } from "../modules/export/tenant.export";
 
 export type ClaimedExport = {
   id: string;
@@ -37,6 +39,9 @@ export type ExpireBatchResult = {
   purgedFailed: number;
   purgedAbandonedFiles: number;
   oldestDueSeconds: number | null;
+  deletedObjects: number; // object-store export files deleted from the bucket this run (0 when no object store is configured)
+  failedObjectDeletes: number; // deletes that failed this run; each is retried on a later run (never fails the job)
+  objectPurgeSkipped: boolean; // the delete pass was skipped: back-off after a transport failure (PURGE_BOUNDS.backoffMs)
 };
 
 function normalizeErrorCode(e: unknown): string {
@@ -55,7 +60,7 @@ export async function runExportWorkerOnce(
   opts: { leaseSeconds?: number; store?: ExportStore; kekRing?: KekRing } = {},
 ): Promise<WorkerRunResult> {
   const leaseSeconds = opts.leaseSeconds ?? 300;
-  const store = opts.store ?? dbExportStore;
+  const store = opts.store ?? configuredExportStore();
 
   // 1. Unbound claim (export_claim verifies all TEN-2 GUCs are empty).
   const claimClient = await pool.connect();
@@ -113,7 +118,7 @@ export async function runExportWorkerOnce(
 
     // 3. Build files & check pilot ceilings OUTSIDE any DB lock (Findings #3, #7, R3 P1-1 runtime key ring).
     const ring = opts.kekRing ?? kekRing() ?? undefined;
-    const files = buildTenantExportFiles(snapshot, { kekRing: ring });
+    const files = buildTenantExportFiles(await hydrateSnapshotMedia(snapshot), { kekRing: ring }); // object-store media (HYG-AUDIT-53)
     assertPilotCeilings(files);
 
     // 4. Persist each file fenced by (exportId, generation) + live lease on unbound connection (Finding #2).
@@ -170,10 +175,14 @@ export async function runExportWorkerOnce(
 
 // Bounded purge & missed-run detector (Finding #5): purges ready exports past expires_at (-> expired),
 // failed exports past requested_at+24h (keeps failed+error_code, stamps purged_at), and abandoned bytes.
+// With an object store configured (HYG-AUDIT-53, 0168) it then deletes the bucket objects of purged exports: each key is rebuilt
+// from the file row's own tenant (tenants/<tenant>/exports/…), deleted (idempotent: a missing key succeeds), then marked. Only
+// counts are returned and logged, never a key, path or tenant.
 export async function runExportExpireBatch(
   pool: pg.Pool,
-  opts: { limit?: number } = {},
+  opts: { limit?: number; objects?: ConfiguredObjects | null; purge?: Partial<PurgeBounds> } = {},
 ): Promise<ExpireBatchResult> {
+  const objects = opts.objects === undefined ? configuredObjects() : opts.objects;
   const client = await pool.connect();
   try {
     const r = (
@@ -191,8 +200,79 @@ export async function runExportExpireBatch(
       purgedFailed: Number(r.purged_failed ?? 0),
       purgedAbandonedFiles: Number(r.purged_abandoned_files ?? 0),
       oldestDueSeconds: r.oldest_due_seconds == null ? null : Number(r.oldest_due_seconds),
+      ...(objects
+        ? await deleteExpiredExportObjects(client, objects, { ...PURGE_BOUNDS, ...opts.purge }).then((d) => ({
+            deletedObjects: d.deleted, failedObjectDeletes: d.failed, objectPurgeSkipped: d.skipped }))
+        : { deletedObjects: 0, failedObjectDeletes: 0, objectPurgeSkipped: false }),
     };
   } finally {
     client.release();
   }
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// Bounds of one delete pass, so a bucket outage can never hold the worker loop (REVIEW-W14-s3 R2-M1): at most `maxObjects` deletes,
+// each one attempt with `callTimeoutMs`, inside a `budgetMs` wall clock (also enforced by a deadline race, so even a store that
+// ignores its timeout cannot hang the pass). The first transport-level failure (network, timeout, 429, 5xx) ends the pass and starts
+// a back-off of `backoffMs` during which later ticks skip the pass without waiting; the rest is left for later ticks.
+export type PurgeBounds = { maxObjects: number; budgetMs: number; callTimeoutMs: number; backoffMs: number; now?: () => number };
+export const PURGE_BOUNDS: PurgeBounds = { maxObjects: 100, budgetMs: 10_000, callTimeoutMs: 3_000, backoffMs: 10 * 60_000 };
+let purgeBackoffUntil = 0;
+// Tests only.
+export function resetExportPurgeBackoffForTests(): void {
+  purgeBackoffUntil = 0;
+}
+
+class DeadlineError extends Error {}
+function withDeadline<T>(p: Promise<T>, ms: number): Promise<T> {
+  let t: NodeJS.Timeout | undefined;
+  return Promise.race([p, new Promise<T>((_, rej) => { t = setTimeout(() => rej(new DeadlineError()), Math.max(1, ms)); })]).finally(() => clearTimeout(t));
+}
+const transportFailure = (e: unknown) =>
+  e instanceof DeadlineError || (e instanceof ObjectStoreError && (e.status === null || e.status === 429 || e.status >= 500));
+
+// One bounded pass over the due rows. A per-key refusal (e.g. 403) is recorded (object_delete_failed_at moves the row behind every
+// never-failed row) and the pass goes on; a transport failure is recorded and ends the pass. Neither fails the maintenance job.
+// Logged: one line with counts and the first failure's code; never a key, path or tenant.
+async function deleteExpiredExportObjects(client: pg.PoolClient, objects: ConfiguredObjects, b: PurgeBounds): Promise<{ deleted: number; failed: number; skipped: boolean }> {
+  const now = b.now ?? Date.now;
+  const start = now();
+  if (start < purgeBackoffUntil) return { deleted: 0, failed: 0, skipped: true };
+  const due = (
+    await client.query<{ tenant_id: string; export_id: string; generation: number; path: string }>(
+      `select tenant_id, export_id, generation, path from public.export_object_purge_due($1)`,
+      [Math.max(1, Math.min(b.maxObjects, 1000))],
+    )
+  ).rows;
+  let deleted = 0;
+  let failed = 0;
+  let code: string | null = null;
+  let stop = false;
+  for (const f of due) {
+    const left = b.budgetMs - (now() - start);
+    if (left <= 0) break; // budget spent: the rest waits for a later tick (no back-off; nothing failed)
+    let ok = false;
+    try {
+      if (!UUID.test(f.tenant_id) || !UUID.test(f.export_id)) throw new Error("malformed_file_row");
+      const timeoutMs = Math.min(b.callTimeoutMs, left);
+      const key = exportObjectKey({ tenantId: f.tenant_id, exportId: f.export_id, generation: f.generation, path: f.path });
+      await withDeadline(objects.os.delete(key, { timeoutMs, attempts: 1 }), timeoutMs + 250);
+      ok = true;
+    } catch (e) {
+      code ??= e instanceof DeadlineError ? "object_store_timeout"
+        : e instanceof ObjectStoreError ? `object_store_${e.status ?? "network"}`
+        : e instanceof Error && e.message === "malformed_file_row" ? "malformed_file_row" : "object_delete_failed";
+      stop = transportFailure(e);
+    }
+    await client.query(`select public.export_object_purged($1, $2, $3, $4, $5)`, [f.tenant_id, f.export_id, f.generation, f.path, ok]);
+    if (ok) deleted++;
+    else failed++;
+    if (stop) {
+      purgeBackoffUntil = now() + b.backoffMs;
+      break;
+    }
+  }
+  if (failed > 0) console.error("worker: export object delete failed", { job: "export.expire", failed, deleted, code, backoff: stop });
+  return { deleted, failed, skipped: false };
 }

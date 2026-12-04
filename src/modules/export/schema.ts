@@ -4,7 +4,7 @@
 // All reads and writes go strictly through SECURITY DEFINER functions (owner-only bound calls or
 // unbound worker calls verified by generation + unexpired DB wall-clock lease).
 import { sql } from "drizzle-orm";
-import { bigint, check, customType, foreignKey, index, integer, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, customType, foreignKey, index, integer, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { staff, tenants } from "../org/schema";
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
@@ -79,6 +79,11 @@ export const tenantExportFiles = pgTable(
     sha256: text("sha256").notNull(),
     size: bigint("size", { mode: "number" }).notNull(),
     bytes: bytea("bytes"),
+    // 0168 (HYG-AUDIT-53): the bytes are in the object store (set by export_put_object); when the expiry job deleted the object
+    // from the bucket; when its last delete attempt failed (retried later, after never-failed rows).
+    inObjectStore: boolean("in_object_store").notNull().default(false),
+    objectDeletedAt: timestamp("object_deleted_at", { withTimezone: true }),
+    objectDeleteFailedAt: timestamp("object_delete_failed_at", { withTimezone: true }),
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -86,6 +91,7 @@ export const tenantExportFiles = pgTable(
     unique("tenant_export_files_tenant_id_id_key").on(t.tenantId, t.id),
     unique("tenant_export_files_gen_path_key").on(t.tenantId, t.exportId, t.generation, t.path),
     index("tenant_export_files_export_gen_idx").on(t.tenantId, t.exportId, t.generation),
+    index("tenant_export_files_object_due").on(t.tenantId, t.exportId).where(sql`${t.inObjectStore} and ${t.objectDeletedAt} is null`),
     check(
       "tenant_export_files_check",
       sql`${t.generation} >= 1

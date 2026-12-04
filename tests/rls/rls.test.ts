@@ -425,6 +425,8 @@ describe("functions (TEN-16)", () => {
     "media_blob_put(text,text,bytea)", // T-055: private clinical media and tokens (PR-32)
     "media_blob_get(text)",
     "media_blob_get(text,boolean)", // HYG-AUDIT-43 (0164): the thumbnail, under the same token rules
+    "media_object_put(text,text,integer)", // HYG-AUDIT-53 (0168): the S3-compatible object store (registration, locate)
+    "media_blob_locate(text,boolean)",
     "media_add(uuid,jsonb)",
     "media_remove(uuid,text)",
     "media_token_issue(uuid,text,text,integer)",
@@ -897,6 +899,9 @@ describe("functions (TEN-16)", () => {
     "export_finish(uuid,integer,timestamp with time zone,text,text)",
     "export_list()",
     "export_put_file(uuid,integer,text,text,text,bytea)",
+    "export_put_object(uuid,integer,text,text,text,bigint)", // HYG-AUDIT-53 (0168): fenced row for an object-store file
+    "export_object_purge_due(integer)", // HYG-AUDIT-53 (0168): expiry job deletes purged exports' bucket objects
+    "export_object_purged(uuid,uuid,integer,text,boolean)",
     "export_release_commit(uuid)",
     "export_release_load(uuid)",
     "export_request(text)",

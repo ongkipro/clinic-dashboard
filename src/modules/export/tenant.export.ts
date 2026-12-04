@@ -13,7 +13,9 @@ import { verifyStepUp, type StepUp } from "../../auth/server";
 import { withTenantContext, type TenantContext } from "../../db/rls/context";
 import { CommandError, type ErrorCode } from "../../lib/command";
 import { decryptField, type KekRing, type TenantKeys, type WrappedDek } from "../../lib/keys/envelope";
+import { configuredObjects, type ConfiguredObjects } from "../../lib/object-store";
 import { toCsv } from "../accounting/subledgers/subledgers";
+import { mediaObjectKey, readMediaObject } from "../clinical/media/store";
 import { renderPdf, type PdfLine } from "../clinical/records/pdf";
 import {
   assertPilotCeilings,
@@ -27,11 +29,13 @@ import {
   mediaPath,
   parseVerifiedManifest,
   pdfPath,
+  sha256,
   verifyManifest,
   type ExportFile,
   type ExportState,
   type FileKind,
 } from "./export";
+import { configuredExportStore, type ExportStore } from "./store";
 
 const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set([
@@ -163,6 +167,7 @@ export async function releaseTenantExport(
   ctx: TenantContext,
   exportId: string,
   stepUp: StepUp,
+  store: ExportStore = configuredExportStore(),
 ): Promise<ReleaseExportResult> {
   try {
     return await withTenantContext(pool, ctx, async (db) => {
@@ -193,10 +198,14 @@ export async function releaseTenantExport(
       const files: ExportFile[] = [];
       for (const r of rows) {
         if (r.path === null) continue;
-        if (!r.kind || !r.sha256 || r.bytes === null) {
+        if (!r.kind || !r.sha256) {
           throw new ExportRuleError("ERR_VERSION_CONFLICT", "export_bytes_missing");
         }
-        const bytes = new Uint8Array(r.bytes);
+        // A row without bytes is a file in the object store (0168); the database store refuses it as missing.
+        // lazy: the objects are fetched while the release holds the tenant export lock (≤ 256 MiB per export, PR-52 ceilings).
+        const bytes = r.bytes !== null
+          ? new Uint8Array(r.bytes)
+          : await store.get({ tenantId: head.tenant_id, exportId, generation: head.published_generation, path: r.path });
         if (bytes.byteLength !== Number(r.size)) {
           throw new ExportRuleError("ERR_VERSION_CONFLICT", "export_size_mismatch");
         }
@@ -278,7 +287,7 @@ export type TenantSnapshot = {
     patient_id: string;
     content_type: string;
     sha256: string;
-    content_b64: string;
+    content_b64: string | null; // null: the bytes are in the object store (0168); hydrateSnapshotMedia fills them
   }[];
   invoices: {
     id: string;
@@ -617,6 +626,7 @@ export function buildTenantExportFiles(
     const n = patientIndex.get(m.patient_id);
     if (!n) continue;
     checkEntrySlot();
+    if (m.content_b64 === null) throw new ExportRuleError("ERR_VERSION_CONFLICT", "media_bytes_missing");
     checkByteBudget(estimateBase64Bytes(m.content_b64));
     const ext = EXT_BY_MIME[m.content_type] ?? "bin";
     pushFile({
@@ -769,4 +779,25 @@ export function buildTenantExportFiles(
 
   assertPilotCeilings(files);
   return files;
+}
+
+// Media stored in the object store (0168) reach the snapshot without bytes (export_snapshot_read encodes a null content). The
+// worker fills them before building the archive: fetched, decrypted and checked against the sha256 the database recorded. With no
+// object store configured, a null content stays null and the build refuses it (media_bytes_missing).
+export async function hydrateSnapshotMedia(snapshot: TenantSnapshot, objects: ConfiguredObjects | null = configuredObjects()): Promise<TenantSnapshot> {
+  if (!snapshot.media.some((m) => m.content_b64 === null)) return snapshot;
+  if (!objects) throw new ExportRuleError("ERR_VERSION_CONFLICT", "media_bytes_missing");
+  const media = [];
+  for (const m of snapshot.media) {
+    if (m.content_b64 !== null) {
+      media.push(m);
+      continue;
+    }
+    const bytes = await readMediaObject(objects.os, objects.ring, mediaObjectKey(snapshot.tenant.id, m.sha256)).catch(() => {
+      throw new ExportRuleError("ERR_VERSION_CONFLICT", "media_bytes_missing");
+    });
+    if (sha256(bytes) !== m.sha256) throw new ExportRuleError("ERR_VERSION_CONFLICT", "media_integrity");
+    media.push({ ...m, content_b64: bytes.toString("base64") });
+  }
+  return { ...snapshot, media };
 }
