@@ -1,23 +1,14 @@
 {
-  "activeRun": "RUN-20261204T055944Z-f72d350a",
-  "activeTask": "HYG-AUDIT-53",
-  "capability": "unattributed",
-  "job": "Wave 14: S3-compatible object store port (HYG-AUDIT-53, DEC-158) and CD-21 vial-leftover tier (HYG-AUDIT-52, DEC-157), two child lanes",
+  "activeRun": null,
   "lastRun": {
-    "finishedAt": "2026-12-04T04:31:50Z",
-    "result": "PASS",
-    "runId": "RUN-20261204T040307Z-814053b0"
+    "finishedAt": "2026-12-04T06:23:06Z",
+    "result": "FAIL",
+    "runId": "RUN-20261204T055944Z-f72d350a"
   },
-  "model": "claude-opus-5-5",
-  "observedHead": "03a22ef243b99c879ccf4fa38cff1810e120f756",
+  "observedHead": "982378a176b05c88facc40e3247a9639695f4074",
   "observedState": "INTEGRATING",
   "project": "clinic-dashboard",
-  "provider": "anthropic",
-  "reasoningEffort": "high",
-  "requirement": "PR-32",
-  "risk": "R3",
   "schemaVersion": 1,
   "statusAuthority": "STATUS.md",
-  "updatedAt": "2026-12-04T06:22:34Z",
-  "worker": "claude-code"
+  "updatedAt": "2026-12-04T06:23:06Z"
 }

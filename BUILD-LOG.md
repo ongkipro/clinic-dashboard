@@ -1490,4 +1490,6 @@ commit's diff and message; review verdicts are quoted from the commit message or
   transport failure). Ops guide `deploy/object-storage.md` (Biznet / R2, pgBackRest S3 repository template for H-07); staging compose
   passes the variables through empty. MinIO round-trip guarded by `RUN_S3` (5/5 runs green); a fake-store test runs in CI.
 - Ledger note: the S3 child was registered with a mistyped boundary (`src/worker/**`), closed as FAIL and its reviewed patch applied
-  under the parent run boundary unchanged.
+  under the parent run boundary unchanged. The ledger refuses PASS while a child is not integrated, so run
+  `RUN-20261204T055944Z-f72d350a` is recorded as FAIL (process only): every required check passed on the final surface and all
+  reviews approved. A production gate reading this run must treat it as a process exception for the owner to accept.
