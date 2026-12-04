@@ -1626,3 +1626,10 @@ commit's diff and message; review verdicts are quoted from the commit message or
 - Checks (run `RUN-20261204T185258Z-f8d743f3`): typecheck, lint, docs-check, nav-sweep, build PASS; `pnpm test` 301 files / 4598 tests passed, 0 failed.
   Browser (`pnpm ui:run`, evidence under `coverage/ui-runs/`): setoran, apotek, tenant-provisioning, nav-routes, w4-fixb, kasir, vendor,
   stok (29 flows), ruang, cabang and audit exit 0 with no false flow.
+
+## 2026-12-05 — staging deploy of wave 19 (`669ac248`)
+
+- PR #15 CI `47423470319` green; fast-forwarded to `main` `669ac248`; `main` CI `47426398732` green. Coolify deployment
+  `xk2qvlywpcsaogr2h6yplcoi` (commit `669ac248`, migrations `0174`–`0176`) finished 21:18 UTC; smoke: stg-app health / db / masuk 200,
+  stg-vendor 200, booking host `/masuk` 404, `/media/public` traversal and unknown object 404. `clinic-dashboard-docs` `main` `573e35d`.
+  Synthetic data only.
