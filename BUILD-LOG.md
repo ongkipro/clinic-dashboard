@@ -1510,3 +1510,6 @@ commit's diff and message; review verdicts are quoted from the commit message or
   stays recoverable; key-layout test added; RUN_S3 MinIO 35/35. `deploy/object-storage.md` lists the go-live gates (second-region copy
   and restore drill, scoped lifecycle rule, sub-processor in the processor agreement, Biznet certificates).
 - Queued: `HYG-AUDIT-55` (late correction of clinical content vs Pasal 30(6–7)) for the owner's compliance advisor.
+- Ledger note: run `RUN-20261204T065523Z-762159e9` is recorded FAIL (process only): a comment edit in `src/lib/object-store/crypt.ts`
+  fell outside the run's allowed paths and the commit landed before `finish`. Every required check passed on the committed surface and
+  `REVIEW-W15` approved. Integrator practice changed: command chains now run with `pipefail`, so a refused ledger step stops them.

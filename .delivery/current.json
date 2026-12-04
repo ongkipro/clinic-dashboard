@@ -1,23 +1,14 @@
 {
-  "activeRun": "RUN-20261204T065523Z-762159e9",
-  "activeTask": "HYG-AUDIT-54",
-  "capability": "unattributed",
-  "job": "Wave 15: research validation of DEC-156..158 against primary sources (RESEARCH-VALIDATION-W14): export objects under exports/ so the lifecycle rule never touches clinical media; ops guide go-live gates (bucket replication, scoped lifecycle, sub-processor, certificates); DEC-156/157/158 wording",
+  "activeRun": null,
   "lastRun": {
-    "finishedAt": "2026-12-04T06:23:06Z",
+    "finishedAt": "2026-12-04T07:16:13Z",
     "result": "FAIL",
-    "runId": "RUN-20261204T055944Z-f72d350a"
+    "runId": "RUN-20261204T065523Z-762159e9"
   },
-  "model": "claude-opus-5-5",
-  "observedHead": "9a3819893aa576887e0be87086178d7d5f365887",
+  "observedHead": "69df8010b572f189f69ad8a607272840a551b3cb",
   "observedState": "INTEGRATING",
   "project": "clinic-dashboard",
-  "provider": "anthropic",
-  "reasoningEffort": "high",
-  "requirement": "PR-32",
-  "risk": "R2",
   "schemaVersion": 1,
   "statusAuthority": "STATUS.md",
-  "updatedAt": "2026-12-04T07:15:46Z",
-  "worker": "claude-code"
+  "updatedAt": "2026-12-04T07:16:13Z"
 }
