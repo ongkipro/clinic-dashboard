@@ -1543,3 +1543,10 @@ commit's diff and message; review verdicts are quoted from the commit message or
   merge chain did not stop on the CI check. The only failure was the DEC-157 month-total test fixture (concurrent fixture setup raced
   on the `opened_vials_guard` toggle; 4514 of 4515 tests passed); application code was unaffected and production was not touched.
 - Fix: the fixture builds its vials sequentially (assertions unchanged; 10/10 runs). Merges now read the CI conclusion explicitly.
+
+## 2026-12-04 — staging deploys of wave 16 (`a8526f56`) and the fix-forward (`4d5028e2`)
+
+- Wave 16: Coolify deployment `dsl3mah6dspznhdnmstmbnth` (commit `a8526f56`, migration `0169`); smoke: stg-app health / db / masuk
+  200, stg-vendor 200, booking host 404.
+- Fix-forward PR #12 CI `47310398350` green; fast-forwarded to `main` `4d5028e2`; `main` CI `47312896060` green. Coolify deployment
+  `9kut2fz670ftpvfepvrotlxh` finished 10:08 UTC; smoke as above. `clinic-dashboard-docs` `main` `55b123bb`. Synthetic data only.
