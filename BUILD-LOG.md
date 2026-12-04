@@ -1493,3 +1493,11 @@ commit's diff and message; review verdicts are quoted from the commit message or
   under the parent run boundary unchanged. The ledger refuses PASS while a child is not integrated, so run
   `RUN-20261204T055944Z-f72d350a` is recorded as FAIL (process only): every required check passed on the final surface and all
   reviews approved. A production gate reading this run must treat it as a process exception for the owner to accept.
+
+## 2026-12-04 — staging deploy of wave 14 (`07fb49d4`)
+
+- PR #9 (`audit-w14`, `HYG-AUDIT-53`/`-52`) CI green; fast-forwarded to `main` `07fb49d4`. `clinic-dashboard-docs` `main` `bfe85b11`.
+- Coolify `klinikmu-staging` deployment `ymfdjzu3yy72ziocnl5zo1ct` finished 06:45 UTC (commit `07fb49d4`, migrations `0167`, `0168`).
+  `OBJECT_STORE_*` unset on staging, so media and exports stay in PostgreSQL.
+- Smoke: stg-app `/api/health` 200, `/api/health/db` 200, `/masuk` 200; stg-vendor `/vendor/masuk` 200; booking host `/masuk` 404.
+  Synthetic data only.
