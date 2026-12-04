@@ -5,6 +5,7 @@
 // a fee change by keyboard; the same person sees no Setujui; another platform owner approves (it is not applied: "menunggu diterapkan
 // sistem"); finance files and then cancels a waiver; the auditor reads with no forms. No CSP violation, no console error, nothing secret.
 // Runs on request: RUN_UI=1 VENDOR_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/vendor-tagihan.spec.ts out-dir
+// Seed: tests/ui/seeds/vendor-tagihan.seed.ts — run: pnpm ui:run tests/ui/vendor-tagihan.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";

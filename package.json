@@ -25,6 +25,7 @@
     "test:readers": "vitest run tests/rls/readers.test.ts",
     "test:idempotency": "vitest run tests/idempotency",
     "test:ui": "RUN_UI=1 node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/ui/shell.spec.ts",
+    "ui:run": "bash scripts/ui-run.sh",
     "test:vendor": "vitest run tests/vendor",
     "test:events": "vitest run tests/events",
     "test:approvals": "vitest run tests/approvals",

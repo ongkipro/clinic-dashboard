@@ -3,6 +3,7 @@
 // - /audit/internal & /laporan/audit (Auditor; Finance sees permission state; zero patient sentinel)
 // - /laporan/atribusi (Marketing)
 // - /laporan/terjadwal (Owner; Finance sees permission state)
+// Seed: tests/ui/seeds/nav-routes.seed.ts — run: pnpm ui:run tests/ui/nav-routes.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targetBad, targets } from "./support/layout.ts";
@@ -109,7 +110,7 @@ async function run() {
     await pFin.setViewportSize({ width: 1180, height: 900 });
     await signIn(pFin as unknown as BrowserPage, seed.people.finance.email, "/keuangan/mutasi", true);
     await pFin.getByRole("heading", { name: "Mutasi Pembayaran" }).waitFor();
-    await pFin.getByText("Belum tersedia — data settlement dari penyedia pembayaran belum dicatat").waitFor();
+    await pFin.getByText("Belum tersedia — data pencairan dari penyedia pembayaran belum dicatat").waitFor();
     const mutasiHtml = await pFin.content();
     if (mutasiHtml.includes(seed.sentinel)) throw new Error("Patient sentinel leaked in /keuangan/mutasi");
     await checkViewports(pFin as unknown as BrowserPage, "mutasi");

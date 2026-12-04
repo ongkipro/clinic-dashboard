@@ -5,6 +5,7 @@
 // the device is signed out on its next request. Runs only on request (needs a running
 // server and a seed):
 //   RUN_UI=1 BASE_URL=... STAF_SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/staf.spec.ts out-dir
+// Seed: tests/ui/seeds/staf.seed.ts — run: pnpm ui:run tests/ui/staf.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";

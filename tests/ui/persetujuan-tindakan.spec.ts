@@ -4,6 +4,7 @@
 // Tangani; an adult signs, a minor needs a guardian; an outdated consent after a dose change asks for re-consent;
 // withdrawal with a reason; the nurse captures too; FO has no page. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/persetujuan-tindakan.spec.ts out-dir
+// Seed: tests/ui/seeds/persetujuan-tindakan.seed.ts — run: pnpm ui:run tests/ui/persetujuan-tindakan.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";

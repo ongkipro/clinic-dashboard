@@ -5,6 +5,7 @@
 // (HYG-AUDIT-2), opens a signed letter (locked, versions), corrects it as a new version and downloads the PDF;
 // the FO gets the permission state. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/templat.spec.ts out-dir
+// Seed: tests/ui/seeds/templat.seed.ts — run: pnpm ui:run tests/ui/templat.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";

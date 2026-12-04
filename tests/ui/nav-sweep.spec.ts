@@ -11,6 +11,7 @@
 //   RUN_UI_SWEEP=1 BASE_URL=http://localhost:3911 SWEEP_STATES=dir-with-<role>.json PLAYWRIGHT_CORE=... node tests/ui/nav-sweep.spec.ts out-dir
 //   T-130 Done-when ("`pnpm test:ui -- nav-sweep` passes for every role at 390 and 1440") is this mode, after T-121/T-122/T-126/T-129.
 // Verification only: a missing page is a defect in its builder task, never built here.
+// Seed: tests/ui/seeds/nav-sweep.seed.ts — run: pnpm ui:run tests/ui/nav-sweep.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 

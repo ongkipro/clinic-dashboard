@@ -2,6 +2,7 @@
 // DESIGN.md tokens; the sheet opens and closes by keyboard; accent validation shows the
 // failing ratios and a suggestion. Runs only on request (needs `next dev`):
 //   RUN_UI=1 BASE_URL=http://localhost:3912 PLAYWRIGHT_CORE=... node tests/ui/gallery.spec.ts out-dir
+// Seed: none: renders /dev/templat on `next dev`, no database.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
 

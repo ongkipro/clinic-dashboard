@@ -67,6 +67,11 @@ export type AuthConfig = {
   // Test-only (tests/auth/step-up.test.ts): called inside stepUp after the session was read and before the code is
   // checked, after the code was accepted and before the gate, inside the gate's transaction just before the row lock,
   // and after the gate committed (controlled concurrent changes and waits).
+  // HYG-AUDIT-62 (m2): called after a successful password change, with the account and its replacement session (id and
+  // token) and the request headers (the clinic app writes the Log Audit row, src/auth/password-audit.ts; the vendor console
+  // a vendor_actions row, src/modules/vendor/staff/staff.ts). A failure is logged, never shown: the password has already
+  // changed and every other session has ended by then.
+  onPasswordChanged?: (e: { accountId: string; sessionId: string; token: string; headers: Headers }) => Promise<void>;
   stepUpHooks?: { beforeVerify?: () => Promise<void>; afterVerify?: () => Promise<void>; beforeLock?: () => Promise<void>; afterGate?: () => Promise<void> };
 };
 
@@ -336,6 +341,8 @@ export function createAuth(config: AuthConfig) {
   // the after hook: a successful enrolment replaces the session, so it is never re-derived.
   // Keyed on the request's headers object, which both hooks of one request share.
   const countedFor = new WeakMap<Headers, string>();
+  // The session a password change replaces (HYG-AUDIT-62): read in the before hook, carried by the session create hook.
+  const replacedSession = new WeakMap<Headers, { secondFactorAt: Date | null; expiresAt: Date }>();
   // HYG-026: TOTP provenance for freshStepUp, written only by stepUp after its exact-row gate, from the values that gate
   // checked (the session and the authenticator the stamp required). A sign-in or enrolment TOTP is not recorded: the
   // shared after hook cannot attest which authenticator the plugin checked, so freshStepUp asks for a code there.
@@ -401,7 +408,22 @@ export function createAuth(config: AuthConfig) {
       // Activity starts at sign-in, on the same clock the idle lock reads.
       session: {
         create: {
-          before: async (session) => ({ data: { ...session, lastActiveAt: now(), lockedAt: null, surface, secondFactorAt: null } }),
+          before: async (session, ctx) => {
+            // HYG-AUDIT-62: Better Auth's change-password (revokeOtherSessions, forced below) deletes every session of the
+            // account, this one included, then signs this device in again. The replacement carries on this device's
+            // session in this same insert (no later update that could fail): the same second-factor proof (the gate let
+            // the call through only with it) and the same absolute expiry, so a password change neither locks this device
+            // nor extends its session. Nothing carried (cannot happen through the before hook): no session at all, the
+            // device is signed out (fail closed). Its created_at is the change, not the sign-in.
+            if (ctx?.path === "/change-password") {
+              const carried = ctx.headers ? replacedSession.get(ctx.headers) : undefined;
+              if (!carried) return false;
+              return {
+                data: { ...session, lastActiveAt: now(), lockedAt: null, surface, secondFactorAt: carried.secondFactorAt, expiresAt: carried.expiresAt },
+              };
+            }
+            return { data: { ...session, lastActiveAt: now(), lockedAt: null, surface, secondFactorAt: null } };
+          },
         },
       },
     },
@@ -509,9 +531,13 @@ export function createAuth(config: AuthConfig) {
         // changing it always ends every other session.
         if (ctx.path === "/change-password") {
           const body = (ctx.body ?? {}) as { newPassword?: unknown; revokeOtherSessions?: unknown };
-          const problem = passwordProblem(String(body.newPassword ?? ""), (await sessionRow(ctx.headers))?.s.user.email);
+          const current = await sessionRow(ctx.headers);
+          const problem = passwordProblem(String(body.newPassword ?? ""), current?.s.user.email);
           if (problem) throw APIError.from("BAD_REQUEST", { code: PASSWORD_POLICY_CODE, message: problem });
           body.revokeOtherSessions = true;
+          if (current && ctx.headers) {
+            replacedSession.set(ctx.headers, { secondFactorAt: current.row.secondFactorAt, expiresAt: current.row.expiresAt });
+          }
         }
 
         // RATE-2: claim an attempt before any password is checked.
@@ -553,6 +579,14 @@ export function createAuth(config: AuthConfig) {
         if (SECOND_FACTOR_PATHS.has(ctx.path) && !failed && !(returned instanceof Error)) {
           const id = ctx.context.newSession?.session.id ?? (await sessionRow(ctx.headers))?.row.id;
           if (id) await db.update(schema.authSession).set({ secondFactorAt: now() }).where(eq(schema.authSession.id, id));
+        }
+        // HYG-AUDIT-62 (m2): the password change goes to the Log Audit (ids and codes only).
+        const replacement = ctx.context.newSession;
+        if (ctx.path === "/change-password" && replacement && config.onPasswordChanged && !failed && !(returned instanceof Error)) {
+          const e = { accountId: replacement.user.id, sessionId: replacement.session.id, token: replacement.session.token, headers: ctx.headers ?? new Headers() };
+          await config.onPasswordChanged(e).catch((e: unknown) => {
+            console.error("auth: password change not audited", e instanceof Error ? e.message : e);
+          });
         }
         // HYG-007: a counted code check that succeeded clears that account's budget.
         const counted = ctx.headers ? countedFor.get(ctx.headers) : undefined;

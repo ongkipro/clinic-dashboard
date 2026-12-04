@@ -5,6 +5,7 @@
 // gel deviation; then stops the second visit's facial for the patient and its filler as a clinic stop (the
 // front-office blocker shows); the blocked visit shows its blockers. A doctor (TOTP) reads the room. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/ruang.spec.ts out-dir
+// Seed: tests/ui/seeds/ruang.seed.ts — run: pnpm ui:run tests/ui/ruang.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";

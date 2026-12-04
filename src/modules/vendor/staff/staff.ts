@@ -191,3 +191,10 @@ export async function vendorDualIdentities(db: pg.ClientBase): Promise<DualIdent
     requestedAt: r.requested_at, platformDecidedAt: r.platform_decided_at, clinicApprovedAt: r.clinic_approved_at, revokedAt: r.revoked_at,
   }));
 }
+
+// HYG-AUDIT-62 (SEC-16): the console account's own password change, in the vendor log (vendor_password_changed_log, 0176).
+// `token` is the replacement session Better Auth just created for the change; the database writes the row only when that
+// session and the password update are both fresh, once per session. Returns whether a row was written.
+export async function logVendorPasswordChange(db: pg.Pool | pg.ClientBase, token: string, ip: string): Promise<boolean> {
+  return (await db.query<{ ok: boolean }>(`select vendor_password_changed_log($1, $2) as ok`, [token, ip])).rows[0].ok;
+}

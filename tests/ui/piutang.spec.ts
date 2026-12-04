@@ -5,6 +5,7 @@
 // remainder (a short reason refused); the FO pays the approved cash refund; admin pusat has no access; the auditor reads
 // masked with no actions. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/piutang.spec.ts out-dir
+// Seed: tests/ui/seeds/piutang.seed.ts — run: pnpm ui:run tests/ui/piutang.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";

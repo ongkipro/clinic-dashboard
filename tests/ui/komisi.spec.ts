@@ -5,6 +5,7 @@
 // without forms and has no Rekap; a BC sees only their own commission in Komisi Saya (no patient names); the auditor reads without forms;
 // admin pusat has no access. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/komisi.spec.ts out-dir
+// Seed: tests/ui/seeds/komisi.seed.ts — run: pnpm ui:run tests/ui/komisi.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";

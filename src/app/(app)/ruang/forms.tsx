@@ -70,8 +70,11 @@ export function StartForm({ ctx, visit, item, performers, supervisors, assistant
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} /><input type="hidden" name="item" value={item.id} />
       <ul aria-label="Sebelum mulai" className="m-0 grid min-w-0 list-none gap-0 p-0">
         <li className={row}>
-          <input id={`${id}-i`} type="checkbox" name="identity" checked={identity} onChange={(e) => setIdentity(e.target.checked)} className="size-5 shrink-0 accent-primary" />
-          <label htmlFor={`${id}-i`} className="min-w-0 [overflow-wrap:anywhere]">Identitas pasien sudah dicocokkan (nama dan tanggal lahir)</label>
+          {/* The label wraps the checkbox and fills the 52 px row, so the whole row is the hit area (DEC-168). */}
+          <label className={`${row} flex-1 [overflow-wrap:anywhere]`}>
+            <input type="checkbox" name="identity" checked={identity} onChange={(e) => setIdentity(e.target.checked)} className="size-5 shrink-0 accent-primary" />
+            <span className="min-w-0">Identitas pasien sudah dicocokkan (nama dan tanggal lahir)</span>
+          </label>
         </li>
         {/* Status rows: icon + word in the status colour (UI-3); the checkbox above is the only control. */}
         <li className={row}>

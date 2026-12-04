@@ -79,7 +79,7 @@ export async function loadItem(id: string, cabang?: string, lacak?: string) {
       // PR-18 special list (HYG-AUDIT-22): whether the item's catalog item is a narcotic/psychotropic on the list
       // (pharmacy_special_items_read: the pharmacy config readers; other roles read no row and see nothing).
       const special = (await db.query<{ reason: string; added_at: string }>(
-        `select reason, added_at::text from pharmacy_special_items where catalog_item_id = $1`, [item.catalog_item_id])).rows[0] ?? null;
+        `select reason, added_at::text from pharmacy_special_items where catalog_item_id = $1 and retired_at is null`, [item.catalog_item_id])).rows[0] ?? null;
       // HYG-AUDIT-45/46: the branch's depot names, for Buka Vial (which depot) and each open vial's Buang Sisa Vial (pharmacist only).
       const depots = f.stock.can_open_vial ? ((await listDepots(db, f.branch.id)) as DepotRow[]).map((x) => ({ id: x.id, name: x.name, active: x.active })) : [];
       // Buang Sisa Vial waiting for approval (stock_disposals_read: the stock readers of the branch), and the pharmacist's witnesses.

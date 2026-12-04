@@ -5,6 +5,7 @@
 // Mulai Onboarding stays disabled until the Owner approves the processor agreement; the
 // vendor Keamanan Akun page; no CSP violation on any vendor page. Runs on request:
 //   RUN_UI=1 APP_URL=... VENDOR_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/tenant-provisioning.spec.ts out-dir
+// Seed: tests/ui/seeds/tenant-provisioning.seed.ts — run: pnpm ui:run tests/ui/tenant-provisioning.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
@@ -24,7 +25,7 @@ async function run() {
     isDisabled(): Promise<boolean>; setInputFiles(f: { name: string; mimeType: string; buffer: Buffer }): Promise<void>; selectOption(v: string): Promise<unknown>;
   };
   type Page = {
-    goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp): Promise<void>; url(): string; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
+    goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp, o?: object): Promise<void>; url(): string; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
     getByLabel(t: string | RegExp, o?: object): Locator; getByRole(r: string, o?: object): Locator; locator(s: string): Locator; getByText(t: string | RegExp, o?: object): Locator;
     evaluate<T>(f: () => T): Promise<T>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>;
     on(e: string, f: (m: { type(): string; text(): string }) => void): void;
@@ -161,7 +162,7 @@ async function run() {
     await po2.p.goto(`${VENDOR}${tenantPath}`);
     await po2.p.getByRole("button", { name: "Setujui Undangan" }).click();
     const linkText = (await po2.p.getByLabel("Tautan undangan Owner").innerText()).trim();
-    flow.push(["the approver sees the one-time link", /^http:\/\/localhost:3911\/undangan\/[A-Za-z0-9_-]{40,}$/.test(linkText)]);
+    flow.push(["the approver sees the one-time link", linkText.startsWith(`${APP}/undangan/`) && /^[A-Za-z0-9_-]{40,}$/.test(linkText.slice(`${APP}/undangan/`.length))]);
     await po2.p.setViewportSize({ width: 390, height: 900 });
     await measure(po2.p, "link-390", "link-390");
     await zoom200(po2.p);
@@ -242,8 +243,30 @@ async function run() {
     await own.p.getByText("Kata sandi diubah.", { exact: false }).waitFor();
     flow.push(["password change: wrong current refused, weak refused, then changed", true]);
     // Replace the authenticator (new phone): password + current code → enrol a new one.
+    // HYG-AUDIT-61 (wave 19): the notice says only the other devices were signed out, but this device lands on /masuk at its next
+    // page (suspected: the forced revokeOtherSessions, src/auth/server.ts:510-514). Recorded as a failed flow (an app bug for another lane),
+    // then the Owner signs in again so the rest of the spec still runs. Each code comes from a time step no earlier code used.
+    let lastStep = Math.floor(Date.now() / 30_000) + 1; // the other device signed in with the next step's code
+    const freshCode = async () => {
+      while (Math.floor(Date.now() / 30_000) <= lastStep) await new Promise((r) => setTimeout(r, 1_000));
+      lastStep = Math.floor(Date.now() / 30_000);
+      return totp(ownerSecret);
+    };
+    await own.p.goto(`${APP}/saya/keamanan`);
+    const signedOut = await own.p.waitForURL(/\/masuk/, { timeout: 5_000 }).then(() => true, () => false);
+    flow.push(["after Ubah Kata Sandi this device stays signed in (only other devices are signed out)", !signedOut]);
+    if (signedOut) {
+      await own.p.getByLabel("Email").fill(seed.ownerEmail);
+      await own.p.getByLabel("Kata sandi").fill(NEW_PASSPHRASE);
+      await own.p.getByRole("button", { name: "Masuk" }).click();
+      await own.p.waitForURL(/\/verifikasi$/);
+      await own.p.getByLabel(/kode/i).first().fill(await freshCode());
+      await own.p.getByRole("button", { name: /Verifikasi|Lanjut/ }).first().click();
+      await own.p.waitForURL(`${APP}/`);
+      await own.p.goto(`${APP}/saya/keamanan`);
+    }
     await own.p.locator("#offPassword").fill(NEW_PASSPHRASE);
-    await own.p.locator("#offCode").fill(totp(ownerSecret));
+    await own.p.locator("#offCode").fill(await freshCode());
     await own.p.getByRole("button", { name: "Ganti Autentikator" }).click();
     await own.p.waitForURL(/\/aktifkan-2fa$/);
     await own.p.getByLabel("Kata sandi").fill(NEW_PASSPHRASE);
@@ -264,7 +287,7 @@ async function run() {
     await own.p.setViewportSize({ width: 1440, height: 900 });
     await own.p.goto(`${APP}/kepatuhan/processor_agreement_signed`);
     await own.p.getByRole("button", { name: "Unggah Bukti" }).click();
-    await own.p.getByLabel(/Berkas \(PDF/).setInputFiles({ name: "dpa.pdf", mimeType: "application/pdf", buffer: pdf });
+    await own.p.getByLabel(/Bukti \(PDF/).setInputFiles({ name: "dpa.pdf", mimeType: "application/pdf", buffer: pdf });
     await own.p.getByLabel("Disusun oleh").fill("Konsultan Hukum Sintetis");
     await own.p.getByLabel("Tanggal dokumen").fill("2026-10-01");
     await own.p.getByRole("button", { name: "Unggah", exact: true }).click();

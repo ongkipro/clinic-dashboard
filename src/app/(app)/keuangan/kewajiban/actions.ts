@@ -1,12 +1,13 @@
 "use server";
-// Piutang & Kewajiban Layanan actions (UX-22 ▸ Kewajiban; T-104, owner D-A1): Catat PPN Masukan and Catat Setoran PPN. Each refuses a form
+// Piutang & Kewajiban Layanan actions (UX-22 ▸ Kewajiban; T-104, owner D-A1): Catat PPN Masukan and Catat Setoran PPN, and Catat Setoran
+// QRIS/EDC (HYG-AUDIT-37, migration 0174). Each refuses a form
 // rendered in another context first (HYG-009 B2-1), carries the form's idempotency key (rotated after every answer: n) and lets the database
 // decide authority (finance), PKP status and the period total.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
-import { isCalendarDate, recordVatInputCredit, recordVatPayment } from "../../../../modules/accounting/subledgers/subledgers";
+import { isCalendarDate, recordGatewaySettlement, recordVatInputCredit, recordVatPayment, SETTLEMENT_METHODS, type SettlementMethod } from "../../../../modules/accounting/subledgers/subledgers";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
@@ -76,4 +77,53 @@ export async function inputCreditAction(p: VatState, f: FormData): Promise<VatSt
 }
 export async function vatPaidAction(p: VatState, f: FormData): Promise<VatState> {
   return save(p, f, "paid");
+}
+
+// Setoran QRIS/EDC: finance only (the database decides), keyed like the PPN facts; a refusal names what to fix.
+const SETTLE_COPY: Record<string, string> = {
+  ERR_FORBIDDEN: "Hanya Keuangan yang dapat mencatat setoran QRIS/EDC.",
+  ERR_NOT_FOUND: "Cabang tidak ditemukan.",
+  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mencatat setoran.",
+  ERR_IDEMPOTENCY_CONFLICT: COPY.ERR_IDEMPOTENCY_CONFLICT,
+  ERR_INVALID_INPUT: COPY.ERR_INVALID_INPUT,
+};
+const SETTLE_REASON: Record<string, string> = {
+  above_open_clearing: "Jumlah dicairkan melebihi kliring yang belum cair untuk cabang dan metode ini per tanggal tersebut.",
+  duplicate_reference: "Referensi ini sudah pernah dicatat.",
+  received_above_gross: "Jumlah masuk rekening tidak boleh lebih besar dari jumlah dicairkan.",
+  date: "Tanggal setoran tidak boleh setelah hari ini.",
+  amount: "Isi jumlah dalam rupiah bulat lebih dari nol.",
+};
+export async function settlementAction(p: VatState, f: FormData): Promise<VatState> {
+  const branchId = str(f, "branch");
+  const method = str(f, "method") as SettlementMethod;
+  const settledOn = str(f, "date");
+  const gross = money(str(f, "gross"));
+  const received = money(str(f, "received"));
+  const reference = str(f, "reference");
+  const bad = (error: string) => next(p, { error, values: keep(f) });
+  if (!UUID.test(branchId)) return bad("Pilih cabang.");
+  if (!(SETTLEMENT_METHODS as readonly string[]).includes(method)) return bad("Pilih metode.");
+  if (!isCalendarDate(settledOn)) return bad("Isi tanggal yang benar.");
+  if (![gross, received].every((n) => Number.isSafeInteger(n) && n > 0 && n <= 1_000_000_000_000)) return bad(SETTLE_REASON.amount);
+  if (received > gross) return bad(SETTLE_REASON.received_above_gross);
+  if (reference.length < 3 || reference.length > 80) return bad("Isi referensi setoran (3–80 karakter).");
+  const rc = await requestContext();
+  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "blocked") return next(p, { error: SETTLE_COPY.ERR_FORBIDDEN });
+  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  const key = str(f, "key");
+  if (!UUID.test(key)) return bad(COPY.ERR_INVALID_INPUT);
+  try {
+    await withTenantContext(await appPool(), rc.active.context, (db) => recordGatewaySettlement(db, key, { branchId, method, settledOn, gross, received, reference }));
+  } catch (e) {
+    let error: string;
+    if (e instanceof GoLiveBlockedError) error = message(e);
+    else if (e instanceof CommandError) error = SETTLE_REASON[(e as { reason?: string }).reason ?? ""] ?? SETTLE_COPY[e.code] ?? SETTLE_COPY.ERR_FORBIDDEN;
+    else error = message(e);
+    // An unknown outcome keeps n (the form keeps its key, a retry replays); a refusal rotates it (kasir/retry.ts).
+    return { error, values: keep(f), n: nAfter(p, e) };
+  }
+  revalidatePath("/keuangan/kewajiban");
+  return next(p, { ok: `Setoran dicatat: Rp${new Intl.NumberFormat("id-ID").format(gross)} dicairkan dari kliring, biaya MDR Rp${new Intl.NumberFormat("id-ID").format(gross - received)}.` });
 }

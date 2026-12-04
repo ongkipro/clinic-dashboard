@@ -5,6 +5,7 @@
 // state ("Anda pengaju — tidak dapat menyetujui") and a cash refund is not theirs to
 // decide. Runs only on request (needs a running server and a seed):
 //   RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/persetujuan.spec.ts out-dir
+// Seed: tests/ui/seeds/persetujuan.seed.ts — run: pnpm ui:run tests/ui/persetujuan.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
@@ -19,7 +20,7 @@ if (!process.env.RUN_UI) {
 async function run() {
   const { chromium } = await import(process.env.PLAYWRIGHT_CORE ? `${process.env.PLAYWRIGHT_CORE}/index.mjs` : "playwright-core");
   // Minimal page surface used here (playwright-core is not a project dependency yet).
-  type Locator = { first(): Locator; waitFor(): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; textContent(): Promise<string | null>; innerText(): Promise<string>; count(): Promise<number>; getByRole(r: string, o?: object): Locator };
+  type Locator = { first(): Locator; waitFor(): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; textContent(): Promise<string | null>; innerText(): Promise<string>; count(): Promise<number>; getByRole(r: string, o?: object): Locator; getByText(t: string | RegExp): Locator };
   type Page = {
     goto(u: string): Promise<unknown>; waitForURL(u: string): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
     getByLabel(t: string): Locator; getByRole(r: string, o?: object): Locator; getByText(t: string | RegExp): Locator; locator(s: string): Locator;
@@ -173,7 +174,10 @@ async function run() {
     // The manager's inbox lists only types it decides: no cash refund.
     await pm.goto(`${BASE}/persetujuan`);
     await pm.locator("main h1").first().waitFor();
-    flow.push(["manager inbox without cash refunds", !(await pm.locator("main").innerText()).includes("Refund tunai")]);
+    // The type filter lists every type by name (links too), so the check is on the waiting rows only.
+    const waiting = pm.getByRole("list", { name: "Permintaan menunggu" });
+    await waiting.waitFor(); // never vacuous: the list is there, with the manager's own attribution correction
+    flow.push(["manager inbox without cash refunds", (await waiting.getByText("Koreksi atribusi staf").count()) > 0 && (await waiting.getByText("Refund tunai").count()) === 0]);
     await ctxM.close();
   } catch (e) {
     report.error = String(e).split("\n").slice(0, 3).join(" ");

@@ -6,6 +6,7 @@
 // masked; Admin Pusat's Tolak without a reason is refused (error), then Setujui applies it; Admin Pusat saves Kemang's H-1 time; the
 // Kemang facility head reads without forms; the Bintaro manager sees none of Kemang's log; the FO has no access.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/otomasi.spec.ts out-dir
+// Seed: tests/ui/seeds/otomasi.seed.ts — run: pnpm ui:run tests/ui/otomasi.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";

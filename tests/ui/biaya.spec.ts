@@ -5,6 +5,7 @@
 // renders; the auditor reads without forms; admin pusat has no access; a clinic without categories shows the blocked state and its
 // owner adds the first category. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/biaya.spec.ts out-dir
+// Seed: tests/ui/seeds/biaya.seed.ts — run: pnpm ui:run tests/ui/biaya.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { deflateSync, crc32 } from "node:zlib";

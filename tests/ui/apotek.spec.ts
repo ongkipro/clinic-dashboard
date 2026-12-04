@@ -6,6 +6,7 @@
 // unchecked check; the recorded handover shows; Tandai Keluhan Klinis opens the complaint report. The front office has
 // no access. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/apotek.spec.ts out-dir
+// Seed: tests/ui/seeds/apotek.seed.ts — run: pnpm ui:run tests/ui/apotek.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";

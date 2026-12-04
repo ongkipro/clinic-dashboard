@@ -4,6 +4,7 @@
 // marketing schedules the draft campaign (success, ?ok notice); a segment without criteria is refused (error); the owner sees the missing
 // evidence and the Kepatuhan link and the send notice's three outcomes; Admin Pusat cancels a campaign; the auditor reads without forms; the FO has no access.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/kampanye.spec.ts out-dir
+// Seed: tests/ui/seeds/kampanye.seed.ts — run: pnpm ui:run tests/ui/kampanye.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";

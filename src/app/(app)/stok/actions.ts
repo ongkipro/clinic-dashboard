@@ -16,7 +16,7 @@ import { parseWhole } from "../../../modules/settings/spec";
 import { openVialIn, startDepotCount } from "../../../modules/inventory/depots/depots";
 import { receiveCosted } from "../../../modules/inventory/costing/costing";
 import { type MaterialClass, setItemClass } from "../../../modules/inventory/materials/materials";
-import { addSpecialItem } from "../../../modules/pharmacy/pharmacy";
+import { addSpecialItem, retireSpecialItem } from "../../../modules/pharmacy/pharmacy";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
@@ -72,6 +72,7 @@ const REASON: Record<string, string> = {
   "supplier not found": "Pemasok tidak ditemukan. Muat ulang halaman.",
   "the supplier is inactive": "Pemasok ini nonaktif.",
   "already listed": "Item ini sudah tercatat sebagai obat khusus.",
+  "not listed": "Tanda obat khusus item ini sudah dicabut. Muat ulang halaman.",
   "catalog item not found": "Item katalog tidak ditemukan. Muat ulang halaman.",
   reason: "Tulis alasan (3–300 huruf).",
   "unit cost or delivery note": "Periksa harga satuan dan nomor surat jalan (huruf, angka, titik, garis miring, spasi atau tanda hubung).",
@@ -273,12 +274,22 @@ export async function disposeAction(p: StockFormState, f: FormData): Promise<Sto
 }
 
 // PR-18 Tandai Obat Khusus (HYG-AUDIT-22): the pharmacist lists a narcotic/psychotropic catalog item (special_item_add:
-// pharmacist only, insert-only; it is then never prescribed or dispensed). There is no removal by design (PR-18: a
-// special drug cannot be enabled until its controls are approved).
+// pharmacist only; it is then never prescribed, dispensed or used as a room material). A wrong mark is retired with
+// Cabut Tanda Khusus below (HYG-AUDIT-25), never deleted.
 export async function specialAction(p: StockFormState, f: FormData): Promise<StockFormState> {
   const catalog = str(f, "catalog");
   const reason = str(f, "reason");
   if (!UUID.test(catalog)) return next(p, { error: COPY.ERR_NOT_FOUND });
   if (reason.length < 3 || reason.length > 300) return next(p, { error: "Tulis alasan (3–300 huruf)." });
   return run(p, f, "Item ditandai sebagai obat khusus; tidak dapat diresepkan atau diserahkan.", (db, key) => addSpecialItem(db, key, catalog, reason));
+}
+
+// HYG-AUDIT-25 Cabut Tanda Khusus: the pharmacist (APJ) retires a wrong special mark with a reason (special_item_retire:
+// pharmacist only; the row stays with who, when and why; the item can be marked again).
+export async function retireSpecialAction(p: StockFormState, f: FormData): Promise<StockFormState> {
+  const catalog = str(f, "catalog");
+  const reason = str(f, "reason");
+  if (!UUID.test(catalog)) return next(p, { error: REASON["not listed"] }); // same copy as the database refusal (review nit)
+  if (reason.length < 3 || reason.length > 300) return next(p, { error: "Tulis alasan (3–300 huruf)." });
+  return run(p, f, "Tanda obat khusus dicabut; item kembali dapat diresepkan, diserahkan, dan dipakai di ruang tindakan.", (db, key) => retireSpecialItem(db, key, catalog, reason));
 }

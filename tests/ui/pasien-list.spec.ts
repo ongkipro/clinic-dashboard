@@ -4,6 +4,7 @@
 // reload and is applied; "Muat lagi" loads the next page; marketing sees only consented contacts with a
 // masked phone and no profile link; purchasing gets the permission state. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/pasien-list.spec.ts out-dir
+// Seed: tests/ui/seeds/pasien-list.seed.ts — run: pnpm ui:run tests/ui/pasien-list.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";

@@ -1,6 +1,7 @@
 // Piutang & Kewajiban Layanan (UX-22 ▸ Kewajiban, 17:187, 19:179, PR-25; T-104): accounting step 1 roll-forwards of every sub-ledger for a
 // period — opening, each movement, closing, and how each closing is checked — with the K5 prepaid liabilities first, receivable aging, the
-// PPN section (cutover, PPN masukan / setoran recorded by finance) and Ekspor (CSV per ledger and transaction set; no journal, A-14).
+// PPN section (cutover, PPN masukan / setoran recorded by finance), Kas/bank/kliring with Catat Setoran QRIS/EDC (finance; HYG-AUDIT-37) and
+// Ekspor (CSV per ledger and transaction set; no journal, A-14).
 // Readers: owner, finance, auditor (read only: no export, no form).
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -12,7 +13,7 @@ import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { LEDGERS, type Ledger, type Rollforward, TRANSACTION_SETS } from "../../../../modules/accounting/subledgers/subledgers";
 import { filters, type Filters, loadKewajiban, today } from "./data";
-import { VatFactForm } from "./forms";
+import { SettlementForm, VatFactForm } from "./forms";
 import { CHECK, day, DIM, instant, LEDGER, rp, termLabel } from "./labels";
 import { FormDateRangePicker } from "../../../../components/ui/form-date";
 import { FormSelect } from "../../../../components/ui/form-select";
@@ -189,9 +190,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         {(["cash_bank", "gateway_clearing", "inter_branch"] as Ledger[]).map((l) => <LedgerCard key={l} l={l} d={d} />)}
       </div>
       <p className={muted}>
-        Kliring gateway berisi pembayaran yang menunggu dana cair dari penyedia pembayaran. Utang pemasok ada di{" "}
-        <Link href="/pembelian/utang" className="font-semibold text-[var(--tint)]">Utang Pemasok</Link>.
+        Kliring gateway berisi pembayaran yang menunggu dana cair dari penyedia pembayaran; catat setiap pencairan sebagai Setoran QRIS/EDC.
+        Utang pemasok ada di{" "}<Link href="/pembelian/utang" className="font-semibold text-[var(--tint)]">Utang Pemasok</Link>.
       </p>
+      {/* Setoran QRIS/EDC (HYG-AUDIT-37): finance only (gateway_settlement_record decides; the form is not offered to owner or auditor) */}
+      {d.role === "finance" && <SettlementForm ctx={r.ctx} branches={d.branches} today={t} />}
 
       <h2 className="m-0 text-base font-semibold text-foreground">Ekspor</h2>
       {d.can_export ? (

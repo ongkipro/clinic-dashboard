@@ -4,6 +4,7 @@
 // session (app host) does not open the console and the vendor session does not open the
 // clinic app; an IP outside the allowlist sees the refused screen. Runs on request:
 //   RUN_UI=1 APP_URL=... VENDOR_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/vendor.spec.ts out-dir
+// Seed: tests/ui/seeds/vendor.seed.ts — run: pnpm ui:run tests/ui/vendor.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";

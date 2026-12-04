@@ -5,6 +5,7 @@
 // (destructive sheet, DP notice), reschedules one through the slot sheet, books a new appointment
 // through Buat Janji with the on-demand patient search, switches to Minggu and filters by room; the
 // doctor reads without actions; finance has no access. No console error.
+// Seed: tests/ui/seeds/jadwal.seed.ts — run: pnpm ui:run tests/ui/jadwal.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targetBad, targets } from "./support/layout.ts";

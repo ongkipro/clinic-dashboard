@@ -1,6 +1,6 @@
 # Architecture — clinic-dashboard
 
-Updated: 2026-12-01 (main `11c7a4df`; 144 migrations `0000_uuid_v7.sql`–`0143_dec117_hardening.sql`). M0–M9 built; M7 (T-102 TD-31/TD-34) and M9 exits open: J1–J11 owner walkthroughs, NFR-1/2/4/7 probes (`docs/evidence/m9/README.md`). Built since M9: platform readiness `f4b27f82` (health probes, `APP_HOST` nonce CSP, background worker, DEC-134), synthetic staging on Biznet Gio Jakarta via Coolify v4 + Cloudflare (`klinikmu-indo`, OD-I10 / OD-I9 staging-only proxy), `HYG-DEMO-1` demo seed/reset `d5909ba4`, and the Hybrid shadcn/ui Admin UI (`594b2f95`, DEC-136) with its form primitives (`06c1f04c`, `4a2cce46`, `0f4192f9`, DEC-135). Production is not deployed (`RELEASE.md` DRAFT); open gates and the next action live in STATUS.md. Earlier header lines: end of this file.
+Updated: 2026-12-05 (wave 19 (audit-w19); 177 migrations `0000_uuid_v7.sql`–`0176_vendor_password_audit.sql`). M0–M9 built; M7 (T-102 TD-31/TD-34) and M9 exits open: J1–J11 owner walkthroughs, NFR-1/2/4/7 probes (`docs/evidence/m9/README.md`). Built since M9: platform readiness `f4b27f82` (health probes, `APP_HOST` nonce CSP, background worker, DEC-134), synthetic staging on Biznet Gio Jakarta via Coolify v4 + Cloudflare (`klinikmu-indo`, OD-I10 / OD-I9 staging-only proxy), `HYG-DEMO-1` demo seed/reset `d5909ba4`, and the Hybrid shadcn/ui Admin UI (`594b2f95`, DEC-136) with its form primitives (`06c1f04c`, `4a2cce46`, `0f4192f9`, DEC-135). Production is not deployed (`RELEASE.md` DRAFT); open gates and the next action live in STATUS.md. Earlier header lines: end of this file.
 
 Stack (as installed): Next.js 16.4.5 (App Router, TypeScript; HYG-022), React 19.3.1, PostgreSQL 16.15 + Drizzle ORM 0.45.4, Better Auth 1.7.15,
 Tailwind CSS 4.3.3 + shadcn/ui on Radix (Hybrid shadcn/ui Admin direction, DEC-136: `594b2f95` added `cmdk` 1.1.1 for the command palette and comboboxes and `recharts` 3.8.0 for charts; the DEC-135 form primitives added no further dependency), `uqr` 0.1.3 (TOTP enrolment QR as inline SVG, `e2816b5f`), Vitest 5.0.5 + playwright-core (browser evidence, run on request), pnpm, Docker + Coolify v4 (Biznet Gio Jakarta) + Cloudflare.
@@ -11,7 +11,7 @@ This file describes only what the code does today. Target design & full specific
 
 | Capability | Decision | Proven operational |
 |---|---|---|
-| Database | PostgreSQL 16 (Compose locally, CI service, Biznet Gio Jakarta staging) | Local, CI, and Biznet Gio Jakarta synthetic staging (`running:healthy`, `0000`–`0143`) |
+| Database | PostgreSQL 16 (Compose locally, CI service, Biznet Gio Jakarta staging) | Local, CI, and Biznet Gio Jakarta synthetic staging (`running:healthy`, `0000`–`0173`, wave 18 deploy `4d47c493`) |
 | Authentication | Better Auth (email + password, TOTP) on two surfaces | Local, CI, and live staging HTTPS (`stg-app.klinikmu.com` & `stg-vendor.klinikmu.com`) |
 | Deployment target | Docker image → Coolify v4 on Biznet Gio Jakarta + Cloudflare (`OD-I10`/`OD-I9`, `DEC-134`) | Synthetic staging live (`klinikmu-indo`, `app` + `worker` + `postgres` + `migrate` healthy); production not deployed (`RELEASE.md` `DRAFT`) |
 | UI Primitive Layer | Hybrid shadcn/ui Admin (`DEC-136`, `594b2f95`; adds `cmdk` 1.1.1 and `recharts` 3.8.0) with the **shadcn/ui × Apple System** form primitives (`DEC-135`, no further dependency) | 165/165 `(app)` dropdowns + 69 temporal pickers (incl. 24h GMT+7 time dropdowns) + 117 locked `FormInput` controls verified via Vitest & Chromium; `/vendor` strict CSP + `(public)/[slug]/booking` HTML-first preserved |
@@ -20,62 +20,60 @@ This file describes only what the code does today. Target design & full specific
 
 ```mermaid
 flowchart LR
-  subgraph Hosts["src/proxy.ts host resolver (ARCH-3, SEC-21, SEC-4)"]
-    APP["APP_HOST\nclinic app /, /(app), /(auth), /api/auth, /api/health*\n(shadcn/ui × Apple System primitives, nonce CSP)"]
-    VEN["VENDOR_HOST\n/vendor/** (strict CSP nonce, zero inline styles, JSON-only writes)"]
-    BOOK["BOOKING_HOST\nbuilt: /aftercare/[token] (T-096), /api/v1/webhooks/payment/mock (T-073),\npublic site /{slug}/** (T-123, 0136), public doctors /{slug}/dokter/** (T-125, 0138),\npublic booking /{slug}/booking + /api/v1/public/booking/{otp,verify} (T-126, 0137),\nconsented pixels on home/branch + /api/v1/public/pixel-consent (T-127, 0139)"]
+  subgraph Clients["Clients"]
+    STAFF["Clinic staff"]
+    PUBLIC["Patients / public"]
+    VSTAFF["Vendor staff"]
+    METAHOOK["Meta webhook calls"]
   end
-  APP -->|"clinic_app login, withTenantContext"| DB[(PostgreSQL 16\nRLS on every table)]
-  BOOK -->|"clinic_app login: unbound aftercare / public_site_by_slug / public_booking_* definers (OD-1 gate on booking writes);\npayment ingest on the unbound worker pool"| DB
-  APP -->|"clinic_auth login"| DB
-  STEPUP["auth factory step-up (HYG-026)\nstepUp(code) / freshStepUp: TOTP-only, session-bound, ≤ 10 min;\nverifyStepUp under the tenant lock"]
-  APP -->|"signRecord / signLetter / signPrescription"| STEPUP
-  STEPUP -->|"clinic_auth: lock the exact auth_session row"| DB
-  VEN -->|"clinic_vendor login: EXECUTE on vendor_console_* only\n(0127 vendor_console_health, T-118: aggregates only;\noutbox dead letters now, WhatsApp due by branch-local day)"| DB
-  VEN -->|"clinic_auth login, surface=vendor"| DB
-  EXEC["executor jobs (clinic_executor)\nvendor request / lifecycle consume, support expiry,\nserver-fee billing (issue, recover, Advice, apply, reminders)"] --> DB
-  JOBS["unbound clinic_app jobs (no tenant context)\nreminder / follow-up / automation / package / credential scans,\noutbound dispatch, SATUSEHAT sync, webhook ingest"] --> DB
-  DIGEST["owner digest job (T-117, 0131–0132)\ndigest_claim / dispatch / delivered / complete unbound;\ndigest_facts bound to the claimed tenant, no staff, no roles"] -->|"claim unbound, read bound"| DB
-  DIGEST -.->|"DigestDeliveryPort (email, mock only)"| EXT
-  DIGEST -->|"kpi_k1_facts / kpi_k2_facts shared with dashboard_kpi"| DASH
-  OPS["pnpm db:migrate / pnpm vendor:bootstrap\n(owner role, server terminal)"] --> DB
-  JOBS -.->|"ports: mock adapters only — no live provider call"| EXT["WhatsApp (Meta) · payment gateway · SATUSEHAT · AutoLaris\n(not connected)"]
-  EXEC -.-> EXT
-  subgraph Money["Money, VAT, ledger and tax export inside PostgreSQL (built: T-104, HYG-023, T-105, T-106)"]
-    WR["cashier / treatment / package / consultation writers\n(payment, delivery, conversion, interruption, close, DP)"]
-    VE["vat_events (append-only)\nC-7 seams S1–S6 + line_delivery / line_void (A-12)"]
-    SL["subledger_movements → subledger_rollforward / export\n(Kewajiban page, owner · finance · auditor)"]
-    GL["general ledger (T-105, PREVIEW): chart, journals, periods,\nstatements; official activation + journal export = open gates"]
-    CT["Coretax XML (T-106): digunggung, named-buyer faktur, retur,\ncancellation register — frozen facts only, gate coretax_export\n(tax_advice), log coretax_exports (SHA-256)"]
+  CF["Cloudflare proxy<br/>staging: all three hosts (OD-I9)<br/>production design: booking host only"]
+  subgraph Next["app container: Next.js (src/proxy.ts)"]
+    APP["APP_HOST<br/>clinic pages, auth, health,<br/>Meta webhook, clinical files"]
+    BOOK["BOOKING_HOST<br/>public site, booking, aftercare,<br/>public media, payment webhook"]
+    VEN["VENDOR_HOST<br/>vendor console"]
   end
-  DB --- WR
-  WR -->|"dated facts + VAT deltas"| VE
-  WR -->|"immutable money facts"| SL
-  VE --> SL
-  WR -->|"same app transaction: domain_events row\n+ one event_receipts row per consumer (fan-out)"| EV["domain_events / event_receipts\n(outbox)"]
-  WORKER["ledger.posting worker (separate transaction)\nrunOutboxBatch: events_claim on an unbound connection (SKIP LOCKED, lease),\nthen consume: tenant-bound tx marks the receipt done + ledger_post_event"] -->|"claim (unbound)"| EV
-  WORKER -->|"post (tenant-bound, draft posting map)"| GL
-  WR -->|"frozen invoice-line tax snapshots,\npaid refunds' reversed VAT"| CT
-  APP -->|"/keuangan/pajak + /ekspor (owner · finance download;\nauditor reads)"| CT
-  DASH["dashboard_kpi / dashboard_home (T-107, on read, no table)\nK1–K18 + UX-60 role homes; K19 = target_*"]
-  DB --- DASH
-  SL -->|"K2 performance terms, K5 liabilities"| DASH
-  APP -->|"/ringkasan/peran (dispatch by acting role)"| DASH
-  RECON["recon_report (0129, T-108, on read)\nfacts vs ledger postings per metric / day / branch"]
-  DB --- RECON
-  GL -->|"postings"| RECON
-  APP -->|"/keuangan/rekon (owner · finance; auditor reads)"| RECON
-  RPT["report_k20 … report_k27, report_sale_facts (0130, T-116, on read)"]
-  DB --- RPT
-  APP -->|"/laporan/* (seven reports + Kamus KPI; roles per nav row)"| RPT
-  APP -->|"/laporan/* K1–K19 rows"| DASH
-  APP -->|"/keuangan/ringkasan (finance · owner) T-114"| DASH
-  APP -->|"/ringkasan/admin-pusat (admin_pusat) T-115"| DASH
-  APP -->|"/ringkasan/owner (+ /cabang, /cabang/[id]) T-109 · /ringkasan/cabang T-110\n· /ringkasan/cs T-113 · /pasienku T-112 · /hari-ini/ringkasan T-111"| DASH
-  APP -->|"/ringkasan/admin-pusat T-115 (configuration readers only, no money read)"| DB
+  subgraph Worker["worker container (src/workers/runner.ts)"]
+    WRK["fast 15 s · maintenance 5 min · daily 1 h<br/>unbound clinic_app pool"]
+  end
+  subgraph Data["Data tier"]
+    DB[("PostgreSQL 16<br/>RLS + SECURITY DEFINER")]
+    KEYS["KEK ring (KEK_FILE)<br/>tenant DEK, blind index"]
+    OBJ[("Object store port<br/>PostgreSQL by default,<br/>S3 when OBJECT_STORE_*")]
+    PGBR["pgBackRest<br/>off-server repo: owner action"]
+  end
+  subgraph Ext["Providers behind ports (mock in tests)"]
+    WA["WhatsApp Cloud API<br/>OFF until WHATSAPP_*"]
+    SS["SATUSEHAT<br/>mock adapter only"]
+    PAY["Payment gateway<br/>mock adapter only"]
+    MAIL["Email digest<br/>mock port only"]
+  end
+  STAFF --> CF
+  PUBLIC --> CF
+  VSTAFF --> CF
+  CF --> APP
+  CF --> BOOK
+  CF --> VEN
+  METAHOOK -->|"app host only"| APP
+  APP --> DB
+  BOOK --> DB
+  VEN -->|"vendor_console_* only"| DB
+  WRK --> DB
+  APP --> OBJ
+  BOOK --> OBJ
+  WRK --> OBJ
+  KEYS -.->|"wraps keys"| OBJ
+  KEYS -.->|"wraps tenant DEKs"| DB
+  DB -.-> PGBR
+  BOOK -.->|"booking OTP when configured"| WA
+  APP -.->|"webhook verify + signature"| WA
+  WRK -.->|"sync built, not scheduled"| SS
+  BOOK -.->|"mock webhook"| PAY
+  WRK -.->|"digest built, not scheduled"| MAIL
 ```
 
-The **Money** subgraph is inside the database box above it: every arrow there is SQL, not a network call. Two transaction boundaries: the
+As built on wave 19 (audit-w19) (migrations `0000`–`0176`). Solid arrow: a call or SQL on the normal path. Dotted arrow: optional, switched off until configured, or built but not scheduled. Every external provider sits behind a port with a mock adapter, and no test or local run calls a live provider (AGENTS.md). Production is not deployed (`RELEASE.md` DRAFT). Staging runs `postgres`, `migrate`, `app` and `worker` on Biznet Gio Jakarta (`deploy/staging/compose.yaml`). It keeps media and exports in PostgreSQL and has no pgBackRest sidecar. Read models (`dashboard_kpi`, `dashboard_home`, `recon_report`, `report_k20`…`k27`, Coretax XML) are computed on read from the money tables; the notes below describe them. Three focused views follow those notes: Request path & hosts, Data & storage, and Async & integrations.
+
+The **Money and stock rules** in "Data & storage" below run inside PostgreSQL: every arrow there is SQL, not a network call. Two transaction boundaries: the
 application transaction of a writer records the fact, its VAT delta and its `domain_events` row together (the fan-out trigger opens the
 consumer receipts in that same transaction); posting happens later in a separate worker transaction — `runOutboxBatch`
 (`src/workers/outbox.ts`) claims receipts on an unbound connection, then `consume` binds the event's tenant, marks the receipt done and runs
@@ -88,7 +86,7 @@ Built (T-105, DEC-118): the general ledger posts the 33 TD-50 events listed in t
 balanced at commit) under the DRAFT posting map. Not posted, by design: `StockReturned` (unconsumed issued stock returned has no GL movement,
 `11` :133), the notification-only events (`ConsultationFeeRecharged`, `BookingDepositMovedToBalance`, `JournalReversed`) and the
 non-posting events of `11` :136 (`PrescriptionSigned`, `MedicationDispensed`, `DiscountApproved`, `ShiftClosed`, `TaxProfileChanged`).
-`GatewaySettlementReceived` has a rule but no production fact or writer — exercised by a synthetic test fact only (G-SETTLE).
+Built (HYG-AUDIT-37, DEC-169, DEC-170, migration 0174): `GatewaySettlementReceived` now has a production writer, the finance "Setoran QRIS/EDC" on `/keuangan/kewajiban` (`gateway_settlement_record`: one insert-only `gateway_settlements` row per acquirer payout per branch and method, MDR fee = gross − received; refused above the open clearing of that branch and method at the bank date or for a bank reference already recorded in the tenant). `ledger_post_event` posts it through `ledger_rule_gateway_settlement` (Dr Bank received + Dr Beban biaya merchant fee / Cr Kliring gateway gross, branch dimension, business date = the bank date), and `subledger_movements` clears Kliring gateway and adds the bank receipt. No provider settlement-file import.
 Built (T-128, DEC-133, migration 0141): `OpeningImportApplied` and `OpeningImportReversed` post through `ledger_rule_opening_import` / `ledger_rule_opening_import_reversed`, and `ledger.posting` subscribes to both. A domain reversal may be consumed before its original (claims skip leased rows): each reversal
 posts its original from the fact first (idempotent posting key), then mirrors it, dated at the domain reversal; a treatment whose line is not final
 (not issued, manual discount pending) waits and is posted at the final price when `InvoiceIssued` or the discount's `ApprovalDecided` wakes it
@@ -106,7 +104,7 @@ issue, the hand-over and the discount decision — HYG-023's mechanism; `line_de
 takes the remainder. Unchanged existing inference (not S1's): `refund_line_delivered` (0095) and
 the T-104 sub-ledger product CTE (0121) still match a visit product line by catalog item. Every entry is a preview — the books are never official in T-105 (no activation
 writer: open gates G-ACT / G-RETRO), and journal export is refused unless the map version is signed AND the books are activated. Not built:
-production gateway-settlement intake (G-SETTLE), official activation, SAK-specific statements.
+provider settlement-file import (the finance Setoran QRIS/EDC is the only gateway-settlement intake), official activation, SAK-specific statements.
 Built (T-106, DEC-120; migration 0125; DONE `c7f29c4e`, CI 44551597530): the Coretax XML export for PKP tenants (PR-98). The documents are built in the
 database from FROZEN facts only — the tax snapshot each PKP-at-issue invoice line froze at issue (`vat_base`, `vat_amount`, `tax_category`)
 and paid refunds' `vat_reversed` — never from today's catalog, and never read a patient's identity (the buyer is the end consumer
@@ -131,12 +129,246 @@ K4 is historical: every subtraction is a dated fact up to the period end, and a 
 partial total).
 `dashboard_home` serves the UX-60 role homes from existing facts (no new score or table).
 
+### Request path & hosts
+
+```mermaid
+flowchart LR
+  subgraph Edge["Edge"]
+    CF["Cloudflare proxy<br/>staging only for app + vendor"]
+  end
+  subgraph Proxy["src/proxy.ts + src/lib/hosts.ts"]
+    RES["resolveRequest<br/>canonical path, per-host allow-list,<br/>else bare 404"]
+    CSPAPP["app: nonce CSP + HSTS<br/>sandbox CSP on /pasien/foto/,<br/>/privasi/bukti/, /kepatuhan/berkas/,<br/>/keuangan/biaya/bukti/"]
+    CSPBOOK["booking: no Server Actions,<br/>writes only to /api/v1/public/* + payment webhook;<br/>strict CSP, pixel origins only after consent"]
+    MEDIAX["exact-path exemption:<br/>/media/public/slug/sha256.ext<br/>keeps route headers (immutable, sandbox)"]
+    CSPVEN["vendor: strict nonce CSP,<br/>no Server Actions, JSON-only console writes"]
+  end
+  subgraph AppHost["APP_HOST"]
+    GAPP["(app) clinic pages + Server Actions"]
+    GAUTH["(auth) /masuk, /verifikasi, /aktifkan-2fa"]
+    AAUTH["/api/auth/* (Better Auth)"]
+    AHEALTH["/api/health, /api/health/db"]
+    AMETA["/api/v1/webhooks/meta"]
+    AFOTO["/pasien/foto/mediaId<br/>per-load token + audit"]
+    AQUEUE["/layar-antrean/token"]
+  end
+  subgraph BookHost["BOOKING_HOST"]
+    GPUB["(public) /slug/** site, doctors, booking"]
+    GAFTER["/aftercare/token"]
+    GMEDIA["/media/public/slug/file"]
+    APUB["/api/v1/public/{booking,aftercare,<br/>doctor-photo,pixel-consent}"]
+    APAY["/api/v1/webhooks/payment/mock"]
+  end
+  subgraph VenHost["VENDOR_HOST"]
+    GVEN["vendor/** console pages"]
+    VAUTH["/vendor/api/auth/* (surface=vendor)"]
+    VCON["/vendor/api/console/action (POST JSON)"]
+  end
+  subgraph Server["Server write path"]
+    CMD["runCommand<br/>idempotency_records key + fingerprint"]
+    TCTX["withTenantContext<br/>app.tenant_id, staff, roles, branches"]
+    STEP["step-up: TOTP, session-bound, ≤ 10 min"]
+  end
+  DB[("PostgreSQL 16<br/>RLS on every table")]
+  CF --> RES
+  RES --> CSPAPP
+  RES --> CSPBOOK
+  RES --> CSPVEN
+  CSPBOOK --> MEDIAX
+  CSPAPP --> GAPP
+  CSPAPP --> GAUTH
+  CSPAPP --> AAUTH
+  CSPAPP --> AHEALTH
+  CSPAPP --> AMETA
+  CSPAPP --> AFOTO
+  CSPAPP --> AQUEUE
+  CSPBOOK --> GPUB
+  CSPBOOK --> GAFTER
+  CSPBOOK --> APUB
+  CSPBOOK --> APAY
+  MEDIAX --> GMEDIA
+  CSPVEN --> GVEN
+  CSPVEN --> VAUTH
+  CSPVEN --> VCON
+  GAPP --> CMD
+  CMD --> TCTX
+  GAPP -->|"sign / addendum"| STEP
+  AFOTO --> TCTX
+  TCTX -->|"clinic_app, SECURITY DEFINER"| DB
+  AAUTH -->|"clinic_auth"| DB
+  VAUTH -->|"clinic_auth"| DB
+  STEP -->|"clinic_auth row lock"| DB
+  VCON -->|"clinic_vendor: EXECUTE vendor_console_*"| DB
+  GPUB -->|"clinic_app, unbound public definers"| DB
+  APUB --> DB
+  GMEDIA -->|"public_site_media_get"| DB
+  APAY -->|"worker pool"| DB
+  AMETA -->|"worker pool"| DB
+```
+
+`src/proxy.ts` checks every request against the host's allow-list (`src/lib/hosts.ts`) and answers anything else with a bare 404. On `BOOKING_HOST` the proxy normally sets its own CSP and `no-store` headers. `/media/public/` is the one exception, and only for the exact `slug/sha256.ext` shape: the route then keeps its own immutable-cache and sandbox headers. Server Actions run on `APP_HOST` only. On `APP_HOST`, clinical files under `/pasien/foto/` and the three other upload prefixes get `default-src 'none'; sandbox`.
+
+### Data & storage
+
+```mermaid
+flowchart LR
+  subgraph PG["PostgreSQL 16.15 (migrations 0000–0176)"]
+    direction TB
+    RLS["RLS on every table<br/>tenant in every key; no BYPASSRLS"]
+    DEF["SECURITY DEFINER functions<br/>the write path"]
+    IDEM[("idempotency_records")]
+    AUD[("audit_events<br/>append-only hash chain")]
+    EVT[("domain_events + event_receipts<br/>outbox, ids only")]
+    BLOBS[("media / export / public-media bytes<br/>PostgreSQL store, the default")]
+  end
+  subgraph Clinical["Clinical record rules (SQL, as built)"]
+    direction TB
+    SIGN["sign record / letter / prescription<br/>TOTP step-up"]
+    CORR["correction = new version<br/>≤ 2×24 h after signing"]
+    ADD["after 2×24 h: signed addendum only<br/>record_addenda (DEC-159)"]
+    NIK["identity / NIK correction<br/>late: records officer or facility head"]
+    PHOTO["clinical photo: consent checked in SQL,<br/>WebP + thumbnail, EXIF/XMP refused"]
+  end
+  subgraph Money["Money and stock rules (SQL, as built)"]
+    direction TB
+    LIAB["payment first to contract liability<br/>paid-not-delivered, packages, balance, DP"]
+    REV["revenue only on performance"]
+    GL["general ledger, draft map<br/>count variance to waste_expense (DEC-162)"]
+    SPEC["special items refused on invoice,<br/>selection, room request and issue;<br/>APJ retires a wrong mark"]
+    VIAL["vial leftover disposal<br/>CD-21 tier (DEC-157)"]
+    QRIS["QRIS manual tender<br/>reference unique per tenant"]
+    SETTLE["Setoran QRIS/EDC (finance)<br/>clears Kliring gateway, MDR to expense"]
+  end
+  subgraph Keys["Key ring (src/lib/keys)"]
+    direction TB
+    KEK["KEK ring from KEK_FILE<br/>0400, app user, never logged"]
+    DEK["tenant DEK wrapped by KEK<br/>tenant_data_keys"]
+    BIDX["blind index per purpose<br/>NIK lookup without plaintext"]
+    OBJKEY["per-object data key<br/>AES-256-GCM, AAD = object key"]
+  end
+  subgraph Store["Object store port (src/lib/object-store)"]
+    direction TB
+    PORT{"OBJECT_STORE_* set?<br/>all six or none"}
+    S3[("S3-compatible bucket<br/>SigV4 over fetch")]
+    PMED["tenants/id/clinical-media/sha256"]
+    PPUB["tenants/id/public-media/sha256"]
+    PEXP["exports/tenants/id/export/g/path<br/>24 h TTL; lifecycle rule on exports/ only"]
+  end
+  subgraph Backup["Backups"]
+    direction TB
+    R1["pgBackRest repo1, local<br/>ops/pgbackrest image + restore drill"]
+    R2["repo2 off-server Biznet bucket<br/>gated: owner action"]
+  end
+  RLS --- DEF
+  DEF --> IDEM
+  DEF --> AUD
+  DEF --> EVT
+  DEF --> SIGN
+  SIGN --> CORR
+  CORR --> ADD
+  DEF --> NIK
+  DEF --> PHOTO
+  DEF --> LIAB
+  LIAB --> REV
+  REV --> GL
+  DEF --> SPEC
+  DEF --> VIAL
+  DEF --> QRIS
+  DEF --> SETTLE
+  SETTLE -->|"via outbox"| GL
+  KEK --> DEK
+  DEK --> BIDX
+  KEK --> OBJKEY
+  BIDX -.-> NIK
+  PORT -->|"no"| BLOBS
+  PORT -->|"yes: Biznet for patient data,<br/>R2 only public or synthetic"| S3
+  OBJKEY -.->|"encrypts before upload"| S3
+  S3 --- PMED
+  S3 --- PPUB
+  S3 --- PEXP
+  RLS -.->|"WAL archive"| R1
+  R1 -.-> R2
+```
+
+Arrows inside PostgreSQL are SQL. Startup picks the object store: the app in `src/instrumentation.ts`, the worker in `assertWorkerStartup`. It takes all six `OBJECT_STORE_*` variables or none. With none (staging today), bytes stay in PostgreSQL. A configured store also needs `KEK_FILE`, because every object is encrypted before upload (DEC-158). Patient data goes to Biznet Gio only; R2 holds only public or synthetic data (`deploy/object-storage.md`). pgBackRest repo1 is the image and restore drill in `ops/pgbackrest`. The off-server repo2 waits on owner action (`RELEASE.md` gates).
+
+### Async & integrations
+
+```mermaid
+flowchart LR
+  subgraph Runner["worker container: src/workers/runner.ts"]
+    FAST["fast loop 15 s"]
+    MAINT["maintenance loop 5 min"]
+    DAILY["daily loop 1 h, idempotent per day"]
+  end
+  subgraph Jobs["Scheduled jobs"]
+    OUTBOX["runOutboxBatch<br/>consumer ledger.posting"]
+    EXPB["runExportWorkerOnce<br/>build tenant export"]
+    EXPX["runExportExpireBatch<br/>purge + bounded object delete<br/>100 objects, 10 s, back-off 10 min"]
+    BPURGE["runPublicBookingPurge"]
+    CRM["runReminderScan, runAutomationScan<br/>queue only"]
+    LIFE["runLifecycleExecutor<br/>clinic_executor, if EXECUTOR_DATABASE_URL"]
+    SCANS["credentials, logbook, package expiry,<br/>instalments, follow-ups"]
+  end
+  subgraph Unscheduled["Built, no scheduler yet"]
+    OUTB["runOutboundDispatch<br/>WhatsApp sends, mock port"]
+    SSYNC["runSatusehatSync<br/>send Encounter + Condition,<br/>patient / practitioner NIK match"]
+    DIGEST["runDigest<br/>owner daily digest"]
+    BILL["vendor billing, support expiry"]
+  end
+  subgraph Tables["PostgreSQL tables"]
+    TEVT[("domain_events, event_receipts")]
+    TGL[("journal_entries, journal_lines")]
+    TLIFE[("vendor_requests, tenant_lifecycle_events")]
+    TEXP[("tenant_exports, tenant_export_files")]
+    TBOOK[("public_booking_intents")]
+    TCRM[("appointment_reminders, followups,<br/>automation_occurrences, outbound_messages")]
+    TSS[("satusehat_outbox, satusehat_attempts,<br/>satusehat_practitioner_lookups")]
+    TWA[("meta_webhook_receipts, messages")]
+    TPAY[("payment_webhook_events, payment_charges")]
+  end
+  subgraph Providers["Providers"]
+    WA["WhatsApp Cloud API adapter<br/>ready, OFF until all five WHATSAPP_*"]
+    WAMOCK["WhatsApp mock"]
+    SSMOCK["SATUSEHAT mock<br/>no live adapter, sandbox owner-gated"]
+    PAYMOCK["payment port: mock adapter"]
+    MAILMOCK["DigestDeliveryPort: mock only"]
+  end
+  OBJ[("object store, if configured")]
+  FAST --> OUTBOX
+  FAST --> EXPB
+  MAINT --> EXPX
+  MAINT --> BPURGE
+  MAINT --> CRM
+  MAINT --> LIFE
+  DAILY --> SCANS
+  OUTBOX -->|"claim unbound, post tenant-bound"| TEVT
+  OUTBOX --> TGL
+  EXPB --> TEXP
+  EXPB --> OBJ
+  EXPX --> TEXP
+  EXPX -->|"delete exports/ keys"| OBJ
+  BPURGE --> TBOOK
+  LIFE --> TLIFE
+  CRM --> TCRM
+  OUTB --> TCRM
+  OUTB --> WAMOCK
+  SSYNC --> TSS
+  SSYNC --> SSMOCK
+  DIGEST --> MAILMOCK
+  WA -.->|"booking OTP kode_otp"| TBOOK
+  WA -.->|"webhook verify token,<br/>X-Hub-Signature-256"| TWA
+  PAYMOCK -->|"signed mock webhook"| TPAY
+```
+
+The worker runs internal database jobs only. `runOutboundDispatch`, `runSatusehatSync`, `runDigest` and the vendor billing / support-expiry jobs are built and tested, but no process schedules them. The WhatsApp Cloud API adapter (DEC-167) is switched on only when all five `WHATSAPP_*` variables are set. Even then it serves only the booking OTP and the webhook verify handshake and signature; clinic WABA sends stay on the mock. SATUSEHAT has no live adapter. Email exists only as the digest's mock `DigestDeliveryPort`. Payments go through the mock port; manual QRIS is a counter tender outside the port (DEC-150).
+
 ### Hosts and routes outside the clinic pages (as built)
 
 | Host | Built | Allow-listed but not built (planned) |
 |---|---|---|
-| `APP_HOST` | `/` (redirects to the role's landing page, `9b5f0059`), clinic pages under `/(app)` and `/(auth)`, `/api/auth/*`, `GET /api/health` and `GET /api/health/db` (OBS-3, `f4b27f82`), `/api/v1/webhooks/meta` (WhatsApp webhook, T-090), `/layar-antrean/[token]` (queue display, T-048), `/dev/*` (development only; refused in production) | — |
-| `BOOKING_HOST` | `/aftercare/[token]` (T-096) with `POST /api/v1/public/aftercare` (JSON route, DEC-117 Row 1), `/api/v1/webhooks/payment/mock` (mock payment webhook, T-073), all 11 Release-1 public site pages under `/{slug}/**` (T-123 `0136`; doctor pages T-125 `0138`; booking T-126 `0137`; list under Pages below), `POST /api/v1/public/booking/{otp,verify}` (T-126), `GET /api/v1/public/doctor-photo/[slug]/[doctor]` (T-125), `POST /api/v1/public/pixel-consent` and consented marketing pixels on the home and branch detail pages only (T-127, `0139`) | — (the resolver refuses every other path) |
+| `APP_HOST` | `/` (redirects to the role's landing page, `9b5f0059`), clinic pages under `/(app)` and `/(auth)`, `/api/auth/*`, `GET /api/health` and `GET /api/health/db` (OBS-3, `f4b27f82`), `/api/v1/webhooks/meta` (WhatsApp webhook, T-090), `/pasien/foto/[mediaId]` (clinical photos and documents, sandbox CSP, HYG-AUDIT-43), `/layar-antrean/[token]` (queue display, T-048), `/dev/*` (development only; refused in production) | — |
+| `BOOKING_HOST` | `/aftercare/[token]` (T-096) with `POST /api/v1/public/aftercare` (JSON route, DEC-117 Row 1), `/api/v1/webhooks/payment/mock` (mock payment webhook, T-073), `GET /media/public/{slug}/{sha256}.{ext}` (public site hero photo and logo, HYG-AUDIT-10, `0173`), all 11 Release-1 public site pages under `/{slug}/**` (T-123 `0136`; doctor pages T-125 `0138`; booking T-126 `0137`; list under Pages below), `POST /api/v1/public/booking/{otp,verify}` (T-126), `GET /api/v1/public/doctor-photo/[slug]/[doctor]` (T-125), `POST /api/v1/public/pixel-consent` and consented marketing pixels on the home and branch detail pages only (T-127, `0139`) | — (the resolver refuses every other path) |
 | `VENDOR_HOST` | `/vendor/**` console pages: `tenant` (list, detail, new), `onboarding` (+ checklist), `tim`, `keamanan`, `undangan/[token]`, sign-in / TOTP pages, server-fee billing `tagihan` (T-103), platform health `kesehatan` (T-118, 0127 integrated `9de482f0`), `sesi` (support sessions, read-only list), `integrasi`, `audit` (+ CSV export), `profil`, `flag` (read-only; writes closed in Release 1, DEC-132), `templat` (T-129 + HYG-024, `0140`), `/vendor/api/auth/[...all]` (Better Auth, surface=vendor; `src/proxy.ts` allows non-GET there except form posts) and `/vendor/api/console/[action]` (JSON writes) | `/api/v1/vendor/` (allow-listed, no route); opening and extending a support session from the console (`openSession` / `extendSession` over `vendor_console_support_open` / `_extend` exist and are tested; no page or console action calls them) |
 
 ### Background jobs (as built: functions, their tests, and the worker that schedules some of them)
@@ -154,9 +386,9 @@ Built (DEL-4, `f4b27f82`; DEC-134): one worker container from the same image (`d
 `node /app/migrate/worker/workers/runner.js`, compiled by `tsconfig.worker.json`) runs as `clinic_app_login` on an unbound pool and writes a
 heartbeat file for its healthcheck. Fast loop (default 15 s): `runOutboxBatch` (ledger posting) and queued tenant exports (`runExportWorkerOnce`).
 Maintenance loop (default 5 min): export expiry (`runExportExpireBatch`), booking PII purge (`runPublicBookingPurge`), `runReminderScan`,
-`runAutomationScan`. Daily loop (default 1 h, idempotent per business day): `runCredentialAlerts`, `runDueScan` (logbook), `runPackageExpiryScan`,
-`runInstalmentReminderScan`, `runFollowupScan`. Not scheduled by any process today: the `clinic_executor` jobs (vendor request / lifecycle consume,
-support expiry, server-fee billing), `runDigest`, `runOutboundDispatch`, `runSatusehatSync`, `releaseLate` (PR-8) and `import_purge_expired`. Every
+`runAutomationScan`, and `runLifecycleExecutor` (vendor lifecycle consume) on a separate `clinic_executor` pool when `EXECUTOR_DATABASE_URL` is set (HYG-AUDIT-4). Daily loop (default 1 h, idempotent per business day): `runCredentialAlerts`, `runDueScan` (logbook), `runPackageExpiryScan`,
+`runInstalmentReminderScan`, `runFollowupScan`. Not scheduled by any process today: the other `clinic_executor` jobs (support expiry,
+server-fee billing), `runDigest`, `runOutboundDispatch`, `runSatusehatSync`, `releaseLate` (PR-8) and `import_purge_expired`. Every
 external provider sits behind a port with a mock adapter; no live WhatsApp, payment, SATUSEHAT, AutoLaris or email call exists.
 
 ### Database roles (no BYPASSRLS anywhere; startup refuses unsafe roles — `src/db/rls/context.ts assertAppRole`)
@@ -191,7 +423,7 @@ external provider sits behind a port with a mock adapter; no live WhatsApp, paym
 | `org/licences` | clinical credentials (PR-73, IAM-4, DATA-12, DATA-54; DEC-062 folder name): `staff_credentials` (STR without branch, may be lifetime; SIP/SIPP/SIPA per branch, always expiring; never deleted, recorded fields immutable, renewals by `replaces`), `credential_alerts` (read by no app role); `credential_record` (Owner, Admin Pusat), `credential_decide` (facility head of the branch; the Owner only without another facility head; never holder, recorder or inviter), `credential_end` (suspend/revoke at once); `credential_valid(staff, branch, at)` the one validity check (verified STR + verified permit for the branch, same profession, in force in branch time) with `assertCredentialValid` → `ERR_CREDENTIAL_INVALID`; `credential_alert_scan` the daily 60/30/7 scan on an unbound worker connection (notifications to the holder and the branch facility heads); UI on `/staf` Kredensial and `/staf/[id]` |
 | `clinical/intake` | BC Pendampingan (PR-9, CLIN-001–003, DATA-18): `intakes` (one per visit, BC author, draft → sent final), `intake_facts` (only new or changed facts against the patient's history across the merge cluster), `skin_observations` (chips + note, no scores); `intake_open` / `intake_save` (score, diagnosis and signing keys refused as committed audited values) / `intake_send` (visits.intake done, doctor alerted); readers `pendampingan_visits`, `pendampingan_visit`, `patient_cautions` (unverified allergy for the clinical roles); RLS by `intake_readable` (wall clock); UI `/pendampingan`, `/pendampingan/[visitId]` | The BC's open draft also reads `patient_cautions`, so "Sama seperti kunjungan lalu" lists every un-cleared prior allergy (0149).
 | `clinical/exam` | Lembar Pemeriksaan (PR-10, CLIN-004, CLIN-012): `examinations` (one draft per visit, doctor author; SOAP, template values, vitals, ICD-10), `intake_verifications` (doctor's confirm/correct beside the unchanged BC fact, versioned), `face_map_marks` (integer permille points, dose per `tindakan` point in micro-units), `care_plans` / `plan_items` (parallel plans, staged items, no stored price); writers `exam_open`, `exam_save`, `intake_verify`, `mark_set`/`mark_remove`, `plan_create`, `plan_item_add`/`plan_item_remove`, `plan_close` (doctor, author-only drafts); readers `pemeriksaan_visits`, `exam_sheet` (audited), `plan_options` (BC/FO/nurse/therapist projection: items and live prices only); `patient_cautions` reports verified allergies; RLS by `exam_readable` (wall clock); UI `/pemeriksaan`, `/pemeriksaan/[visitId]` |
-| `auth` step-up (HYG-026, PR-3) | `src/auth/server.ts`: `stepUp(headers, code)` verifies a current TOTP on Better Auth's counted path for the exact signed-in clinic session (it locks the `auth_session` row, judges liveness / idle / lock / factor / the 0–10 min TOTP window after the lock, stamps, and mints after commit). `freshStepUp(headers)` reissues within 10 min of a gated TOTP step-up in this process (backup codes and login stamps alone do not qualify). `verifyStepUp(db, proof)` checks the opaque session binding (`requestContext` → `withTenantContext`, AsyncLocalStorage, no GUC) first, then takes the tenant authority lock (`pg_advisory_xact_lock`), reads the factor and PR-91 revocation under the lock, and checks the deadline last. The proof and binding registries are module-private; the test seam `tests/support/step-up.ts` works only under `NODE_ENV=test`. No migration or grant. Idle lock (HYG-AUDIT-3, DEC-142): the session gate locks FO after 120 s and every other clinic role after the shortest SET-35 `batas_sesi` over the account's clinics (`src/auth/idle.ts`); `clinic_poll` requests never count as activity; `/terkunci` names the duration that applied. | HYG-026 |
+| `auth` step-up (HYG-026, PR-3) | `src/auth/server.ts`: `stepUp(headers, code)` verifies a current TOTP on Better Auth's counted path for the exact signed-in clinic session (it locks the `auth_session` row, judges liveness / idle / lock / factor / the 0–10 min TOTP window after the lock, stamps, and mints after commit). `freshStepUp(headers)` reissues within 10 min of a gated TOTP step-up in this process (backup codes and login stamps alone do not qualify). `verifyStepUp(db, proof)` checks the opaque session binding (`requestContext` → `withTenantContext`, AsyncLocalStorage, no GUC) first, then takes the tenant authority lock (`pg_advisory_xact_lock`), reads the factor and PR-91 revocation under the lock, and checks the deadline last. The proof and binding registries are module-private; the test seam `tests/support/step-up.ts` works only under `NODE_ENV=test`. No migration or grant. Idle lock (HYG-AUDIT-3, DEC-142): the session gate locks FO after 120 s and every other clinic role after the shortest SET-35 `batas_sesi` over the account's clinics (`src/auth/idle.ts`); `clinic_poll` requests never count as activity; `/terkunci` names the duration that applied. Password change (HYG-AUDIT-62, DEC-175): the `session.create.before` hook gives Better Auth's replacement session the replaced row's `second_factor_at` and `expires_at` (no session at all if nothing was carried), other sessions stay revoked, and `onPasswordChanged` writes the clinic audit row `password_changed` (`src/auth/password-audit.ts`) or, on the vendor surface, the `vendor_actions` row. | HYG-026 |
 | `clinical/records` | Signing and records (PR-13, CLIN-014, CLIN-023, PR-49, PR-3): `record_sign` (author doctor acting as Dokter, enrolled second factor, TS step-up proof) freezes the examination and writes v1 to `record_versions`; `record_correct` writes v n+1 (net delta) within 48 h, later a `record_corrections` request applied by the `record_late_correction` approval (records officer / facility head) through `record_correction_sync`; `record_get` (versions and corrections, audited); `record_copy_request` + `record_copy_data` (content-free log; PDF rendered in `pdf.ts`, no dependency); `retention_until` (last visit + 25 years); `exam_sheet` shows the current version |
 | `clinical/media` | Private clinical media (PR-32, CLIN-015, CLIN-021, CLIN-026): `clinical_media` metadata (photos with SET-29 angle and pixel size from the bytes; documents; removal hides), bytes content-addressed in `clinical_media_blobs` behind `MediaStore` (database now; S3 by configuration later, ARCH-9), `media_tokens` (sha256 of a random token, ≤ 10 min, bound to staff and acting role); `media_add`/`media_remove`, `media_token_issue`/`media_token_redeem`/`media_blob_get`, `media_list`, `media_compare` (reasons, never a score); reader rule `media_readable` (wall clock; BC photos only). Since `0164` (DEC-153): PNG/JPEG/WebP sniffed from the bytes, a browser-made thumbnail per photo (`thumb_*`, served by `media_blob_get(token_hash, thumb)`), and `media_add` refuses a photo without an active `clinical_photo` consent. UI: shared panel `src/app/(app)/pemeriksaan/_media/` on the doctor sheet, Pendampingan and Profil Pasien; bytes only through `/pasien/foto/[mediaId]` (token issued and redeemed per load, sandboxed, `no-store`). Since `0168` (DEC-158): with `OBJECT_STORE_*` set, bytes live in the S3-compatible store (`src/lib/object-store`, SigV4, per-object AES-256-GCM wrapped by the KEK ring, AAD = tenant object key) and the database keeps metadata, authorisation and the sha256; unset, the database store is used |
 | `clinical/consent` | Procedure consent and the treatment start gate (PR-11, CLIN-005, CLIN-022, DEC-065): `procedure_consents` (versioned per plan, one active; database-generated text with its hash checked at capture; patient or guardian signature PNG in the row, hidden from grants), `procedure_consent_items` (the consented active items), `contraindication_reviews`; writers `procedure_consent_capture` / `_withdraw`, `contraindication_review`; gate `treatment_start_check` (signed examination, credentials, eligibility with supervision, contraindications, consent per stage, version and unit) with TS `assertCanStart`; readers `consent_visits`, `consent_visit`, `consent_signature`; UI `/persetujuan-tindakan`, `/persetujuan-tindakan/[visitId]` |
@@ -200,10 +432,10 @@ external provider sits behind a port with a mock adapter; no live WhatsApp, paym
 | `clinical/requests` | Permintaan Klinis (PR-45, UX-27, DEC-068): `clinical_requests` (addition, plan change, substitution; pending → approved / declined / cancelled once); `plan_items.request_id` / `removed_by_request_id` (the re-created `plans_guard` lets removal name the request); RLS through `request_readable`; writers `clinical_request_create` / `_decide` (applies the change to the plan, reopens the consent step when the consent no longer covers it, alerts FO with `clinical_request_approved`) / `_cancel`; readers `clinical_request_list`, `clinical_request_get`, `clinical_request_options` (BC projection without doses); price impact from `catalog_branch_price`; UI `/permintaan`, `/permintaan/baru`, `/permintaan/[id]` | T-056 |
 | `inventory` | Stok (PR-17, UX-11, CLIN-019, DEC-070): `stock_items` (one per catalog material/product: use unit, vial size and opened use-by, storage, registration; unit frozen once used), `stock_batches` (branch quantity per batch; T-061 moves it into depot holdings), `opened_vials`, `stock_movements` (insert-only; every quantity change is one movement whose insert trigger sets the batch quantity; the batch guard accepts only that), `stock_levels` (SET-26 min/target), `stock_counts` / `stock_count_lines` (blind counts; `system_qty` not granted to the app). RLS `stock_item_readable` / `stock_readable` on the wall clock; writers `stock_item_save`, `stock_receive` (`stock_receive_into` for T-067), `stock_batch_hold`, `stock_vial_open`, `stock_level_set`, `stock_count_start` / `_record` / `_submit` / `_cancel`, and `approvals_stock_count_sync` (a `stock_adjustment` decision applies or closes the count); internal `stock_unfit_reason` / `stock_fefo` / `stock_assert_fit` / `stock_move` with an injectable instant for T-062/T-065; readers `stock_context`, `stock_item_list`, `stock_item_get`, `stock_card` (patient-linked movements masked for purchasing and auditor), `stock_batch_watch`, `stock_count_list`, `stock_count_get`, `stock_item_options`; UI `/stok` (role landing), `/stok/item`, `/stok/item/baru`, `/stok/item/[id]`, `/stok/kartu`, `/stok/batch`, `/stok/opname`, `/stok/opname/[id]` | T-060 |
 | `inventory/depots` | Depots, batch holdings, linked transfers (PR-89, PR-17, DATA-63, DEC-071; migration 0078): `depots` (gudang/ruang/apotek per branch; one active default gudang seeded by `branches_seed_depot`; a ruang may name a treatment room), `batch_holdings` (quantity of a batch in a depot; Σ holdings = batch quantity: every movement now carries `depot_id`, `depot_balance_after` and a transfer `leg`, its insert trigger sets batch and holding, `batch_holdings_guard` accepts only that), `depot_transfers` / `depot_transfer_lines` (intra: posted at once, two linked legs per line; inter: sent → received on the destination batch of the same number and expiry, or cancelled). Writers `depot_save`, `depot_transfer`, `branch_transfer_send` / `_receive` / `_cancel`, `stock_vial_open_in`, `stock_count_start_in`; internal `stock_move_depot`, `stock_fefo_depot`, `stock_assert_fit_depot` (for T-062/T-065); the T-060 functions keep their signatures (default gudang or branch-wide); readers `depot_list`, `depot_get`, `transfer_list`, `transfer_get`; no UI yet (Gudang & Depot page comes with a UI task) | T-061 |
-| `inventory/materials` | Material lifecycle (PR-16, CLIN-008, DATA-25, DEC-072; migration 0079): `stock_items.material_class` (bulk / standard / precise); `material_requests` (open visit, ruang depot, optional live plan item of the patient's cluster; moves no stock) and lines (one per item, class snapshot); one `material_issues` per request (FEFO in the source depot, picks per batch, two linked `issue` legs per batch into the room depot, a fit open vial run down); one `material_consumptions` per request (standard/precise: `consume` from the room depot on allocated batches; bulk: an estimate, no movement; 0 recorded, nothing moved); `material_returns` (pending reserves; pharmacist decides usable → `return` legs to a depot, sealed fit undamaged stock only, or waste) and `material_wastes`; per (line, batch) ledger issued − consumed − returned − wasted − pending; reconciled when every line closes and no return is pending. `stock_movements_check` now fixes leg and sign per kind. Writers `stock_item_class_set`, `material_request_create` / `_cancel`, `material_issue`, `material_consume`, `material_return_propose` / `_decide`, `material_waste`; readers `material_request_get`, `material_requests_for_visit`, `material_issue_queue`; `material_actor` keeps the active branch for room roles. No UI yet (Ruang Tindakan T-064, Siapkan & Serahkan T-065) | T-062 |
+| `inventory/materials` | Material lifecycle (PR-16, CLIN-008, DATA-25, DEC-072; migration 0079): `stock_items.material_class` (bulk / standard / precise); `material_requests` (open visit, ruang depot, optional live plan item of the patient's cluster; moves no stock) and lines (one per item, class snapshot); one `material_issues` per request (FEFO in the source depot, picks per batch, two linked `issue` legs per batch into the room depot, a fit open vial run down); one `material_consumptions` per request (standard/precise: `consume` from the room depot on allocated batches; bulk: an estimate, no movement; 0 recorded, nothing moved); `material_returns` (pending reserves; pharmacist decides usable → `return` legs to a depot, sealed fit undamaged stock only, or waste) and `material_wastes`; per (line, batch) ledger issued − consumed − returned − wasted − pending; reconciled when every line closes and no return is pending. `stock_movements_check` now fixes leg and sign per kind. Writers `stock_item_class_set`, `material_request_create` / `_cancel`, `material_issue`, `material_consume`, `material_return_propose` / `_decide`, `material_waste`; readers `material_request_get`, `material_requests_for_visit`, `material_issue_queue`; `material_actor` keeps the active branch for room roles. Since 0175 (DEC-171) the BEFORE INSERT trigger `material_lines_no_special` on `material_request_lines` and `material_issue_lines` refuses a live special item (`ERR_INVALID_INPUT: special_item`) on every path, Siapkan Bahan included; consumption of stock issued before the mark is not guarded. No UI yet (Ruang Tindakan T-064, Siapkan & Serahkan T-065) | T-062 |
 | `inventory/costing` | Moving average cost per item per branch (PR-46, A-13, BILL-26, BILL-35, DEC-073; migration 0080): the AFTER INSERT trigger `stock_movements_value` (ENABLE ALWAYS) writes one `stock_movement_values` row per movement (signed value in integer rupiah, signed uncosted units, afters) and moves the (branch, item) `stock_costs` row (quantity, value, uncosted units, last unit cost) to those afters. Costed units leave first at value × out / costed (the last costed unit takes the residue); in legs take exactly their out leg's value (intra-branch pairs leave the branch unchanged; inter-branch send/receive and cancel move the same value); a receipt takes its `stock_receipt_costs` unit cost, else the last average, else is uncosted (value 0). Guards accept a value row only for the newest movement and a cost-row change only to its newest afters. Writer `stock_receive_costed`; readers `stock_cost_list`, `stock_movement_value_list` (money roles tenant-wide, manager at the own branch). Existing movements backfilled uncosted. Also re-creates T-062's `material_consume` (fix) | T-063 |
 | `treatment` | Ruang Tindakan (PR-14, PR-11, UX-9, DATA-24, DEC-074; migration 0081): `treatment_executions` (one per visit and plan item: actual performer, assistant, supervisor, room, linked material request, identity confirmed; state started ⇄ paused → finished, stage preparation → anesthesia → procedure → recovery with `stage_started_at` / `paused_at`; outcome completed | medical_stop | clinic_stop | patient_stop with a reason for stops; `counted` generated = completed or patient stop) and insert-only `treatment_execution_events` (one per transition, own command key). Writers `treatment_start` (the 0073 gate `treatment_start_check` + payment not in progress; people, room, request checked; visit treatment step in progress), `treatment_timer` (stage forward, pause, resume shifting the stage start), `treatment_finish` (consumes every issued request of the item through `material_consume` with derived keys, refused while a request is open; visit step done; clinic stop sets the FO blocker); readers `treatment_room_list`, `treatment_get` (blockers, eligible performers/supervisors, rooms, ruang depots, stock items, open vials). Events `TreatmentStarted`, `TreatmentFinished {execution_id, visit_id, plan_item_id, outcome, counted, performer_id}` — the contract for packages (T-076) and commission (M5). UI `/ruang`, `/ruang/[visitId]` | T-064 |
-| `pharmacy` | Siapkan & Serahkan (PR-18, UX-10, DATA-20, DATA-26, DEC-075; migration 0082): `selections` / `selection_items` (one confirmed selection per visit; services and products; a service item links the T-062 request the pharmacist prepared), `pharmacy_recipe_items` (recipe row → stock item and quantity), `pharmacy_special_items` (insert-only), `prescriptions` / `prescription_items` (draft → signed once; SET-48 validity snapshot), `dispensings` (queued → prepared → handed or cancelled; depot, seven checks, exception note) / `dispensing_lines` (per batch, insert-only) / `labels` (one per dispensing, print count), `stock_batch_holds` (every batch hold and release with its reason). Writers `selection_confirm`, `recipe_map_set`, `special_item_add`, `selection_prepare_materials`, `prescription_create` / `_item_add` / `_item_remove` / `_sign`, `dispense_prepare`, `dispense_hand_over`, `dispense_cancel`, `label_print`; readers `pharmacy_prep_list`, `pharmacy_handover_list`, `pharmacy_dispensing_get`, `prescription_get`, `pharmacy_recall_trace`. Re-creates 0077's `stock_unfit_reason`, `stock_batches_guard`, `stock_batch_hold` (temperature_excursion; a reason for every transition). `pharmacy_visit_steps` keeps `visits.preparation` / `dispensing` in step (also from an AFTER trigger on `material_requests`), so a queued or prepared dispensing blocks closing the visit. UI `/apotek` → `/apotek/siapkan`, `/apotek/serahkan`, `/apotek/serahkan/[id]`. |
+| `pharmacy` | Siapkan & Serahkan (PR-18, UX-10, DATA-20, DATA-26, DEC-075; migration 0082): `selections` / `selection_items` (one confirmed selection per visit; services and products; a service item links the T-062 request the pharmacist prepared), `pharmacy_recipe_items` (recipe row → stock item and quantity), `pharmacy_special_items` (insert-only except one retire: since 0175 (HYG-AUDIT-25, DEC-172) the pharmacist alone retires a wrong mark with a reason through `special_item_retire`, the row keeps who, when and why, a partial unique index over live marks lets the item be marked again, and `pharmacy_special()` reads live marks only), `prescriptions` / `prescription_items` (draft → signed once; SET-48 validity snapshot), `dispensings` (queued → prepared → handed or cancelled; depot, seven checks, exception note) / `dispensing_lines` (per batch, insert-only) / `labels` (one per dispensing, print count), `stock_batch_holds` (every batch hold and release with its reason). Writers `selection_confirm`, `recipe_map_set`, `special_item_add`, `special_item_retire`, `selection_prepare_materials`, `prescription_create` / `_item_add` / `_item_remove` / `_sign`, `dispense_prepare`, `dispense_hand_over`, `dispense_cancel`, `label_print`; readers `pharmacy_prep_list`, `pharmacy_handover_list`, `pharmacy_dispensing_get`, `prescription_get`, `pharmacy_recall_trace`. Re-creates 0077's `stock_unfit_reason`, `stock_batches_guard`, `stock_batch_hold` (temperature_excursion; a reason for every transition). `pharmacy_visit_steps` keeps `visits.preparation` / `dispensing` in step (also from an AFTER trigger on `material_requests`), so a queued or prepared dispensing blocks closing the visit. UI `/apotek` → `/apotek/siapkan`, `/apotek/serahkan`, `/apotek/serahkan/[id]`. |
 | `purchasing/suppliers` | Suppliers and supplier returns (PR-75, BILL-30, DEC-076; migration 0083): `suppliers` (tenant master), `supplier_receipts` (supplier → batch at a branch, quantity, unit cost; source `supplier_receipt` or T-067's `goods_receipt`), `supplier_returns` (supplier, depot, batch, quantity, reason, note, the `supplier_return` movement and its moving-average value), `supplier_credit_expectations` (one per return; expected → received / written_off once). Writers `supplier_save`, `supplier_receive` (over the internal `supplier_receive_into`), `supplier_return_record`; readers `supplier_list`, `supplier_get`, `supplier_return_list`, `supplier_batches`. Unit cost and return value are not granted to the app role; readers mask money for non-cost readers. No UI yet (UX-52 is T-067). |
 | `purchasing/payables` | Purchase orders, goods receipts and supplier payables (PR-90, BILL-34, DEC-077; migration 0084): `purchase_orders` / `_lines` (draft → sent → received; lines per item, deactivated not deleted; unit price not granted to the app role), `goods_receipts` (header of T-066 `supplier_receipts` with source `goods_receipt`), `supplier_invoices` / `_lines` (one branch and supplier; lines per receipt at GRNI, reversed flag frees them), `supplier_payments` / `_allocations`, `supplier_credit_notes` / `_applications` (stored counters kept equal to live children by guards; reversals never delete). Writers `po_save`, `po_transition`, `goods_receipt_record`, `supplier_invoice_record`, `supplier_payment_record`, `supplier_payment_allocate`, `supplier_credit_note_record`, `supplier_credit_apply`, `supplier_credit_expectation_write_off`, `supplier_payable_reverse`; readers `purchasing_context`, `po_list`, `po_get`, `goods_receipt_list`, `payable_overview` (balances: open payable and net of unallocated payments). UI `/pembelian` (UX-52: Pemasok, PO, Penerimaan, Retur, Transfer, Utang). |
 | `safety` | Logbooks and the patient-safety incident register (PR-82, DEC-078; migration 0085): `device_schedules` (calibration / maintenance interval and next due date per branch device), `logbook_entries` (insert-only: sterilization, calibration, maintenance, B3 waste handover; corrections as new entries), `logbook_due_alerts` (dedupe of the due scan; no app role reads it), `clinical_incidents` (reported → investigating → closed; guards freeze what was reported and each recorded step) and `clinical_incident_events`. Writers `device_schedule_set`, `logbook_record`, `incident_report`, `incident_handle`; worker `logbook_due_scan`; readers `logbook_overview`, `incident_list`, `incident_get`, `incident_patient_options`. UI `/logbook` (UX-9 ▸ Logbook) and `/keluhan/insiden` (UX-28 ▸ Insiden). |
@@ -223,7 +455,7 @@ external provider sits behind a port with a mock adapter; no live WhatsApp, paym
 | `expenses` | Expenses and petty cash (PR-79, DEC-097; migration 0100).<br>**Tables:** `expense_categories`, `expenses` (receipt bytes on the row, column grant without `receipt_content`). `supplier_invoices.expense_id` FK; `supplier_invoices_check` allows expense invoices by owner, finance, manager. **Checks:** deferred `supplier_invoices_total_check` (re-created, definer) and `expenses_payable_check` pair an unpaid expense with its one expense invoice.<br>**Internal:** `expense_reader`, guards. **Granted:** `expense_category_save`, `expense_record`, `expense_reverse`, `expenses_list`, `expense_receipt`, `expense_branch_totals`, RLS predicates `expense_readable`, `expense_category_readable`. Re-created: `supplier_payable_reverse` (refuses expense invoices), `supplier_invoices_total_check`. TS `src/modules/expenses/`; UI `/keuangan/biaya` (list, detail, receipt route `bukti/[id]`). |
 | `cashier/shifts` | Tutup Kasir (PR-19, DEC-098; migration 0101).<br>**Tables:** `cash_shifts`, `cash_shift_counts` (frozen expectation, SET-13 threshold, approval link; reason not column-granted), `cash_shift_count_lines`; `shift_id` + same-branch FK on `payments`, `booking_deposits`, `refunds`. **Triggers:** `payments_shift`, `booking_deposits_shift`, `refunds_shift` (stamping), `cash_shifts_guard`, `cash_shift_counts_guard`, `approvals_cash_shift_sync` (routing).<br>**Internal:** `cash_shift_for`, `cash_shift_expected`. **Granted:** `cash_shift_open`, `cash_shift_submit`, `cash_shift_list`, `cash_shift_get`, `cash_shift_mine`, `approval_manager_decides_shift`, RLS predicate `cash_shift_readable`. Re-created: `refund_request` (positional row + `shift_id`). Approval type `cash_shift_variance`. TS `src/modules/cashier/shifts/`; UI `/kasir/tutup`, `/kasir/tutup/[shiftId]`. |
 | `commission` | Commission engine (PR-23, DEC-099; migration 0102).<br>**Tables:** `commission_rules`, `commission_rule_versions`, `commission_sale_attributions`, `guiding_bc_assignments`, `commission_contributions` (rule version snapshot), `commission_entitlements`, `commission_adjustments`, `payout_batches`, `payout_batch_items`, `payout_batch_lines`, `staff_commission_receivables` (reasons not column-granted).<br>**Triggers (synchronous, staff_access first):** on `payment_allocations`, `booking_deposits`, `treatment_executions`, `package_sessions` (redeem, cheaper substitution), `invoice_lines` (moved to balance), `packages` (close), `write_offs`, `examinations` (signed → consultation performer), `invoices` (issue → attribution), `selections`, `care_plans`, `approvals` (attribution correction, batch), `memberships` (exit → staff receivable); guards and insert-only triggers on every table; events on entitlement and adjustment insert.<br>**Granted:** `commission_rule_create`, `commission_rule_version`, `commission_rule_decide`, `commission_attribute_sale`, `guiding_bc_assign`, `commission_batch_open`, `commission_batch_submit`, `commission_batch_mark_paid`, `staff_commission_receivable_decide`, readers `commission_batches_list`, `commission_batch_get`, `commission_batch_export`, `commission_mine`, `commission_rules_list`, `commission_rule_simulate`, RLS predicates `commission_readable`, `commission_rules_readable`. Re-created: none. TS `src/modules/commission/`; UI `/komisi`, `/komisi/batch/[id]` (+ `/ekspor` CSV), `/komisi/aturan`, `/saya/komisi`. |
-| `accounting/subledgers` | Accounting step 1 (PR-25, DEC-115; migration 0121; T-104): ten sub-ledger roll-forwards computed per read from the immutable money facts (`subledger_movements`, not granted), with check levels (stored stock / object / identity), patient balance by origin branch (FIFO over `balance_entries.seq`), the VAT ledger from dated facts + `vat_events` (six INSERT-only seams in `package_execution_finish`, `receivable_convert`, `interrupted_to_balance`, `package_close_do`, `package_sync_vat`, `deposit_apply_do`; incl. the S1b/S5b attribution of a PKP-at-issue package's VAT to a delivered session) + the per-tenant cutover residue (`vat_cutovers`, `vat_cutover_openings`, `vat_cutover_open`; a ledger that includes an object's pre-cutover residue claims no closing until each residue row's own branch-local date; pre-cutover reconstruction reads only pre-cutover facts), and the finance VAT facts. The net-of-VAT liabilities are money movements minus their objects' VAT movements; checks: stored stock, object level (receivables, every package when the report ends today and is tenant-wide — otherwise reported as not run, commission per recipient with the writer's carry-in rule), receipts invariant.<br>**Tables:** `vat_input_credits`, `vat_payments`, `vat_events`, `vat_cutovers`, `vat_cutover_openings` (tenant-ledger, append-only).<br>**Definers (clinic_app):** `subledger_rollforward`, `subledger_export` (audited; owner, finance), `vat_input_credit_record`, `vat_payment_record` (finance, PKP).<br>**Page:** `/keuangan/kewajiban` (UX-22 ▸ Kewajiban) with the CSV route `/keuangan/kewajiban/ekspor`. No journal (T-105). | T-104 |
+| `accounting/subledgers` | Accounting step 1 (PR-25, DEC-115; migration 0121; T-104): ten sub-ledger roll-forwards computed per read from the immutable money facts (`subledger_movements`, not granted), with check levels (stored stock / object / identity), patient balance by origin branch (FIFO over `balance_entries.seq`), the VAT ledger from dated facts + `vat_events` (six INSERT-only seams in `package_execution_finish`, `receivable_convert`, `interrupted_to_balance`, `package_close_do`, `package_sync_vat`, `deposit_apply_do`; incl. the S1b/S5b attribution of a PKP-at-issue package's VAT to a delivered session) + the per-tenant cutover residue (`vat_cutovers`, `vat_cutover_openings`, `vat_cutover_open`; a ledger that includes an object's pre-cutover residue claims no closing until each residue row's own branch-local date; pre-cutover reconstruction reads only pre-cutover facts), and the finance VAT facts. The net-of-VAT liabilities are money movements minus their objects' VAT movements; checks: stored stock, object level (receivables, every package when the report ends today and is tenant-wide — otherwise reported as not run, commission per recipient with the writer's carry-in rule), receipts invariant.<br>**Tables:** `vat_input_credits`, `vat_payments`, `vat_events`, `vat_cutovers`, `vat_cutover_openings` (tenant-ledger, append-only).<br>**Definers (clinic_app):** `subledger_rollforward`, `subledger_export` (audited; owner, finance), `vat_input_credit_record`, `vat_payment_record` (finance, PKP), `gateway_settlement_record` (finance; 0174, HYG-AUDIT-37: table `gateway_settlements`, insert-only; emits `GatewaySettlementReceived`; `subledger_movements` gains the `gateway_settlement` terms −gross on Kliring gateway and +received on Kas & Bank).<br>**Page:** `/keuangan/kewajiban` (UX-22 ▸ Kewajiban; the Setoran QRIS/EDC form is shown to finance only) with the CSV route `/keuangan/kewajiban/ekspor`. No journal (T-105). | T-104 |
 | `tax/vat-delivery` | A-12 VAT at delivery (BILL-6, DEC-116; migration 0122; HYG-023): `vat_line_deliver` (not granted) recognises a taxable line's delivered share of VAT when delivery precedes payment — the payment writer's rounding, monotone, PKP-at-issue lines with VAT, skipped while a manual discount is pending — and writes a `vat_events` row (cause `line_delivery`, effective no earlier than the tenant's VAT cutover). Called from `treatment_finish` (an addition delivered on an issued line), the addition path of `invoice_issue` (an addition performed before billing; tax point `finished_at`), `consultation_invoice_issue` (the fee charged) and `discount_sync` (a deferred discount decided on a performed line); an approved void reverses the recognised VAT in `invoice_void_sync` (cause `line_void`), so void-then-rebill counts once; each one drift-pinned marked block. Payment then recognises only the remainder; conversion records 0. Not built (stated limit): a visit product handed before any invoice keeps VAT at payment (no stored line key). | HYG-023 |
 | `accounting/coretax` | Coretax XML export for PKP tenants (PR-98, A-08, A-15, DEC-120; migration 0125; T-106). **Table:** `coretax_exports` (append-only, TRUNCATE refused; tenant-ledger RLS — owner, finance, auditor; operator in a support session, money totals class; written only by `coretax_export`). **Feature gate:** `coretax_export → tax_advice`. **Internal (not granted):** `coretax_tin` (16-digit TIN, a 15-digit NPWP left-padded), `coretax_txt`, `coretax_other_base` (DPP Nilai Lain = ROUND(11/12 × DPP)), `coretax_lines` (PKP-at-issue lines of a branch-local issue month, stable serial YYYYMM × 10⁶ + ordinal, void month, pending discount), `coretax_doc_retail` / `coretax_doc_faktur` (with no rows: the structural envelope) / `coretax_doc_retur` / `coretax_doc_pembatalan` (XML via `xmlelement`, escaped; counts and numeric DPP, PPN; frozen-VAT vs DJP-formula differences counted, never changed), `coretax_in_bounds` (supported ceiling), `coretax_block` (month, NPWP, PKP, gate — in that order). **Granted:** `coretax_status` (owner, finance, auditor), `coretax_export` (owner, finance; `feature_gate_lock` first; refusals returned and audited; a digunggung export refused while a manual discount is pending; `bounds_exceeded` before any insert; the served document logged with its SHA-256 — zero rows only for the structural faktur). TS `src/modules/accounting/coretax/coretax.ts`. **Page:** `/keuangan/pajak` (UX-22 ▸ Pajak) with `/keuangan/pajak/ekspor`. DJP fixtures and provenance: `tests/accounting/fixtures/coretax/`. | T-106 |
 | `reporting/dashboards` | Dashboard read models and the UX-60 role homes (PR-33, Appendix A K1–K18, UX-60, DEC-121; migration 0126; T-107). **Tables:** none (on-read definers; no stored aggregate, no refresh job). **Granted:** `dashboard_kpi(text,date,date,uuid,boolean)` — K1–K18 fact rows → `total` (money parts; K17 = owed), `by_dim`, `by_branch`, `by_grp1` (K13 source, K15 performer, K17 staff), `by_grp2` (K13 assignee, K17 contribution type), `extra` (K4 undated_cancellations + complete, K12 booked/failed, K14 median + within 15 min + within SET-20 at entry + sla_mix, amounts in seconds, K15 covered/rostered minutes, K17 earned_net + current_workflow — gross by today's batch state, informational), `rows` (drill-down; K15 rows add the performer and non-additive source refs); roles per KPI (07 Dashboards: owner, admin pusat, manager own branch, finance, auditor; + central CS and marketing for K13/K14; + purchasing and pharmacist for K18; K5 owner, finance, auditor); `dashboard_home(uuid)` — Klinis (facility head; credentials: this branch's permits, an STR of a clinician assigned here), Marketing (+ K13 source and K14 response for the month-to-date window, from `dashboard_kpi`), Apotek (pharmacist), Pembelian (purchasing), Audit (auditor, owner: manual discounts, voids, cash-shift and stock-count variance, write-offs). **Internal:** `dashboard_actor(text[],uuid)` (actor lock; role list; Level 3 roles bound to the active branch, another branch not found). **Reused:** `subledger_movements` (K2, K5), `booking_eligible` (K15 performers), `branch_is_open` (K14), `roster_instant` (K15), `stock_fit_qty` / `stock_unfit_reason` (K18), `target_mine` / `target_list` (K19, Ruang Saya), `treatment_room_list` + `appointments_window` (Ruang Saya). TS `src/modules/reporting/dashboards/dashboards.ts` (`kpi`, `roleHome`). `// lazy:` K2/K5 compute `subledger_movements` per call; K15's interval union is SQL per performer-day. | T-107 |
@@ -258,7 +490,7 @@ external provider sits behind a port with a mock adapter; no live WhatsApp, paym
 | `export` | Tenant full export job with manifest, 24 h expiry, and HYG-026 TOTP step-up (PR-52, DATA-67, UX-32, DEC-127; migration 0135; T-122). **Tables:** `tenant_exports`, `tenant_export_files` (RLS on, zero direct grants to `clinic_app`/`clinic_vendor`/`clinic_operator`, `scope_map` `tenant-shared`, TEN-19 `support_object_kinds = 'never'`; generation-fenced files with SHA-256 checksum check; pilot ceilings 20 MiB/file, 256 MiB total, 10 000 files behind `ExportStore` port). **Granted (`clinic_app`):** Owner-only `export_request`, `export_list`, `export_release_load`, `export_release_commit`, `export_audit_denial` (all behind `export_owner_actor()`); unbound/fenced worker definers `export_claim`, `export_put_file`, `export_finish`, `export_fail`, `export_expire`; staffless/roleless `REPEATABLE READ` `export_snapshot_read`. Worker `src/workers/export.ts` (`runExportWorkerOnce` in the worker's fast loop, `runExportExpireBatch` in its maintenance loop; DEL-4 `f4b27f82`); export surface `src/modules/export/tenant.export.ts`; pages `/ekspor`, `/ekspor/backup` (`not_measured` per OBS-2), and POST-only `/ekspor/[id]/unduh`. | T-122 |
 | `public-site` | Public site generator, Situs Klinik admin, Permenkes 1787/2010 rules, consented doctor listings, public online booking seam, and consented public pixel policy (PR-39, PR-64, PR-65, PR-66, PR-67, PR-2, UX-24, UX-50, UX-51, DEC-128–DEC-131; migrations `0136`–`0139`; T-123–T-127). **Tables:** `public_sites` (incl. `pixel_config_revision` monotonic trigger `0139`), `public_site_versions`, `public_web_fields`, `vendor_legal_templates` (`0136`), `public_booking_intents` (`0137` + `doctor_consent_id` `0138`), and `doctor_listing_consents` (`0138`) — all RLS enabled, zero direct grants, `scope_map` registered, TEN-19 `support_object_kinds = 'never'`. **Granted (`clinic_app`):** bound admin/review/publish/doctor definers; unbound readers `public_site_by_slug` (returns `pixelConfigRevision`), `public_doctors_by_slug`, `public_doctor_detail`, `public_doctor_photo(slug, doctor, version)`; unbound public booking definers `public_booking_{catalog,slots,otp_request,otp_resend,otp_verify_and_book}`. Pages: staff `/situs`, `/situs/promo`; `BOOKING_HOST` `/[slug]/**` + `/[slug]/booking` + `GET /api/v1/public/doctor-photo/[slug]/[doctor]` + `POST /api/v1/public/booking/{otp,verify}` + `POST /api/v1/public/pixel-consent` (single connect-only CSP in `src/proxy.ts`, home & live branch detail only, allowlisted first-party beacons, zero third-party JS SDKs). | T-123–T-127 |
 | `compliance` | obligations, evidence files and approvals, feature gates; `register()` reads `valid_until` as text (calendar day, process-timezone independent; `de832388`) | T-019 |
-| `vendor/staff` | vendor staff, roles, IP allowlist, maker-checker requests, `vendor_guard`, `vendor_log` | T-020 |
+| `vendor/staff` | vendor staff, roles, IP allowlist, maker-checker requests, `vendor_guard`, `vendor_log`; a vendor-console password change is logged as `password_changed` through `vendor_password_changed_log` (0176, HYG-AUDIT-62, DEC-175; no `vendor_guard`, writes only for a replacement session and a credential row both at most 2 minutes old, once per session) | T-020 |
 | `vendor/profile` | vendor profile + residency gate | T-018 |
 | `vendor/lifecycle` | tenant lifecycle transitions, capabilities Since 0152 (HYG-AUDIT-4, DEC-144) the worker applies approved suspend/reactivate/exit requests on `EXECUTOR_DATABASE_URL` (`clinic_executor`), only when the tenant's lifecycle seq is unchanged. | T-022 |
 | `vendor/billing` | server-fee billing (PR-61, DEC-114; migrations 0119–0120; T-103 DONE — implementation fixture-verified, live payment disabled, owner activation decisions Q-13, D2, Q-16, BILL-33 open): fee versions, invoices, AutoLaris attempts and Advice through a port (mock only), credits, reminders. Tables `server_fee_versions`, `vendor_invoices`, `vendor_payment_attempts`, `vendor_advice_observations`, `autolaris_settlement_rules`, `vendor_payments`, `vendor_payment_allocations`, `vendor_credit_notes`, `vendor_credit_allocations`, `vendor_attempt_notes`, `vendor_billing_policy`, `vendor_reminders`, `vendor_billing_reviews` (platform, no table grant). Clinic: `vendor_billing_bayar_begin`, `vendor_billing_tenant_view`. Executor: `vendor_billing_issue` (a loop over the internal per-tenant core `vendor_billing_issue_tenant`; numbers from `vendor_invoice_number_seq`), `_recover`, `_advice_due`, `_advice_record`, `_apply_fee_change`, `_apply_waiver`, `_reminders`. Unbound app pool + executor: `vendor_billing_bayar_finish` (token-fenced, migration 0120). Vendor console (clinic_vendor): `vendor_console_billing_issue` (Terbitkan Tagihan, one tenant), `vendor_console_billing`, `_billing_request`, `_billing_decide`, `_billing_cancel`, `vendor_billing_attempt_note`. Pages: `/saya/tagihan-server` (UX-49), `/vendor/tagihan`, `/vendor/tagihan/[id]` (UX-43); port `server-port.ts` (mock only when DEPLOY_ENV=local). | T-103 |
@@ -324,7 +556,7 @@ Shared UI (`DEC-135`, `DESIGN.md`, `src/styles/tokens.css`): `src/components/she
 
 ## Data
 
-PostgreSQL 16.15, 144 migrations (`drizzle/0000_uuid_v7.sql`–`0143_dec117_hardening.sql`), applied migrations immutable (`src/db/migrate.ts` refuses drift). All five `scope_map` policy kinds are active in production migrations: `tenant-shared`, `clinical` (from `0069_intakes.sql`), `branch-scoped` (from `0077_stock.sql`), `tenant-ledger`, and `platform`. Encryption helpers: `src/lib/keys` (envelope encryption, KEK file; patient identity fields sealed under per-tenant DEKs). No real patient data exists (synthetic test fixtures and resettable synthetic staging demo only; residency/real-patient gate enforced in `0133_real_patient_gate.sql`, T-120).
+PostgreSQL 16.15, 177 migrations (`drizzle/0000_uuid_v7.sql`–`0176_vendor_password_audit.sql`), applied migrations immutable (`src/db/migrate.ts` refuses drift). All five `scope_map` policy kinds are active in production migrations: `tenant-shared`, `clinical` (from `0069_intakes.sql`), `branch-scoped` (from `0077_stock.sql`), `tenant-ledger`, and `platform`. Encryption helpers: `src/lib/keys` (envelope encryption, KEK file; patient identity fields sealed under per-tenant DEKs). No real patient data exists (synthetic test fixtures and resettable synthetic staging demo only; residency/real-patient gate enforced in `0133_real_patient_gate.sql`, T-120).
 
 ## Operations
 
@@ -336,7 +568,7 @@ PostgreSQL 16.15, 144 migrations (`drizzle/0000_uuid_v7.sql`–`0143_dec117_hard
 
 ## Verification
 
-`pnpm typecheck`, `pnpm lint`, `pnpm docs:check`, `pnpm test` (real PostgreSQL; the current count is in STATUS.md), `pnpm run build`; browser evidence specs under `tests/ui` (run on request, `RUN_UI=1`); wave gate scripts run the CI order locally plus image migration and restore drill. Integration tests each create a throwaway database through `tests/rls/harness.ts`; its `createTestDatabase` (exclusive advisory lock) and `dropTestDatabase` (shared) are the only way a test creates or drops one, so creates never run beside other database DDL on the shared cluster (HYG-006; a structural test enforces it). Vitest limits (`vitest.config.mts`): hooks 300 s (HYG-004, HYG-016), test bodies 30 s (HYG-006, measured on the shared machine); a test whose timing is its point sets its own limit.
+`pnpm typecheck`, `pnpm lint`, `pnpm docs:check`, `pnpm test` (real PostgreSQL; the current count is in STATUS.md), `pnpm run build`; browser evidence specs under `tests/ui` (run on request with `pnpm ui:run <spec>`: `scripts/ui-run.sh` runs the spec's seed from `tests/ui/seeds/` (named on its `// Seed:` header, outside `pnpm test`), generates per-run secrets and a KEK, serves the standalone build and drops the throwaway database at exit; `docs/ui-runs.md`, HYG-AUDIT-61, DEC-173); wave gate scripts run the CI order locally plus image migration and restore drill. Integration tests each create a throwaway database through `tests/rls/harness.ts`; its `createTestDatabase` (exclusive advisory lock) and `dropTestDatabase` (shared) are the only way a test creates or drops one, so creates never run beside other database DDL on the shared cluster (HYG-006; a structural test enforces it). Vitest limits (`vitest.config.mts`): hooks 300 s (HYG-004, HYG-016), test bodies 30 s (HYG-006, measured on the shared machine); a test whose timing is its point sets its own limit.
 
 Milestone exit evidence lives in `docs/evidence/m0`–`m4`, `m6`, `m8` and `m9`. `docs/evidence/m8` (T-119) runs one fixture month through the real writers and the ledger posting consumer, inside the 07:00–22:30 WIB host gate. `check-scenarios.py` maps PRD scenarios, exit items and journeys to JUnit cases; `--final` refuses anything unproven except the four pinned owner amendments (M8-AMEND-1 draft KPIs, M8-AMEND-2 G-Q4 U1–U4, M8-AMEND-3 T-102 TD-31/TD-34 SATUSEHAT sandbox, M8-AMEND-4 owner walkthrough J1–J8, J10 on synthetic staging under DEC-034). `docs/evidence/m9` (T-131, `3b8cf198`) maps the 15 M9 scenarios and records 6 of 8 exit items and 4 of 8 NFR probes (`NFR-3`, `NFR-5`, `NFR-6`, `NFR-8`); the J9 / J11 owner walkthroughs and the `NFR-1`, `NFR-2`, `NFR-4` (full axe and 200 % text), `NFR-7` probes are PENDING EXECUTION. The owner walkthroughs J1–J11 and T-102 TD-31/TD-34 stay OPEN.
 

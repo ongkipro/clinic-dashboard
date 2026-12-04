@@ -7,6 +7,7 @@
 // Runs on request against a running build with the demo accounts (synthetic data only):
 //   RUN_UI=1 BASE_URL=... DEMO_CREDENTIALS_FILE=... [STRUK_PATH=/kasir/struk/<id>] [STRUK_ROLE=fo_cashier]
 //   [TRUSTED_IP_HEADER=x-real-ip] PLAYWRIGHT_CORE=... node tests/ui/struk-print.spec.ts out-dir
+// Seed: tests/ui/seeds/pasien-360.seed.ts — run: pnpm ui:run tests/ui/struk-print.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 

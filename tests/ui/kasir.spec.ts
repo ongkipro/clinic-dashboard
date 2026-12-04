@@ -7,8 +7,9 @@
 // HYG-AUDIT-17 (E1-17, at 390/1440): the cashier sells a package (a non-visit sale) with a closing BC, pays it, corrects the BC with a
 // reason, the manager approves the correction in Persetujuan, and the Atribusi BC card names the corrected BC; Paket & Saldo shows one
 // prominent button in every state reached (Jual Paket, Lanjut ke Pembayaran, and Jual Paket beside a package that can take Pesan Sesi).
-// The seed adds a second BC and the package (capture ui-seeds/kasir.seed.test.ts).
+// The seed adds a second BC and the package (tests/ui/seeds/kasir.seed.ts).
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/kasir.spec.ts out-dir
+// Seed: tests/ui/seeds/kasir.seed.ts — run: pnpm ui:run tests/ui/kasir.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";

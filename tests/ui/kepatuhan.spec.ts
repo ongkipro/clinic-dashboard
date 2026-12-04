@@ -4,6 +4,7 @@
 // approves it and the item shows Disetujui with the gates it unlocks; the file downloads
 // with its checksum; a filter with no rows; the error state recovers. Runs on request:
 //   RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/kepatuhan.spec.ts out-dir
+// Seed: tests/ui/seeds/kepatuhan.seed.ts — run: pnpm ui:run tests/ui/kepatuhan.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHash, createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
@@ -115,7 +116,7 @@ async function run() {
     flow.push(["vendor item: status only (no files, no upload)", vendor.includes("Menunggu persetujuan") && !vendor.includes("Berkas") && (await page.getByRole("button", { name: "Unggah Bukti" }).count()) === 0]);
     await page.goto(`${BASE}/kepatuhan/tax_advice`);
     await page.locator("main").getByText("terkunci").waitFor();
-    flow.push(["locked copy names the feature", (await page.locator("main").innerText()).includes("Fitur PPN pada invoice terkunci sampai bukti ini disetujui")]);
+    flow.push(["locked copy names the feature", (await page.locator("main").innerText()).includes("PPN pada invoice terkunci sampai bukti ini disetujui")]);
 
     // Finance uploads; its own approval is blocked.
     const ctxF = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -124,7 +125,7 @@ async function run() {
     await signIn(pf, seed.financeEmail);
     await pf.goto(`${BASE}/kepatuhan/tax_advice`);
     await pf.getByRole("button", { name: "Unggah Bukti" }).click();
-    await pf.getByLabel(/Berkas \(PDF/).setInputFiles({ name: 'saran "pajak"\r\nX-Evil: 1.pdf', mimeType: "application/pdf", buffer: pdf });
+    await pf.getByLabel(/Bukti \(PDF/).setInputFiles({ name: 'saran "pajak"\r\nX-Evil: 1.pdf', mimeType: "application/pdf", buffer: pdf });
     await pf.getByLabel("Disusun oleh").fill("Konsultan Pajak Sintetis");
     await pf.getByLabel("Tanggal dokumen").fill("2026-10-01");
     await pf.screenshot({ path: `${OUT}/upload-390.png`, fullPage: true });
@@ -136,7 +137,7 @@ async function run() {
     for (const [name, buf, expect] of [["posting-map-besar.pdf", big, "Versi 1: posting-map-besar.pdf"], ["posting-map-terlalu-besar.pdf", Buffer.alloc(Math.floor(5.1 * 1024 * 1024), 0x25), "Berkas lebih dari 5 MB."]] as const) {
       await pf.goto(`${BASE}/kepatuhan/posting_map_signoff`);
       await pf.getByRole("button", { name: "Unggah Bukti" }).click();
-      await pf.getByLabel(/Berkas \(PDF/).setInputFiles({ name, mimeType: "application/pdf", buffer: buf });
+      await pf.getByLabel(/Bukti \(PDF/).setInputFiles({ name, mimeType: "application/pdf", buffer: buf });
       await pf.getByLabel("Disusun oleh").fill("Akuntan Sintetis");
       await pf.getByLabel("Tanggal dokumen").fill("2026-10-01");
       await pf.getByRole("button", { name: "Unggah", exact: true }).click();
@@ -152,7 +153,7 @@ async function run() {
     await page.getByRole("button", { name: "Tandai Disetujui" }).click();
     await page.locator("main").getByText(/Disetujui · versi 1/).waitFor();
     const approved = await page.locator("main").innerText();
-    flow.push(["approved shows the unlocked features and validity", approved.includes("Ikut membuka: PPN pada invoice") && approved.includes("Berlaku sampai")]);
+    flow.push(["approved shows the unlocked features and validity", /Ikut membuka: .*PPN pada invoice/.test(approved) && approved.includes("Berlaku sampai")]);
     const href = await page.getByRole("link", { name: /Versi 1: saran/ }).getAttribute("href");
     const res = await page.request.get(`${BASE}${href}`);
     const body = await res.body();

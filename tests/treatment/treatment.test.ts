@@ -18,6 +18,7 @@ import { signRecord, type StepUp } from "../../src/modules/clinical/records/reco
 import { createDepot } from "../../src/modules/inventory/depots/depots";
 import { issueMaterials, requestMaterials, wasteMaterials } from "../../src/modules/inventory/materials/materials";
 import { receiveStock, saveItem } from "../../src/modules/inventory/stock";
+import { addSpecialItem, retireSpecialItem } from "../../src/modules/pharmacy/pharmacy";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import {
   advanceStage, blockersOf, finishTreatment, getTreatment, pauseTreatment, resumeTreatment, roomList, startTreatment, type StartInput,
@@ -354,6 +355,31 @@ describe("readers, guards, tenants (open points 7, 8; P1-3, P3-1)", () => {
       expect(await code(h.admin.query(`delete from treatment_executions where id = $1`, [e]))).toBe("raw:42501");
     } finally {
       await h.admin.query("rollback");
+    }
+  });
+});
+
+// HYG-AUDIT-25 review M1 (0175): an item marked special after its request was issued does not block Selesai: the finish consumes
+// what was issued (it may already be on the patient); a new request or issue of the marked item is refused.
+describe("HYG-AUDIT-25: special mark after issue", () => {
+  it("treatment finish consumes a pre-mark issue; a new request and the issue of an open request are refused", async () => {
+    const gelCat = (await h.admin.query(`select catalog_item_id from stock_items where id = $1`, [gel])).rows[0].catalog_item_id as string;
+    const s = await ready([facial]);
+    const { requestId } = await as(NUR, (db) => requestMaterials(db, key(), { visitId: s.v, roomDepotId: ROOMDEP, planItemId: s.items[0], lines: [{ itemId: gel, quantity: "4" }] }));
+    await as(PH, (db) => issueMaterials(db, key(), requestId, { fromDepotId: G1 }));
+    const { executionId } = await start(NUR, s.v, { planItemId: s.items[0], materialRequestId: requestId });
+    const s2 = await ready([facial]);
+    const { requestId: openReq } = await as(NUR, (db) => requestMaterials(db, key(), { visitId: s2.v, roomDepotId: ROOMDEP, lines: [{ itemId: gel, quantity: "1" }] }));
+    await as(PH, (db) => addSpecialItem(db, key(), gelCat, "Uji: tanda setelah dikeluarkan"));
+    try {
+      await as(NUR, (db) => finishTreatment(db, key(), executionId, { outcome: "completed" }));
+      expect(await exec(executionId)).toMatchObject({ state: "finished", outcome: "completed" });
+      expect((await h.admin.query(`select sum(quantity)::float q from material_consumption_lines where request_id = $1`, [requestId])).rows[0].q).toBe(4);
+      const why = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof CommandError ? `${e.code}:${(e as { reason?: string }).reason ?? ""}` : `raw:${e.code ?? e.message}`));
+      expect(await why(as(NUR, (db) => requestMaterials(db, key(), { visitId: s2.v, roomDepotId: ROOMDEP, lines: [{ itemId: gel, quantity: "1" }] })))).toBe("ERR_INVALID_INPUT:special_item");
+      expect(await why(as(PH, (db) => issueMaterials(db, key(), openReq, { fromDepotId: G1 })))).toBe("ERR_INVALID_INPUT:special_item");
+    } finally {
+      await as(PH, (db) => retireSpecialItem(db, key(), gelCat, "Selesai uji"));
     }
   });
 });

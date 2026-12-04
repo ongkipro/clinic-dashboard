@@ -6,6 +6,7 @@
 // persetujuan Owner" and the owner approves it in Persetujuan; a manager sees only its
 // branch rows; the error state recovers. Runs only on request (needs a server and a seed):
 //   RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/pengaturan.spec.ts out-dir
+// Seed: tests/ui/seeds/staf.seed.ts — run: pnpm ui:run tests/ui/pengaturan.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";

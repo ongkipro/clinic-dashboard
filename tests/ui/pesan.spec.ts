@@ -5,6 +5,7 @@
 // the owner reads without a composer; marketing manages templates (a clinical draft refused, a neutral one saved) and has no thread; the
 // auditor reads Templat and Nomor only; Nomor shows the WABA, the verification, the budget and the numbers without any token or PIN.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/pesan.spec.ts out-dir
+// Seed: tests/ui/seeds/pesan.seed.ts — run: pnpm ui:run tests/ui/pesan.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";

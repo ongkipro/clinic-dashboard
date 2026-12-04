@@ -6,6 +6,7 @@
 // (branch picker, credentials without the secret, the blocked branch, the error); the manager (codes read-only); Admin Pusat (counts and
 // credentials only); a doctor (own visits only); the nurse (no access). No secret and no NIK on any page.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/satusehat.spec.ts out-dir
+// Seed: tests/ui/seeds/satusehat.seed.ts — run: pnpm ui:run tests/ui/satusehat.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";

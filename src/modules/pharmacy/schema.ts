@@ -5,14 +5,15 @@
 //   BC, doctor or front office. A service item becomes treatment materials (recipe map × qty, prepared by the
 //   pharmacist into a T-062 material request); a product item becomes a queued dispensing.
 // - pharmacy_recipe_items (config): a service version's free-text recipe row → a stock item and quantity per treatment.
-// - pharmacy_special_items (config): narcotics / psychotropics, never prescribed or dispensed (insert-only, PR-18).
+// - pharmacy_special_items (config): narcotics / psychotropics, never prescribed or dispensed (PR-18); insert-only except one
+//   retire by the pharmacist (0175, HYG-AUDIT-25), and a live mark also bars room materials.
 // - prescriptions / prescription_items (DATA-26; clinical): the doctor's draft, signed once (step-up), valid per SET-48.
 // - dispensings / dispensing_lines / labels (DATA-26, DATA-72; clinical): one dispensing per product selection item or
 //   prescription item; prepared (no stock moves, CLIN-017), handed over once after the seven checks (CLIN-018), its
 //   batches written at the handover; one label row per dispensing with its print count.
 // - stock_batch_holds (personal): every batch hold and release with its reason (insert-only history, PR-18).
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, jsonb, numeric, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, jsonb, numeric, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { catalogItems, catalogVersions } from "../catalog/schema";
 import { invoiceLines } from "../cashier/schema";
 import { planItems } from "../clinical/schema";
@@ -130,14 +131,20 @@ export const pharmacySpecialItems = pgTable(
     reason: text("reason").notNull(),
     addedAt: timestamp("added_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
     addedBy: uuid("added_by").notNull(),
+    // HYG-AUDIT-25 (0175): retired once by the pharmacist with a reason; the row stays.
+    retiredAt: timestamp("retired_at", { withTimezone: true }),
+    retiredBy: uuid("retired_by"),
+    retireReason: text("retire_reason"),
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
     foreignKey({ name: "pharmacy_special_items_item_fk", columns: [t.tenantId, t.catalogItemId], foreignColumns: [catalogItems.tenantId, catalogItems.id] }).onDelete("restrict"),
     foreignKey({ name: "pharmacy_special_items_by_fk", columns: [t.tenantId, t.addedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
     unique("pharmacy_special_items_tenant_id_id_key").on(t.tenantId, t.id),
-    unique("pharmacy_special_items_item_key").on(t.tenantId, t.catalogItemId),
+    foreignKey({ name: "pharmacy_special_items_retired_by_fk", columns: [t.tenantId, t.retiredBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    uniqueIndex("pharmacy_special_items_live_key").on(t.tenantId, t.catalogItemId).where(sql`${t.retiredAt} is null`),
     check("pharmacy_special_items_check", text3(t.reason, 300)),
+    check("pharmacy_special_items_retire_check", sql`(${t.retiredAt} is null and ${t.retiredBy} is null and ${t.retireReason} is null) or (${t.retiredAt} is not null and ${t.retiredBy} is not null and length(btrim(${t.retireReason})) between 3 and 300)`),
   ],
 );
 

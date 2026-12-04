@@ -4,6 +4,7 @@
 // filtered-empty state with "Hapus Filter"; a locked link and an expired link are blocked with a recovery; an unknown link is blocked; the
 // loading skeleton has no text. No third-party request, noindex and no-referrer meta, no console errors.
 // Runs on request: RUN_UI=1 BASE_URL=http://booking.localhost:<port> SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/aftercare.spec.ts out-dir
+// Seed: tests/ui/seeds/aftercare.seed.ts — run: pnpm ui:run tests/ui/aftercare.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
 

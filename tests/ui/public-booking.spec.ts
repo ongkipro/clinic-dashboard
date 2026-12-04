@@ -12,6 +12,7 @@
 //   Without it a wrong code ends the browser path; the right-code path is also covered by tests/public/booking.spec.ts.
 // - G-07: run once more with the server started with TURNSTILE_SITE_KEY=1x00000000000000000000AA (and the same env
 //   var for this spec): the token field must be present and filled in the submitted step 3 form.
+// Seed: tests/ui/seeds/public-booking.seed.ts — run: pnpm ui:run tests/ui/public-booking.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targetBad, targets } from "./support/layout.ts";

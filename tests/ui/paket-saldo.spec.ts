@@ -5,6 +5,7 @@
 // package tagihan; the manager cancels a package (paid-unused to balance); admin pusat edits Isi Paket of an unsold
 // version and reads a sold one; the auditor sees the page masked with no actions. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/paket-saldo.spec.ts out-dir
+// Seed: tests/ui/seeds/paket-saldo.seed.ts — run: pnpm ui:run tests/ui/paket-saldo.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";

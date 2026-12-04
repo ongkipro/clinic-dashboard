@@ -15,6 +15,7 @@
 // Runs on request against a running build with the demo accounts (synthetic data only):
 //   RUN_UI=1 BASE_URL=... DEMO_CREDENTIALS_FILE=... [PATIENT_ID=<uuid>] [TRUSTED_IP_HEADER=x-real-ip] PLAYWRIGHT_CORE=... node tests/ui/pasien-360.spec.ts out-dir
 // Without PATIENT_ID the first /pasien/<id> link the owner sees on Daftar Pasien is used.
+// Seed: tests/ui/seeds/pasien-360.seed.ts — run: pnpm ui:run tests/ui/pasien-360.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";

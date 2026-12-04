@@ -7,7 +7,7 @@ import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import {
-  cancelCountAction, disposeAction, disposeVialAction, holdAction, levelAction, openVialAction, receiveAction, recordCountAction, saveItemAction, setClassAction, specialAction, startCountAction, submitCountAction,
+  cancelCountAction, disposeAction, disposeVialAction, holdAction, levelAction, openVialAction, receiveAction, recordCountAction, saveItemAction, retireSpecialAction, setClassAction, specialAction, startCountAction, submitCountAction,
   type StockFormState,
 } from "./actions";
 import { CLASS_LABEL, STORAGE_LABEL } from "./labels";
@@ -388,11 +388,11 @@ export function DisposeForm({ ctx, batch, label, unit, max, witnesses }: {
 
 // PR-18 Tandai Obat Khusus (HYG-AUDIT-22): pharmacist only; irreversible, so the reason is followed by a confirm step
 // (Enter in the reason opens the confirm instead of submitting: review S5 F2).
-export function SpecialForm({ ctx, catalog, name }: { ctx: RenderedContext; catalog: string; name: string }) {
+export function SpecialForm({ ctx, catalog, name, listed }: { ctx: RenderedContext; catalog: string; name: string; listed: boolean }) {
   const [s, act, pending] = useActionState<StockFormState, FormData>(specialAction, {});
   const [confirm, setConfirm] = useState(false);
   const id = useId();
-  if (s.ok) return <Notice s={s} />;
+  if (listed) return s.ok ? <Notice s={s} /> : null;
   return (
     <Sheet label="Tandai Obat Khusus">
       <form action={act} key={`o${s.n ?? 0}`} onSubmit={(e) => { if (!confirm) { e.preventDefault(); setConfirm(true); } }} aria-label={`Tandai ${name} sebagai obat khusus`} className="grid min-w-0 gap-3">
@@ -400,12 +400,12 @@ export function SpecialForm({ ctx, catalog, name }: { ctx: RenderedContext; cata
         <div className={field}>
           <label htmlFor={`${id}-r`}>Alasan</label>
           <input id={`${id}-r`} name="reason" required minLength={3} maxLength={300} placeholder="Contoh: golongan psikotropika" className={input} />
-          <p className={hint}>Obat khusus (narkotika/psikotropika) tidak dapat diresepkan atau diserahkan. Tanda ini tidak dapat dicabut.</p>
+          <p className={hint}>Obat khusus (narkotika/psikotropika) tidak dapat diresepkan, diserahkan, atau dipakai sebagai bahan ruang tindakan. Tanda yang keliru dapat dicabut apoteker dengan alasan.</p>
         </div>
-        <Notice s={s} />
+        <Notice s={{ error: s.error }} />{/* a success from the other state is not replayed */}
         {confirm ? (
           <>
-            <p className="m-0 [overflow-wrap:anywhere]">{`Tandai ${name} sebagai obat khusus? Tidak dapat dibatalkan.`}</p>
+            <p className="m-0 [overflow-wrap:anywhere]">{`Tandai ${name} sebagai obat khusus? Item langsung tidak dapat diresepkan, diserahkan, atau dipakai di ruang tindakan.`}</p>
             <div className="flex min-w-0 flex-wrap gap-2">
               <Button type="button" variant="plain" onClick={() => setConfirm(false)}>Tidak</Button>
               <Button type="submit" variant="destructive" aria-disabled={pending}>{pending ? "Menyimpan…" : "Tandai Obat Khusus"}</Button>
@@ -414,6 +414,29 @@ export function SpecialForm({ ctx, catalog, name }: { ctx: RenderedContext; cata
         ) : (
           <Button type="button" variant="secondary" onClick={() => setConfirm(true)} className="justify-self-start">Lanjut</Button>
         )}
+      </form>
+    </Sheet>
+  );
+}
+
+// Cabut Tanda Khusus (HYG-AUDIT-25, PR-18): the pharmacist (APJ) retires a wrong mark with a reason; the mark's history stays and the
+// item can be marked again. Shared two-step confirm (kasir ConfirmSubmit: Enter only asks; "Ya" re-reads the form; ask never null).
+export function RetireSpecialForm({ ctx, catalog, name, listed }: { ctx: RenderedContext; catalog: string; name: string; listed: boolean }) {
+  const [s, act, pending] = useActionState<StockFormState, FormData>(retireSpecialAction, {});
+  const id = useId();
+  if (!listed) return s.ok ? <Notice s={s} /> : null;
+  return (
+    <Sheet label="Cabut Tanda Khusus">
+      <form action={act} key={`x${s.n ?? 0}`} aria-label={`Cabut tanda obat khusus ${name}`} className="grid min-w-0 gap-3">
+        <ContextFields ctx={ctx} /><Key /><input type="hidden" name="catalog" value={catalog} />
+        <div className={field}>
+          <label htmlFor={`${id}-r`}>Alasan pencabutan</label>
+          <input id={`${id}-r`} name="reason" required minLength={3} maxLength={300} placeholder="Contoh: salah tandai, bukan golongan psikotropika" className={input} />
+          <p className={hint}>Riwayat tanda (siapa, kapan, alasan) tetap tersimpan. Item dapat ditandai lagi bila perlu.</p>
+        </div>
+        <Notice s={{ error: s.error }} />{/* a success from the other state is not replayed */}
+        <ConfirmSubmit label="Cabut Tanda Khusus" pending={pending}
+          ask={(f) => `Cabut tanda obat khusus ${name} dengan alasan "${String(f.get("reason") ?? "").trim()}"? Item kembali dapat diresepkan, diserahkan, dan dipakai di ruang tindakan.`} />
       </form>
     </Sheet>
   );

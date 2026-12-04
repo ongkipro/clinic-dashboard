@@ -6,6 +6,7 @@
 // tersedia" and no Bayar (blocked). No finish token, token hash or provider body on any page. QRIS (review r1 P1): the owner pays an invoice by
 // QRIS; the rendered code is decoded by an independent decoder (jsQR from QR_DECODER_DIR, outside the app) and equals the provider payload.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... PHASE=A|B node tests/ui/tagihan-server.spec.ts out-dir
+// Seed: tests/ui/seeds/vendor-tagihan.seed.ts — run: pnpm ui:run tests/ui/tagihan-server.spec.ts PHASE=A (then PHASE=B) (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";

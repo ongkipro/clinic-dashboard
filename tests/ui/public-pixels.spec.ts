@@ -7,22 +7,27 @@
 //    /perawatan, /perawatan/{t}, /dokter, /booking, /kebijakan-privasi) + browser Back AND Forward receive strict CSP & 0 stub hits!
 // 5. Withdrawal ("Cabut izin pengukuran"): clears Path=/{slug} cookie, re-shows banner, strict CSP, 0 stub hits.
 // 6. Pixel ID rotation in DB: re-accept -> rotate meta_pixel_id -> reload home -> STRICT CSP (no stub origin!) AND 0 stub hits AND banner reappears!
+// Seed: tests/ui/seeds/public-pixels.seed.ts — run: pnpm ui:run tests/ui/public-pixels.spec.ts PIXEL_TEST_STUB_ORIGIN=http://127.0.0.1:47127 (scripts/ui-run.sh; docs/ui-runs.md).
+// HYG-AUDIT-61 round 2: runs under node like the other specs (scripts/ui-run.sh); the spec itself serves the loopback provider stub
+// on PIXEL_TEST_STUB_ORIGIN (the same value goes to the server, which allows only a loopback origin outside production), and edits
+// the run database through ADMIN_DB_URL, or the runner's BOOKING_OTP_DB_URL (the admin URL of the throwaway database).
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { it } from "vitest";
+import { createServer } from "node:http";
 import { testClient } from "../rls/harness";
 import { targetBad, targets } from "./support/layout.ts";
 
 if (!process.env.RUN_UI) {
+  const { it } = await import("vitest");
   it.skip("browser evidence (RUN_UI=1)", () => {});
 } else {
-  it("browser evidence (RUN_UI=1)", () => run(), 120_000);
+  await run();
 }
 
 async function run() {
   const { chromium } = await import(`${process.env.PLAYWRIGHT_CORE}/index.mjs`);
   const BOOKING_BASE = process.env.BOOKING_BASE!;
   const STUB_ORIGIN = process.env.PIXEL_TEST_STUB_ORIGIN!;
-  const ADMIN_DB_URL = process.env.ADMIN_DB_URL!;
+  const ADMIN_DB_URL = (process.env.ADMIN_DB_URL ?? process.env.BOOKING_OTP_DB_URL)!;
   const OUT = process.env.UI_OUT_DIR ?? process.argv[2];
   const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as {
     tenantId: string;
@@ -35,6 +40,18 @@ async function run() {
   const flow = report.flow as [string, unknown][];
 
   type StubHit = { method: string; url: string; referer: string; cookie: string };
+  // The provider stub: records every beacon (never a preflight), answers /__hits and /__reset.
+  const stubHits: StubHit[] = [];
+  const stubUrl = new URL(STUB_ORIGIN);
+  const stub = createServer((req, res) => {
+    res.setHeader("access-control-allow-origin", "*");
+    if (req.url === "/__hits") { res.setHeader("content-type", "application/json"); res.end(JSON.stringify(stubHits)); return; }
+    if (req.url === "/__reset") { stubHits.length = 0; res.statusCode = 204; res.end(); return; }
+    if (req.method !== "OPTIONS") stubHits.push({ method: req.method ?? "", url: req.url ?? "", referer: req.headers.referer ?? "", cookie: req.headers.cookie ?? "" });
+    res.statusCode = 204;
+    res.end();
+  });
+  await new Promise<void>((ok) => stub.listen(Number(stubUrl.port), stubUrl.hostname, ok));
   async function fetchStubHits(): Promise<StubHit[]> {
     const r = await fetch(`${STUB_ORIGIN}/__hits`);
     return (await r.json()) as StubHit[];
@@ -480,5 +497,6 @@ async function run() {
     );
   } finally {
     await browser.close();
+    stub.close();
   }
 }

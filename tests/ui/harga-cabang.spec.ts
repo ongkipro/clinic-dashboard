@@ -4,6 +4,7 @@
 // return to the normal price from a later date, then cancels the schedule; the list and the Master
 // Layanan tab show the branch price; Admin Pusat and the cashier see the prices with no form; a price of
 // 0 is refused with its message. No console error.
+// Seed: tests/ui/seeds/harga-cabang.seed.ts — run: pnpm ui:run tests/ui/harga-cabang.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";

@@ -4,6 +4,7 @@
 // active; the facility head approves it in Persetujuan; the new version is active. Plus: a price-only
 // change is active at once ("Simpan"); the item lock while a review waits; the cashier sees prices
 // but no clinical content and no edit; no console error.
+// Seed: tests/ui/seeds/katalog.seed.ts — run: pnpm ui:run tests/ui/katalog.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targetBad, targets } from "./support/layout.ts";

@@ -216,6 +216,7 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["site_commit_publish", async () => ["select site_commit_publish('{}'::jsonb, repeat('a', 64))", []], ["owner"]],
     ["site_unpublish", async () => ["select site_unpublish()", []], ["owner"]],
     ["site_media_put", async () => ["select site_media_put('hero', repeat('0', 64), 'image/png', 1, null)", []], ["owner"]], // HYG-AUDIT-10 (0173)
+    ["gateway_settlement_record", async (t) => ["select gateway_settlement_record('k-0000000174', jsonb_build_object('branch_id', $1::text, 'method', 'edc', 'settled_on', current_date::text, 'gross', 10, 'received', 9, 'reference', 'STL-CLOCK'))", [t.branch]], ["finance"]], // HYG-AUDIT-37 (0174)
     ["credential_record", async () => ["select credential_record(gen_random_uuid(), '{}'::jsonb)", []], ["owner"]],
     ["intake_open", async () => ["select intake_open($1)", ["00000000-0000-7000-8000-000000000000"]], ["bc"]],
     ["intake_save", async () => ["select intake_save($1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["bc"]],
@@ -320,6 +321,7 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["selection_confirm", async () => ["select selection_confirm('k-0000000011', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["bc"]],
     ["recipe_map_set", async () => ["select recipe_map_set($1, 0, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
     ["special_item_add", async () => ["select special_item_add($1, 'alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
+    ["special_item_retire", async () => ["select special_item_retire($1, 'alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
     ["selection_prepare_materials", async () => ["select selection_prepare_materials('k-0000000012', $1, null)", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
     ["prescription_create", async () => ["select prescription_create('k-0000000013', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
     ["prescription_item_add", async () => ["select prescription_item_add('k-0000000014', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],

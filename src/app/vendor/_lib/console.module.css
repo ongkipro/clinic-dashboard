@@ -347,12 +347,15 @@
 /* Section crumb on a detail page (Konsol Vendor / Tenant / PT …): a link that can shrink. */
 .crumbLink {
   flex: 0 1 auto;
-  min-width: 0;
+  min-width: 32px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--label-2);
   text-decoration: none;
+  /* Target size (DESIGN.md): 32 px with a mouse, 44 px on the compact bar and any touch screen. A line box, not inline-flex,
+     so the ellipsis still works; the min-width stops the shrink at the target (200 % text). */
+  line-height: 32px;
 }
 .crumbLink:hover {
   color: var(--tint);
@@ -363,6 +366,12 @@
   .crumb[data-depth="3"] .crumbRoot,
   .crumb[data-depth="3"] .crumbRoot + .crumbSep {
     display: none;
+  }
+}
+@media (max-width: 699px), (pointer: coarse) {
+  .crumbLink {
+    min-width: 44px;
+    line-height: 44px;
   }
 }
 .topRole {

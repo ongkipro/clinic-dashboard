@@ -24,6 +24,7 @@ export const ACTION_LABEL: Record<string, string> = {
   vendor_staff_invite: "Undangan Tim Vendor dibuat",
   vendor_staff_invite_cancel: "Undangan Tim Vendor dibatalkan",
   vendor_staff_invite_accept: "Undangan Tim Vendor diterima",
+  password_changed: "Kata sandi akun diubah",
   vendor_ip_allowlist: "Daftar alamat jaringan diubah",
   vendor_template_save: "Templat global disimpan",
   vendor_actions_export: "Log audit diekspor",

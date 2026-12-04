@@ -1596,3 +1596,33 @@ commit's diff and message; review verdicts are quoted from the commit message or
   `110f3103`. Coolify deployment `dx3ehmmfjhbg21ai6p4pfxrx` finished 15:13 UTC (migrations `0171`–`0173`).
 - Smoke: stg-app `/api/health` 200, `/api/health/db` 200, `/masuk` 200; stg-vendor `/vendor/masuk` 200; booking host `/masuk` 404;
   `/media/public/` refuses a traversal path on the booking host and any path on the app host (404). Synthetic data only.
+
+## 2026-12-05 — wave 19: Setoran QRIS/EDC, special-item scope, in-repo browser seeds, password change (migrations `0174`–`0176`)
+
+- Branch `audit-w19`, run `RUN-20261204T185258Z-f8d743f3`. Five lanes, each with an independent review; `DEC-169`–`DEC-175`.
+  - `w19-settlement` (`HYG-AUDIT-37` (a), R3, `REVIEW-W19-settlement` APPROVE): finance records each acquirer payout as a "Setoran
+    QRIS/EDC" on `/keuangan/kewajiban` (`gateway_settlement_record`, `0174`). `GatewaySettlementReceived` posts Dr Bank + Dr Beban biaya
+    merchant / Cr Kliring gateway, and the sub-ledger clears with it. Refused above the open clearing of the branch and method, or for a
+    bank reference already recorded in the tenant (`DEC-169`, `DEC-170`; spec 11 rows added).
+  - `w19-special` (`HYG-AUDIT-25`, R3, `REVIEW-W19-special` APPROVE after M1): the pharmacist retires a wrong special mark with a reason
+    (Cabut Tanda Khusus, `special_item_retire`); a live mark refuses room request and issue lines on every path. Consumption of stock
+    issued before the mark is not guarded (`0175`, `DEC-171`, `DEC-172`).
+  - `w19-seeds` (`HYG-AUDIT-61`, `REVIEW-W19-seeds` APPROVE): 60 seeds in `tests/ui/seeds/`, a `// Seed:` header on every browser spec, and
+    `pnpm ui:run` (`scripts/ui-run.sh`, `docs/ui-runs.md`) as the only runner; portals are measured on their own (`DEC-173`, `DEC-174`).
+    Fixed on the way: Kedaluwarsa date-sheet day buttons were 43 px wide at 390 px (`form-date.tsx`).
+  - `w19-bugs` (`HYG-AUDIT-62`, R3, `REVIEW-W19-bugs` APPROVE): Ubah Kata Sandi no longer signs the current device out; the replacement
+    session keeps its second-factor proof and expiry, other sessions end, and the change is audited on both surfaces (`0176`,
+    `DEC-175`). Also: `/laporan/audit` and vendor breadcrumb link targets, and the Impor synthetic declaration surviving the dry run.
+  - `w19-sysmap` (docs only): the `ARCHITECTURE.md` system map replaced by an overview plus Request path & hosts, Data & storage, and
+    Async & integrations views (Mermaid rendered on 11.17.2 and 12.3.0).
+- Also integrated (from the integrated browser run and `REVIEW-W19-integrated`, APPROVE WITH CHANGES, all closed):
+  - Pengaturan ▸ Cabang "Lengkapi …" link and `/laporan/audit` links use `min-h-[var(--target)]` (44 px compact or coarse, 36 px fine);
+    `laporan` keeps no viewport breakpoint (WCAG 1.4.10 test).
+  - Stok item page keeps both the mark and the retire form mounted, so the success status survives the refresh (the spec aborted before).
+  - Ruang "Identitas pasien sudah dicocokkan": the label wraps the checkbox and fills the 52 px row (pre-existing on `main`).
+  - Ruang special-item refusal copy no longer asks staff to return issued stock; Log Audit labels for `gateway_settlement`,
+    `gateway_settlement_recorded`, `special_item_added`, `special_item_retired`; `ui-run.sh` summary lists only `false` flows.
+  - DEC-169–DEC-172 columns realigned to the register header; TASKS rows name the paths widened at integration.
+- Checks (run `RUN-20261204T185258Z-f8d743f3`): typecheck, lint, docs-check, nav-sweep, build PASS; `pnpm test` 301 files / 4598 tests passed, 0 failed.
+  Browser (`pnpm ui:run`, evidence under `coverage/ui-runs/`): setoran, apotek, tenant-provisioning, nav-routes, w4-fixb, kasir, vendor,
+  stok (29 flows), ruang, cabang and audit exit 0 with no false flow.

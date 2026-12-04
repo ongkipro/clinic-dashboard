@@ -4,6 +4,7 @@
 // - With RUN_UI=1 (node, needs `next dev` serving /dev/templat): browser evidence at
 //   390/820/1180/1440 and 200% text for every list state.
 //   RUN_UI=1 BASE_URL=http://localhost:3912 PLAYWRIGHT_CORE=... node tests/ui/templates.spec.ts out-dir
+// Seed: none: renders /dev/templat on `next dev`, no database.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
 

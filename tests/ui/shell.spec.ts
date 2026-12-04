@@ -6,6 +6,7 @@
 //   BASE_URL=... SHELL_SEED=seed.json PLAYWRIGHT_CORE=... pnpm test:ui out-dir
 //   (Playwright becomes a project dependency with T-011; until then PLAYWRIGHT_CORE
 //   points at an installed playwright-core.)
+// Seed: tests/ui/seeds/shell.seed.ts — run: pnpm ui:run tests/ui/shell.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";

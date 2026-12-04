@@ -3,6 +3,7 @@
 // it, and Owner appears in the role list (the role did not exist before); the owner's
 // invitation drawer shows the copied-link guidance in production. Runs on request:
 //   RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/owner-grant.spec.ts out-dir
+// Seed: tests/ui/seeds/owner-grant.seed.ts — run: pnpm ui:run tests/ui/owner-grant.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";

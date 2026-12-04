@@ -478,7 +478,10 @@ function CalendarPanel({
                 <div
                   key={c.iso}
                   className={cn(
-                    "flex items-center justify-center p-0.5",
+                    // Compact sheet: no side padding, so a 44 px day fits the 1/7 column (390 px sheet: 47.4 px). With p-0.5 the
+                    // flex button shrank to 43.4 px wide (HYG-AUDIT-61). lazy: viewports under 366 px still squeeze it; the
+                    // upgrade is narrower sheet padding there.
+                    touchLarge ? "flex items-center justify-center py-0.5" : "flex items-center justify-center p-0.5",
                     inRange && "bg-accent/75",
                     isRangeStart && hi && lo !== hi && "rounded-l-lg bg-accent/75",
                     isRangeEnd && lo && lo !== hi && "rounded-r-lg bg-accent/75",

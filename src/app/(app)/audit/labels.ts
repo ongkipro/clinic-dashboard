@@ -18,7 +18,7 @@ export const ACTION_LABEL: Record<string, string> = {
 
 // object_kind → what the row is about.
 export const OBJECT_LABEL: Record<string, string> = {
-  addition_release: "Izin tindakan tambahan", appointment: "Reservasi", approval: "Persetujuan", automation_scenario_draft: "Draf otomasi",
+  account: "Akun", addition_release: "Izin tindakan tambahan", appointment: "Reservasi", approval: "Persetujuan", gateway_settlement: "Setoran QRIS/EDC", automation_scenario_draft: "Draf otomasi",
   booking_deposit: "DP reservasi", branch_price: "Harga cabang", breach: "Kebocoran data", breach_notice: "Pemberitahuan kebocoran",
   care_plan: "Rencana perawatan", campaign: "Kampanye", campaign_segment: "Segmen kampanye", cash_shift: "Kas shift", catalog_item: "Item katalog",
   catalog_version: "Versi katalog", clinical_incident: "Insiden klinis", clinical_media: "Foto klinis", clinical_request: "Permintaan klinis",
@@ -108,7 +108,8 @@ const REASON_LABEL: Record<string, string> = {
   // Refusals
   role_forbidden: "Akses ditolak: peran tidak berwenang", patient_not_found: "Akses ditolak: pasien tidak ditemukan",
   // Data and settings changes
-  setting_changed: "Mengubah pengaturan", setting_drafted: "Menyusun draf pengaturan", setting_draft_applied: "Draf pengaturan diterapkan",
+  gateway_settlement_recorded: "Mencatat setoran QRIS/EDC", special_item_added: "Menandai obat khusus", special_item_retired: "Mencabut tanda obat khusus",
+  password_changed: "Mengubah kata sandi", setting_changed: "Mengubah pengaturan", setting_drafted: "Menyusun draf pengaturan", setting_draft_applied: "Draf pengaturan diterapkan",
   setting_draft_rejected: "Draf pengaturan ditolak", setting_draft_cancelled: "Draf pengaturan dibatalkan", setting_restored: "Memulihkan pengaturan",
   appointment_booked: "Reservasi dibuat", appointment_held: "Slot reservasi ditahan", appointment_confirmed: "Reservasi dikonfirmasi",
   patient_registered: "Pasien didaftarkan", patient_updated: "Data pasien diubah", patient_identity_corrected: "NIK pasien dikoreksi", patient_merged: "Data pasien digabung", patient_unmerged: "Gabungan data pasien dipisah",

@@ -5,6 +5,7 @@
 //   verifies Cache-Control: private, no-store, X-Content-Type-Options: nosniff, and independent ZIP/manifest check
 // - Non-owner (Admin Pusat) sees BlockedState ("Ekspor penuh hanya untuk Owner") on /ekspor and /ekspor/backup
 // - Zero horizontal overflow, targets >= 44px, zero unnamed controls, zero console/hydration errors.
+// Seed: tests/ui/seeds/ekspor.seed.ts — run: pnpm ui:run tests/ui/ekspor.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targetBad, targets } from "./support/layout.ts";
@@ -167,7 +168,7 @@ async function run() {
     // Open /ekspor/backup -> honest "Belum terpantau" signals
     await page.goto(`${BASE}/ekspor/backup`);
     await page.getByRole("heading", { name: "Status Backup" }).waitFor();
-    await page.getByText("Catatan backup dari vendor belum tersedia.").waitFor();
+    await page.getByText("Catatan backup dari vendor belum tersedia").first().waitFor();
     await measure(page, "backup_1180", "backup-1180.png");
     flow.push(["backup_not_measured", true]);
     await ctx1.close();

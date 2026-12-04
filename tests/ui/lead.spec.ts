@@ -5,6 +5,7 @@
 // state (T-093); the Bintaro manager does not see Kemang's leads; marketing reads masked and adds a campaign (Kampanye); the auditor reads
 // masked without forms; the owner reads names without forms.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/lead.spec.ts out-dir
+// Seed: tests/ui/seeds/lead.seed.ts — run: pnpm ui:run tests/ui/lead.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";

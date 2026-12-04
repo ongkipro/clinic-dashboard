@@ -31,7 +31,7 @@ async function Body() {
             {!licenceComplete(b) && (
               <div className="relative z-10 grid justify-items-start gap-1">
                 <StatusBadge tone="warning">Data izin belum lengkap</StatusBadge>
-                <Link href={`/pengaturan/cabang/${b.id}#izin`} className="text-xs font-semibold text-primary [overflow-wrap:anywhere]">
+                <Link href={`/pengaturan/cabang/${b.id}#izin`} className="inline-flex min-h-[var(--target)] items-center text-xs font-semibold text-primary [overflow-wrap:anywhere]">
                   {`Lengkapi ${missing(b)} — wajib sebelum layanan klinis berjalan`}
                 </Link>
               </div>

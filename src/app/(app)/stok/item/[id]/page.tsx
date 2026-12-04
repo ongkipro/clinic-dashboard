@@ -9,7 +9,7 @@ import { LoadingList } from "../../../../../components/ui/states";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
 import { loadItem } from "../../data";
 import { NotOkState, RecallRecipients } from "../../frame";
-import { BatchActions, ClassForm, ItemForm, LevelForm, ReceiveForm, SpecialForm, VialDisposeForm } from "../../forms";
+import { BatchActions, ClassForm, ItemForm, LevelForm, ReceiveForm, RetireSpecialForm, SpecialForm, VialDisposeForm } from "../../forms";
 import { BATCH_STATE, CLASS_LABEL, date, KIND_LABEL, MOVE_LABEL, qty, STORAGE_LABEL, UNFIT_LABEL, when } from "../../labels";
 
 export const metadata: Metadata = { title: "Item — Stok — Clinic Dashboard" };
@@ -101,13 +101,20 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
             {i.registration_no && <><dt className="text-[var(--label-2)]">Izin edar</dt><dd className="m-0">{i.registration_no}</dd></>}
           </dl>
         )}
-          {/* PR-18 special list (HYG-AUDIT-22): shown to its readers; only the pharmacist may add (special_item_add). */}
-          {d.special ? (
+          {/* PR-18 special list (HYG-AUDIT-22): shown to its readers; only the pharmacist may add (special_item_add) or retire a
+              wrong mark (special_item_retire, HYG-AUDIT-25). */}
+          {/* Both forms stay mounted in fixed slots so the one that just succeeded keeps its status notice when the
+              revalidated page flips d.special (each form hides itself when it does not apply). */}
+          {(d.special || d.stock.role === "pharmacist") && (
             <div className="grid min-w-0 gap-1">
-              <StatusBadge tone="danger" className="justify-self-start">Obat khusus</StatusBadge>
-              <p className="m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]">{`${d.special.reason} · tidak dapat diresepkan atau diserahkan`}</p>
+              {d.special && <>
+                <StatusBadge tone="danger" className="justify-self-start">Obat khusus</StatusBadge>
+                <p className="m-0 text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]">{`${d.special.reason} · tidak dapat diresepkan, diserahkan, atau dipakai di ruang tindakan`}</p>
+              </>}
+              {d.stock.role === "pharmacist" && <SpecialForm ctx={d.ctx} catalog={i.catalog_item_id} name={i.name} listed={!!d.special} />}
+              {d.stock.role === "pharmacist" && <RetireSpecialForm ctx={d.ctx} catalog={i.catalog_item_id} name={i.name} listed={!!d.special} />}
             </div>
-          ) : d.stock.role === "pharmacist" && <SpecialForm ctx={d.ctx} catalog={i.catalog_item_id} name={i.name} />}
+          )}
         </div>) },
       ]}
       timeline={d.card.map((m) => ({ at: m.created_at, label: `${MOVE_LABEL[m.kind]} ${m.quantity > 0 ? "+" : ""}${qty(m.quantity, i.unit)}`, detail: `Batch ${m.batch_no} · saldo batch ${qty(m.balance_after, i.unit)}` }))}

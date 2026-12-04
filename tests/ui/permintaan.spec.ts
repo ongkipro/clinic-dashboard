@@ -6,6 +6,7 @@
 // FO gets the permission state (the FO alert itself is proven in tests/clinical/requests.test.ts: the notification
 // page is not built yet). No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/permintaan.spec.ts out-dir
+// Seed: tests/ui/seeds/permintaan.seed.ts — run: pnpm ui:run tests/ui/permintaan.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";

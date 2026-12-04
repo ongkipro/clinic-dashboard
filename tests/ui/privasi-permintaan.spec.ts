@@ -7,6 +7,7 @@
 // - Verifies zero patient full name or clinical sentinel leakage, zero horizontal overflow,
 //   targets >= 44px, zero unnamed controls, zero console/hydration errors.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/privasi-permintaan.spec.ts out-dir
+// Seed: tests/ui/seeds/privasi-permintaan.seed.ts — run: pnpm ui:run tests/ui/privasi-permintaan.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";

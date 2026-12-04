@@ -34,6 +34,8 @@ const COPY: Record<string, string> = {
 const REASON: Record<string, string> = {
   vial_disposal_pending: "Sisa vial batch ini menunggu persetujuan untuk dibuang; pakai stok tersegel.",
   ...BLOCKER_LABEL,
+  // HYG-AUDIT-25 (0175): also refused as a room material (Siapkan Bahan, Keluarkan Bahan).
+  special_item: "Obat khusus (narkotika/psikotropika) tidak dapat diserahkan atau dikeluarkan sebagai bahan ruang tindakan.",
   checks_incomplete: "Centang ketujuh cek, atau tulis catatan pengecualian untuk cek yang tidak dicentang.",
   label_not_printed: "Cetak etiket biru (obat luar) sebelum menyerahkan.",
   "request issued": "Permintaan ini sudah dikeluarkan.",

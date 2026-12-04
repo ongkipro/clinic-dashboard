@@ -5,6 +5,7 @@
 // checkbox or radio is measured by its <label>. Inline text links inside a sentence are exempt (WCAG 2.5.8 "inline").
 // Runs on request against a running build with the demo accounts (synthetic data only):
 //   RUN_UI=1 BASE_URL=... DEMO_CREDENTIALS_FILE=... [TRUSTED_IP_HEADER=x-real-ip] PLAYWRIGHT_CORE=... node tests/ui/coarse-pointer.spec.ts out-dir
+// Seed: tests/ui/seeds/pasien-360.seed.ts — run: pnpm ui:run tests/ui/coarse-pointer.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 

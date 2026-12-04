@@ -4,6 +4,7 @@
 // verifies a pending STR and suspends a SIP (the badge and the blocked notice follow at once); a manager sees
 // their branch's staff only, without record or decide actions. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/staf-kredensial.spec.ts out-dir
+// Seed: tests/ui/seeds/staf-kredensial.seed.ts — run: pnpm ui:run tests/ui/staf-kredensial.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";

@@ -10,6 +10,7 @@
 // /media/public/ path is a 404 with the normal booking CSP and no-store. Refusals: a non-image file (browser check), and a non-image and an
 // oversize (> 5 MiB) body swapped into the upload request in transit (the server's own check, as a client skipping the browser would).
 // Targets: tests/ui/support/layout.ts (report.layout, runner rule); report.flow is [name, boolean] pairs.
+// Seed: tests/ui/seeds/situs.seed.ts — run: pnpm ui:run tests/ui/situs.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHash, createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { crc32, deflateSync } from "node:zlib";

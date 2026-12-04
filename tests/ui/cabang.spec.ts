@@ -6,6 +6,7 @@
 // the Manager reaches Jam through the menu link, edits hours and rooms at Kemang, reads the rest and
 // does not find Makassar; the Pengaturan links (SET-2, SET-3, SET-46) lead to the branch pages.
 // No console error.
+// Seed: tests/ui/seeds/cabang.seed.ts — run: pnpm ui:run tests/ui/cabang.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";

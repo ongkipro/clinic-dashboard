@@ -2,6 +2,7 @@
 // 200% text, plus the sign-in → enrol → verify flow and the idle lock in a real browser.
 // Usage: BASE_URL=http://localhost:3911 node --experimental-strip-types tests/ui/auth-screens.mjs <out-dir>
 // Needs Playwright and the seeded synthetic account below.
+// Seed: tests/ui/seeds/auth-screens.seed.ts — run: pnpm ui:run tests/ui/auth-screens.mjs (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";

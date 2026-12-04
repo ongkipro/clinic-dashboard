@@ -12,6 +12,7 @@ import { AUTH_GROUP_ROLE } from "../db/rls/context";
 import { openAppPool } from "../db/rls/pool";
 import { roleSource } from "../modules/org/identity";
 import { idleSource } from "./idle";
+import { recordPasswordChange } from "./password-audit";
 import { type Auth, createAuth } from "./server";
 
 let instance: Promise<Auth> | undefined;
@@ -36,7 +37,19 @@ export function getAuth(): Promise<Auth> {
     if (env.APP_HOST && env.APP_HOST !== origin.host) throw new Error("APP_URL host must equal APP_HOST");
     const pool = await openAppPool({ connectionString: url, max: 5 }, AUTH_GROUP_ROLE);
     const appPool = await openAppPool({ connectionString: appUrlDb, max: 5 });
-    return createAuth({ pool, baseURL: origin.origin, secret, roles: roleSource(appPool), idle: idleSource(appPool) });
+    return createAuth({
+      pool,
+      baseURL: origin.origin,
+      secret,
+      roles: roleSource(appPool),
+      idle: idleSource(appPool),
+      // The device's stored clinic selection (cookie, read in the auth route handler); imported here, not at the top,
+      // because the context store imports this module.
+      onPasswordChanged: async ({ accountId, sessionId }) => {
+        const { storedSelection } = await import("../modules/org/context/store");
+        await recordPasswordChange(appPool, accountId, sessionId, await storedSelection());
+      },
+    });
   })().catch((error) => {
     instance = undefined;
     throw error;

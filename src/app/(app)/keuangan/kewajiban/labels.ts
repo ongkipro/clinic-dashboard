@@ -20,7 +20,7 @@ export const TERM: Record<string, string> = {
   created: "Piutang dibuat", collected: "Dilunasi", written_off: "Dihapusbukukan",
   accrued: "Komisi timbul", adjusted: "Penyesuaian", paid: "Dibayar",
   receipt: "Penerimaan", refund_dp: "Pengembalian DP", commission_paid: "Komisi dibayar", expense: "Biaya", expense_reversed: "Biaya dibatalkan",
-  supplier_payment: "Bayar pemasok", supplier_payment_reversed: "Bayar pemasok dibatalkan",
+  supplier_payment: "Bayar pemasok", supplier_payment_reversed: "Bayar pemasok dibatalkan", gateway_settlement: "Setoran QRIS/EDC",
   payment_vat: "PPN atas pembayaran", dp_vat: "PPN atas DP", dp_reversal: "Pembalikan PPN DP", refund_reversal: "Pembalikan PPN refund",
   session_delivery: "PPN saat sesi diberikan", package_sync_reversal: "Pembalikan PPN paket", package_close_line: "Pembalikan PPN selisih (paket ditutup)",
   package_close_package: "Pembalikan PPN paket ditutup", deposit_apply: "PPN DP diterapkan", cutover_residue: "Selisih sebelum cutover",

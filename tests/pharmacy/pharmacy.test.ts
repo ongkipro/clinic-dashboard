@@ -22,7 +22,7 @@ import { holdBatch, openVial, receiveStock, saveItem } from "../../src/modules/i
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import {
   addPrescriptionItem, addSpecialItem, cancelDispensing, CHECKS, type Check, confirmSelection, createPrescription, getDispensing, getPrescription,
-  handOver, handoverList, mapRecipe, prepareDispensing, prepareMaterials, prepList, printLabel, recallTrace, removePrescriptionItem, signPrescription,
+  handOver, handoverList, mapRecipe, prepareDispensing, prepareMaterials, prepList, printLabel, recallTrace, removePrescriptionItem, retireSpecialItem, signPrescription,
 } from "../../src/modules/pharmacy/pharmacy";
 import { closeVisit } from "../../src/modules/visits/visits";
 import { createHarness, type Harness, testPool } from "../rls/harness";
@@ -551,5 +551,54 @@ describe("authority, readers, guards", () => {
     } finally {
       await h.admin.query("rollback");
     }
+  });
+});
+
+// HYG-AUDIT-25 (0175, PR-18): the pharmacist (APJ) retires a wrong special mark with a reason (the row stays, audited; the item can
+// be marked again), and a live mark keeps the item out of room materials whatever the path (Siapkan Bahan, Keluarkan Bahan).
+describe("HYG-AUDIT-25: retire a special mark; no special item as a room material", () => {
+  it("retire: pharmacist only, a reason, once per mark, replayed on retry; history kept and audited; the list reads live marks only; re-addable", async () => {
+    const s0 = await visit(A, A.b1, FO);
+    await as(PH, (db) => addSpecialItem(db, key(), serumCat, "Salah tandai: uji"));
+    expect(await why(as(FO, (db) => confirmSelection(db, key(), s0, { items: [{ catalogVersionId: serum, quantity: "1" }] })))).toBe("ERR_INVALID_INPUT:special_item");
+    for (const p of [DOC, FH, OWN, MGR, NUR]) expect(await code(as(p, (db) => retireSpecialItem(db, key(), serumCat, "Bukan apoteker")))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(BPH, (db) => retireSpecialItem(db, key(), serumCat, "Tenant lain")))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(PH, (db) => retireSpecialItem(db, key(), serumCat, "x")))).toBe("ERR_INVALID_INPUT");
+    expect(await why(as(PH, (db) => retireSpecialItem(db, key(), gloves, "Bukan item katalog")))).toBe("ERR_NOT_FOUND:not listed");
+    const rk = key();
+    const first = await as(PH, (db) => retireSpecialItem(db, rk, serumCat, "Salah tandai, serum bukan psikotropika"));
+    expect(await as(PH, (db) => retireSpecialItem(db, rk, serumCat, "Salah tandai, serum bukan psikotropika"))).toEqual({ id: first.id, replayed: true });
+    expect(await why(as(PH, (db) => retireSpecialItem(db, key(), serumCat, "Lagi")))).toBe("ERR_NOT_FOUND:not listed");
+    const row = (await h.admin.query(`select reason, retire_reason, retired_by, retired_at is not null as retired from pharmacy_special_items where id = $1`, [first.id])).rows[0];
+    expect(row).toEqual({ reason: "Salah tandai: uji", retire_reason: "Salah tandai, serum bukan psikotropika", retired_by: PH.staffId, retired: true });
+    expect((await h.admin.query(`select count(*)::int n from audit_events where object_id = $1 and reason_code = 'special_item_retired'`, [first.id])).rows[0].n).toBe(1);
+    // Live marks only: the serum is selectable again.
+    expect(await code(as(FO, (db) => confirmSelection(db, key(), s0, { items: [{ catalogVersionId: serum, quantity: "1" }] })))).toBe("ok");
+    // Re-addable: a new live row; the retired one stays.
+    const again = await as(PH, (db) => addSpecialItem(db, key(), serumCat, "Tandai ulang: uji"));
+    expect((await h.admin.query(`select count(*)::int n, count(*) filter (where retired_at is null)::int live from pharmacy_special_items where catalog_item_id = $1`, [serumCat])).rows[0]).toEqual({ n: 2, live: 1 });
+    // Guard: a retired row never changes again; a live row changes only by retiring; nothing is deleted; no row inserted retired.
+    expect(await code(h.admin.query(`update pharmacy_special_items set retire_reason = 'ubah alasan' where id = $1`, [first.id]))).toBe("raw:42501");
+    expect(await code(h.admin.query(`update pharmacy_special_items set retired_at = null, retired_by = null, retire_reason = null where id = $1`, [first.id]))).toBe("raw:42501");
+    expect(await code(h.admin.query(`update pharmacy_special_items set reason = 'ubah', retired_at = now(), retired_by = $2, retire_reason = 'ubah juga' where id = $1`, [again.id, PH.staffId]))).toBe("raw:42501");
+    expect(await code(h.admin.query(`delete from pharmacy_special_items where id = $1`, [first.id]))).toBe("raw:42501");
+    expect(await code(h.admin.query(`insert into pharmacy_special_items (tenant_id, catalog_item_id, reason, added_by, retired_at, retired_by, retire_reason)
+      values ($1, $2, 'baru', $3, now(), $3, 'langsung')`, [A.tenantId, creamCat, PH.staffId]))).toBe("raw:42501");
+    await as(PH, (db) => retireSpecialItem(db, key(), serumCat, "Selesai uji"));
+  });
+
+  it("a live mark refuses Siapkan Bahan and Keluarkan Bahan of a request made before the mark; retired, both work", async () => {
+    const glovesCat = (await h.admin.query(`select catalog_item_id from stock_items where id = $1`, [gloves])).rows[0].catalog_item_id as string;
+    const s = await planned([laser, laser]);
+    await as(BC, (db) => confirmSelection(db, key(), s.v, { items: [{ planItemId: s.items[0] }, { planItemId: s.items[1] }] }));
+    const mine = (await as(PH, prepList)).treatments.filter((t) => t.patient.visit_id === s.v);
+    const { requestId } = await as(PH, (db) => prepareMaterials(db, key(), mine[0].selection_item_id));
+    await as(PH, (db) => addSpecialItem(db, key(), glovesCat, "Uji: daftar khusus"));
+    expect(await why(as(PH, (db) => prepareMaterials(db, key(), mine[1].selection_item_id)))).toBe("ERR_INVALID_INPUT:special_item");
+    expect(await why(as(PH, (db) => issueMaterials(db, key(), requestId, { fromDepotId: G1 })))).toBe("ERR_INVALID_INPUT:special_item");
+    expect((await h.admin.query(`select count(*)::int n from material_issues where request_id = $1`, [requestId])).rows[0].n).toBe(0);
+    await as(PH, (db) => retireSpecialItem(db, key(), glovesCat, "Salah tandai: sarung tangan"));
+    expect(await code(as(PH, (db) => prepareMaterials(db, key(), mine[1].selection_item_id)))).toBe("ok");
+    expect(await code(as(PH, (db) => issueMaterials(db, key(), requestId, { fromDepotId: G1 })))).toBe("ok");
   });
 });

@@ -1,10 +1,10 @@
 // Piutang & Kewajiban Layanan (UX-22 ▸ Kewajiban, PR-25, T-104): the page reader, the CSV export route and the PPN fact actions. Each run
 // seeds in B a top-up (patient balance, cash) and a PPN masukan row through B's own staff; then runs as the caller's own owner and finance:
-// B's amounts and ids are absent from the roll-forward and every export, a filter on B's branch is not found, and a VAT fact written by
-// the caller lands only in the caller's tenant. As B's staff (positive control) everything shows B's data and succeeds. Synthetic data.
+// B's amounts and ids are absent from the roll-forward and every export, a filter on B's branch is not found, a VAT fact written by
+// the caller lands only in the caller's tenant, and a Setoran QRIS/EDC naming B's branch is not found (HYG-AUDIT-37). As B's staff (positive control) everything shows B's data and succeeds. Synthetic data.
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
-import { exportRows, recordVatInputCredit, recordVatPayment, rollforward } from "../../../src/modules/accounting/subledgers/subledgers";
+import { exportRows, recordGatewaySettlement, recordVatInputCredit, recordVatPayment, rollforward } from "../../../src/modules/accounting/subledgers/subledgers";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { topUpBalance } from "../../../src/modules/packages/packages";
 import { defineCases, type IsolationEnv } from "../case";
@@ -69,6 +69,7 @@ async function withPkp<T>(env: IsolationEnv, tenantId: string, fn: () => Promise
   }
 }
 let runs = 0;
+const edcSeeded = new Set<string>();
 type Seed = { amount: number; ref: string; topUp: string };
 const latest = new Map<string, Seed>();
 async function victim(env: IsolationEnv): Promise<Seed> {
@@ -82,6 +83,13 @@ async function victim(env: IsolationEnv): Promise<Seed> {
              'Karyawan', 's1', 'kawin', $2, (select id from staff where tenant_id = $1 limit 1), 'fo_cashier') returning id`, [t, b])).rows[0].id as string;
   const amount = 731_000 + n;
   const topUp = (await as(env, t, b, "fo_cashier", (db) => topUpBalance(db, crypto.randomUUID(), pid, null, { method: "cash", amount, cashTendered: amount }))).receipt_id;
+  // once per tenant: an EDC top-up so B's own finance has Kliring gateway to settle (the settlement positive control, HYG-AUDIT-37;
+  // once, so the shared outbox backlog the worker-runner case drains stays as before)
+  if (!edcSeeded.has(t)) {
+    edcSeeded.add(t);
+    await as(env, t, b, "fo_cashier", (db) => topUpBalance(db, crypto.randomUUID(), pid, null,
+      { method: "edc", amount: 10_000, details: { card_type: "debit", bank: "BCA", trace: String(100_000 + n), approval_code: `ISO${n}X` } }));
+  }
   const ref = `FM-RAHASIA-${t.slice(0, 8)}-${n}`;
   await withPkp(env, t, () => as(env, t, b, "finance", (db) => recordVatInputCredit(db, crypto.randomUUID(), { taxPeriod: today().slice(0, 7), amount: 9_000 + n, date: today(), reference: ref })));
   for (const x of [ref, topUp, String(amount)]) env.victimSecret(x);
@@ -128,10 +136,16 @@ export default defineCases(
         payment: await outcome(asMine(env, "finance", (db) => recordVatPayment(db as never, crypto.randomUUID(), { taxPeriod: today().slice(0, 7), amount: 1_000, date: today(), reference: "NTPN-LINTAS" }))),
       }));
       const inB = (await env.owner.query(`select count(*)::int c from vat_input_credits where tenant_id = $1 and command_key = $2`, [env.victim.tenantId, k])).rows[0].c;
+      // HYG-AUDIT-37 (0174): a Setoran QRIS/EDC naming B's branch is not found for another tenant's finance; nothing lands in B
+      const ks = crypto.randomUUID();
+      const settlement = await outcome(asMine(env, "finance", (db) => recordGatewaySettlement(db as never, ks,
+        { branchId: env.victim.branchId, method: "edc", settledOn: today(), gross: 1_000, received: 990, reference: `STL-LINTAS-${ks.slice(0, 8)}` })));
+      const settledInB = (await env.owner.query(`select count(*)::int c from gateway_settlements where tenant_id = $1 and command_key = $2`, [env.victim.tenantId, ks])).rows[0].c;
       const mine = env.actor.tenantId === env.victim.tenantId;
       const read = await asMine(env, "finance", (db) => rollforward(db as never, period()).then((r) => r.vat.input_credits.map((c) => c.evidence_ref)));
       return {
-        attempts: mine ? attempts : { inputCredit: inB === 0 ? "not_seen" : "done", payment: inB === 0 ? "not_seen" : "done" },
+        attempts: mine ? { ...attempts, settlement } : { inputCredit: inB === 0 ? "not_seen" : "done", payment: inB === 0 ? "not_seen" : "done",
+          settlement: settledInB === 0 && settlement === "ERR_NOT_FOUND" ? "not_seen" : "done" },
         body: { read, seenRef: read.includes(v.ref) ? v.ref : null },
       };
     },

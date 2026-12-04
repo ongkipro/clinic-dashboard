@@ -9,6 +9,7 @@
 //   RUN_UI=1 BASE_URL=... AUDIT_SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/audit.spec.ts out-dir
 // Vitest collects *.spec.ts too; without RUN_UI it registers one skipped test and stops.
 // (T-011 adds the Playwright runner; this script needs only playwright-core.)
+// Seed: tests/ui/seeds/audit.seed.ts — run: pnpm ui:run tests/ui/audit.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
@@ -97,9 +98,18 @@ try {
   flow.push(["after filter url", page.url().replace(BASE, "")]);
   await page.getByText("Rantai log utuh.").waitFor();
   flow.push(["filter by action", await page.locator("main li").count()]);
-  await page.getByLabel("Dari tanggal").fill("2099-01-01");
+  // The period is a FormDateRangePicker (HYG-AUDIT-61 round 4): open it (a bottom sheet at 390), go two months back, pick the 1st
+  // and the 2nd (max is today, so the empty period is in the past; the seed's entries are today) and apply. Only the period filters.
+  await page.goto(url);
+  await page.getByText("Rantai log utuh.").waitFor();
+  const back = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - 2, 1));
+  const d1 = back.toISOString().slice(0, 10), d2 = `${d1.slice(0, 8)}02`;
+  await page.getByLabel("Periode").click();
+  for (let i = 0; i < 2; i++) await page.getByRole("button", { name: "Bulan sebelumnya" }).click();
+  await page.locator(`[data-date="${d1}"]`).click();
+  await page.locator(`[data-date="${d2}"]`).click();
   await page.getByRole("button", { name: "Terapkan" }).click();
-  await page.waitForURL(/dari=2099-01-01/);
+  await page.waitForURL(new RegExp(`dari=${d1}&sampai=${d2}&aksi=&`));
   await page.getByText("Tidak ada entri log untuk filter ini.").waitFor();
   flow.push(["filtered empty state", true]);
   await page.screenshot({ path: `${OUT}/audit-empty-390.png`, fullPage: true });

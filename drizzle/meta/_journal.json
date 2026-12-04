@@ -1219,6 +1219,27 @@
       "when": 1795713612000,
       "tag": "0173_public_media",
       "breakpoints": true
+    },
+    {
+      "idx": 174,
+      "version": "7",
+      "when": 1795713613000,
+      "tag": "0174_gateway_settlement",
+      "breakpoints": true
+    },
+    {
+      "idx": 175,
+      "version": "7",
+      "when": 1795713614000,
+      "tag": "0175_special_items",
+      "breakpoints": true
+    },
+    {
+      "idx": 176,
+      "version": "7",
+      "when": 1795713615000,
+      "tag": "0176_vendor_password_audit",
+      "breakpoints": true
     }
   ]
 }

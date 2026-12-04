@@ -4,7 +4,7 @@
 // a real PostgreSQL as clinic_auth.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { deviceLabel, type Role } from "../../src/auth/policy";
-import { PASSWORD_POLICY_CODE } from "../../src/auth/server";
+import { PASSWORD_POLICY_CODE, SESSION_LOCKED_CODE } from "../../src/auth/server";
 import { type AuthEnv, Client, createAuthEnv, PASSPHRASE, secretFromUri, totp } from "./helpers";
 
 let env: AuthEnv;
@@ -58,6 +58,110 @@ describe("change password", () => {
     expect(await env.auth.checkSession(b.headers())).toEqual({ gate: "anonymous" });
     expect((await new Client(env.auth).signIn(u.email, PASSPHRASE)).status).toBe(401);
     expect((await new Client(env.auth).signIn(u.email, NEW_PASSPHRASE)).status).toBe(200);
+  });
+
+  // HYG-AUDIT-62: Better Auth replaces this device's session too; the replacement keeps its second factor and expiry.
+  it("keeps this device signed in with its second factor and expiry; other sessions end", async () => {
+    const u = await staff(["owner"]);
+    const secret = await enrol(await signedIn(u.email));
+    const a = await signedIn(u.email, secret);
+    const b = await signedIn(u.email, secret);
+    const row = async (c: Client) => {
+      const s = await env.auth.auth.api.getSession({ headers: c.headers(), query: { disableCookieCache: true } });
+      const r = await env.pool.query<{ id: string; second_factor_at: Date | null; expires_at: Date; surface: string }>(
+        `select id, second_factor_at, expires_at, surface from auth_session where id = $1`,
+        [s?.session.id],
+      );
+      return r.rows[0];
+    };
+    const before = await row(a);
+    expect(before.second_factor_at).toBeInstanceOf(Date);
+    expect((await a.post("/change-password", { currentPassword: PASSPHRASE, newPassword: NEW_PASSPHRASE })).status).toBe(200);
+    const after = await row(a);
+    expect(after.id).not.toBe(before.id);
+    expect(after.second_factor_at?.getTime()).toBe(before.second_factor_at!.getTime());
+    expect(after.expires_at.getTime()).toBe(before.expires_at.getTime());
+    expect(after.surface).toBe("app");
+    expect((await env.auth.checkSession(a.headers())).gate).toBe("ok");
+    // The same device keeps working (no SESSION_LOCKED) …
+    expect((await a.post("/update-user", { name: "Nama Baru" })).status).toBe(200);
+    // … and every other session, including the one that enrolled, is ended.
+    expect(await env.auth.checkSession(b.headers())).toEqual({ gate: "anonymous" });
+    const left = await env.pool.query(`select 1 from auth_session where user_id = $1`, [u.id]);
+    expect(left.rowCount).toBe(1);
+  });
+
+  const sessionRow = async (c: Client) => {
+    const s = await env.auth.auth.api.getSession({ headers: c.headers(), query: { disableCookieCache: true } });
+    if (!s) return undefined;
+    const r = await env.pool.query<{ id: string; second_factor_at: Date | null; expires_at: Date }>(
+      `select id, second_factor_at, expires_at from auth_session where id = $1`,
+      [s.session.id],
+    );
+    return r.rows[0];
+  };
+
+  // HYG-AUDIT-62 m3(b): the carried second factor is the gate's proof only; a step-up that wants a fresh code (clinical
+  // signing, export) asks for one again after a password change (the TOTP provenance stays with the deleted session).
+  it("after a password change freshStepUp asks for a new code; a new code is accepted", async () => {
+    const u = await staff(["owner"]);
+    const secret = await enrol(await signedIn(u.email));
+    const a = await signedIn(u.email, secret);
+    expect(await env.auth.stepUp(a.headers(), totp(secret))).not.toBeNull();
+    expect(await env.auth.freshStepUp(a.headers())).not.toBeNull();
+    expect((await a.post("/change-password", { currentPassword: PASSPHRASE, newPassword: NEW_PASSPHRASE })).status).toBe(200);
+    expect((await env.auth.checkSession(a.headers())).gate).toBe("ok");
+    expect(await env.auth.freshStepUp(a.headers())).toBeNull();
+    expect(await env.auth.stepUp(a.headers(), totp(secret))).not.toBeNull();
+    expect(await env.auth.freshStepUp(a.headers())).not.toBeNull();
+  });
+
+  // HYG-AUDIT-62 m3: a role without TOTP keeps its absolute expiry too (and gains no second factor).
+  it("a nurse keeps this device's expiry, with no second factor added", async () => {
+    const u = await staff(["nurse"]);
+    const a = await signedIn(u.email);
+    const b = await signedIn(u.email);
+    const before = (await sessionRow(a))!;
+    expect((await a.post("/change-password", { currentPassword: PASSPHRASE, newPassword: NEW_PASSPHRASE })).status).toBe(200);
+    const after = (await sessionRow(a))!;
+    expect(after.id).not.toBe(before.id);
+    expect(after.expires_at.getTime()).toBe(before.expires_at.getTime());
+    expect(after.second_factor_at).toBeNull();
+    expect((await env.auth.checkSession(a.headers())).gate).toBe("ok");
+    expect(await env.auth.checkSession(b.headers())).toEqual({ gate: "anonymous" });
+  });
+
+  // HYG-AUDIT-62 m3: what makes the carry-over safe. A session that still owes its second factor (reauth) cannot
+  // change the password, so it never gets a replacement to carry anything onto.
+  it("a session owing its second factor (reauth) cannot change the password", async () => {
+    const u = await staff(["nurse"]);
+    const owing = await signedIn(u.email); // before any authenticator: no second factor on this session
+    await enrol(await signedIn(u.email));
+    env.roles.set(u.id, ["owner"]); // the account now needs TOTP
+    expect((await env.auth.checkSession(owing.headers())).gate).toBe("reauth");
+    const r = await owing.post("/change-password", { currentPassword: PASSPHRASE, newPassword: NEW_PASSPHRASE });
+    expect(r).toMatchObject({ status: 403, json: { code: SESSION_LOCKED_CODE } });
+    expect((await new Client(env.auth).signIn(u.email, NEW_PASSPHRASE)).status).toBe(401);
+  });
+
+  // HYG-AUDIT-62 m1: the replacement's values are written by the session insert itself. If that insert fails, there is
+  // no replacement at all: the device is signed out, and no session of the account outlives the one it had.
+  it("fails closed when the replacement session cannot be written", async () => {
+    const u = await staff(["nurse"]);
+    const a = await signedIn(u.email);
+    const before = (await sessionRow(a))!;
+    await env.h.admin.query(`create function hyg_audit_62_fail_insert() returns trigger language plpgsql as $$
+      begin raise exception 'synthetic failure (HYG-AUDIT-62 m1)'; end $$`);
+    await env.h.admin.query(`create trigger hyg_audit_62_fail before insert on auth_session for each row execute function hyg_audit_62_fail_insert()`);
+    try {
+      expect((await a.post("/change-password", { currentPassword: PASSPHRASE, newPassword: NEW_PASSPHRASE })).status).toBeGreaterThanOrEqual(400);
+    } finally {
+      await env.h.admin.query(`drop trigger hyg_audit_62_fail on auth_session; drop function hyg_audit_62_fail_insert()`);
+    }
+    expect(await env.auth.checkSession(a.headers())).toEqual({ gate: "anonymous" });
+    const left = await env.pool.query<{ expires_at: Date }>(`select expires_at from auth_session where user_id = $1`, [u.id]);
+    expect(left.rows.filter((r) => r.expires_at.getTime() > before.expires_at.getTime())).toEqual([]);
+    expect(left.rowCount).toBe(0);
   });
 
   it("wrong current passwords count toward the RATE-2 lockout", async () => {

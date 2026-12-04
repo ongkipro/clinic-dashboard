@@ -29,8 +29,8 @@ This file defines the current release boundary. It is repository truth for relea
 
 - **Base** — no production release exists, so there is no "last deployed commit". The release-tooling docs do not define a
   first-release base; this draft uses the repository root commit `fa33bb38` (2026-11-02, spec pack promotion, no application code),
-  so the release delta is the whole product. Staging deploys (latest `537997f8`) are not production bases.
-- **Declared-Risk R4** — tenant isolation, money, clinical records, auth/vendor access and 174 migrations (expected value noted
+  so the release delta is the whole product. Staging deploys (latest `4d47c493`, wave 18) are not production bases.
+- **Declared-Risk R4** — tenant isolation, money, clinical records, auth/vendor access and 177 migrations (expected value noted
   since the first draft).
 - **Rollback-Ref** equals `Base`: for a first release, "roll back" means returning production to *no running application*;
   there is no previous production image to redeploy (see the application-only rollback below).
@@ -69,9 +69,21 @@ Last resort — database point-in-time restore (owner decision required, in writ
 
 ## Migrations in this release
 
-All of `drizzle/` from `0000_uuid_v7.sql` (174 files, `0000`–`0173`, at this draft's head), applied in order by `src/db/migrate.ts`
-from `drizzle/meta/_journal.json`. At freeze, record the exact list with `ls drizzle/*.sql` and the journal's last entry here (`0173_public_media.sql`, DEC-166, is
+All of `drizzle/` from `0000_uuid_v7.sql` (177 files, `0000`–`0176`, at this draft's head), applied in order by `src/db/migrate.ts`
+from `drizzle/meta/_journal.json`. At freeze, record the exact list with `ls drizzle/*.sql` and the journal's last entry here (`0176_vendor_password_audit.sql`, DEC-175, is
 the last today).
+
+Wave 19 migrations and the application-only rollback (no new owner gate):
+
+- `0174_gateway_settlement` (DEC-169, DEC-170) adds the insert-only `gateway_settlements` table and its definer, and re-creates
+  `ledger_post_event` and `subledger_movements` with the settlement terms. A previous image never calls the definer and runs
+  unchanged. Settlements already recorded stay posted; a wrong one is corrected by a manual journal, never by deleting the row.
+- `0175_special_items` (DEC-171, DEC-172) replaces the unique constraint `pharmacy_special_items_item_key` with the partial unique
+  index `pharmacy_special_items_live_key` and adds the material-line trigger. It is forward-only: once an item has been retired and
+  marked again, the old constraint cannot be restored. A previous image still runs on it; its Ruang and Siapkan Bahan actions have no copy for the
+  new `special_item` refusal. On a database that already holds special marks (staging, not Release 1), an open
+  material request for a marked item can only be cancelled after `0175`, not issued.
+- `0176_vendor_password_audit` (DEC-175) adds one definer granted to `clinic_vendor` and changes no table.
 
 ## Owner gates (OPEN — the release stays DRAFT until each is closed with evidence)
 

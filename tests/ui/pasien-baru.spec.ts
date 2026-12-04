@@ -6,6 +6,7 @@
 // registers); a duplicate NIK is refused with the existing record offered and no Buat Baru; the search by
 // phone lists both; the doctor gets no registration page; central CS on Semua Cabang picks a branch.
 // No page or response contains a NIK. No console error.
+// Seed: tests/ui/seeds/pasien-baru.seed.ts — run: pnpm ui:run tests/ui/pasien-baru.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";

@@ -3,6 +3,7 @@
 // Jadwal Praktik from the menu, sees the branch hours, saves next week (a shift with a break for two
 // doctors), gets the overlap refusal with the posted values kept, records and cancels a leave, filters by
 // role (filtered-empty for therapists); the Owner switches branch; the FO has no access. No console error.
+// Seed: tests/ui/seeds/jadwal-staf.seed.ts — run: pnpm ui:run tests/ui/jadwal-staf.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";

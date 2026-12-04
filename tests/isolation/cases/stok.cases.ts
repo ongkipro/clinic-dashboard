@@ -13,7 +13,7 @@ import {
   startCount, stockCard, stockContext, submitCount,
 } from "../../../src/modules/inventory/stock";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
-import { addSpecialItem } from "../../../src/modules/pharmacy/pharmacy";
+import { addSpecialItem, retireSpecialItem } from "../../../src/modules/pharmacy/pharmacy";
 import { defineCases, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
@@ -190,6 +190,8 @@ export default defineCases(
         })),
         // HYG-AUDIT-22 (PR-18): Tandai obat khusus on B's catalog item
         special: await outcome(asMine(env, "pharmacist", (db) => addSpecialItem(db as never, k(), v.catalog, "Uji lintas"))),
+        // HYG-AUDIT-25 (0175): Cabut Tanda Khusus on B's mark (as B it follows the add above and succeeds).
+        retire: await outcome(asMine(env, "pharmacist", (db) => retireSpecialItem(db as never, k(), v.catalog, "Uji lintas"))),
       };
       const read = await asMine(env, "pharmacist", (db) => getItem(db as never, v.item, null).then((x) => x.name, () => null));
       // The caller's Pemusnahan list: B's disposal (and its batch) never appears for A.

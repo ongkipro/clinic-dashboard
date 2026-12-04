@@ -529,6 +529,8 @@ describe("functions (TEN-16)", () => {
     "selection_confirm(text,uuid,jsonb)",
     "recipe_map_set(uuid,integer,jsonb)",
     "special_item_add(uuid,text)",
+    // HYG-AUDIT-25 (0175): Cabut Tanda Khusus.
+    "special_item_retire(uuid,text)",
     "selection_prepare_materials(text,uuid,uuid)",
     "prescription_create(text,uuid,jsonb)",
     "prescription_item_add(text,uuid,jsonb)",
@@ -656,6 +658,7 @@ describe("functions (TEN-16)", () => {
     "subledger_export(text,date,date,uuid,uuid)",
     "vat_input_credit_record(text,jsonb)",
     "vat_payment_record(text,jsonb)",
+    "gateway_settlement_record(text,jsonb)", // HYG-AUDIT-37 (0174): Setoran QRIS/EDC (finance; the actor lock first)
     // T-107 (PR-33, UX-60): the dashboard readers (the actor lock first; on read, no table).
     "dashboard_kpi(text,date,date,uuid,boolean)",
     "dashboard_home(uuid)",

@@ -8,6 +8,7 @@
 // Unduh (the CSV answers 200 text/csv); Finance opens Laporan Stok with Unduh and gets the permission state on Operasional and Marketing;
 // Marketing (Laporan Marketing) and the pharmacist (Laporan Stok) open their report without Unduh. Layout of the three at every width.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/ringkasan-peran.spec.ts out-dir
+// Seed: tests/ui/seeds/ringkasan-peran.seed.ts — run: pnpm ui:run tests/ui/ringkasan-peran.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";

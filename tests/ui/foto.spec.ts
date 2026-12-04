@@ -5,7 +5,8 @@
 // consent gets the refusal and no file input. The doctor's sheet shows Bandingkan with plain warnings (no score) and eager full images;
 // the patient profile's Foto & Dokumen tab lists them. No horizontal overflow at any width or at 200 % text. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/foto.spec.ts out-dir
-// (seed: capture/ui-seeds/foto.seed.test.ts).
+// (seed: tests/ui/seeds/foto.seed.ts).
+// Seed: tests/ui/seeds/foto.seed.ts — run: pnpm ui:run tests/ui/foto.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";

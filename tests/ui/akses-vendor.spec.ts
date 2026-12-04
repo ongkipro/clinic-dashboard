@@ -5,6 +5,7 @@
 // the session log lists every record read, flagging one that no longer exists. No console error.
 // HYG-013 (DEC-044): the Owner revokes an effective dual identity ("Cabut", with a confirmation);
 // Admin Pusat sees it without Cabut.
+// Seed: tests/ui/seeds/akses-vendor.seed.ts — run: pnpm ui:run tests/ui/akses-vendor.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targetBad, targets } from "./support/layout.ts";

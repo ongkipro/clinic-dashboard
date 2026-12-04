@@ -95,11 +95,11 @@ async function Body({
         />
         <ul className="m-0 grid list-none gap-1 p-0 text-sm">
           <li>
-            <Link href={`/audit/internal?${new URLSearchParams({ dari: d.from, sampai: d.to, ...(d.branchId ? { cabang: d.branchId } : {}) })}`} className="font-semibold text-[var(--tint)]">Audit Internal</Link>
+            <Link href={`/audit/internal?${new URLSearchParams({ dari: d.from, sampai: d.to, ...(d.branchId ? { cabang: d.branchId } : {}) })}`} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Audit Internal</Link>
             <span className="text-muted-foreground"> — rincian per transaksi</span>
           </li>
           <li>
-            <Link href="/audit" className="font-semibold text-[var(--tint)]">Log Audit</Link>
+            <Link href="/audit" className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Log Audit</Link>
             <span className="text-muted-foreground"> — riwayat perubahan data</span>
           </li>
         </ul>

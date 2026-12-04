@@ -1,5 +1,5 @@
-// Audit wave 4, fix lane B browser evidence at 390 and 1440 (synthetic seed: capture/ui-seeds/fixb.seed.test.ts, outside
-// the repository):
+// Audit wave 4, fix lane B browser evidence at 390 and 1440 (synthetic seed: tests/ui/seeds/w4-fixb.seed.ts; the run
+// command is below):
 // - IAM-7 / DEC-142: /hari-ini left open as FO (the board polls with the passive cookie) locks at about 120 s, and
 //   /terkunci says "2 menit"; a BC session idle past the SET-35 default says "15 menit"; the password unlocks.
 // - F-allergy: the BC intake's allergy row lists every un-cleared prior allergy ("Mira Dua Alergi": two), not only the latest.
@@ -9,6 +9,7 @@
 // - F-coarse: calendar day cells are 44 x 44 px on a touch pointer (820 popover, 390 sheet) and 36 x 36 px with a mouse.
 // Needs BOOKING_OTP_DB_URL (the admin URL of the throwaway run database only) for the session clock and the lock.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json BOOKING_OTP_DB_URL=... PLAYWRIGHT_CORE=... node tests/ui/w4-fixb.spec.ts out-dir
+// Seed: tests/ui/seeds/w4-fixb.seed.ts — run: pnpm ui:run tests/ui/w4-fixb.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -21,7 +22,7 @@ if (!process.env.RUN_UI) {
 
 async function run() {
   const { chromium } = await import(`${process.env.PLAYWRIGHT_CORE}/index.mjs`);
-  // Under node --experimental-strip-types the harness's own extensionless imports need a resolver (capture/ts-ext-hook.mjs).
+  // Under node --experimental-strip-types the harness's own extensionless imports need a resolver (tests/ui/support/ts-ext-hook.mjs).
   const { testClient } = await import("../rls/harness");
   const BASE = process.env.BASE_URL!;
   const OUT = process.argv[2];
@@ -177,7 +178,7 @@ async function run() {
       await op.getByRole("button", { name: "Jalankan Uji Coba" }).click();
       const save = op.getByRole("button", { name: "Simpan untuk Persetujuan" });
       await save.waitFor();
-      // The dry run's form action resets the uncontrolled synthetic checkbox (finding for the Impor view); tick it again.
+      // React resets a form after its action; the Impor form cancels that reset, so the ticked declaration stays (HYG-AUDIT-62).
       const synth = op.getByLabel(/Berkas ini data contoh/);
       flow.push([`Impor at ${w}: the synthetic declaration survives the dry run`, await synth.isChecked()]);
       const before = await batches();

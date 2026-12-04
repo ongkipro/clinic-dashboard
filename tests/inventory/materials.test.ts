@@ -18,7 +18,7 @@ import {
   wasteMaterials,
 } from "../../src/modules/inventory/materials/materials";
 import { holdBatch, receiveStock, saveItem, stockCard } from "../../src/modules/inventory/stock";
-import { addSpecialItem } from "../../src/modules/pharmacy/pharmacy";
+import { addSpecialItem, retireSpecialItem } from "../../src/modules/pharmacy/pharmacy";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { wibDay } from "../support/dates";
@@ -601,5 +601,34 @@ describe("HYG-AUDIT-22: room request → pharmacist issue or cancel; special lis
     expect(await read(BPH)).toEqual([]);
     // Insert-only: never removed (PR-18: cannot be enabled until its controls are approved).
     expect(await code(h.admin.query(`delete from pharmacy_special_items where catalog_item_id = $1`, [cat]))).toMatch(/^raw:/);
+  });
+});
+
+// HYG-AUDIT-25 (0175, PR-18 "special drugs are excluded"): a live special mark keeps the item out of the room: no new request
+// (Bahan Tambahan), no issue of a request made before the mark (cancel instead). Stock issued before the mark is consumed honestly
+// (review M1: it may already have been used on the patient). Retired, the item is requested again.
+describe("HYG-AUDIT-25: no special item enters a room", () => {
+  it("request refused; an open request is not issued (cancel works); stock issued before the mark is consumed; retired → requested again", async () => {
+    const cat = (await h.admin.query(`select catalog_item_id from stock_items where id = $1`, [needle])).rows[0].catalog_item_id as string;
+    await receive(needle, "JAR-S25", "10");
+    const v = await visit(A);
+    const req = () => as(NUR, (db) => requestMaterials(db, key(), { visitId: v, roomDepotId: ROOM, lines: [{ itemId: needle, quantity: "2" }] }));
+    const { requestId: open } = await req();
+    const { requestId: issued } = await req();
+    await as(PH, (db) => issueMaterials(db, key(), issued, { fromDepotId: G1 }));
+    await as(PH, (db) => addSpecialItem(db, key(), cat, "Uji: daftar khusus"));
+    const why = (x: Promise<unknown>) => x.then(() => "ok", (e) => (e instanceof CommandError ? `${e.code}:${(e as { reason?: string }).reason ?? ""}` : `raw:${e.code ?? e.message}`));
+    expect(await why(req())).toBe("ERR_INVALID_INPUT:special_item");
+    expect(await why(as(PH, (db) => issueMaterials(db, key(), open, { fromDepotId: G1 })))).toBe("ERR_INVALID_INPUT:special_item");
+    expect((await h.admin.query(`select count(*)::int n from material_issues where request_id = $1`, [open])).rows[0].n).toBe(0);
+    expect(await code(as(NUR, (db) => cancelRequest(db, key(), open)))).toBe("ok");
+    // Issued before the mark: consumed as used (default = all issued), one consume movement, reconciled.
+    const { consumptionId } = await as(NUR, (db) => consumeMaterials(db, key(), issued));
+    expect((await moves(consumptionId)).reduce((t, m) => t + m.q, 0)).toBe(-2);
+    expect((await as(NUR, (db) => getRequest(db, issued))).state).toBe("reconciled");
+    // Retired: the room requests it again.
+    await as(PH, (db) => retireSpecialItem(db, key(), cat, "Salah tandai: jarum"));
+    expect(await code(req())).toBe("ok");
+    await invariant();
   });
 });

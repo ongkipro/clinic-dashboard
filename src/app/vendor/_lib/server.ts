@@ -21,6 +21,7 @@ import { openAppPool } from "../../../db/rls/pool";
 import { type Auth, createAuth } from "../../../auth/server";
 import { withAuthorityRecheck } from "../../../modules/vendor/authority";
 import { listSessions } from "../../../modules/vendor/support/support";
+import { logVendorPasswordChange } from "../../../modules/vendor/staff/staff";
 
 let auth: Promise<Auth> | undefined;
 let pool: Promise<pg.Pool> | undefined;
@@ -61,6 +62,10 @@ export function vendorAuth(): Promise<Auth> {
       ipAddressHeaders: [ipHeader()],
       allowAddress: async (ip) =>
         (await (await vendorPool()).query<{ ok: boolean }>(`select public.vendor_console_ip_allowed($1) as ok`, [ip])).rows[0].ok,
+      // SEC-16 (HYG-AUDIT-62): the account's own password change goes to the vendor log.
+      onPasswordChanged: async ({ token, headers }) => {
+        await logVendorPasswordChange(await vendorPool(), token, headers.get(ipHeader()) ?? "");
+      },
     });
   })().catch((e) => {
     auth = undefined;

@@ -3,6 +3,7 @@
 // title; each switch changes the shell and is recorded. Runs only on request (needs a
 // running server and a seed):
 //   RUN_UI=1 BASE_URL=... CONTEXT_SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/context.spec.ts out-dir
+// Seed: tests/ui/seeds/context.seed.ts — run: pnpm ui:run tests/ui/context.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
 
@@ -32,7 +33,7 @@ async function run() {
     await page.getByRole("button", { name: "Masuk" }).click();
     await page.waitForURL(`${BASE}/`);
     const activeLine = async () => (await page.locator("main [data-slot=active-context]").innerText()).trim();
-    const shellLine = async () => (await page.locator("header [data-slot=active-context]").innerText()).trim();
+    const shellLine = async () => (await page.locator("[data-slot=shell-header] [data-slot=active-context]").innerText()).trim();
 
     for (const path of ["/saya/cabang", "/saya/peran", "/saya/klinik"]) {
       for (const w of [390, 820, 1180, 1440]) {
@@ -73,7 +74,7 @@ async function run() {
     await page.waitForURL(`${BASE}/saya`);
     await page.goto(`${BASE}/saya/cabang`);
     flow.push(["after Ganti Cabang", await activeLine()]);
-    flow.push(["shell shows branch", (await page.locator("header").innerText()).includes("Cabang Senopati")]);
+    flow.push(["shell shows branch", (await page.locator("[data-slot=shell-header]").innerText()).includes("Cabang Senopati")]);
     await page.goto(`${BASE}/saya/peran`);
     await page.getByRole("button", { name: /^Terapis/ }).click();
     await page.waitForURL(`${BASE}/saya`);

@@ -102,7 +102,7 @@ export function ImportWorkspaceView({
   // The pasted text survives the action (a form action resets uncontrolled fields); editing it after a clean dry run
   // asks for a new dry run before "Simpan untuk Persetujuan" (the server validates again anyway).
   const [payload, setPayload] = useState("");
-  // Controlled so the synthetic declaration survives the dry-run form reset (HYG-AUDIT-2 browser finding).
+  // Controlled, and the form cancels React's post-action reset, so the declaration survives the dry run (HYG-AUDIT-2, -62).
   const [synthetic, setSynthetic] = useState(false);
   const [checkedRun, setCheckedRun] = useState<number | undefined>(undefined);
   // HYG-AUDIT-5: one staging key per intent. It rotates after a known answer (stState.n moves) or an edit of the
@@ -140,7 +140,10 @@ export function ImportWorkspaceView({
           Periksa data awal tanpa menyimpan apa pun. Total sisa paket, saldo pasien, DP booking, dan piutang dihitung dalam rupiah bulat.
         </p>
 
-        <form action={dryAction} className="mt-4 grid max-w-3xl gap-4">
+        {/* React resets a form after its action (form.reset(), with React events on). That reset puts a controlled checkbox
+            back to its mount default while the state stays true, so the declaration looked unticked after the dry run
+            (HYG-AUDIT-62). Every field here is controlled or hidden, so the form cancels the reset. */}
+        <form action={dryAction} onReset={(e) => e.preventDefault()} className="mt-4 grid max-w-3xl gap-4">
           <ContextFields ctx={ctx} />
           <StageKey key={`k${stState.n ?? 0}-${edits}`} />
           <label className="grid gap-1.5 text-sm font-medium text-foreground">

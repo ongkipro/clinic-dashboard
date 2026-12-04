@@ -4,6 +4,7 @@
 // and returns focus to Cabut, "Ya, Cabut" revokes it and the TV goes blank. FO/cashier (a registrar) gets the Pendaftaran Pasien
 // link to /pasien/baru and no Layar TV section. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/antrean.spec.ts out-dir
+// Seed: tests/ui/seeds/antrean.seed.ts — run: pnpm ui:run tests/ui/antrean.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";

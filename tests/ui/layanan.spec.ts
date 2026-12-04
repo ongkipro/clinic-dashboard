@@ -5,6 +5,7 @@
 // delegation and a BHP recipe (Minta Review Klinis & BHP: both reviews); the floor offers no
 // "Melakukan" for the nurse on a laser treatment; the pharmacist sees only the recipe in Persetujuan and
 // approves it; the facility head approves the clinical part; the version is active. No console error.
+// Seed: tests/ui/seeds/layanan.seed.ts — run: pnpm ui:run tests/ui/layanan.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";

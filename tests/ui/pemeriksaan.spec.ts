@@ -13,6 +13,7 @@
 // "Dokter menandatangani resep di Pemeriksaan" and after the signature the item without it (needs seed.people.ph and an
 // active stock item for "Serum Cerah"); the nurse has no sheet. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/pemeriksaan.spec.ts out-dir
+// Seed: tests/ui/seeds/pemeriksaan.seed.ts — run: pnpm ui:run tests/ui/pemeriksaan.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption, selectedValue } from "./_select.ts";

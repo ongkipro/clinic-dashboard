@@ -4,6 +4,7 @@
 // Persetujuan; an escalated count shows "Di atas batas Anda" to the manager and the owner approves it; a rejected count goes to Hitung
 // Ulang; the FO cannot open another cashier's shift; the auditor reads masked without forms; admin pusat has no access. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/tutup-kasir.spec.ts out-dir
+// Seed: tests/ui/seeds/tutup-kasir.seed.ts — run: pnpm ui:run tests/ui/tutup-kasir.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";

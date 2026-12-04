@@ -12,6 +12,8 @@ export const MESSAGES: Record<string, string> = {
   // at a step-up (HYG-007).
   ACCOUNT_TEMPORARILY_LOCKED: "Akun dikunci sementara. Coba lagi dalam 15 menit.",
   ADDRESS_NOT_ALLOWED: "Masuk hanya dari jaringan kantor yang diizinkan.",
+  // The session gate refused the call (IAM-7 idle lock, or a second factor still owed): reloading shows the right screen.
+  SESSION_LOCKED: "Sesi terkunci. Muat ulang halaman, lalu masuk kembali untuk melanjutkan.",
 };
 
 // `base`: the auth API of this surface (clinic app /api/auth; vendor console

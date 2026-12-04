@@ -6,6 +6,7 @@
 // DEC-033 loop); Nonaktifkan / Aktifkan Kembali; onboarding sees no Tim Vendor menu. No
 // console error, no CSP violation. Runs on request:
 //   RUN_UI=1 VENDOR_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/vendor-team.spec.ts out-dir
+// Seed: tests/ui/seeds/vendor-team.seed.ts — run: pnpm ui:run tests/ui/vendor-team.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";

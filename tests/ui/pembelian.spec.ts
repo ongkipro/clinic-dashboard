@@ -4,6 +4,7 @@
 // Transfer; finance lands on Utang, records the invoice from the uninvoiced receipt (Rp5,000,000), pays Rp2,000,000 and
 // sees Rp3,000,000 outstanding (scenario PR-90); the owner reads Pemasok and Retur. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/pembelian.spec.ts out-dir
+// Seed: tests/ui/seeds/pembelian.seed.ts — run: pnpm ui:run tests/ui/pembelian.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";

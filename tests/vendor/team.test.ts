@@ -363,6 +363,9 @@ describe("history and privileges", () => {
       "vendor_console_tenant_create(text, text, text, text, text, text, text, text, text)",
       "vendor_console_tenant_detail(text, text, uuid)",
       "vendor_console_tenants(text, text)",
+      // HYG-AUDIT-62 round 3 (0176, SEC-16): the console account's own password change, logged only with a fresh replacement
+      // session and a fresh password update, once per session (tests/vendor/password-audit.test.ts).
+      "vendor_password_changed_log(text, text)",
       "vendor_staff_invite_accept(text, uuid)",
       "vendor_staff_invite_lookup(text)",
       "vendor_staff_invite_refused(text, text)",

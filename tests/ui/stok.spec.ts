@@ -6,7 +6,9 @@
 // card shows the adjustment. No console error.
 // HYG-AUDIT-20 (wave 18, seed stok-w18 = the T-060 seed, no supplier): a "Penerimaan dari pemasok" without a supplier shows the
 // supplier_required copy and receives nothing; Stok awal still receives.
+// HYG-AUDIT-61: at 390 px the Kedaluwarsa date sheet and the Asal select sheet open and are measured on their own (sheet-*-390).
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/stok.spec.ts out-dir
+// Seed: tests/ui/seeds/stok.seed.ts — run: pnpm ui:run tests/ui/stok.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
@@ -173,6 +175,21 @@ try {
   await ok(ph.p, "Stok awal diterima dengan nilainya.");
   await ph.p.getByText("Batch TOX-C").first().waitFor();
   flow.push(["receive: the new batch appears; the form keeps the result", (await ph.p.getByRole("status").filter({ hasText: /Stok (awal )?diterima/ }).count()) === 1]);
+  // HYG-AUDIT-61 (W18-layout review R2-1): below 768 px FormDatePicker and FormSelect open bottom sheets (Radix portals outside
+  // <main>). Open each at 390 px, measure only the sheet with the shared rule (44 px floor, names), screenshot it, close it.
+  await ph.p.setViewportSize({ width: 390, height: 900 });
+  for (const [key, field, slot] of [["sheet-date-390", "Kedaluwarsa", "date-sheet"], ["sheet-select-390", "Asal", "picker-sheet"]] as const) {
+    await recv.getByLabel(field).click();
+    const sheet = ph.p.locator(`[data-slot=${slot}]`);
+    const opened = await sheet.waitFor({ timeout: 10_000 }).then(() => true, () => false);
+    const t = opened ? await targets(ph.p, `[data-slot=${slot}]`) : null;
+    (report.layout as Record<string, unknown>)[key] = t ?? { error: `${slot} did not open` };
+    if (opened) await ph.p.screenshot({ path: `${OUT}/${key}.png` });
+    flow.push([`390: ${field} opens its ${slot}; every sheet control is at least 44 px and named`, opened && t!.minTarget !== null && t!.under.length === 0 && t!.unnamed === 0]);
+    await ph.p.keyboard.press("Escape");
+    await sheet.waitFor({ state: "detached", timeout: 10_000 }).catch(() => {});
+  }
+  await ph.p.setViewportSize({ width: 1440, height: 900 });
   await recv.getByLabel("Nomor batch").fill("TOX-X");
   await recv.getByLabel("Kedaluwarsa").fill(new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10));
   await recv.getByLabel("Jumlah (U)").fill("5");
@@ -315,6 +332,34 @@ try {
   await ph.p.getByRole("heading", { name: /^Hitung /, level: 1 }).waitFor();
   const sub = await main(ph.p);
   flow.push(["after submit: system quantity and difference shown; waiting for approval", /sistem 50 pcs[\s\S]*terhitung 40 pcs[\s\S]*Selisih -10/.test(sub) && sub.includes("Menunggu persetujuan")]);
+
+  // HYG-AUDIT-25 (0175): Tandai Obat Khusus on the gauze, then Cabut Tanda Khusus with a reason (two-step confirm naming the item and
+  // the reason); the badge goes and Tandai is offered again (the mark is re-addable; its history stays in the database).
+  const gauzeUrl = `/stok/item/${seed.items.gauze}`;
+  await ph.p.goto(`${BASE}${gauzeUrl}`);
+  await ph.p.getByRole("heading", { name: /Kasa Steril/, level: 1 }).waitFor();
+  await ph.p.getByRole("button", { name: "Tandai Obat Khusus" }).click();
+  const mark = ph.p.getByRole("form", { name: /^Tandai Kasa Steril sebagai obat khusus/ });
+  await mark.getByLabel("Alasan").fill("Uji: tanda keliru");
+  await mark.getByRole("button", { name: "Lanjut" }).click();
+  await mark.getByRole("button", { name: "Tandai Obat Khusus" }).click();
+  await ok(ph.p, "ditandai sebagai obat khusus");
+  await ph.p.goto(`${BASE}${gauzeUrl}`);
+  await ph.p.getByText("Obat khusus", { exact: true }).waitFor();
+  flow.push(["HYG-AUDIT-25: marked → the badge and Cabut Tanda Khusus for the pharmacist", (await ph.p.getByRole("button", { name: "Cabut Tanda Khusus" }).count()) === 1]);
+  await ph.p.getByRole("button", { name: "Cabut Tanda Khusus" }).click();
+  const unmark = ph.p.getByRole("form", { name: /^Cabut tanda obat khusus Kasa Steril/ });
+  await unmark.getByLabel("Alasan pencabutan").fill("Salah tandai, kasa bukan obat");
+  await unmark.getByRole("button", { name: "Cabut Tanda Khusus", exact: true }).click();
+  flow.push(["HYG-AUDIT-25: the first press only asks, naming the item and the reason",
+    await unmark.getByRole("alert").filter({ hasText: /Cabut tanda obat khusus Kasa Steril[\s\S]*"Salah tandai, kasa bukan obat"/ }).isVisible()]);
+  await measure(ph.p, "cabut-tanda-ask");
+  await unmark.getByRole("button", { name: "Ya, Cabut Tanda Khusus" }).click();
+  await ok(ph.p, "Tanda obat khusus dicabut");
+  await ph.p.goto(`${BASE}${gauzeUrl}`);
+  await ph.p.getByRole("heading", { name: /Kasa Steril/, level: 1 }).waitFor();
+  flow.push(["HYG-AUDIT-25: retired → no badge; Tandai Obat Khusus offered again",
+    (await ph.p.getByText("Obat khusus", { exact: true }).count()) === 0 && (await ph.p.getByRole("button", { name: "Tandai Obat Khusus" }).count()) === 1]);
   await ph.c.close();
 
   // Purchasing: adds Serum from the catalog; lands on Kartu; picks the branch.

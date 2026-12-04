@@ -72,6 +72,11 @@ export async function addSpecialItem(db: pg.ClientBase, key: string, catalogItem
   const out = await command<string>(db, "special_item_add", key, { catalog_item_id: catalogItemId, reason }, `select special_item_add($1, $2) as r`, [catalogItemId, reason]);
   return { id: out.result, replayed: out.replayed };
 }
+/** HYG-AUDIT-25: the pharmacist (APJ) retires a wrong special mark with a reason (the row and its history stay; re-addable). */
+export async function retireSpecialItem(db: pg.ClientBase, key: string, catalogItemId: string, reason: string) {
+  const out = await command<string>(db, "special_item_retire", key, { catalog_item_id: catalogItemId, reason }, `select special_item_retire($1, $2) as r`, [catalogItemId, reason]);
+  return { id: out.result, replayed: out.replayed };
+}
 
 // ── Siapkan ────────────────────────────────────────────────────────────────────────────────────────────
 /** A selected treatment's mapped recipe → a T-062 material request (the pharmacist then issues it with issueMaterials). */

@@ -106,3 +106,20 @@ async function record(db: pg.ClientBase, fn: "vat_input_credit_record" | "vat_pa
 }
 export const recordVatInputCredit = (db: pg.ClientBase, key: string, f: VatFact) => record(db, "vat_input_credit_record", key, f);
 export const recordVatPayment = (db: pg.ClientBase, key: string, f: VatFact) => record(db, "vat_payment_record", key, f);
+
+// Setoran QRIS/EDC (HYG-AUDIT-37, migration 0174; spec 11 GatewaySettlementReceived; SET-14 MDR borne by the clinic): finance records one
+// acquirer payout per branch and method — gross cleared from Kliring gateway, received in the bank, the MDR fee is their difference.
+// Integer rupiah; the database refuses a payout above the open clearing, a reused reference and a future date, and posts the entry.
+export const SETTLEMENT_METHODS = ["qris", "qris_manual", "edc", "va", "payment_link"] as const;
+export type SettlementMethod = (typeof SETTLEMENT_METHODS)[number];
+export type GatewaySettlement = { branchId: string; method: SettlementMethod; settledOn: string; gross: number; received: number; reference: string };
+export async function recordGatewaySettlement(db: pg.ClientBase, key: string, f: GatewaySettlement) {
+  if (!isCalendarDate(f.settledOn)) throw new SubledgerError("ERR_INVALID_INPUT", "date");
+  if (![f.gross, f.received].every((n) => Number.isSafeInteger(n) && n > 0)) throw new SubledgerError("ERR_INVALID_INPUT", "amount");
+  await assertProductionGoLive(db);
+  const p: Record<string, Json> = { branch_id: f.branchId, method: f.method, settled_on: f.settledOn, gross: f.gross, received: f.received, reference: f.reference };
+  const out = await call(() => runCommand<string>(db, { command: "gateway_settlement_record", key, body: p },
+    async (c) => (await c.query(`select gateway_settlement_record($1, $2::jsonb) as r`, [key, JSON.stringify(p)])).rows[0].r as string));
+  if (!out.ok) throw out.error;
+  return { id: out.result, replayed: out.replayed };
+}
