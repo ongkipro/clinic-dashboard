@@ -504,7 +504,10 @@ describe("Buang Sisa Vial lighter tier (DEC-157)", () => {
     for (let i = 0; i < 3; i++) expect((await dispose((await vialOf(9_000)).vial)).state).toBe("posted"); // +Rp900.000 each
     expect(await monthSum()).toBe(3_200_000);
     // three at once, each Rp900.000: only one fits under Rp5.000.000 (3.2 + 0.9 = 4.1; a second would reach 5.0)
-    const vials = await Promise.all([0, 1, 2].map(() => vialOf(9_000)));
+    // The fixtures run one after another: vialOf toggles opened_vials_guard with separate ALTER TABLE statements, and three in parallel
+    // interleave (one call's enable lands before another's backdate, so the guard refuses it). Only the disposals race.
+    const vials = [];
+    for (let i = 0; i < 3; i++) vials.push(await vialOf(9_000));
     const out = await Promise.all(vials.map((v) => dispose(v.vial)));
     expect(out.map((x) => x.state).sort()).toEqual(["pending_approval", "pending_approval", "posted"]);
     expect(await monthSum()).toBe(3_200_000 + 2_700_000); // the pending ones count until decided

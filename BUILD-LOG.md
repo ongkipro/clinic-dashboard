@@ -1536,3 +1536,10 @@ commit's diff and message; review verdicts are quoted from the commit message or
   more than 48 h ago (Koreksi refused with the Pasal 30 copy, Tambah Adendum signed with TOTP, shown on the sheet, the profile and the
   Salinan PDF) at 390/820/1180/1440 and 200 %; layout flags are the existing baseline.
 - Queued: `HYG-AUDIT-57` (NIK correction path).
+
+## 2026-12-04 — fix-forward after a red CI on `main` (`HYG-AUDIT-58`)
+
+- Wave 16 (`a8526f56`) was fast-forwarded to `main` and deployed to staging although PR #11 CI `47304545381` failed: the integrator's
+  merge chain did not stop on the CI check. The only failure was the DEC-157 month-total test fixture (concurrent fixture setup raced
+  on the `opened_vials_guard` toggle; 4514 of 4515 tests passed); application code was unaffected and production was not touched.
+- Fix: the fixture builds its vials sequentially (assertions unchanged; 10/10 runs). Merges now read the CI conclusion explicitly.
