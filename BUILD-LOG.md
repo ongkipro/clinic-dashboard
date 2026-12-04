@@ -1562,3 +1562,10 @@ commit's diff and message; review verdicts are quoted from the commit message or
   their count with Tolak.
 - Browser (synthetic, `/data/tmp/clinic-dashboard/system-audit/w16-ui/pasien360-1796382029`): pasien-360 165 flows incl. Koreksi NIK
   within / after the window, the duplicate refusal and the Persetujuan count, at 390/820/1180/1440 and 200 %; console clean.
+
+## 2026-12-04 — staging deploy of wave 17 (`cab61256`)
+
+- PR #13 CI `47324892797` green; fast-forwarded to `main` `cab61256`; `main` CI `47327423327` green. `clinic-dashboard-docs` `main`
+  `32b5a74e`. Coolify deployment `s6xchmfjsal5zkegaozpznks` finished 11:47 UTC (migration `0170`).
+- Smoke: stg-app `/api/health` 200, `/api/health/db` 200, `/masuk` 200; stg-vendor `/vendor/masuk` 200; booking host `/masuk` 404.
+  Synthetic data only. Every code item of the audit queue is built; the remaining items are the owner gates in `RELEASE.md`.
