@@ -28,7 +28,7 @@ export function MemberAcceptForm({ token, email }: { token: string; email: strin
     setBusy(false);
     if (!res) return setError("Koneksi terputus. Coba Lagi.");
     const data = (await res.json().catch(() => ({}))) as { ok?: boolean; code?: string; message?: string };
-    if (res.ok && data.ok) return window.location.replace("/vendor/masuk");
+    if (res.ok && data.ok) return window.location.replace("/vendor/masuk?undangan=diterima");
     setError(data.code === "PASSWORD_POLICY" && data.message ? data.message : (COPY[String(data.code)] ?? "Permintaan tidak dapat diproses. Coba Lagi."));
   }
 

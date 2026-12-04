@@ -89,16 +89,20 @@ async function run() {
   }
   // React #441 (a server render error) is expected only while the error hook is applied.
   let expectingRenderError = false;
+  let expecting409 = false; // the own_range refusal answers 409 (HYG-AUDIT-50)
   const onConsole = (m: { type(): string; text(): string }) =>
     m.type() === "error" && !m.text().includes("status of 401") && !m.text().includes("status of 404") &&
+    !(expecting409 && m.text().includes("status of 409")) &&
     !(expectingRenderError && (m.text().includes("React error #441") || m.text().includes("status of 500"))) &&
     (report.console as string[]).push(m.text().slice(0, 200));
 
   const browser = await chromium.launch();
+  let current: Page | null = null; // W12: the page to capture when a step fails
   try {
     const ctx = (await browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { "x-real-ip": "203.0.113.10" } })) as Context;
     await ctx.addInitScript(watchCsp);
     const page = await ctx.newPage();
+    current = page;
     page.on("console", onConsole);
     (page as unknown as { on(e: "pageerror", f: (e: Error) => void): void }).on("pageerror", (e) => (report.console as string[]).push(`pageerror: ${String(e).slice(0, 300)}`));
 
@@ -136,6 +140,34 @@ async function run() {
     flow.push(["hostile tenant name renders as text", main.includes(seed.hostile) && injected === 0]);
     flow.push(["platform page shows no patient or staff data", !/pasien|nomor hp|telepon/i.test(main)]);
 
+    // HYG-AUDIT-50 Profil › IP allowlist editor: the range holding the caller's address is marked; removing it (the only one) is
+    // refused after the confirm; a narrower covering range is added.
+    type L = Locator & { getByRole(r: string, o?: object): L; filter(o: object): L; getByLabel(t: string): L };
+    await page.goto(`${VENDOR}/vendor/profil`);
+    const ranges = page.getByRole("list", { name: "Rentang alamat terdaftar" }) as L;
+    const mine = ranges.getByRole("listitem").filter({ hasText: "203.0.113.0/24" });
+    flow.push(["allowlist: the caller's range is marked Alamat Anda saat ini", (await mine.innerText()).includes("Alamat Anda saat ini")]);
+    await mine.getByRole("button", { name: "Hapus Rentang" }).click();
+    const askDel = mine.getByRole("group", { name: "Hapus Rentang" });
+    const qDel = await askDel.innerText();
+    expecting409 = true;
+    await askDel.getByRole("button", { name: "Hapus Rentang" }).click();
+    await page.getByRole("alert").getByText("Rentang ini memuat alamat jaringan Anda saat ini.").waitFor();
+    flow.push(["allowlist: removing the only range holding the caller is refused after the confirm (own_range); the range stays",
+      qDel.includes("Hapus rentang 203.0.113.0/24 (Kantor vendor)?") && (await ranges.getByRole("listitem").count()) === 1 && !page.url().includes("ok=")]);
+    expecting409 = false;
+    await page.setViewportSize({ width: 390, height: 900 });
+    await measure(page, "profil-allowlist-refused-390", "profil-allowlist-refused-390");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const add = page.getByRole("form", { name: "Tambah rentang alamat" }) as L;
+    await add.getByLabel("Rentang alamat (CIDR)").fill("203.0.113.0/25");
+    await add.getByLabel("Nama rentang").fill("Kantor vendor lantai 2");
+    await add.getByRole("button", { name: "Tambah Rentang" }).click();
+    await page.waitForURL(/\/vendor\/profil\?ok=rentang$/);
+    await page.locator("main").getByText("Rentang alamat ditambahkan.").waitFor();
+    flow.push(["allowlist: Tambah Rentang adds a covering range", (await ranges.getByRole("listitem").count()) === 2 && (await ranges.innerText()).includes("203.0.113.0/25")]);
+    await cspOf(page, "profil");
+
     // Error state: the tenant read fails; Coba Lagi recovers once it works again.
     if (process.env.ERROR_HOOK) {
       const { execSync } = await import("node:child_process");
@@ -167,6 +199,7 @@ async function run() {
     const ctxC = (await browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { "x-real-ip": "203.0.113.10" } })) as Context;
     await ctxC.addInitScript(watchCsp);
     const pc = await ctxC.newPage();
+    current = pc;
     pc.on("console", onConsole);
     await pc.goto(`${APP}/masuk`);
     await pc.getByLabel("Email").fill(seed.clinicEmail);
@@ -225,6 +258,7 @@ async function run() {
     await ctx.close();
   } catch (e) {
     report.error = String(e).split("\n").slice(0, 3).join(" ");
+    if (current) { report.failedAt = current.url(); await current.screenshot({ path: `${OUT}/failure.png`, fullPage: true }).catch(() => {}); }
     process.exitCode = 1; // HYG-010 C-01: a failed flow fails the runner (the report is kept)
   } finally {
     await browser.close();

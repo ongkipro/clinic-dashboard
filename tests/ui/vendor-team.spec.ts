@@ -23,7 +23,7 @@ async function run() {
     innerText(): Promise<string>; count(): Promise<number>; check(): Promise<void>;
   };
   type Page = {
-    goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp): Promise<void>; url(): string; setViewportSize(s: { width: number; height: number }): Promise<void>;
+    goto(u: string): Promise<unknown>; waitForLoadState(s: string): Promise<void>; waitForURL(u: string | RegExp): Promise<void>; url(): string; setViewportSize(s: { width: number; height: number }): Promise<void>;
     getByLabel(t: string | RegExp, o?: object): Locator; getByRole(r: string, o?: object): Locator; locator(s: string): Locator; getByText(t: string | RegExp, o?: object): Locator;
     evaluate<T>(f: () => T): Promise<T>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>;
     on(e: string, f: (m: { type(): string; text(): string }) => void): void;
@@ -132,7 +132,9 @@ async function run() {
     await p.getByLabel("Kata sandi baru").fill(password);
     await p.getByLabel("Ulangi kata sandi").fill(password);
     await p.getByRole("button", { name: "Terima Undangan" }).click();
-    await p.waitForURL(/\/vendor\/masuk$/);
+    // HYG-AUDIT-50: accepted lands on sign-in with a confirmation
+    await p.waitForURL(/\/vendor\/masuk\?undangan=diterima$/);
+    await p.getByText("Undangan diterima. Masuk dengan email dan kata sandi baru Anda.").waitFor();
     await c.close();
   }
 
@@ -146,7 +148,7 @@ async function run() {
     await layouts(a.p, "/vendor/tim", "Tim Vendor", "tim");
     // 2. Invite the second platform owner and an onboarding member.
     const link2 = await invite(a.p, "Bima Pemilik Platform", po2, "Pemilik Platform");
-    flow.push(["invitation link shown once", /^http:\/\/vendor\.localhost:3911\/vendor\/undangan\/[A-Za-z0-9_-]{40,}$/.test(link2)]);
+    flow.push(["invitation link shown once", new RegExp(`^${VENDOR.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/vendor/undangan/[A-Za-z0-9_-]{40,}$`).test(link2)]);
     await a.p.setViewportSize({ width: 390, height: 900 });
     await measure(a.p, "tim-link-390", "tim-link-390");
     await a.p.setViewportSize({ width: 1440, height: 900 });
@@ -208,7 +210,30 @@ async function run() {
     flow.push(["Nonaktifkan shows Aktifkan Kembali", true]);
     await a.p.getByRole("button", { name: "Aktifkan Kembali" }).first().click();
     await a.p.getByRole("button", { name: "Aktifkan Kembali" }).first().waitFor({ state: "detached" });
+    // the row action reloads the page: wait for the reloaded list (a count taken mid-reload raced; W12)
+    await a.p.waitForLoadState("load");
+    await (a.p.getByRole("button", { name: "Nonaktifkan" }) as Locator & { nth(i: number): Locator }).nth(1).waitFor();
     flow.push(["Aktifkan Kembali restores the member", (await a.p.getByRole("button", { name: "Nonaktifkan" }).count()) >= 2]);
+    // 7. HYG-AUDIT-50 Ubah Peran: an unchanged list is refused before asking; Sari gains Dukungan after a confirm naming the new list.
+    type Scope = Locator & { getByLabel(t: string, o?: object): Locator };
+    const sariRow = a.p.locator('tr:visible:has-text("Sari Onboarding")') as Scope;
+    await sariRow.getByRole("button", { name: "Ubah Peran" }).click();
+    const editor = a.p.locator('tr:visible:has-text("Sari Onboarding") fieldset') as Scope;
+    await editor.getByRole("button", { name: "Simpan Peran" }).click();
+    await a.p.getByRole("alert").getByText("Peran belum diubah.").waitFor();
+    flow.push(["Ubah Peran refuses an unchanged list without asking", (await a.p.getByRole("group", { name: "Simpan Peran" }).count()) === 0]);
+    await editor.getByLabel("Dukungan", { exact: true }).check();
+    await a.p.setViewportSize({ width: 390, height: 900 });
+    await measure(a.p, "tim-peran-390", "tim-peran-390");
+    await a.p.setViewportSize({ width: 1440, height: 900 });
+    await editor.getByRole("button", { name: "Simpan Peran" }).click();
+    const ask = a.p.locator('tr:visible:has-text("Sari Onboarding") [role=group][aria-label="Simpan Peran"]') as Scope;
+    const question = await ask.innerText();
+    await ask.getByRole("button", { name: "Simpan Peran" }).click();
+    await a.p.waitForURL(/\/vendor\/tim\?ok=peran$/);
+    await a.p.getByText("Peran anggota tersimpan.").waitFor();
+    const rowAfter = await (a.p.locator('tr:visible:has-text("Sari Onboarding")') as Scope).innerText();
+    flow.push(["Ubah Peran confirm names the new roles; the row shows them after", question.includes("Ubah peran Sari Onboarding menjadi Onboarding, Dukungan?") && rowAfter.includes("Onboarding, Dukungan")]);
     await cspOf(a.p, "after");
     await a.c.close();
     await b.c.close();

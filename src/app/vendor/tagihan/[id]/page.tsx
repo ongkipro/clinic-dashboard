@@ -130,13 +130,14 @@ export default async function TagihanDetailPage({ params, searchParams }: { para
                 const st = REQUEST_STATE[q.state] ?? REQUEST_STATE.pending;
                 const p = q.payload as { amount_rupiah?: number; effective_month?: string; invoice_id?: string };
                 const inv = d.invoices.find((i) => i.id === p.invoice_id);
+                const what = q.kind === "server_fee_change" ? `${rupiah(p.amount_rupiah ?? 0)} mulai ${period(p.effective_month ?? "2000-01")}`
+                  : `${rupiah(p.amount_rupiah ?? 0)} untuk ${inv ? inv.number : "tagihan"}`;
                 return (
                   <li key={q.id} className={s.card}>
                     <div className={s.header}><p className={s.cardTitle}>{REQUEST[q.kind] ?? q.kind}</p><StatusBadge tone={st.badgeTone}>{st.label}</StatusBadge></div>
-                    <p className={s.boxText}>{q.kind === "server_fee_change" ? `${rupiah(p.amount_rupiah ?? 0)} mulai ${period(p.effective_month ?? "2000-01")}`
-                      : `${rupiah(p.amount_rupiah ?? 0)} untuk ${inv ? inv.number : "tagihan"}`}</p>
+                    <p className={s.boxText}>{what}</p>
                     <p className={s.boxMuted}>{`${q.reason} — oleh ${q.requested_by ?? "—"}, ${when(q.requested_at)}${q.decided_by ? `; diputuskan ${q.decided_by}` : ""}${q.state === "approved" ? (q.consumed ? "; sudah diterapkan" : "; menunggu diterapkan sistem") : ""}`}</p>
-                    {q.state === "pending" && <RequestActions requestId={q.id} canDecide={po && !q.mine} canCancel={finance && q.mine} />}
+                    {q.state === "pending" && <RequestActions requestId={q.id} summary={`${(REQUEST[q.kind] ?? q.kind).toLowerCase()} ${what}`} canDecide={po && !q.mine} canCancel={finance && q.mine} />}
                   </li>
                 );
               })}

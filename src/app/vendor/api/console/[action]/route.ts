@@ -5,12 +5,12 @@
 import { NextResponse } from "next/server";
 import { ipHeader, vendorAuth, vendorOrigin, vendorPool } from "../../../_lib/server";
 import { AccountExistsError, PasswordPolicyError } from "../../../../../auth/server";
-import { acceptMemberWithNewAccount, cancelMemberInvite, inviteMember, setMemberState } from "../../../../../modules/vendor/team/team";
+import { acceptMemberWithNewAccount, cancelMemberInvite, inviteMember, setMemberRoles, setMemberState } from "../../../../../modules/vendor/team/team";
 import { setChecklistItem } from "../../../../../modules/vendor/checklist/checklist";
 import { cancelBilling, decideBilling, issueBilling, noteAttempt, requestBilling } from "../../../../../modules/vendor/billing/console";
 import { exportVendorActionsCsv } from "../../../../../modules/vendor/console/audit.export";
 import {
-  decideVendorEvidence, saveLegalTemplate, setIpEnforcement, saveVendorProfile, setVendorResidencyOpinion, submitVendorEvidence,
+  decideVendorEvidence, saveLegalTemplate, setIpAllowlistRange, setIpEnforcement, saveVendorProfile, setVendorResidencyOpinion, submitVendorEvidence,
 } from "../../../../../modules/vendor/console/console";
 import { cancelLifecycle, decideLifecycle, requestLifecycle } from "../../../../../modules/vendor/lifecycle/lifecycle";
 import { endSession as endSupportSession, extendSession, openSession } from "../../../../../modules/vendor/support/support";
@@ -174,6 +174,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
     case "staff-state":
       r = await setMemberState(db, c, uuid(body.staffId), str(body.state, 16));
       break;
+    // HYG-AUDIT-50 (0166): Ubah Peran (the full role list; the database checks the roles, self-change and the last platform owner).
+    case "staff-roles": {
+      // Round 2 (REVIEW-W12 n3): a malformed list is refused, never trimmed into a different one.
+      const list = (v: unknown) => (Array.isArray(v) && v.length <= 5 && v.every((x) => typeof x === "string" && x.length <= 32) ? (v as string[]) : null);
+      const roles = list(body.roles);
+      const expected = list(body.expectedRoles);
+      if (!roles || !expected) return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
+      r = await setMemberRoles(db, c, uuid(body.staffId), roles, expected);
+      break;
+    }
     case "template-save": {
       if (body.activate !== undefined && typeof body.activate !== "boolean") {
         return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
@@ -221,6 +231,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
     case "ip-enforcement-set":
       if (typeof body.on !== "boolean") return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
       r = await setIpEnforcement(db, c, body.on, str(body.reason, 500));
+      break;
+    // HYG-AUDIT-50 (0166): add or remove one console IP range (the database validates the CIDR and refuses a self-lockout).
+    case "ip-allowlist-set":
+      if (typeof body.add !== "boolean") return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
+      r = await setIpAllowlistRange(db, c, str(body.cidr, 49), str(body.label, 80), body.add);
       break;
     case "evidence-decide":
       r = await decideVendorEvidence(db, c, { obligation: str(body.obligation, 64), sha256: str(body.sha256, 64), decision: str(body.decision, 16), reason: str(body.reason, 500) });

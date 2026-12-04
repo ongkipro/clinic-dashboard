@@ -72,9 +72,12 @@ export type VendorEvidenceRow = {
   gates: string[];
 };
 
-// ipEnforced / allowlistCount: the DEC-042 console IP switch (A-01) and how many ranges are listed.
+// ipEnforced / allowlistCount: the DEC-042 console IP switch (A-01) and how many ranges are listed; allowlist (HYG-AUDIT-50, 0166):
+// the ranges, `mine` when a range holds the caller's current address.
+export type AllowlistRange = { cidr: string; label: string; addedAt: string; mine: boolean };
 export type ProfileRead = {
   profile: VendorProfileView; goLiveBlockers: string[]; evidence: VendorEvidenceRow[]; ipEnforced: boolean; allowlistCount: number;
+  allowlist: AllowlistRange[];
 };
 
 export type LegalTemplateKind = "kebijakan-privasi" | "syarat-ketentuan" | "kebijakan-pembatalan";
@@ -250,6 +253,15 @@ export async function decideVendorEvidence(
 export async function setIpEnforcement(db: pg.Pool | pg.ClientBase, c: ConsoleCall, on: boolean, reason: string): Promise<ConsoleAnswer<{ ipEnforced: boolean }>> {
   return withAuthorityRecheck(db, c, "vendor_console_ip_enforcement_set", { tenant: null }, async () => {
     const r = await db.query<{ r: RawResult<{ ipEnforced: boolean }> }>(`select vendor_console_ip_enforcement_set($1, $2, $3, $4) as r`, [c.token, c.ip, on, reason]);
+    return wrap(r.rows[0].r);
+  });
+}
+
+// HYG-AUDIT-50 (0166): add or remove one console IP range (platform owner, step-up, logged; removing the range that alone holds the
+// caller's address is refused `own_range`).
+export async function setIpAllowlistRange(db: pg.Pool | pg.ClientBase, c: ConsoleCall, cidr: string, label: string, add: boolean): Promise<ConsoleAnswer<{ cidr: string }>> {
+  return withAuthorityRecheck(db, c, "vendor_console_ip_allowlist_set", { tenant: null }, async () => {
+    const r = await db.query<{ r: RawResult<{ cidr: string }> }>(`select vendor_console_ip_allowlist_set($1, $2, $3, $4, $5) as r`, [c.token, c.ip, cidr, label, add]);
     return wrap(r.rows[0].r);
   });
 }

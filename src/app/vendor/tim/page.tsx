@@ -12,7 +12,10 @@ import s from "../_lib/console.module.css";
 
 export const metadata: Metadata = { title: "Tim Vendor" };
 
-export default async function TimVendorPage() {
+// HYG-AUDIT-50: the notice a write leads to (a fixed code, never text from the URL).
+const DONE: Record<string, string> = { peran: "Peran anggota tersimpan." };
+
+export default async function TimVendorPage({ searchParams }: { searchParams: Promise<{ ok?: string | string[] }> }) {
   const gate = await consoleGate();
   if (gate.kind === "signed-out") redirect("/vendor/masuk");
   if (gate.kind === "enrol-totp") redirect("/vendor/aktifkan-2fa");
@@ -43,6 +46,7 @@ export default async function TimVendorPage() {
         <TeamView
           me={r.data.me}
           staff={r.data.staff}
+          done={((k) => (Object.hasOwn(DONE, k) ? DONE[k] : undefined))(String((await searchParams).ok))}
           invitations={r.data.invitations.map((i) => ({ ...i, expires: whenWib(i.expires_at) }))}
         />
       </div>

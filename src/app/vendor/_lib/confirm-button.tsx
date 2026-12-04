@@ -2,22 +2,25 @@
 // Two-step destructive or irreversible action (UI-13; 10 State Copy Patterns "Destructive confirm": "{Aksi} {objek}? {akibat}." +
 // "Batal" / "{Aksi}"), the same shape as the clinic app's Akhiri Sesi (saya/akses-vendor/forms.tsx). The first click only asks; the
 // second runs `onConfirm`. Focus moves to "Batal" (the clicked button is replaced; the safe choice is the default) and both buttons
-// are described by the question. No inline style (SEC-21 CSP).
+// are described by the question. No inline style (SEC-21 CSP). tone "plain": a row decision (DESIGN.md: plain until asked, then the
+// tinted confirm), so a list of approvals never adds a second prominent button to the page.
 import { useId, useState } from "react";
 import s from "./console.module.css";
 
-export function ConfirmButton({ label, question, onConfirm, busy = false, tone = "danger" }: {
+// `check` runs before asking (e.g. a required reason); returning false keeps the button and asks nothing.
+export function ConfirmButton({ label, question, onConfirm, busy = false, tone = "danger", check }: {
   label: string;
   question: string;
   onConfirm: () => void;
   busy?: boolean;
-  tone?: "danger" | "primary";
+  tone?: "danger" | "primary" | "plain";
+  check?: () => boolean;
 }) {
   const [asking, setAsking] = useState(false);
   const qid = useId();
   if (!asking) {
     return (
-      <button type="button" className={tone === "primary" ? s.primary : s.dangerQuiet} aria-disabled={busy} onClick={() => !busy && setAsking(true)}>
+      <button type="button" className={tone === "primary" ? s.primary : tone === "plain" ? s.plain : s.dangerQuiet} aria-disabled={busy} onClick={() => !busy && (!check || check()) && setAsking(true)}>
         {label}
       </button>
     );
@@ -33,12 +36,13 @@ export function ConfirmButton({ label, question, onConfirm, busy = false, tone =
         </button>
         <button
           type="button"
-          className={tone === "primary" ? s.primary : s.danger}
+          className={tone === "danger" ? s.danger : s.primary}
           aria-disabled={busy}
           aria-describedby={qid}
           onClick={() => {
             if (busy) return;
             setAsking(false);
+            if (check && !check()) return; // the confirm re-reads what it checks (an edit while asking)
             onConfirm();
           }}
         >

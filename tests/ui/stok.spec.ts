@@ -165,10 +165,46 @@ try {
   await recv.getByRole("button", { name: "Terima" }).click();
   await ph.p.getByRole("alert").filter({ hasText: "kedaluwarsa" }).first().waitFor();
   flow.push(["CLIN-019: an expired batch is refused at receipt", true]);
+  // HYG-AUDIT-47: a second tab keeps the Buka Vial form of TOX-A from before the opening (a stale page).
+  const stale = await ph.c.newPage();
+  stale.on("console", onConsole);
+  await stale.goto(`${BASE}/stok/item/${seed.items.toxin}`);
+  await stale.getByRole("form", { name: "Buka vial TOX-A" }).waitFor();
   await ph.p.getByRole("form", { name: "Buka vial TOX-A" }).getByRole("button", { name: "Buka Vial" }).click();
   await ok(ph.p, "Vial dibuka");
   await ph.p.getByText(/Vial terbuka( di [^:]+)?: sisa 100 U/).first().waitFor();
   flow.push(["vial: opened with its use-by", true]);
+  // HYG-AUDIT-47: the open TOX-A vial lapses (fixture: its use-by moved into the past on the throwaway database); Buka Vial from the
+  // stale tab is refused with the Buang Sisa Vial copy and opens nothing; the use-by is restored afterwards.
+  if (process.env.BOOKING_OTP_DB_URL) {
+    const pg = (await import("pg")).default;
+    const db = new pg.Client({ connectionString: process.env.BOOKING_OTP_DB_URL });
+    db.on("error", () => {});
+    await db.connect();
+    const sql = async (q: string) => {
+      try { await db.query(`begin; alter table opened_vials disable trigger opened_vials_guard; ${q}; alter table opened_vials enable always trigger opened_vials_guard; commit`); }
+      catch (e) { await db.query("rollback"); throw e; }
+    };
+    const vialOf = `select ov.id from opened_vials ov join stock_batches sb on sb.tenant_id = ov.tenant_id and sb.id = ov.batch_id where sb.batch_no = 'TOX-A' and ov.state = 'open'`;
+    try {
+      const before = (await db.query(`select ov.opened_at::text a, ov.use_by::text u, (select count(*) from opened_vials x join stock_batches y on y.id = x.batch_id where y.batch_no = 'TOX-A')::int n from opened_vials ov where ov.id = (${vialOf})`)).rows[0];
+      // opened_vials_check: use_by > opened_at, so the opening moves back a day too
+      await sql(`update opened_vials set opened_at = now() - interval '25 hours', use_by = now() - interval '1 hour' where id = (${vialOf})`);
+      try {
+        await stale.getByRole("form", { name: "Buka vial TOX-A" }).getByRole("button", { name: "Buka Vial" }).click();
+        await stale.getByRole("alert").filter({ hasText: "sudah lewat batas pakai. Ajukan Buang Sisa Vial dulu" }).first().waitFor();
+        const after = (await db.query(`select count(*)::int n, bool_and(ov.state = 'open') o from opened_vials ov join stock_batches sb on sb.id = ov.batch_id where sb.batch_no = 'TOX-A'`)).rows[0];
+        flow.push(["HYG-AUDIT-47: Buka Vial over a lapsed open vial is refused (Buang Sisa Vial first); nothing opened or closed", after.n === before.n && after.o === true]);
+        await stale.setViewportSize({ width: 390, height: 900 });
+        await measure(stale, "vial-lapsed-390", "vial-lapsed-390");
+      } finally {
+        await sql(`update opened_vials set opened_at = '${before.a}'::timestamptz, use_by = '${before.u}'::timestamptz where id = (${vialOf})`);
+      }
+    } finally {
+      await db.end();
+    }
+  }
+  await stale.close();
   // HYG-AUDIT-45: the pharmacist sees Buang Sisa Vial on each open vial (the waste itself is covered in tests/inventory/disposal.test.ts).
   flow.push(["vial: Buang Sisa Vial offered to the pharmacist", (await ph.p.getByRole("button", { name: "Buang Sisa Vial" }).count()) >= 1]);
   const hold = ph.p.getByRole("form", { name: "Status batch TOX-B" });

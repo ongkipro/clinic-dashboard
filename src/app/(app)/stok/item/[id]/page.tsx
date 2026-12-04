@@ -27,7 +27,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
   const low = i.level !== null && fit < i.level.min_qty;
   const depotName = (x: string) => d.depots.find((p) => p.id === x)?.name ?? "depot";
   // Buka Vial (HYG-AUDIT-46): the active depots holding the batch with no open vial there. A lapsed vial is wasted first (Buang Sisa
-  // Vial): opening over it would close it without moving its remainder (stock_vial_open_do, 0078).
+  // Vial): opening over it is refused in SQL (HYG-AUDIT-47, stock_vial_open_do 0166).
   const openIn = (b: (typeof i.batches)[number]) => b.quantity > 0 && !b.unfit
     ? b.holdings.filter((h) => h.quantity > 0 && d.depots.some((p) => p.id === h.depot_id && p.active) && !b.vials.some((v) => v.depot_id === h.depot_id))
         .map((h) => ({ id: h.depot_id, name: depotName(h.depot_id) }))

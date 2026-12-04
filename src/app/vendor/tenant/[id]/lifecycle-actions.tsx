@@ -143,14 +143,14 @@ export function LifecycleSection({ tenantId, state, roles, rows }: {
                       busy={busy}
                       onConfirm={() => run("lifecycle-decide", { requestId: r.id, approve: true, reason: reasons[r.id] ?? "" })}
                     />
-                    <button
-                      type="button"
-                      className={s.dangerQuiet}
-                      aria-disabled={busy}
-                      onClick={() => ((reasons[r.id] ?? "").trim().length < 3 ? setError("Tulis alasan penolakan.") : run("lifecycle-decide", { requestId: r.id, approve: false, reason: reasons[r.id] }))}
-                    >
-                      Tolak
-                    </button>
+                    {/* HYG-AUDIT-50: a rejection is final, so it asks first (after the reason check), as Setujui does. */}
+                    <ConfirmButton
+                      label="Tolak"
+                      question={`Tolak ${KIND[r.kind].noun.toLowerCase()} untuk klinik ini? Pengajuan ditutup dan perlu diajukan ulang bila masih diperlukan.`}
+                      busy={busy}
+                      check={() => ((reasons[r.id] ?? "").trim().length < 3 ? (setError("Tulis alasan penolakan."), false) : true)}
+                      onConfirm={() => run("lifecycle-decide", { requestId: r.id, approve: false, reason: reasons[r.id] ?? "" })}
+                    />
                   </div>
                 </div>
               )}

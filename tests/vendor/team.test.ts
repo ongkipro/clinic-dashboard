@@ -328,6 +328,8 @@ describe("history and privileges", () => {
       "vendor_console_integrations(text, text, uuid)",
       "vendor_console_ip_allowed(text)",
       // HYG-AUDIT-2 (0146): DEC-042 console IP enforcement switch (A-01).
+      // HYG-AUDIT-50 (0166): Profil Vendor IP range editor.
+      "vendor_console_ip_allowlist_set(text, text, text, text, boolean)",
       "vendor_console_ip_enforcement_set(text, text, boolean, text)",
       // HYG-AUDIT-2 (0146): tenant lifecycle maker-checker (G-04).
       "vendor_console_lifecycle_cancel(text, text, uuid)",
@@ -347,6 +349,8 @@ describe("history and privileges", () => {
       "vendor_console_staff_invite(text, text, text, text, text[], text)",
       "vendor_console_staff_invite_cancel(text, text, uuid)",
       "vendor_console_staff_list(text, text)",
+      // HYG-AUDIT-50 (0166): Tim Vendor Ubah Peran.
+      "vendor_console_staff_roles(text, text, uuid, text[], text[])",
       "vendor_console_staff_state(text, text, uuid, text)",
       "vendor_console_support_end(text, text, uuid)",
       "vendor_console_support_extend(text, text, uuid, text, integer)",

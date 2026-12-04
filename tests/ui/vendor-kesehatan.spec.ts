@@ -112,7 +112,10 @@ try {
   };
   // platform owner
   const po = await open(seed.vendor.po);
-  flow.push(["the sidebar lists Kesehatan Platform for the platform owner", (await po.p.getByRole("link", { name: "Kesehatan Platform" }).count()) === 1]);
+  // W12: the shell (636c23a2) renders the nav list twice (sidebar + compact <details> menu); count in the sidebar nav after it renders
+  const sideNav = po.p.getByRole("navigation", { name: "Konsol Vendor" });
+  await sideNav.getByRole("link", { name: "Tenant" }).first().waitFor();
+  flow.push(["the sidebar lists Kesehatan Platform for the platform owner", (await sideNav.getByRole("link", { name: "Kesehatan Platform" }).count()) === 1]);
   await po.p.getByRole("link", { name: "Kesehatan Platform" }).click();
   await po.p.getByRole("heading", { name: "Kesehatan Platform" }).waitFor();
   const main = await po.p.locator("main:visible").innerText();
@@ -123,7 +126,7 @@ try {
   // r2 (review 1d2a370d #2): the quiet clinic's outbox row names its current dead letter and says its 24-hour failures are not measured,
   // in the wide table and in the narrow card (both rendered; one is hidden by CSS per width)
   const deadRow = await po.p.locator('main:visible tr[data-provider="outbox"]', { hasText: "PT Klinik Tenang Sintetis" }).innerText();
-  const deadCard = await po.p.locator("main:visible li", { hasText: "PT Klinik Tenang Sintetis · Antrean event" }).evaluate((e: Element) => e.textContent ?? "");
+  const deadCard = await po.p.locator("main:visible li", { hasText: "PT Klinik Tenang Sintetis" }).filter({ hasText: "Antrean event" }) /* W12: the card now titles the provider, the clinic below (636c23a2) */.evaluate((e: Element) => e.textContent ?? "");
   flow.push(["outbox dead letter: '1 habis percobaan (surat mati)' and 'Tidak diukur' for 24-hour failures, in the table and the card",
     /1 habis percobaan \(surat mati\)/.test(deadRow) && /Tidak diukur/.test(deadRow) && /habis percobaan/.test(deadCard) && /Gagal 24 jamTidak diukur/.test(deadCard)]);
   await po.p.getByRole("link", { name: "SATUSEHAT" }).first().click();
@@ -136,7 +139,9 @@ try {
   await po.c.close();
   // support
   const sup = await open(seed.vendor.sup);
-  flow.push(["support sees the page", (await sup.p.getByRole("link", { name: "Kesehatan Platform" }).count()) === 1]);
+  const supNav = sup.p.getByRole("navigation", { name: "Konsol Vendor" }); // W12: count in the sidebar nav (see the platform owner above)
+  await supNav.getByRole("link", { name: "Tenant" }).first().waitFor();
+  flow.push(["support sees the page", (await supNav.getByRole("link", { name: "Kesehatan Platform" }).count()) === 1]);
   await sup.p.goto(`${VENDOR}/vendor/kesehatan`);
   await sup.p.getByRole("heading", { name: "Kesehatan Platform" }).waitFor();
   flow.push(["support: no sentinel", !leak(await sup.p.content())]);

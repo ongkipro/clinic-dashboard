@@ -85,7 +85,8 @@ export function WaiverForm({ tenantId, invoices }: { tenantId: string; invoices:
   );
 }
 
-export function RequestActions({ requestId, canDecide, canCancel }: { requestId: string; canDecide: boolean; canCancel: boolean }) {
+// HYG-AUDIT-50: Setujui asks first and names what is approved (the amount and the effective month or invoice), as Tolak does.
+export function RequestActions({ requestId, summary, canDecide, canCancel }: { requestId: string; summary: string; canDecide: boolean; canCancel: boolean }) {
   const go = useGo();
   const [err, setErr] = useState<string>();
   const [reason, setReason] = useState("");
@@ -100,7 +101,8 @@ export function RequestActions({ requestId, canDecide, canCancel }: { requestId:
             <input className={s.input} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="Tulis alasan keputusan" /></label>
           <div className={s.actions}>
             {/* A row decision is a plain button (DESIGN.md: lists of approvals use plain buttons; one tinted action per view). */}
-            <button type="button" className={s.plain} aria-disabled={busy[0]} onClick={() => void run(go, "billing-decide", { requestId, approve: true, reason }, setErr, busy, "Pengajuan disetujui.")}>Setujui</button>
+            <ConfirmButton label="Setujui" tone="plain" question={`Setujui ${summary}? Sistem menerapkannya otomatis setelah disetujui.`} busy={busy[0]}
+              onConfirm={() => void run(go, "billing-decide", { requestId, approve: true, reason }, setErr, busy, "Pengajuan disetujui.")} />
             <ConfirmButton label="Tolak" question="Tolak pengajuan ini? Pengajuan ditutup dan tidak dapat disetujui lagi." busy={busy[0]}
               onConfirm={() => void run(go, "billing-decide", { requestId, approve: false, reason }, setErr, busy, "Pengajuan ditolak.")} />
           </div>

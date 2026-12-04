@@ -269,6 +269,9 @@ describe("Buang Sisa Vial (HYG-AUDIT-45)", () => {
   it("a small lapsed vial still waits for a second approval (CD-21 vial trigger); nothing moves; the key replays; approval posts it once", async () => {
     const { b, vial } = await openRoomVial(1);
     await lapse(vial);
+    // HYG-AUDIT-47 (0166): Buka Vial over the lapsed vial is refused (never closes it with its remainder still counted)
+    expect(await reason(as(PHB2, (db) => openVialIn(db, key(), b, room)))).toBe("a lapsed vial is open");
+    expect(await vialRow(vial)).toEqual({ state: "open", r: "100" });
     const k = key();
     const body = { vialId: vial, witnessId: WIT.staffId, reason: "Lewat batas pakai setelah dibuka" };
     const one = await as(PHB2, (db) => disposeVial(db, k, body));
@@ -288,6 +291,9 @@ describe("Buang Sisa Vial (HYG-AUDIT-45)", () => {
     expect(await vialRow(vial)).toEqual({ state: "lapsed", r: "100" });
     expect([await qtyOf(b), await held(b, room), await held(b, gudang2)]).toEqual([200, 100, 100]);
     expect(await wasteRows(b)).toEqual([{ q: "-100", depot_id: room }]); // posted once
+    // HYG-AUDIT-47: once wasted (approved), Buka Vial in that depot works: a new vial from the room's remaining 100
+    const reopened = (await as(PHB2, (db) => openVialIn(db, key(), b, room))).vialId;
+    expect(await vialRow(reopened)).toEqual({ state: "open", r: "100" });
     expect((await h.admin.query(`select payload from domain_events where type = 'StockDisposed' and aggregate_id = $1`, [one.id])).rows)
       .toEqual([{ payload: { disposal_id: one.id, batch_id: b } }]);
     expect((await as(PHB2, (db) => disposeVial(db, k, body))).replayed).toBe(true); // a late retry replays, never posts again

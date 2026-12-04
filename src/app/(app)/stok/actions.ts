@@ -44,6 +44,8 @@ const REASON: Record<string, string> = {
   expired: "Batch sudah kedaluwarsa dan tidak dapat diterima.",
   recalled: "Batch ini sudah ditarik dan tidak dapat diterima lagi.",
   "a vial of this batch is already open": "Masih ada vial terbuka dari batch ini di depot itu.",
+  // HYG-AUDIT-47 (0166): a lapsed open vial is wasted first.
+  "a lapsed vial is open": "Vial batch ini di depot itu sudah lewat batas pakai. Ajukan Buang Sisa Vial dulu; vial baru bisa dibuka setelah disetujui.",
   "depot not found": "Depot tidak ditemukan di cabang ini. Muat ulang halaman.",
   "vial not found": "Vial tidak ditemukan di cabang ini. Muat ulang halaman.",
   "the vial is closed": "Vial ini sudah habis atau ditutup. Muat ulang halaman.",

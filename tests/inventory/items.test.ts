@@ -206,16 +206,13 @@ describe("opened vials (open point 4)", () => {
     const g = (await h.admin.query(`select id from stock_batches where item_id = $1 limit 1`, [gauze])).rows[0].id;
     expect(await code(as(PH, (db) => openVial(db, key(), g)))).toBe("ERR_INVALID_INPUT");
     expect(await code(as(PHB2, (db) => openVial(db, key(), b)))).toBe("ERR_NOT_FOUND");
-    // a lapsed open vial is closed as lapsed when the next one opens
+    // HYG-AUDIT-47 (0166): a lapsed open vial is never closed by the next opening (its remainder would stay counted as sealed
+    // stock); the opening is refused until Buang Sisa Vial (tests/inventory/disposal.test.ts) closes it.
     await h.admin.query(`alter table opened_vials disable trigger opened_vials_guard`);
     await h.admin.query(`update opened_vials set opened_at = now() - interval '30 hours', use_by = now() - interval '6 hours' where id = $1`, [vialId]);
     await h.admin.query(`alter table opened_vials enable always trigger opened_vials_guard`);
-    const { vialId: v2 } = await as(PH, (db) => openVial(db, key(), b));
-    expect((await h.admin.query(`select id, state from opened_vials where batch_id = $1 order by opened_at`, [b])).rows.map((r) => r.state)).toEqual(["lapsed", "open"]);
-    expect(v2).not.toBe(vialId);
-    // The reopened vial: exact use-by; the lapsed one closed at the reopening's clock read (HYG-016).
-    expect((await h.admin.query(`select n.use_by - n.opened_at = interval '24 hours' as exact, o.closed_at = n.opened_at as same
-      from opened_vials n, opened_vials o where n.id = $1 and o.id = $2`, [v2, vialId])).rows[0]).toEqual({ exact: true, same: true });
+    expect(await reason(as(PH, (db) => openVial(db, key(), b)))).toBe("a lapsed vial is open");
+    expect((await h.admin.query(`select state, closed_at from opened_vials where batch_id = $1`, [b])).rows).toEqual([{ state: "open", closed_at: null }]);
   });
 });
 

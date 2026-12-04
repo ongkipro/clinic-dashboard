@@ -174,7 +174,7 @@ try {
   flow.push(["Owner revokes the dual identity after a confirmation naming the consequence", confirmText.includes("langsung berhenti menjadi staf klinik ini") && confirmText.includes("Akun vendornya tidak berubah")]);
   await o.screenshot({ path: `${OUT}/cabut-done-390.png`, fullPage: true });
   await o.goto(`${BASE}/saya/akses-vendor`);
-  await o.getByRole("heading", { name: "Identitas ganda" }).waitFor();
+  await o.getByRole("heading", { name: "Akun vendor yang juga staf klinik" }).waitFor(); // W12: section renamed (was "Identitas ganda")
   const revoked = await o.locator("main li").filter({ hasText: "Dimas Ganda" }).first().innerText();
   flow.push(["the revoked identity is listed as Dicabut with its date, without Cabut", revoked.includes("Dicabut") && revoked.includes("dicabut Owner") && !/\bCabut\b/.test(revoked.replace("Dicabut", "").replace("dicabut", ""))]);
   await o.setViewportSize({ width: 1440, height: 900 });

@@ -30,10 +30,12 @@ const ROLE_HELP: Record<VendorRole, string> = {
 // UI-3: the authenticator state is a badge (a missing authenticator is a security gap, not plain text).
 const Totp = ({ on }: { on: boolean }) => (on ? <StatusBadge tone="success">Terpasang</StatusBadge> : <StatusBadge tone="warning">Belum dipasang</StatusBadge>);
 
-export function TeamView({ me, staff, invitations }: { me: string; staff: Member[]; invitations: Invitation[] }) {
+export function TeamView({ me, staff, invitations, done }: { me: string; staff: Member[]; invitations: Invitation[]; done?: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [link, setLink] = useState<{ url: string; email: string }>();
+  // HYG-AUDIT-50 Ubah Peran: one member's role editor at a time; the confirm names the new list and re-reads it.
+  const [editing, setEditing] = useState<{ id: string; roles: VendorRole[] } | null>(null);
 
   async function run(action: string, body: unknown, after?: (d: Record<string, unknown>) => void) {
     if (busy) return;
@@ -45,6 +47,47 @@ export function TeamView({ me, staff, invitations }: { me: string; staff: Member
     if (after) after(r.data);
     else window.location.reload();
   }
+
+  // Ubah Peran (platform owner; never self or an exited member; the database keeps one active platform owner and logs each role
+  // added or removed in Audit Vendor).
+  const roleEditor = (m: Member) => {
+    if (m.id === me || m.state === "exited") return null;
+    if (editing?.id !== m.id) {
+      return (
+        <button type="button" className={s.plain} aria-disabled={busy} onClick={() => { setError(undefined); setEditing({ id: m.id, roles: m.roles }); }}>
+          Ubah Peran
+        </button>
+      );
+    }
+    const picked = editing.roles;
+    const same = picked.length === m.roles.length && picked.every((r) => m.roles.includes(r));
+    return (
+      <fieldset className={s.fieldset}>
+        <legend className={s.label}>Peran {m.name}</legend>
+        {ROLES.map((r) => (
+          <label key={r} className={s.check}>
+            <input
+              type="checkbox"
+              checked={picked.includes(r)}
+              onChange={(e) => setEditing({ id: m.id, roles: e.target.checked ? ROLES.filter((x) => x === r || picked.includes(x)) : picked.filter((x) => x !== r) })}
+            />
+            {VENDOR_ROLE_LABEL[r]}
+          </label>
+        ))}
+        <div className={s.actions}>
+          <button type="button" className={s.plain} onClick={() => setEditing(null)}>Batal</button>
+          <ConfirmButton
+            label="Simpan Peran"
+            tone="plain"
+            question={`Ubah peran ${m.name} menjadi ${roleList(picked) || "—"}? Berlaku di halaman berikutnya yang dibuka ${m.name} dan tercatat di Audit Vendor.`}
+            busy={busy}
+            check={() => (picked.length === 0 ? (setError("Pilih minimal satu peran."), false) : same ? (setError("Peran belum diubah."), false) : true)}
+            onConfirm={() => run("staff-roles", { staffId: m.id, roles: picked, expectedRoles: m.roles }, () => window.location.replace("/vendor/tim?ok=peran"))}
+          />
+        </div>
+      </fieldset>
+    );
+  };
 
   const action = (m: Member) =>
     m.id === me || m.state === "exited" ? null : m.state === "active" ? (
@@ -65,6 +108,11 @@ export function TeamView({ me, staff, invitations }: { me: string; staff: Member
       {error && (
         <p className={s.alert} role="alert">
           {error}
+        </p>
+      )}
+      {done && !error && (
+        <p className={s.notice} role="status">
+          {done}
         </p>
       )}
       {link && (
@@ -115,7 +163,12 @@ export function TeamView({ me, staff, invitations }: { me: string; staff: Member
                   <td>
                     <StatusBadge tone={STATE[m.state].tone}>{STATE[m.state].label}</StatusBadge>
                   </td>
-                  <td>{action(m)}</td>
+                  <td>
+                    <div className={s.actions}>
+                      {action(m)}
+                      {roleEditor(m)}
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -145,7 +198,10 @@ export function TeamView({ me, staff, invitations }: { me: string; staff: Member
                   </dd>
                 </div>
               </dl>
-              {action(m)}
+              <div className={s.actions}>
+                {action(m)}
+                {roleEditor(m)}
+              </div>
             </li>
           ))}
         </ul>
@@ -212,7 +268,7 @@ export function TeamView({ me, staff, invitations }: { me: string; staff: Member
                 <p className={s.help} id={`peran-${r}`}>{ROLE_HELP[r]}</p>
               </div>
             ))}
-            <p className={s.help}>Peran anggota belum dapat diubah dari konsol setelah undangan diterima.</p>
+            <p className={s.help}>Peran anggota dapat diubah nanti dengan Ubah Peran.</p>
           </fieldset>
           <button type="submit" className={s.primary} aria-disabled={busy}>
             {busy ? "Membuat…" : "Buat Undangan"}

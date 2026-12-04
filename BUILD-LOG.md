@@ -1423,3 +1423,29 @@ commit's diff and message; review verdicts are quoted from the commit message or
 - Full-suite fixes at integration: the Jadwal `rupiah` formatter writes the sign before Rp (TEST-LOC-1); the public-booking browser
   spec opens one raw client with its own `error` listener (plain node cannot load the harness) and is listed in the HYG-015 exemptions
   with that listener asserted.
+
+## 2026-12-04 — staging deploy of wave 11 (`c45efd99`)
+
+- PR #6 (`audit-w11`, `HYG-AUDIT-48`/`-49`) CI green; fast-forwarded to `main` `c45efd99`. `clinic-dashboard-docs` `main`
+  fast-forwarded to `a04dcf7a`.
+- Coolify `klinikmu-staging` deployment `dawk7awcf03xvhu4mf6zw4wj` finished 01:48 UTC (commit `c45efd99`, no migration).
+- Smoke: stg-app `/api/health` 200, `/api/health/db` 200, `/masuk` 200; stg-vendor `/vendor/masuk` 200; booking host `/masuk` 404.
+  Synthetic data only.
+
+## 2026-12-04 — audit follow-up wave 12: vendor console + Buka Vial guard (`HYG-AUDIT-50`, `HYG-AUDIT-47`, migration `0166`)
+
+- Vendor console (child lane `w12-vendor`, `REVIEW-W12-vendor` APPROVED in two rounds): confirms on tagihan Setujui, tenant
+  lifecycle Tolak and profil evidence Setujui / Tolak; profil and undangan success notices survive the reload; vendor team "Ubah Peran"
+  (platform owner only, refuses a stale role list, a replay is audited as unchanged); IP allowlist add / remove for the platform owner
+  (CIDR checked, `::ffff:` mapped ranges refused, removing the caller's own range refused, concurrent removes cannot lock everyone
+  out). TEN-17 negatives for the new paths.
+- `HYG-AUDIT-47`: `stock_vial_open_do` refuses while a lapsed vial is open in that depot (lapsed branch only, from the 0165 body);
+  Stok maps the refusal; Buang Sisa Vial then Buka Vial works.
+- Decided by recommendation: `DEC-155` (support SQL keeps admitting the platform owner; the console offers Sesi Dukungan to
+  support / onboarding, so a one-person team also holds `support`); billing gates stay owner business
+  decisions; dual identity deferred.
+- Browser (synthetic, `/data/tmp/clinic-dashboard/system-audit/w12-ui/`, `W12-browser-report`): stok 21, vendor 12, vendor-team 11,
+  vendor-tagihan 9, vendor-kesehatan 12, akses-vendor 13 flows pass; no app change; layout flags are the existing baseline (shell
+  "Keluar" 32 px, old screens). Known flake: the vendor spec's clinic Owner sign-in step timed out in 2 of 4 runs (step unchanged by
+  this wave; the spec now saves a screenshot when it happens). The stok spec's lapsed-vial fixture opens one raw client with its own
+  `error` listener and joins the HYG-015 exemptions with that listener asserted.

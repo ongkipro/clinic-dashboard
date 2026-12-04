@@ -45,6 +45,12 @@ export function setMemberState(db: pg.Pool, c: ConsoleCall, staffId: string | nu
   return call<object>(db, `select vendor_console_staff_state($1, $2, $3, $4) as r`, [c.token, c.ip, staffId, state], { object: staffId });
 }
 
+// HYG-AUDIT-50 (0166): Ubah Peran, the member's full role list (platform owner; never self; one active platform owner remains).
+// `expected` is the role list the editor showed: a member changed since is refused `stale_roles`; an equal list is a logged no-op.
+export function setMemberRoles(db: pg.Pool, c: ConsoleCall, staffId: string | null, roles: string[], expected: string[]) {
+  return call<{ unchanged?: boolean }>(db, `select vendor_console_staff_roles($1, $2, $3, $4, $5) as r`, [c.token, c.ip, staffId, roles, expected], { object: staffId });
+}
+
 // ── accepting (no session) ──────────────────────────────────────────────────────────────
 export type MemberInviteInfo = { email: string; name: string; roles: VendorRole[] };
 

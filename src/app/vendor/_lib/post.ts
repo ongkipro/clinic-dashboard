@@ -67,6 +67,13 @@ const COPY: Record<string, string> = {
   already_pending: "Masih ada pengajuan sejenis yang menunggu keputusan.",
   not_found: "Data ini sudah tidak ada. Muat ulang halaman.",
   lockout: "Alamat jaringan Anda belum ada di daftar. Tambahkan alamatnya dulu agar Anda tidak terkunci.",
+  // HYG-AUDIT-50: the IP range editor
+  own_range: "Rentang ini memuat alamat jaringan Anda saat ini. Tambahkan rentang lain yang memuat alamat Anda dulu agar Anda tidak terkunci.",
+  invalid_cidr: "Tulis rentang alamat dalam format CIDR, misalnya 203.0.113.0/24.",
+  range_too_wide: "Rentang terlalu luas. Paling luas /16 untuk IPv4 atau /32 untuk IPv6.",
+  already_present: "Rentang ini sudah ada di daftar.",
+  mapped_range: "Tulis rentang IPv4 dalam bentuk IPv4, misalnya 203.0.113.0/24 (bukan ::ffff:…).",
+  stale_roles: "Peran anggota ini sudah diubah orang lain. Muat ulang halaman lalu ubah lagi.",
 };
 
 export async function post(action: string, body: unknown): Promise<PostResult> {
