@@ -1589,3 +1589,10 @@ commit's diff and message; review verdicts are quoted from the commit message or
   missing supplier ("Pilih pemasok, atau ubah Asal ke Stok awal.").
 - Browser (synthetic, `/data/tmp/clinic-dashboard/system-audit/w18-ui/`, `W18-browser-report`): situs 30, pasien-360 192, stok 24,
   ringkasan-peran 25, nav-sweep browser 1028 flows for 16 roles; 0 target flags on the re-run screens.
+
+## 2026-12-04 — staging deploy of wave 18 (`4d47c493`)
+
+- PR #14 CI `47356811837` green; fast-forwarded to `main` `4d47c493`; `main` CI `47361365568` green. `clinic-dashboard-docs` `main`
+  `110f3103`. Coolify deployment `dx3ehmmfjhbg21ai6p4pfxrx` finished 15:13 UTC (migrations `0171`–`0173`).
+- Smoke: stg-app `/api/health` 200, `/api/health/db` 200, `/masuk` 200; stg-vendor `/vendor/masuk` 200; booking host `/masuk` 404;
+  `/media/public/` refuses a traversal path on the booking host and any path on the app host (404). Synthetic data only.
