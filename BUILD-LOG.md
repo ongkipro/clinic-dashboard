@@ -1449,3 +1449,11 @@ commit's diff and message; review verdicts are quoted from the commit message or
   "Keluar" 32 px, old screens). Known flake: the vendor spec's clinic Owner sign-in step timed out in 2 of 4 runs (step unchanged by
   this wave; the spec now saves a screenshot when it happens). The stok spec's lapsed-vial fixture opens one raw client with its own
   `error` listener and joins the HYG-015 exemptions with that listener asserted.
+
+## 2026-12-04 — staging deploy of wave 12 (`0d80661e`)
+
+- PR #7 (`audit-w12`, `HYG-AUDIT-50`/`-47`) CI `47260171428` green; fast-forwarded to `main` `0d80661e`. `clinic-dashboard-docs`
+  `main` fast-forwarded to `ae97cde9`.
+- Coolify `klinikmu-staging` deployment `sqrgn9emn0tkgdxly2gftlfa` finished 03:55 UTC (commit `0d80661e`, migration `0166`).
+- Smoke: stg-app `/api/health` 200, `/api/health/db` 200, `/masuk` 200; stg-vendor `/vendor/masuk` 200; booking host `/masuk` 404.
+  Synthetic data only. With this deploy every area of the 2026-12-02 button sweep is built, already fixed, or decided and recorded.
