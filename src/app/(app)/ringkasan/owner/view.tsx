@@ -85,8 +85,9 @@ function Trend({ weeks }: { weeks: OwnerSummaryData["trend"] }) {
     const prevKnown = i > 0 && weeks[i - 1][k].state === "value";
     return `${acc}${prevKnown ? "L" : "M"}${x(i).toFixed(1)},${y(a.rp).toFixed(1)}`;
   }, "").trim();
+  const chartLabel = `Grafik mingguan uang masuk dan layanan selesai. ${finding}.${negative ? " Garis dasar grafik adalah Rp0; ada minggu di bawah garis dasar." : ""}`;
   const fallbackSvg = (
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Grafik mingguan uang masuk dan layanan selesai. ${finding}.${negative ? " Garis dasar grafik adalah Rp0; ada minggu di bawah garis dasar." : ""}`} className="h-auto w-full max-w-[640px]">
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={chartLabel} className="h-auto w-full max-w-[640px]">
       <line data-baseline="rp0" x1="0" x2={W} y1={base} y2={base} stroke="var(--separator)" strokeWidth="1" />
       <path d={path("k1")} fill="none" stroke="var(--chart-1)" strokeWidth="2.5" />
       <path d={path("k2")} fill="none" stroke="var(--chart-2)" strokeWidth="2.5" strokeDasharray="6 4" />
@@ -101,7 +102,7 @@ function Trend({ weeks }: { weeks: OwnerSummaryData["trend"] }) {
         </figcaption>
         {known.length > 0 && (
           <>
-            <OwnerTrendChart weeks={weeks} fallback={fallbackSvg} negative={negative} />
+            <OwnerTrendChart weeks={weeks} fallback={fallbackSvg} negative={negative} label={chartLabel} />
             <ul aria-label="Keterangan grafik" className="m-0 flex list-none flex-wrap gap-x-5 gap-y-1 p-0 text-xs text-muted-foreground">
               <li className="flex items-center gap-2"><svg aria-hidden="true" width="24" height="6"><line x1="0" x2="24" y1="3" y2="3" stroke="var(--chart-1)" strokeWidth="2.5" /></svg>Uang masuk (K1)</li>
               <li className="flex items-center gap-2"><svg aria-hidden="true" width="24" height="6"><line x1="0" x2="24" y1="3" y2="3" stroke="var(--chart-2)" strokeWidth="2.5" strokeDasharray="6 4" /></svg>Layanan selesai (K2)</li>

@@ -1784,3 +1784,16 @@ commit's diff and message; review verdicts are quoted from the commit message or
   0 failed. Coolify deployment `vft4zaf4acyxmlmpiugqfwu8` finished 20:39 UTC; smoke: stg-app health / db / worker (the TS 6-built
   worker) / masuk / undangan / pulihkan 200, a wrong-password sign-in 401 (better-auth 1.7.29), stg-vendor `/vendor/masuk` 200,
   booking host `/masuk` and `/api/health` 404. `clinic-dashboard-docs` `main` `c6bf8dc`. Synthetic data only.
+
+## 2026-12-06 — wave 25: Owner trend chart coverage and chart accessibility (no migration)
+
+- Branch `audit-w25`, run `RUN-20261205T210113Z-031126c5`; lane `w25-owner-trend` (`HYG-AUDIT-72`, R2, `REVIEW-W25-owner-trend` Round 1,
+  no blockers); `DEC-210`. New seed and spec `ringkasan-owner` (eight weeks of K1/K2 from real commands, one week −Rp600.000; read back
+  through `kpi()`); the nightly picks the spec up from its seed header.
+- App: the Recharts chart takes focus for its keyboard tooltip and had no accessible name — it now carries the fallback's `aria-label`
+  (no SVG `<title>`: review should-fix); axis text `0.75rem` with `width="auto"` on the Y axis (24 px at 200 % text, unclipped);
+  `niceTicks="snap125"` (−1 / 0 / 1 / 2 / 3 jt instead of 650k steps).
+- Spec: the 200 % run uses its own page with an init script so the text size exists at render (an X-label overlap seen first was a
+  spec artifact of injecting it after render); a fallback-only run now fails (review should-fix).
+- Browser (lane, rebased on wave 24 deps, fresh build): `ringkasan-owner` verdict PASS, 17 flows true, console empty.
+- Checks: recorded in the run; numbers in the staging deploy entry.

@@ -30,10 +30,12 @@ export function OwnerTrendChart({
   weeks,
   fallback,
   negative,
+  label,
 }: {
   weeks: OwnerSummaryData["trend"];
   fallback: React.ReactNode;
   negative: boolean;
+  label: string; // the same accessible name as the fallback image (the chart is focusable for its keyboard tooltip)
 }) {
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
 
@@ -47,21 +49,22 @@ export function OwnerTrendChart({
 
   return (
     <ChartContainer config={chartConfig} className="aspect-auto h-[240px] w-full min-w-0 max-w-[760px]">
-      <LineChart data={data} margin={{ top: 10, right: 16, left: 4, bottom: 4 }}>
+      <LineChart data={data} margin={{ top: 10, right: 16, left: 4, bottom: 4 }} aria-label={label}>
         <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="var(--border)" />
         <XAxis
           dataKey="label"
           tickLine={false}
           axisLine={false}
           tickMargin={8}
-          fontSize={12}
+          fontSize="0.75rem"
         />
         <YAxis
           tickLine={false}
           axisLine={false}
           tickMargin={6}
-          width={68}
-          fontSize={12}
+          width="auto"
+          fontSize="0.75rem"
+          niceTicks="snap125"
           tickFormatter={(v) => compactRp(Number(v))}
         />
         {negative && <ReferenceLine y={0} stroke="var(--separator)" strokeWidth={1.25} />}
