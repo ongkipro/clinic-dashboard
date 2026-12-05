@@ -1775,3 +1775,12 @@ commit's diff and message; review verdicts are quoted from the commit message or
 - Lane evidence: typecheck, lint, build; `pnpm test` 314 files passed; `pnpm ui:nightly` (fresh build) 71 runs all exit 0. Not covered by
   a browser run with data: the Owner trend chart (recharts) — no seed has K1/K2 money yet; follow-up `HYG-AUDIT-72`.
 - Checks: recorded in the run; numbers in the staging deploy entry.
+
+## 2026-12-06 — staging deploy of wave 24 (`3af2db5d`)
+
+- PR #23 CI `47564460662` green (incl. the Docker worker build that failed on TS 6 in Dependabot #20); fast-forwarded to `main`
+  `3af2db5d`; `main` CI `47566194247` green; Dependabot PRs #18–#20 closed as superseded. Ledger checks (run
+  `RUN-20261205T195448Z-7d26019c`): typecheck, lint, docs-check, nav-sweep, build PASS; `pnpm test` 314 files / 4755 tests passed,
+  0 failed. Coolify deployment `vft4zaf4acyxmlmpiugqfwu8` finished 20:39 UTC; smoke: stg-app health / db / worker (the TS 6-built
+  worker) / masuk / undangan / pulihkan 200, a wrong-password sign-in 401 (better-auth 1.7.29), stg-vendor `/vendor/masuk` 200,
+  booking host `/masuk` and `/api/health` 404. `clinic-dashboard-docs` `main` `c6bf8dc`. Synthetic data only.
