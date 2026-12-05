@@ -1665,3 +1665,12 @@ commit's diff and message; review verdicts are quoted from the commit message or
   w4-fixb, ringkasan-peran and logbook exit 0 with no false flow.
 - Checks: recorded in the run; numbers in the staging deploy entry.
 
+## 2026-12-05 — staging deploy of wave 20 (`664b7b95`)
+
+- PR #16 CI `47509371019` green; fast-forwarded to `main` `664b7b95`; `main` CI `47511915833` green. Ledger checks (run
+  `RUN-20261205T074525Z-595f1dfd`): typecheck, lint, docs-check, nav-sweep, build PASS; `pnpm test` 310 files / 4715 tests passed,
+  0 failed. Coolify deployment `zyqxbyifosbqgwm4fvlei7il` (commit `664b7b95`, migrations `0177`–`0180`) finished 11:02 UTC; smoke:
+  stg-app health 200 (one 503 during container start, then 200 on three re-checks), db / masuk 200, stg-vendor 200, booking host
+  `/masuk` 404, `/media/public` traversal and unknown object 404; new probes `/api/health/worker` 200 `ok` and `/api/health/backup`
+  200 `off` (no `OPS_BACKUP_MAX_AGE_HOURS` on staging). `clinic-dashboard-docs` `main` `f3bf6c6`. Synthetic data only.
+
