@@ -1759,3 +1759,19 @@ commit's diff and message; review verdicts are quoted from the commit message or
   `/masuk` and `/api/health` 404, booking `/aftercare/<unknown>` 200 with all 13 inline scripts carrying the response nonce.
   `clinic-dashboard-docs` `main` `02cdb3a`. Synthetic data only.
 - Nightly `ui-nightly.yml` run `47554018404` (manual dispatch on `49dceb0a`): green, the first honest green run on GitHub.
+
+## 2026-12-06 — wave 24: dependency upgrades (no migration)
+
+- Branch `audit-w24`, run `RUN-20261205T195448Z-7d26019c`; lane `w24-deps` (`HYG-AUDIT-71`, R3, `REVIEW-W24-deps` Round 1, no blockers);
+  `DEC-209`. The three Dependabot commits (#18 Actions, #19 twelve npm updates, #20 TypeScript 6) cherry-picked onto `49dceb0a`; the
+  #19/#20 lockfile conflict resolved by regenerating `pnpm-lock.yaml`. PR #20 failed CI only in the Docker worker build (TS5107: node10
+  resolution deprecated); `tsconfig.worker.json` now uses `module: node20` / `moduleResolution: node16` and `types: ["node"]` (review
+  should-fix: TS 6 defaults `types` to `[]`); the compiled worker equals the TS 5.9 output byte for byte. The `freshAge` comment in
+  `src/auth/server.ts` now states what Better Auth checks (review should-fix).
+- better-auth 1.7.16–1.7.29 reviewed against the app: no secondary storage, cookie cache, bearer or jwt plugin; staff session revoke is
+  the app's SQL; no new required columns. 1.7.29 keeps a replaced session's `created_at` (session list shows the sign-in time after 2FA
+  enrolment); the app's step-ups key on `second_factor_at`. Lockfile: registry sources only; one new dev-only transitive package
+  (`@isaacs/nonrecursive-glob-match` via eslint's minimatch).
+- Lane evidence: typecheck, lint, build; `pnpm test` 314 files passed; `pnpm ui:nightly` (fresh build) 71 runs all exit 0. Not covered by
+  a browser run with data: the Owner trend chart (recharts) — no seed has K1/K2 money yet; follow-up `HYG-AUDIT-72`.
+- Checks: recorded in the run; numbers in the staging deploy entry.

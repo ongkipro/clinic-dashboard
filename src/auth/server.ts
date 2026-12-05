@@ -445,7 +445,9 @@ export function createAuth(config: AuthConfig) {
       // (the TOTP window in vendor_guard is 12 h, so a vendor session always ends first).
       expiresIn: (vendor ? 8 : 12) * 60 * 60,
       disableSessionRefresh: true,
-      freshAge: 10 * 60, // sensitive actions (2FA changes) need a recent sign-in
+      // Better Auth's freshSessionMiddleware (its account routes) needs a sign-in within 10 min. Its two-factor endpoints use
+      // sensitiveSessionMiddleware, which checks no age; the app's step-ups key on second_factor_at, never on session age.
+      freshAge: 10 * 60,
       additionalFields: {
         lastActiveAt: { type: "date", required: false, input: false },
         lockedAt: { type: "date", required: false, input: false },
