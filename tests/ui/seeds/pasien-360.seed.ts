@@ -10,7 +10,7 @@
 // Wave 6 (HYG-AUDIT-34/35/36) browser check seed (synthetic; run by scripts/ui-run.sh). A live clinic, one WIB
 // branch: owner, FO/cashier, doctor. "Rina Profil" with a closed visit and a signed record (dr. Ayu), and a counter tagihan paid
 // by manual QRIS (reference 412345678901) so its receipt exists. Writes $UI_OUT/seed.json (with specEnv PATIENT_ID / STRUK_PATH)
-// and $UI_OUT/credentials.json in the demo-credentials shape ({ accounts: [{ role, email, password }] }) for pasien-360 and
+// and $UI_OUT/credentials.json in the demo-credentials shape (HYG-AUDIT-70: specEnv EXAM_PATH = the signed visit, for coarse-pointer) ({ accounts: [{ role, email, password }] }) for pasien-360 and
 // struk-print. Pools through the harness's testPool (no raw pg.Pool).
 import { writeFileSync } from "node:fs";
 import type pg from "pg";
@@ -116,7 +116,7 @@ it("seeds the wave-6 browser check", { timeout: 300_000 }, async () => {
   writeFileSync(`${out}/seed.json`, JSON.stringify({
     password, people, tenantId: t, branch: b, patient, visit, examId, invoiceId, receiptId: paid.receipt_id, authUrl, appUrl, db: h.dbName,
     specEnv: { NIK_PENDING_ID: pending, NIK_COMPLETE: NIK.complete, NIK_FRESH_ID: fresh, NIK_LATE_ID: late, NIK_TAKEN: NIK.taken, NIK_FIXED: NIK.fixed, NIK_LATE_RO: NIK.lateRo, NIK_LATE_FH: NIK.lateFh,
-      NIK_ALL: Object.values(NIK).join(","), LATE_APPROVAL_ID: lateApproval, PATIENT_ID: patient, STRUK_PATH: `/kasir/struk/${paid.receipt_id}`, DEMO_CREDENTIALS_FILE: `${out}/credentials.json` },
+      NIK_ALL: Object.values(NIK).join(","), LATE_APPROVAL_ID: lateApproval, PATIENT_ID: patient, STRUK_PATH: `/kasir/struk/${paid.receipt_id}`, EXAM_PATH: `/pemeriksaan/${visit}`, DEMO_CREDENTIALS_FILE: `${out}/credentials.json` },
   }));
   await pool.end();
   await appPool.end();

@@ -1732,3 +1732,20 @@ commit's diff and message; review verdicts are quoted from the commit message or
   judge did not fail on `report.error`). Integrated local runs of waves 20–22 all had `error null`. Wave 23 (`HYG-AUDIT-70`) fixes the
   judge and triages each red spec.
 
+
+## 2026-12-06 — wave 23: honest and green nightly browser run (no migration)
+
+- Branch `audit-w23`, run `RUN-20261205T175100Z-bbc78bd2`; lane `w23-nightly` (`HYG-AUDIT-70`, R2, `REVIEW-W23-nightly` Round 1, no
+  blockers); `DEC-204`–`DEC-208`. `scripts/ui-run.sh` now fails a run on spec exit, missing `report.json`, `report.error`, any false or
+  malformed flow and any bad layout, and prints `verdict PASS|FAIL: <why>`; `ui-nightly.sh` uses its exit status alone. Root causes of
+  the 21 red CI runs: the judge hole (12), a sign-in race where the streamed `/` redirect overtook the next `goto` (CI only), DejaVu Sans
+  on the runner (biaya / situs overflow at 390 px @ 200 %), spec and seed drift after waves 1–22, and real layout defects.
+- App fixes: shared `Row` (title and trailing wrap in their own box, the chevron stays at the right edge; review should-fix), invoice
+  lines, struk labels, komisi, keluhan, pasien, tutup-kasir and vendor card targets, aftercare primary buttons; aftercare gets a
+  per-request layout so Next.js stamps the CSP nonce (its page logged ~20 blocked inline scripts; console now empty), guarded by
+  `tests/platform/per-request.test.ts` (fails without the layout).
+- Workflow: installs `fonts-noto-core` and fails unless `system-ui` resolves to Noto Sans; installs the pinned QR decoder
+  (`jsqr@1.4.0`, `pngjs@7.0.0`, `--ignore-scripts`).
+- Browser (integrated tree, `pnpm ui:nightly` with a fresh build): 71 runs (70 seeded specs, tagihan-server A and B), all exit 0 under
+  the new judge, 3669 s.
+- Checks: recorded in the run; numbers in the staging deploy entry.

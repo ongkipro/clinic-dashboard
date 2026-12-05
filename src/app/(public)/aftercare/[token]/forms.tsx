@@ -22,7 +22,8 @@ async function postAftercare(payload: { action: "send" | "verify"; token: string
 }
 
 const field = "min-h-[var(--target)] w-full rounded-[var(--radius-field)] border border-[var(--control-border)] bg-[var(--surface)] px-3 text-[1.25rem] tracking-[0.3em] tabular-nums";
-const primary = "min-h-[var(--button-primary)] w-full rounded-[var(--radius-group)] bg-[var(--tint)] px-4 text-[1.06rem] font-semibold text-[var(--on-tint)] aria-disabled:opacity-60";
+// 44 px on compact and coarse pointers (--target), 40 px on a desktop mouse, as auth.module.css (HYG-AUDIT-70: was 40 px on phones).
+const primary = "min-h-[max(var(--button-primary),var(--target))] w-full rounded-[var(--radius-group)] bg-[var(--tint)] px-4 text-[1.06rem] font-semibold text-[var(--on-tint)] aria-disabled:opacity-60";
 const secondary = "min-h-[var(--target)] w-full rounded-[var(--radius-group)] bg-[var(--surface-2)] px-4 text-[1rem] font-semibold text-[var(--tint)]";
 
 function Notice({ s }: { s: OtpState }) {

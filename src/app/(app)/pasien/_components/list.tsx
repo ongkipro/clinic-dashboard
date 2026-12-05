@@ -167,7 +167,7 @@ function DeleteSegment({ ctx, id, name }: { ctx: RenderedContext; id: string; na
   if (!confirm) {
     return (
       <span className="inline-flex items-center gap-1">
-        <Button type="button" variant="plain" aria-label={`Hapus segmen ${name}`} onClick={() => setConfirm(true)}>×</Button>
+        <Button type="button" variant="plain" aria-label={`Hapus segmen ${name}`} onClick={() => setConfirm(true)} className="min-w-[var(--target)]">×</Button>
         {s.error && <span role="alert" className="text-[var(--danger)]">{s.error}</span>}
       </span>
     );

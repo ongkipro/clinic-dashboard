@@ -118,6 +118,13 @@ it("seeds the T-103 browser check", { timeout: 300_000 }, async () => {
   const ctx = await resolveContext(appPool, people.own.acc, { tenantId: a, actingRole: "owner" });
   await bayar(appPool, unbound, ctx, port, { key: crypto.randomUUID(), invoiceId: inv[0].id, channel: "VABNI", payer: { id: "SEED", name: "PT Klinik Tagihan Sintetis", phone: "", email: "" } });
   await h.admin.query(`update auth_user set two_factor_enabled = false where id = $1`, [people.own.acc]);
+  // tagihan-server PHASE=B (HYG-AUDIT-70): the fee bearer undecided again once the invoices exist, so the page says "Pembayaran belum
+  // tersedia". scripts/ui-run.sh passes the header's VAR=value arguments (PHASE=B) to the seed as well as to the server and the spec.
+  if (process.env.PHASE === "B") {
+    await h.admin.query(`alter table vendor_billing_policy disable trigger vendor_billing_policy_guard`);
+    await h.admin.query(`update vendor_billing_policy set channel_fee_bearer = null, fee_bearer_ref = null`);
+    await h.admin.query(`alter table vendor_billing_policy enable always trigger vendor_billing_policy_guard`);
+  }
   op.release();
   await ownerPool.end();
   writeFileSync(`${out}/seed.json`, JSON.stringify({

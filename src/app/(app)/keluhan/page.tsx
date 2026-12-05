@@ -69,7 +69,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           return (
             <Row key={t.id} href={`/keluhan/${t.id}`} title={t.patient_name} subtitle={meta.filter(Boolean).join(" · ")}
               trailing={
-                <span className="flex min-w-0 max-w-[45%] flex-wrap justify-end gap-1">
+                <span className="flex min-w-0 flex-wrap justify-end gap-1">{/* Row wraps the badges under the title (HYG-AUDIT-70); a 45 % cap squeezed them */}
                   {t.kind === "klinis" && <StatusBadge tone={TRIAGE[t.triage!].tone} className={wrap}>{`Triase ${TRIAGE[t.triage!].label}`}</StatusBadge>}
                   {t.overdue && <StatusBadge tone="danger" className={wrap}>Lewat target</StatusBadge>}
                   <StatusBadge tone={st.tone} className={wrap}>{st.label}</StatusBadge>

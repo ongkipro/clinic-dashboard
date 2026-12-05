@@ -50,7 +50,7 @@ async function signIn(page: Page, email: string, totpRole: boolean) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Kata sandi").fill(seed.password);
   await page.getByRole("button", { name: "Masuk" }).click();
-  await page.waitForURL(`${BASE}/`);
+  await page.waitForURL(new RegExp(`^${BASE}/(?!masuk)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
   if (!totpRole) return;
   await page.goto(`${BASE}/staf`);
   await page.waitForURL(`${BASE}/aktifkan-2fa`);
@@ -59,7 +59,7 @@ async function signIn(page: Page, email: string, totpRole: boolean) {
   const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
   await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
-  await page.waitForURL(`${BASE}/`);
+  await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
 }
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
@@ -135,7 +135,9 @@ try {
   await fo.p.goto(`${BASE}/kasir/kunjungan/${seed.visit}`);
   await fo.p.getByRole("heading", { name: "Buat Tagihan", level: 1 }).waitFor();
   await fo.p.getByRole("button", { name: "Terbitkan Tagihan" }).click();
-  await fo.p.getByRole("link", { name: "Lanjut ke Pembayaran" }).click();
+  // The issue answer shows "Lanjut ke Pembayaran"; when the revalidated page lands first (a slower runner, HYG-AUDIT-70) the
+  // visit already reads "Kunjungan ini sudah ditagih." with the invoice link. Both open the same tagihan.
+  await fo.p.getByRole("link", { name: /^Lanjut ke Pembayaran$|^INV-KMG-/ }).first().click();
   await fo.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor();
   const inv = fo.p.url().replace(BASE, "");
   const t0 = await main(fo.p);
@@ -186,6 +188,8 @@ try {
   await fo.p.goto(`${BASE}${inv}`);
   await fo.p.getByRole("form", { name: "Buat tagihan pembayaran online" }).getByRole("button", { name: "Buat QRIS Rp333.000" }).click();
   await fo.p.getByRole("button", { name: "Batalkan" }).click();
+  // Batalkan asks first (ConfirmSubmit: "Batalkan tagihan QRIS …? … Ya, Batalkan"); HYG-AUDIT-70 spec drift.
+  await fo.p.getByRole("button", { name: "Ya, Batalkan" }).click();
   await fo.p.getByRole("form", { name: "Buat tagihan pembayaran online" }).waitFor();
   flow.push(["Batalkan a pending charge: the cash sheet is back", (await fo.p.getByRole("form", { name: "Terima pembayaran" }).count()) === 1]);
   await fo.c.close();

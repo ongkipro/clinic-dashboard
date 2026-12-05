@@ -25,9 +25,9 @@ async function Body() {
     return (
       <Shell>
         <PageTitle title="Daftar Pasien" subtitle="Kontak promo: hanya pasien yang menyetujui pesan promo WhatsApp." />
-        <p className="m-0 flex flex-wrap gap-x-3 text-sm">
+        <p className="m-0 flex flex-wrap items-center gap-x-3 text-sm">
           <span className="text-muted-foreground">{`${d.contacts.length} kontak setuju promo`}</span>
-          <Link href="/kampanye" className="font-semibold text-[var(--tint)]">Pakai di Kampanye & Segmen</Link>
+          <Link href="/kampanye" className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Pakai di Kampanye & Segmen</Link>
         </p>
         {d.contacts.length === 0 ? <EmptyState message="Belum ada kontak yang menyetujui promosi." /> : (
           <ul className="m-0 grid w-full max-w-3xl min-w-0 list-none gap-0 rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">

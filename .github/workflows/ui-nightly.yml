@@ -67,7 +67,18 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/pw" --no-save --ignore-scripts --no-audit --no-fund "playwright-core@${PLAYWRIGHT_CORE_VERSION}"
           node "$RUNNER_TEMP/pw/node_modules/playwright-core/cli.js" install --with-deps chromium
+          # HYG-AUDIT-70: the app uses the device system font (DESIGN.md Typography). A bare runner resolves system-ui to
+          # DejaVu Sans, far wider than any clinic device font, so 390 px @ 200 % layouts overflowed only in CI. Noto Sans
+          # (Android's metrics family; what every local evidence run used) makes the runner render like the devices.
+          sudo apt-get install -y --no-install-recommends fonts-noto-core
+          fc-match system-ui | tee /dev/stderr | grep -q 'Noto Sans' || { echo "system-ui is not Noto Sans"; exit 1; }
           echo "PLAYWRIGHT_CORE=$RUNNER_TEMP/pw/node_modules/playwright-core" >> "$GITHUB_ENV"
+      - name: Install the QR decoder for tagihan-server (pinned)
+        # HYG-AUDIT-70: tagihan-server.spec.ts decodes the rendered QRIS with an independent decoder outside the app (QR_DECODER_DIR:
+        # jsQR + pngjs); without it the spec aborted ("Cannot find package 'undefined'").
+        run: |
+          npm install --prefix "$RUNNER_TEMP/qr" --no-save --ignore-scripts --no-audit --no-fund jsqr@1.4.0 pngjs@7.0.0
+          echo "QR_DECODER_DIR=$RUNNER_TEMP/qr" >> "$GITHUB_ENV"
       - run: pnpm run build
       - name: Browser specs
         env:

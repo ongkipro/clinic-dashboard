@@ -10,7 +10,7 @@ import { APP_GROUP_ROLE, withTenantContext } from "../../../src/db/rls/context";
 import { openAppPool } from "../../../src/db/rls/pool";
 import { setKekRingForTests } from "../../../src/lib/keys/runtime";
 import { publish } from "../../../src/modules/catalog/catalog";
-import { hashOf } from "../../../src/modules/crm/aftercare/aftercare";
+import { otpHashOf } from "../../../src/modules/crm/aftercare/aftercare";
 import { RECORDED_TEMPLATES } from "../../../src/modules/messaging/inbox/fixtures";
 import { syncTemplates } from "../../../src/modules/messaging/inbox/inbox";
 import { mockInboxPort } from "../../../src/modules/messaging/inbox/mock";
@@ -96,7 +96,7 @@ it("seeds the T-096 browser check", { timeout: 300_000 }, async () => {
   const locked = await linkFor([facial]);
   const expired = await linkFor([facial]);
 
-  await owner.query(`update aftercare_notices set otp_hash = $2, otp_expires_at = now() + interval '1 hour' where visit_id = $1`, [code.visit, hashOf(known)]);
+  await owner.query(`update aftercare_notices set otp_hash = $2, otp_expires_at = now() + interval '1 hour' where visit_id = $1`, [code.visit, otpHashOf(code.token, known)]); // DEC-117: the stored OTP is HMAC-bound to the link token (HYG-AUDIT-70)
   await owner.query(`update aftercare_notices set otp_attempts = 5, otp_locked_until = now() + interval '1 hour' where visit_id = $1`, [locked.visit]);
   // "empty": the defensive state of a notice whose listed versions carry no text (not reachable through the trigger, which lists only
   // versions with text) — written directly with the guard paused, plus a known code
@@ -104,7 +104,7 @@ it("seeds the T-096 browser check", { timeout: 300_000 }, async () => {
   try {
     // a version id that resolves to no catalog row (the array has no FK): the page's items are empty
     await owner.query(`update aftercare_notices set catalog_version_ids = array[gen_random_uuid()] where visit_id = $1`, [empty.visit]);
-    await owner.query(`update aftercare_notices set otp_hash = $2, otp_expires_at = now() + interval '1 hour' where visit_id = $1`, [empty.visit, hashOf(known)]);
+    await owner.query(`update aftercare_notices set otp_hash = $2, otp_expires_at = now() + interval '1 hour' where visit_id = $1`, [empty.visit, otpHashOf(empty.token, known)]);
   } finally {
     await owner.query(`alter table aftercare_notices enable always trigger aftercare_notices_guard`);
   }

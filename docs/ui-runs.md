@@ -7,6 +7,7 @@ Each browser spec in `tests/ui/*.spec.ts` names its seed on a `// Seed:` header 
 ```bash
 export TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:<port>/postgres   # required: loopback superuser, as for pnpm test
 export PLAYWRIGHT_CORE=/path/to/node_modules/playwright-core              # playwright-core 1.64.1 (as ui-nightly.yml) with its Chromium
+export QR_DECODER_DIR=/path/to/qr   # tagihan-server only: npm install --prefix /path/to/qr jsqr@1.4.0 pngjs@7.0.0 (as ui-nightly.yml)
 heavy-run --lock clinic-dashboard-env -- pnpm ui:run tests/ui/kasir.spec.ts [--build] [--seed tests/ui/seeds/<x>.seed.ts] [VAR=value ...]
 ```
 
@@ -16,7 +17,8 @@ heavy-run --lock clinic-dashboard-env -- pnpm ui:run tests/ui/kasir.spec.ts [--b
    `.next/static` and `public/` into it;
 2. generates a private KEK file and the HMAC/auth secrets in a `mktemp -d` directory (removed at exit);
 3. runs the seed with `tests/ui/seeds/vitest.config.ts`: the RLS harness creates and migrates `rls_<hex>` and the
-   seed writes `seed.json` (logins, ids, and `specEnv` variables for the spec);
+   seed writes `seed.json` (logins, ids, and `specEnv` variables for the spec); the run's `VAR=value` arguments reach the seed too, after the harness variables (so they can override them: operator use only)
+   (tagihan-server `PHASE=B` leaves the fee bearer undecided);
 4. takes over that database's harness lifetime lock on the admin database (the seed waits in `_hold-handshake.ts` until the
    runner's request is queued, so the lock passes over without a gap) and a parallel `pnpm test` never sweeps it;
 5. serves the build on a free port (app `localhost`, booking `booking.localhost`, vendor `vendor.localhost`);
@@ -25,8 +27,31 @@ heavy-run --lock clinic-dashboard-env -- pnpm ui:run tests/ui/kasir.spec.ts [--b
 7. stops the server (TERM, then KILL after 5 s) and drops the database and its harness roles under the shared DDL lock;
    a run stopped before the seed named its database drops only `rls_*` databases whose lifetime lock is free.
 
-Evidence lands in `coverage/ui-runs/<spec>-<epoch>/` (git-ignored; set `UI_RUN_OUT` to change it). The exit status is
-the spec's own. `tests/ui/seeds/_clinic.ts` is the shared start of the newer seeds (harness, clinics, staff, `as`). A spec's
+Evidence lands in `coverage/ui-runs/<spec>-<epoch>/` (git-ignored; set `UI_RUN_OUT` to change it).
+
+The verdict (HYG-AUDIT-70) is the judge at the end of `ui-run.sh`, the one source of truth for `pnpm ui:run`, `pnpm ui:nightly`
+and the nightly workflow. A run FAILS (non-zero) when any of these holds, and its last line says which
+(`verdict FAIL: error, 2 false flow(s)` or `verdict PASS`):
+
+- the spec process exits non-zero, or writes no `report.json`;
+- `report.error` is set (a spec that caught its own exception still exits 0, so the exit status alone is not enough);
+- any flow is `false` (a flow records an expectation met, so a check whose right answer is "absent" is written as
+  `menu hides Keuangan: true`, never as a raw `false` fact; other values such as URLs, counts and labels are recorded on purpose);
+- any layout entry is bad: `overflowX`, `under`, `touch.under`, `unnamed` or `squeezed` non-empty (`wide` is an intentional
+  scroll). `layout-bad` lists each entry with `why`.
+
+Spec authoring rules learned from the first nightly (HYG-AUDIT-70):
+
+- after a sign-in, wait for the landing page, never for `/` itself: sign-in passes `/masuk/dipulihkan` and `/`, whose streamed
+  redirect to the role's landing page can overtake the spec's next `goto` on a slower runner (the specs wait for `^${BASE}/(?!masuk)[^?#]`;
+  after Aktifkan on `/aktifkan-2fa`, exclude that path too; a role whose landing page is `/` itself would time out there, loudly);
+- FormSelect / FormCombobox / FormTimePicker are not native controls: pick with `tests/ui/_select.ts` (`pickOption`), read options from the
+  open listbox, type into the visible time field, and by keyboard press Enter on the option before Tab;
+- a sheet (vaul drawer) re-anchors when a full-page screenshot resizes the viewport: shoot the viewport while a sheet is open.
+
+Specs run on the device system font (DESIGN.md Typography). Local runs and the nightly runner resolve `system-ui` to Noto Sans
+(`fonts-noto-core`; the workflow installs it): a runner left on DejaVu Sans renders text wider than any clinic device and
+overflowed 390 px @ 200 % layouts only in CI, so the workflow fails when `fc-match system-ui` is not Noto Sans. `tests/ui/seeds/_clinic.ts` is the shared start of the newer seeds (harness, clinics, staff, `as`). A spec's
 header names any extra argument, e.g. `public-pixels.spec.ts PIXEL_TEST_STUB_ORIGIN=http://127.0.0.1:47127` (the spec serves
 that loopback stub itself). gallery/templates need no seed (`next dev` page).
 
@@ -34,8 +59,8 @@ that loopback stub itself). gallery/templates need no seed (`next dev` page).
 
 `pnpm ui:nightly [spec ...]` (`scripts/ui-nightly.sh`) runs every spec with a `// Seed:` header through `ui-run.sh`, one
 after another, on the existing standalone build (`pnpm run build` first). Runner arguments come from the spec's header
-(`ui:run <spec> VAR=value`, and a `(then VAR=value)` note runs it again). It writes `$UI_RUN_OUT/nightly-summary.tsv` and
-exits 1 when any run failed; each run is capped at `UI_SPEC_TIMEOUT` seconds (default 1200). `.github/workflows/ui-nightly.yml` runs it every night (02:00 WIB) and on demand
+(`ui:run <spec> VAR=value`, and a `(then VAR=value)` note runs it again). It writes `$UI_RUN_OUT/nightly-summary.tsv` (the
+exit column is the judge's status) and exits 1 when any run failed; each run is capped at `UI_SPEC_TIMEOUT` seconds (default 1200). `.github/workflows/ui-nightly.yml` runs it every night (02:00 WIB) and on demand
 (`workflow_dispatch`, optional `specs` list) against a service PostgreSQL with `playwright-core` pinned in the workflow, and
 uploads `coverage/ui-runs/` as the `ui-nightly-evidence` artifact.
 

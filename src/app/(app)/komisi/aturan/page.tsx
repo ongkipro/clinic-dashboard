@@ -65,8 +65,9 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                 <ol aria-label={`Versi ${r.name}`} className="m-0 grid min-w-0 list-none gap-2 p-0">
                   {r.versions.map((v) => (
                     <li key={v.id} className="grid min-w-0 gap-1 border-t border-[var(--separator)] pt-2 [border-top-width:0.5px]">
-                      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-                        <span className="tabular-nums">{`Versi ${v.version} · ${value(v)} · mulai ${day(v.effective_from)}`}</span>
+                      {/* Wraps (HYG-AUDIT-70): with 200 % text the badge drops under the line instead of squeezing it. */}
+                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                        <span className="min-w-0 flex-[1_1_9rem] tabular-nums">{`Versi ${v.version} · ${value(v)} · mulai ${day(v.effective_from)}`}</span>
                         <StatusBadge tone={badge(v)[1]}>{badge(v)[0]}</StatusBadge>
                       </div>
                       {v.prepared_by && <p className={muted}>{`Disiapkan ${v.prepared_by}${v.ended_at && v.state === "superseded" ? ` · ${v.ended ? "berakhir" : "berlaku sampai"} ${day(v.ended_at)}` : ""}`}</p>}

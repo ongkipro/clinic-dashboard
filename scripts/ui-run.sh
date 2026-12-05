@@ -13,7 +13,7 @@
 #    one sweepStaleDatabases checks) so a parallel harness run never sweeps it;
 # 3. .next/standalone (built by --build or an earlier `pnpm run build`) serves on a free port with app, booking and
 #    vendor hosts; 4. the spec runs as `node <spec> $OUT` with RUN_UI=1, the URLs, SEED and the seed's specEnv;
-# 5. the server stops, the database and its harness roles are dropped. Extra VAR=value args go to server and spec.
+# 5. the server stops, the database and its harness roles are dropped. Extra VAR=value args go to the seed, server and spec.
 # Needs: TEST_DATABASE_URL (a loopback superuser URL, as for `pnpm test`), PLAYWRIGHT_CORE (a playwright-core
 # package directory with a Chromium for it). Evidence: $UI_RUN_OUT (default coverage/ui-runs)/<name>-<epoch>/.
 set -euo pipefail
@@ -110,7 +110,8 @@ BASE="http://localhost:$PORT"; BOOK="http://booking.localhost:$PORT"; VBASE="htt
 
 
 SWEEP=1 # until the seed names its database
-TEST_DATABASE_URL=$ADMIN_URL UI_OUT=$OUT UI_BASE=$BASE UI_SECRET=$SECRET UI_HOLD_FLAG=$OUT/hold.queued env -u NODE_ENV \
+# The run's VAR=value arguments reach the seed too (a phase the seed prepares, e.g. tagihan-server PHASE=B; HYG-AUDIT-70).
+TEST_DATABASE_URL=$ADMIN_URL UI_OUT=$OUT UI_BASE=$BASE UI_SECRET=$SECRET UI_HOLD_FLAG=$OUT/hold.queued env -u NODE_ENV "${EXTRA[@]}" \
   pnpm exec vitest run --config tests/ui/seeds/vitest.config.ts "$SEED" > "$OUT/seed.log" 2>&1 &
 SEEDPID=$!
 j() { node -e 'try { const v = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))[process.argv[2]]; console.log(v ?? "") } catch { console.log("") }' "$OUT/seed.json" "$1"; }
@@ -158,17 +159,25 @@ env NODE_ENV=production RUN_UI=1 BOOKING_OTP_DB_URL="$(node -e 'const u = new UR
   node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/ui/support/ts-ext-hook.mjs --experimental-strip-types "$SPEC" "$OUT" > "$OUT/spec.log" 2>&1
 RC=$?
 set -e
-# The judge (HYG-AUDIT-60): a layout entry is bad on overflowX, `under`, `touch.under`, unnamed or squeezed; `wide` is an
-# intentional scroll. A flow is bad when its value is `false`; other values (URLs, counts, labels) are recorded on purpose.
+# The judge (HYG-AUDIT-60, HYG-AUDIT-70): the one verdict of a run. A layout entry is bad on overflowX, `under`, `touch.under`,
+# unnamed or squeezed; `wide` is an intentional scroll. A flow is bad when its value is `false`; other values (URLs, counts,
+# labels) are recorded on purpose. The run FAILS (exit 1) when the spec exits non-zero, writes no report.json, records an
+# error (a spec that caught its own exception and still exited 0), any false flow or any bad layout; the last line says why.
 node -e '
 const fs = require("fs"); const [out, rc] = process.argv.slice(1); const p = out + "/report.json";
-if (!fs.existsSync(p)) { console.log("spec exit", rc, "NO report.json (" + out + "/spec.log)"); process.exit(1); }
+if (!fs.existsSync(p)) { console.log("spec exit", rc, "NO report.json (" + out + "/spec.log)"); console.log("verdict FAIL: no report.json"); process.exit(1); }
 const r = JSON.parse(fs.readFileSync(p, "utf8")); const lay = r.layout ?? {}; const flow = Array.isArray(r.flow) ? r.flow : [];
 const n = (s) => (Array.isArray(s) ? s.length : s ? 1 : 0);
-const bad = Object.keys(lay).filter((k) => { const v = lay[k]; return v && typeof v === "object" && Boolean(v.overflowX || n(v.under) || n(v.touch?.under) || v.unnamed || n(v.squeezed)); });
+const why = (v) => ["overflowX", "under", "unnamed", "squeezed"].filter((f) => n(v[f])).concat(n(v.touch?.under) ? ["touch"] : []);
+const bad = Object.keys(lay).filter((k) => { const v = lay[k]; return v && typeof v === "object" && why(v).length > 0; });
+const ff = flow.filter((e) => !Array.isArray(e) || e[1] === false); // a malformed entry counts as a false flow
 console.log(`spec exit ${rc} | flows ${flow.length} layouts ${Object.keys(lay).length} | error ${JSON.stringify(r.error ?? null)} | console ${JSON.stringify(r.console ?? null)}`);
-console.log("layout-bad", JSON.stringify(Object.fromEntries(bad.map((k) => [k, { under: lay[k].under, touch: lay[k].touch?.under, unnamedBy: lay[k].unnamed ? lay[k].unnamedBy : undefined }]))));
-console.log("flow-false", JSON.stringify(flow.filter(([, v]) => v === false)));
-' "$OUT" "$RC" || RC=1
+console.log("layout-bad", JSON.stringify(Object.fromEntries(bad.map((k) => { const v = lay[k];
+  return [k, { why: why(v), under: v.under, touch: v.touch?.under, unnamedBy: v.unnamed ? v.unnamedBy : undefined, squeezed: n(v.squeezed) ? v.squeezed : undefined, overflowX: v.overflowX || undefined }]; }))));
+console.log("flow-false", JSON.stringify(ff));
+const fail = [rc !== "0" && `spec exit ${rc}`, r.error && "error", ff.length && `${ff.length} false flow(s)`, bad.length && `${bad.length} bad layout(s)`].filter(Boolean);
+console.log(fail.length ? `verdict FAIL: ${fail.join(", ")}` : "verdict PASS");
+process.exit(fail.length ? 1 : 0);
+' "$OUT" "$RC" || { [ "$RC" != 0 ] || RC=1; }
 echo "evidence: $OUT"
 exit "$RC"

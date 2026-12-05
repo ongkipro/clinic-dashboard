@@ -54,7 +54,7 @@ try {
   await page.getByLabel("Email").fill(seed.ownerEmail);
   await page.getByLabel("Kata sandi").fill(PASSPHRASE);
   await page.getByRole("button", { name: "Masuk" }).click();
-  await page.waitForURL(`${BASE}/`);
+  await page.waitForURL(new RegExp(`^${BASE}/(?!masuk)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
   await page.goto(`${BASE}/audit`);
   await page.waitForURL(`${BASE}/aktifkan-2fa`);
   flow.push(["owner without TOTP is sent to enrol", page.url()]);
@@ -63,7 +63,7 @@ try {
   const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
   await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
-  await page.waitForURL(`${BASE}/`);
+  await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
 
   const url = `${BASE}/audit`;
   for (const w of [390, 820, 1180, 1440]) {

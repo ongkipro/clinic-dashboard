@@ -254,13 +254,17 @@ export function Row({
         href={href}
         className="flex min-h-[var(--target)] min-w-0 items-center gap-3 px-4 py-2.5 text-foreground no-underline after:absolute after:inset-0 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
       >
-        <div className="grid min-w-0 flex-1 gap-0.5">
-          <span className="text-sm font-semibold text-foreground [overflow-wrap:anywhere]">{title}</span>
-          {subtitle && (
-            <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{subtitle}</span>
-          )}
+        {/* Title + trailing wrap inside their own box (10rem basis, HYG-AUDIT-70): at 390 px with 200 % text the badges move
+            under the title instead of squeezing it to one syllable per line, while the chevron stays at the right edge. */}
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5">
+          <div className="grid min-w-0 flex-[1_1_10rem] gap-0.5">
+            <span className="text-sm font-semibold text-foreground [overflow-wrap:anywhere]">{title}</span>
+            {subtitle && (
+              <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{subtitle}</span>
+            )}
+          </div>
+          {trailing}
         </div>
-        {trailing}
         <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       </Link>
       {children && <div className="min-w-0 px-4 pb-3 pr-10 pt-0.5">{children}</div>}

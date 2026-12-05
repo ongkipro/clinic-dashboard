@@ -53,7 +53,7 @@ async function signIn(page: Page, email: string, totpRole: boolean) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Kata sandi").fill(seed.password);
   await page.getByRole("button", { name: "Masuk" }).click();
-  await page.waitForURL(`${BASE}/`);
+  await page.waitForURL(new RegExp(`^${BASE}/(?!masuk)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
   if (!totpRole) return;
   await page.goto(`${BASE}/staf`);
   await page.waitForURL(`${BASE}/aktifkan-2fa`);
@@ -62,7 +62,7 @@ async function signIn(page: Page, email: string, totpRole: boolean) {
   const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
   await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
-  await page.waitForURL(`${BASE}/`);
+  await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
 }
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
@@ -132,7 +132,7 @@ try {
   await segs(mk.p).waitFor();
   const m0 = await main(mk.p);
   flow.push(["Scenario PR-94: the blocked banner with the copy; marketing is told to ask the Owner; no Kepatuhan link",
-    m0.includes(LOCK) && /Minta Owner menyetujui bukti di menu Kepatuhan/.test(m0) && (await mk.p.getByRole("link", { name: "Buka Kepatuhan" }).count()) === 0]);
+    m0.includes(LOCK) && /Minta Owner menyetujui pendapat ahli hukum di menu Kepatuhan/.test(m0) && (await mk.p.getByRole("link", { name: "Buka Kepatuhan" }).count()) === 0]);
   const send = camps(mk.p).getByRole("button", { name: "Kirim" });
   flow.push(["Kirim is disabled while locked and points to the banner", (await send.count()) === 1 && (await send.getAttribute("disabled")) !== null
     && (await send.getAttribute("aria-describedby")) === "terkunci"]);

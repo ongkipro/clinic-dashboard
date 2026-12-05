@@ -69,7 +69,7 @@ async function run() {
     await page.getByLabel("Email").fill(seed.people.owner.email);
     await page.getByLabel("Kata sandi").fill(seed.password);
     await page.getByRole("button", { name: "Masuk" }).click();
-    await page.waitForURL(`${BASE}/`);
+    await page.waitForURL(new RegExp(`^${BASE}/(?!masuk)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
     await page.goto(`${BASE}/staf`);
     await page.waitForURL(`${BASE}/aktifkan-2fa`);
     await page.getByLabel("Kata sandi").fill(seed.password);
@@ -77,7 +77,7 @@ async function run() {
     const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
     await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
     await page.getByRole("button", { name: "Aktifkan" }).click();
-    await page.waitForURL(`${BASE}/`);
+    await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
 
     const detail = `${BASE}/staf/${seed.people.fo.staffId}`;
     await page.goto(detail);
@@ -144,10 +144,10 @@ async function run() {
     await p2.setViewportSize({ width: 390, height: 844 });
     flow.push(["holder sees the one-time recovery notice", true]);
     await p2.getByRole("button", { name: "Saya Mengerti" }).click();
-    await p2.waitForURL(`${BASE}/`);
+    await p2.waitForURL(new RegExp(`^${BASE}/(?!masuk)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
     flow.push(["signed in with the new password", true]);
     await p2.goto(`${BASE}/masuk/dipulihkan`);
-    await p2.waitForURL(`${BASE}/`);
+    await p2.waitForURL(new RegExp(`^${BASE}/(?!masuk)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
     flow.push(["notice shown once", true]);
     await p2.goto(link);
     await p2.getByText(/Tautan pemulihan tidak berlaku\./).waitFor();

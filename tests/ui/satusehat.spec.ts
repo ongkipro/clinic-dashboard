@@ -58,7 +58,7 @@ async function signIn(page: Page, email: string, totpRole: boolean) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Kata sandi").fill(seed.password);
   await page.getByRole("button", { name: "Masuk" }).click();
-  await page.waitForURL(`${BASE}/`);
+  await page.waitForURL(new RegExp(`^${BASE}/(?!masuk)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
   if (!totpRole) return;
   await page.goto(`${BASE}/satusehat`);
   await page.waitForURL(`${BASE}/aktifkan-2fa`);
@@ -67,7 +67,7 @@ async function signIn(page: Page, email: string, totpRole: boolean) {
   const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
   await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
-  await page.waitForURL(`${BASE}/`);
+  await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
 }
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
@@ -238,6 +238,11 @@ try {
   await fh.p.keyboard.press("ArrowDown");
   await fh.p.keyboard.press("ArrowDown");
   await fh.p.keyboard.press("ArrowDown");
+  // The field is a FormSelect (listbox): ArrowDown opens and moves, Enter picks the option and closes the list, then Tab
+  // reaches the button (a native <select> took the value on Tab; HYG-AUDIT-70 spec drift).
+  await fh.p.keyboard.press("Enter");
+  // Radix hands focus back to the trigger after the list closes; Tab only once it has (a Tab before that starts from <body>).
+  for (let i = 0; i < 40 && !(await fh.p.evaluate(() => document.activeElement?.getAttribute("data-slot") === "select-trigger")); i++) await fh.p.waitForTimeout(50);
   await fh.p.keyboard.press("Tab");
   const focused = await fh.p.evaluate(() => (document.activeElement?.textContent ?? "").trim());
   await fh.p.keyboard.press("Enter");
