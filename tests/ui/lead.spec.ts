@@ -55,7 +55,7 @@ async function signIn(page: Page, email: string, totpRole: boolean) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Kata sandi").fill(seed.password);
   await page.getByRole("button", { name: "Masuk" }).click();
-  await page.waitForURL(`${BASE}/`);
+  await page.waitForURL(new RegExp(`^${BASE}/(?!masuk)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
   if (!totpRole) return;
   await page.goto(`${BASE}/staf`);
   await page.waitForURL(`${BASE}/aktifkan-2fa`);
@@ -64,7 +64,7 @@ async function signIn(page: Page, email: string, totpRole: boolean) {
   const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
   await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
-  await page.waitForURL(`${BASE}/`);
+  await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
 }
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
@@ -144,10 +144,16 @@ try {
   await bc.p.getByText("Lead ditandai dihubungi.").first().waitFor();
   const r1 = await main(bc.p);
   flow.push(["contacted without a patient: the banner asks to match one first", /Dihubungi/.test(r1) && /Cocokkan lead dengan pasien lebih dulu/.test(r1)]);
-  await bc.p.getByLabel("Cari pasien", { exact: true }).fill("Rina Pasien");
-  await bc.p.getByRole("button", { name: "Cari", exact: true }).click();
-  await bc.p.getByRole("list", { name: "Hasil pencarian pasien" }).waitFor();
-  await layouts(bc.p, bc.p.url().slice(BASE.length), "detail-match");
+  // The search is a POST action (PR-76: the query never enters the URL), so every reload in layouts() runs it again, and so
+  // does the step after it (HYG-AUDIT-70: the old spec reloaded and then looked for a result list that a reload clears).
+  const search = async () => {
+    await bc.p.getByLabel("Cari pasien", { exact: true }).fill("Rina Pasien");
+    await bc.p.getByRole("button", { name: "Cari", exact: true }).click();
+    await bc.p.getByRole("list", { name: "Hasil pencarian pasien" }).waitFor();
+  };
+  await search();
+  await layouts(bc.p, bc.p.url().slice(BASE.length), "detail-match", search);
+  await search();
   await bc.p.getByRole("form", { name: "Cocokkan dengan Rina Pasien Sintetis" }).getByRole("button", { name: "Pilih" }).click();
   await bc.p.getByText("Lead dicocokkan dengan pasien.").first().waitFor();
   const r2 = await main(bc.p);
@@ -200,7 +206,9 @@ try {
   await nf.getByRole("button", { name: "Simpan Lead" }).click();
   await bc.p.getByText("Lead disimpan.").first().waitFor();
   const f1 = await main(bc.p);
-  flow.push(["Tambah Lead: the new lead opens, assigned to the BC who added it", /Fajar Sintetis/.test(f1) && /TikTok/.test(f1) && /Ditangani Anda/.test(f1) && /\+6281300000199/.test(f1)]);
+  flow.push(["Tambah Lead: the new lead opens, assigned to the BC who added it", /Fajar Sintetis/.test(f1) && /TikTok/.test(f1) && /Ditangani Anda/.test(f1)
+    // the Kontak card groups the number for reading ("+62 813-0000-0199"), so compare it without the spacing (HYG-AUDIT-70)
+    && f1.replace(/[\s-]/g, "").includes("+6281300000199")]);
   await layouts(bc.p, "/lead?segmen=tindak-lanjut", "tindak-lanjut");
   const fu = await main(bc.p);
   flow.push(["Tindak Lanjut: the real T-093 list (or its honest empty state), no blocked placeholder", !/belum tersedia/i.test(fu)

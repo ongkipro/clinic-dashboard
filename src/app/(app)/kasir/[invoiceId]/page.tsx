@@ -46,11 +46,17 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
         <h2 className="m-0 text-base font-semibold text-foreground">Item</h2>
         <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
           {i.lines.map((l) => (
-            <li key={l.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-3 border-b border-[var(--separator)] pb-2 last:border-b-0">
-              <span className="font-semibold [overflow-wrap:anywhere]">{l.name}</span>
-              <span className="text-right font-semibold tabular-nums">{rp(l.line_total)}</span>
-              <span className={`${muted} tabular-nums`}>{`${rp(l.unit_price)} × ${l.quantity}${Number(l.discount) ? ` − diskon ${rp(l.discount)}` : ""}`}</span>
-              <span className="justify-self-end"><StatusBadge tone="neutral">{TAX_BADGE[l.tax_category]}</StatusBadge></span>
+            <li key={l.id} className="grid min-w-0 border-b border-[var(--separator)] pb-2 last:border-b-0">
+              {/* Two wrapping rows (HYG-AUDIT-70): at 390 px with 200 % text the amount drops under the name instead of
+                  squeezing it to one syllable per line. */}
+              <span className="flex min-w-0 flex-wrap justify-between gap-x-3">
+                <span className="min-w-0 flex-[1_1_9rem] font-semibold [overflow-wrap:anywhere]">{l.name}</span>
+                <span className="ml-auto text-right font-semibold tabular-nums">{rp(l.line_total)}</span>
+              </span>
+              <span className="flex min-w-0 flex-wrap justify-between gap-x-3">
+                <span className={`${muted} min-w-0 flex-[1_1_9rem] tabular-nums`}>{`${rp(l.unit_price)} × ${l.quantity}${Number(l.discount) ? ` − diskon ${rp(l.discount)}` : ""}`}</span>
+                <span className="ml-auto"><StatusBadge tone="neutral">{TAX_BADGE[l.tax_category]}</StatusBadge></span>
+              </span>
               {l.discount_requested != null && Number(l.discount_requested) > 0 && (
                 <span className="col-span-2 flex min-w-0 flex-wrap items-center gap-2">
                   <StatusBadge tone="warning">Diskon menunggu persetujuan</StatusBadge>

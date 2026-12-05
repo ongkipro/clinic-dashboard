@@ -31,7 +31,7 @@ async function run() {
     await page.getByLabel("Email").fill(seed.email);
     await page.getByLabel("Kata sandi").fill("kuda-laut berenang 2026"); // synthetic
     await page.getByRole("button", { name: "Masuk" }).click();
-    await page.waitForURL(`${BASE}/`);
+    await page.waitForURL(new RegExp(`^${BASE}/(?!masuk)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
     const activeLine = async () => (await page.locator("main [data-slot=active-context]").innerText()).trim();
     const shellLine = async () => (await page.locator("[data-slot=shell-header] [data-slot=active-context]").innerText()).trim();
 

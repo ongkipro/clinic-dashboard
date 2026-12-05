@@ -42,7 +42,7 @@ function totp(secret: string): string {
 type Locator = {
   first(): Locator; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: { exact?: boolean }): Locator;
   waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
-  selectOption(v: string | object): Promise<unknown>; getAttribute(n: string): Promise<string | null>; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator; inputValue(): Promise<string>;
+  selectOption(v: string | object): Promise<unknown>; getAttribute(n: string): Promise<string | null>; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator; inputValue(): Promise<string>; press(k: string): Promise<void>;
 };
 type Page = {
   goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp): Promise<void>; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
@@ -55,7 +55,7 @@ async function signIn(page: Page, email: string, totpRole: boolean) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Kata sandi").fill(seed.password);
   await page.getByRole("button", { name: "Masuk" }).click();
-  await page.waitForURL(`${BASE}/`);
+  await page.waitForURL(new RegExp(`^${BASE}/(?!masuk)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
   if (!totpRole) return;
   await page.goto(`${BASE}/staf`);
   await page.waitForURL(`${BASE}/aktifkan-2fa`);
@@ -64,7 +64,7 @@ async function signIn(page: Page, email: string, totpRole: boolean) {
   const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
   await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
-  await page.waitForURL(`${BASE}/`);
+  await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
 }
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
@@ -195,7 +195,9 @@ try {
   flow.push(["Setujui applies the proposal through the settings writer: the daily cap is now 3; no pending banner",
     (await scen(ap.p).locator("input[name=batas_harian]").inputValue()) === "3" && (await ap.p.getByText("menunggu keputusan Admin Pusat").count()) === 0]);
   const km = ap.p.getByRole("form", { name: "Pengingat Cabang Kemang" });
-  await km.locator("input[name=h1]").fill("09:30");
+  // H-1 pukul is a FormTimePicker: type into its visible field (the name=h1 input is the hidden submitted value). HYG-AUDIT-70.
+  await km.getByLabel("H-1 pukul").fill("09:30");
+  await km.getByLabel("H-1 pukul").press("Escape");
   await km.getByLabel("Alasan perubahan").fill("Pasien lebih responsif pagi hari");
   await km.getByRole("button", { name: "Simpan" }).click();
   await km.getByText("Aturan pengingat cabang disimpan.").waitFor();

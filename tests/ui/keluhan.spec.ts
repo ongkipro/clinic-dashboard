@@ -2,7 +2,7 @@
 // flags a klinis complaint from today's visit and sees its status only ("Laporan Saya"); the doctor's Klinis
 // list (urgent first, an overdue task escalated on read), the detail with Tangani, Ubah Triase, a note, Selesaikan
 // with a free control, and Buka Kembali; the manager's Layanan segment and resolution; the facility head's
-// segments with Insiden blocked; the therapist gets the permission state. No console error.
+// segments, Insiden opening the incident register (T-068); the therapist gets the permission state. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/keluhan.spec.ts out-dir
 // Seed: tests/ui/seeds/keluhan.seed.ts — run: pnpm ui:run tests/ui/keluhan.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
@@ -57,7 +57,7 @@ async function signIn(page: Page, email: string, totpRole = true) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Kata sandi").fill(seed.password);
   await page.getByRole("button", { name: "Masuk" }).click();
-  await page.waitForURL(`${BASE}/`);
+  await page.waitForURL(new RegExp(`^${BASE}/(?!masuk)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
   if (!totpRole) return;
   await page.goto(`${BASE}/staf`);
   await page.waitForURL(`${BASE}/aktifkan-2fa`);
@@ -66,7 +66,7 @@ async function signIn(page: Page, email: string, totpRole = true) {
   const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
   await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
-  await page.waitForURL(`${BASE}/`);
+  await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
 }
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
@@ -81,7 +81,10 @@ async function measure(page: Page, key: string, shot?: string) {
         const r = e.getBoundingClientRect();
         const cs = getComputedStyle(e);
         const em = parseFloat(cs.fontSize);
-        return cs.display !== "inline" && r.width > 0 && r.width < 4 * em && (e.textContent ?? "").trim().length > 4;
+        // HYG-AUDIT-70: squeezed means wrapped to a sliver (more than three lines in under four characters of width), as in the
+        // other specs; a short word in a badge ("Merah", "Aktif") is narrower than 4 em on one line and is not squeezed.
+        const lh = parseFloat(cs.lineHeight) || em * 1.2;
+        return cs.display !== "inline" && r.width > 0 && r.width < 4 * em && r.height > 3 * lh && (e.textContent ?? "").trim().length > 4;
       }).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 30)}:${(e.textContent || "").trim().slice(0, 30)}`),
       wide: [...document.querySelectorAll("main *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 40)}:${(e.textContent || "").slice(0, 30)}@${Math.round(e.getBoundingClientRect().left)}-${Math.round(e.getBoundingClientRect().right)}/${innerWidth}`),
     };
@@ -126,7 +129,9 @@ try {
   const fo = await open("fo", false, "203.0.113.211");
   await fo.p.goto(`${BASE}/keluhan/baru?visit=${seed.visits.sari}`);
   await fo.p.getByRole("heading", { name: "Laporkan Keluhan", level: 1 }).waitFor();
-  flow.push(["flag: the visit preselects the patient", (await fo.p.getByLabel("Pasien", { exact: true }).inputValue()).endsWith(seed.visits.sari)]);
+  // The patient field is a FormCombobox (button + hidden input name=target): the submitted value carries the visit.
+  flow.push(["flag: the visit preselects the patient", (await fo.p.locator("form input[name=target]").first().inputValue()).endsWith(seed.visits.sari)]);
+  flow.push(["flag: the patient field shows the preselected patient", /Sari Bengkak/.test((await fo.p.locator("form [role=combobox]").first().textContent()) ?? "")]);
   await layouts(fo.p, `/keluhan/baru?visit=${seed.visits.sari}`, "lapor");
   await fo.p.getByRole("radio", { name: /Merah/ }).check();
   await fo.p.getByLabel("Ringkasan keluhan").fill("Bengkak rahasia di bibir setelah filler");
@@ -146,7 +151,7 @@ try {
   await doc.p.getByRole("heading", { name: "Keluhan", level: 1 }).waitFor();
   const dl = await main(doc.p);
   flow.push(["doctor: Klinis list with summaries, the overdue task flagged, no layanan", dl.includes("Bengkak rahasia di bibir") && /Tari Lama[\s\S]*Lewat target/.test(dl) && !dl.includes("Dewi Tunggu")]);
-  flow.push(["doctor: segments Klinis and Insiden only", (await doc.p.getByRole("link", { name: "Insiden" }).count()) === 1 && (await doc.p.getByRole("link", { name: "Layanan", exact: true }).count()) === 0]);
+  flow.push(["doctor: segments Klinis and Insiden only", (await doc.p.getByRole("link", { name: "Insiden", exact: true }).count()) === 1 && (await doc.p.getByRole("link", { name: "Layanan", exact: true }).count()) === 0]);
   await layouts(doc.p, "/keluhan", "klinis");
   await doc.p.goto(`${BASE}/keluhan/${seed.tasks.rina}`);
   await doc.p.getByRole("heading", { name: "Rina Gatal", level: 1 }).waitFor();
@@ -205,7 +210,9 @@ try {
   await fh.p.goto(`${BASE}/keluhan?tab=insiden`);
   await fh.p.getByRole("heading", { name: "Keluhan", level: 1 }).waitFor();
   const fi = await main(fh.p);
-  flow.push(["facility head: three segments; Insiden blocked", fi.includes("Register insiden keselamatan pasien belum tersedia") && (await fh.p.getByRole("link", { name: "Layanan", exact: true }).count()) === 1]);
+  // T-068 shipped the incident register: the Insiden segment now links to it (it was a "belum tersedia" block). HYG-AUDIT-70.
+  flow.push(["facility head: three segments; Insiden opens the register", fi.includes("dicatat dan ditangani di register insiden")
+    && (await fh.p.getByRole("link", { name: "Buka Register Insiden" }).count()) === 1 && (await fh.p.getByRole("link", { name: "Layanan", exact: true }).count()) === 1]);
   await fh.p.screenshot({ path: `${OUT}/insiden-1440.png`, fullPage: true });
   await fh.c.close();
 

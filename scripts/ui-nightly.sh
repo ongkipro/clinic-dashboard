@@ -33,14 +33,12 @@ run_one() {
   local spec=$1; shift
   local t0=$SECONDS out rc
   # One hung spec must not eat the job: UI_SPEC_TIMEOUT (default 1200 s; the slowest local run, nfr4-sweep, takes ~400 s) then
-  # TERM (ui-run.sh's trap drops the database and stops the server), KILL 30 s later. rc 124/137 is recorded as a failure, and rc 3
-  # marks a run that exited 0 with a false flow.
+  # TERM (ui-run.sh's trap drops the database and stops the server), KILL 30 s later. rc 124/137 is recorded as a failure. The
+  # verdict itself (spec exit, report error, false flow, bad layout) is ui-run.sh's judge alone (HYG-AUDIT-70): its exit status.
   out=$(timeout -k 30 "${UI_SPEC_TIMEOUT:-1200}" bash scripts/ui-run.sh "$spec" "$@" 2>&1); rc=$?
   [ "$rc" = 124 ] && out="$out
 TIMEOUT after ${UI_SPEC_TIMEOUT:-1200} s"
-  # A spec can exit 0 while it records a false flow (review W21-integrated Minor-4): any non-empty flow-false list is a failure (rc 3).
-  if [ "$rc" = 0 ] && printf '%s\n' "$out" | grep -q '^flow-false \[\['; then rc=3; fi
-  printf '%s\n' "$out" | tail -6
+  printf '%s\n' "$out" | tail -7
   local ev; ev=$(printf '%s\n' "$out" | sed -n 's/^evidence: //p' | tail -1)
   printf '%s\t%s\t%s\t%s\t%s\n' "$spec" "$*" "$rc" "$((SECONDS - t0))" "${ev:-}" >> "$SUMMARY"
   [ "$rc" = 0 ] || FAILED=1

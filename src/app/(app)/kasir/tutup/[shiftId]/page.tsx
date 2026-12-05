@@ -111,7 +111,7 @@ async function Body({ params, searchParams }: { params: Promise<{ shiftId: strin
               <tbody>
                 {d.payments.map((p) => (
                   <tr key={p.id} className="border-b border-[var(--separator)] last:border-b-0">
-                    <td className={td}><Link href={`/kasir/struk/${p.receipt_id}`} className="font-semibold text-[var(--tint)]">{TENDER[p.method] ?? p.method}</Link></td>
+                    <td className={td}><Link href={`/kasir/struk/${p.receipt_id}`} className="inline-flex min-h-[var(--target)] min-w-[var(--target)] items-center font-semibold text-[var(--tint)]">{TENDER[p.method] ?? p.method}</Link></td>
                     <td className={`${td} text-right tabular-nums`}>{rp(p.amount)}</td>
                     <td className={`${td} whitespace-nowrap`}>{when(p.received_at)}</td>
                     <td className={`${td} [overflow-wrap:anywhere]`}>{p.patient ? <>{p.patient.name ?? "Pasien"} <span className="whitespace-nowrap text-muted-foreground">{p.patient.mrn}</span></> : "—"}</td>
@@ -124,7 +124,7 @@ async function Body({ params, searchParams }: { params: Promise<{ shiftId: strin
               {d.payments.map((p) => (
                 <li key={p.id} className="grid min-w-0 gap-0.5 border-b border-[var(--separator)] py-2 last:border-b-0">
                   <span className="flex min-w-0 items-baseline justify-between gap-2">
-                    <Link href={`/kasir/struk/${p.receipt_id}`} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">{TENDER[p.method] ?? p.method}</Link>
+                    <Link href={`/kasir/struk/${p.receipt_id}`} className="inline-flex min-h-[var(--target)] min-w-[var(--target)] items-center font-semibold text-[var(--tint)]">{TENDER[p.method] ?? p.method}</Link>
                     <span className="font-semibold tabular-nums">{rp(p.amount)}</span>
                   </span>
                   <span className={muted}>{[p.patient && `${p.patient.name ?? "Pasien"} ${p.patient.mrn}`, when(p.received_at), p.reference && `Ref. ${p.reference}`].filter(Boolean).join(" · ")}</span>

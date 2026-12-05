@@ -3,7 +3,7 @@
 // attempts left); the right code opens the instructions (success → the texts of both treatments); the filter narrows them and shows the
 // filtered-empty state with "Hapus Filter"; a locked link and an expired link are blocked with a recovery; an unknown link is blocked; the
 // loading skeleton has no text. No third-party request, noindex and no-referrer meta, no console errors.
-// Runs on request: RUN_UI=1 BASE_URL=http://booking.localhost:<port> SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/aftercare.spec.ts out-dir
+// Runs on request: RUN_UI=1 BOOKING_BASE=http://booking.localhost:<port> SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/aftercare.spec.ts out-dir
 // Seed: tests/ui/seeds/aftercare.seed.ts — run: pnpm ui:run tests/ui/aftercare.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
@@ -17,7 +17,9 @@ if (!process.env.RUN_UI) {
 
 async function run() {
 const { chromium } = await import(`${process.env.PLAYWRIGHT_CORE}/index.mjs`);
-const BASE = process.env.BASE_URL!;
+// The aftercare pages live on the booking host: scripts/ui-run.sh passes it as BOOKING_BASE (BASE_URL is the app host, where
+// /aftercare renders no page). HYG-AUDIT-70.
+const BASE = process.env.BOOKING_BASE ?? process.env.BASE_URL!;
 const OUT = process.argv[2];
 const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { links: { ready: string; code: string; locked: string; expired: string; empty: string }; knownCode: string };
 mkdirSync(OUT, { recursive: true });

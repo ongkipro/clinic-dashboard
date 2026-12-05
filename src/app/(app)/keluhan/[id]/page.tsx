@@ -62,7 +62,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
           {t.resolved_at && <div className={pair}><dt className={muted}>Selesai</dt><dd className="m-0">{when(t.resolved_at)}</dd></div>}
           <div className={pair}>
             <dt className={muted}>Pasien</dt>
-            <dd className="m-0"><Link href={`/pasien/${t.patient_id}`} className="text-[var(--tint)] [overflow-wrap:anywhere]">{`${t.patient_name} · ${t.patient_mrn}`}</Link></dd>
+            <dd className="m-0"><Link href={`/pasien/${t.patient_id}`} className="inline-flex min-h-[var(--target)] items-center text-[var(--tint)] [overflow-wrap:anywhere]">{`${t.patient_name} · ${t.patient_mrn}`}</Link></dd>
           </div>
           {t.content && <div className={`${pair} min-[700px]:col-span-2`}><dt className={muted}>Keluhan</dt><dd className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{t.summary}</dd></div>}
           {t.content && t.resolution_outcome && (

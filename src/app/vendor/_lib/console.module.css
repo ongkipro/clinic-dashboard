@@ -1025,7 +1025,8 @@
 .cardLink {
   display: inline-flex;
   align-items: center;
-  min-height: 32px;
+  /* the shell's target (44 px compact or coarse, 36 px fine desktop) like .rowLink; a fixed 32 px was under 44 at 390 (HYG-AUDIT-70) */
+  min-height: var(--target);
   color: var(--tint);
   font-weight: 600;
   text-decoration: none;

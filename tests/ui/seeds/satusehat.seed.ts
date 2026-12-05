@@ -2,7 +2,7 @@
 // Wave 8 copy of /data/tmp/clinic-dashboard/t102-ui/seed.test.ts: signRecord now verifies a real step-up, so the seed uses stepUpForTests().
 // T-102 increment 3 browser check seed (synthetic; run by scripts/ui-run.sh). A live clinic with two branches (Kemang with a
 // SATUSEHAT organization id and an active credential; Bintaro without one — the blocked state). People: owner, Admin Pusat, manager,
-// facility head, records officer, two doctors, a nurse (no access). Kemang: one rejected visit (4xx with a provider answer), one patient
+// facility head, records officer, two doctors, a nurse (no access), a therapist with a finished not-found NIK lookup. Kemang: one rejected visit (4xx with a provider answer), one patient
 // without NIK (identity review), one visit with no room, one confirmed visit; a service without an ICD-9 CM map; a nurse without an IHS
 // number. The mock port runs in-process here only (never the server; no network). Writes $UI_OUT/seed.json.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -17,7 +17,7 @@ import { openExam, saveExam } from "../../../src/modules/clinical/exam/exam";
 import { stepUpForTests } from "../../support/step-up";
 import { signRecord } from "../../../src/modules/clinical/records/records";
 import { mockSatusehatPort } from "../../../src/modules/integrations/satusehat/mock";
-import { linkPractitioner, runSatusehatSync, setCredentials } from "../../../src/modules/integrations/satusehat/satusehat";
+import { linkPractitioner, requestPractitionerLookup, runSatusehatSync, setCredentials } from "../../../src/modules/integrations/satusehat/satusehat";
 import { ensureWabaTenantKeys } from "../../../src/modules/messaging/waba/waba";
 import { assignBranch, assignRole, createMembership, resolveContext, roleSource } from "../../../src/modules/org/identity";
 import { IDENTITY_PURPOSE } from "../../../src/modules/patients/patients";
@@ -48,7 +48,7 @@ it("seeds the T-102 increment 3 browser check", { timeout: 300_000 }, async () =
   const people: Record<string, { email: string; staffId: string; acc: string; role: string; branch?: string }> = {};
   for (const [key, role, name] of [["own", "owner", "Ibu Pemilik"], ["ap", "admin_pusat", "Andi Admin Pusat"], ["mgr", "manager", "Maya Manajer"],
     ["fh", "facility_head", "dr. Penanggung Jawab"], ["ro", "records_officer", "Rudi Rekam Medis"], ["doc", "doctor", "dr. Sinta"], ["doc2", "doctor", "dr. Bima"],
-    ["nur", "nurse", "Ners Dita"]] as const) {
+    ["nur", "nurse", "Ners Dita"], ["rin", "therapist", "Terapis Rina"]] as const) {
     const email = `${key}.t102@klinik-sintetis.test`;
     const u = await auth.createStaffAccount({ email, name, password });
     const { staffId } = await createMembership(ownerPool, { tenantId: t, accountId: u.id, displayName: name });
@@ -108,6 +108,9 @@ it("seeds the T-102 increment 3 browser check", { timeout: 300_000 }, async () =
   const n4 = nik(); const p4 = await patient("Dewi Lestari", n4);
   port.patients.set(n4, [{ ihs: "P10000004", name: "Dewi Lestari", birthDate: "1990-06-15", gender: "female" }]);
   const confirmed = await signed("doc", p4, true);
+  // HYG-AUDIT-70: an earlier TD-31 NIK lookup for the therapist, finished by the sync below through the mock port (which knows no
+  // practitioner for it): not_found, the outcome words the spec reads on her card. Synthetic NIK.
+  await as("fh", (db) => requestPractitionerLookup(db, k(), { staffId: people.rin.staffId, branchId: b1, nik: nik() }));
   for (const m of [1, 2, 3]) await runSatusehatSync(appPool, { port, now: new Date(Date.now() + m * 60_000) });
   // review r1 (Sol 13649c04): exceptions Kirim Ulang cannot repair (worker stand-ins: the database owner inserts what the worker would)
   for (const [type, reason] of [["Procedure", "duplicate_remote"], ["MedicationRequest", "organization_changed"]] as const) {

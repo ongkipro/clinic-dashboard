@@ -213,7 +213,7 @@ async function browserRun() {
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Kata sandi").fill(PASSPHRASE);
     await page.getByRole("button", { name: "Masuk" }).click();
-    await page.waitForURL(`${BASE}/`);
+    await page.waitForURL(new RegExp(`^${BASE}/(?!masuk)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
   }
   async function measure(page: Page) {
     return page.evaluate(() => {
@@ -260,7 +260,7 @@ async function browserRun() {
         const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
         await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
         await page.getByRole("button", { name: "Aktifkan" }).click();
-        await page.waitForURL(`${BASE}/`);
+        await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
       }
       // /audit is the one clinic page built so far: the owner reads the log, the
       // pharmacist gets the permission state, both inside the shell.
@@ -287,8 +287,11 @@ async function browserRun() {
       await sheet.waitFor();
       const sheetText = await sheet.innerText();
       flow.push([`${who}: menu sheet lists Saya first`, sheetText.trim().split("\n").slice(0, 8).join(" | ")]);
-      flow.push([`${who}: menu has Keuangan`, sheetText.includes("Keuangan")]);
-      flow.push([`${who}: menu has Aturan Komisi`, sheetText.includes("Aturan Komisi")]);
+      // A pharmacist sees neither Keuangan nor Aturan Komisi (unit block above); the owner sees both. Each flow is the
+      // expectation met (HYG-AUDIT-70: a false flow fails the run), not the raw fact.
+      const money = who === "owner";
+      flow.push([`${who}: menu ${money ? "has" : "hides"} Keuangan`, sheetText.includes("Keuangan") === money]);
+      flow.push([`${who}: menu ${money ? "has" : "hides"} Aturan Komisi`, sheetText.includes("Aturan Komisi") === money]);
       flow.push([`${who}: menu has Apotek & Inventaris`, sheetText.includes("Apotek & Inventaris")]);
       await page.waitForTimeout(350); // past the 300 ms sheet slide
       await page.screenshot({ path: `${OUT}/${who}-menu-390.png` });

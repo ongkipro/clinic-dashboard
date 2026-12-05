@@ -41,9 +41,10 @@ async function Body({ params, searchParams }: Props) {
             const total = /^Total\b/i.test(l.trim());
             if (money) {
               // Inline-block columns (not flex): the line still reads as one sentence ("Total dibayar Rp333.000") to copy and to text checks.
+              // The label keeps at least 8rem (HYG-AUDIT-70): with 200 % text the amount wraps under it instead of squeezing it.
               return (
                 <span key={i} className={`block min-w-0 ${total ? "font-semibold" : ""}`}>
-                  <span className="inline-block w-[calc(100%-8rem)] align-top [overflow-wrap:anywhere]">{money[1]}</span>{" "}
+                  <span className="inline-block w-[calc(100%-8rem)] min-w-[min(100%,8rem)] align-top [overflow-wrap:anywhere]">{money[1]}</span>{" "}
                   <span className="inline-block w-[7.5rem] text-right align-top tabular-nums">{money[2]}</span>
                 </span>
               );

@@ -57,7 +57,7 @@ async function signIn(page: Page, email: string, totpRole: boolean) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Kata sandi").fill(seed.password);
   await page.getByRole("button", { name: "Masuk" }).click();
-  await page.waitForURL(`${BASE}/`);
+  await page.waitForURL(new RegExp(`^${BASE}/(?!masuk)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
   if (!totpRole) return;
   await page.goto(`${BASE}/saya/tagihan-server`);
   await page.waitForURL(`${BASE}/aktifkan-2fa`);
@@ -66,7 +66,7 @@ async function signIn(page: Page, email: string, totpRole: boolean) {
   const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
   await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
-  await page.waitForURL(`${BASE}/`);
+  await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
 }
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
@@ -147,8 +147,19 @@ try {
     // keyboard: choose the channel by arrow keys, Tab to Bayar, Enter
     const curItem = list(own.p).locator(":scope > li").filter({ hasText: cur.number });
     await curItem.getByLabel("Metode bayar").focus();
+    // The field is a FormSelect (listbox): ArrowDown opens it, ArrowDown moves to the VA channel, Enter picks it and closes the list,
+    // then Tab reaches Bayar (a native <select> took the value on Tab; HYG-AUDIT-70 spec drift). Arrow presses wait for the open list,
+    // so a press during the open animation is not lost (it left QRIS highlighted).
     await own.p.keyboard.press("ArrowDown");
-    await own.p.keyboard.press("ArrowDown");
+    await own.p.locator('[role="listbox"]').waitFor();
+    const lit = own.p.locator('[role="option"][data-highlighted]');
+    for (let i = 0; i < 6 && !((await lit.count()) > 0 && /^VA/.test(((await lit.first().textContent()) ?? "").trim())); i++) {
+      await own.p.keyboard.press("ArrowDown");
+      await own.p.waitForTimeout(50);
+    }
+    await own.p.keyboard.press("Enter");
+    // Radix hands focus back to the trigger after the list closes; Tab only once it has (a Tab before that starts from <body>).
+    for (let i = 0; i < 40 && !(await own.p.evaluate(() => document.activeElement?.getAttribute("data-slot") === "select-trigger")); i++) await own.p.waitForTimeout(50);
     await own.p.keyboard.press("Tab");
     const focused = await own.p.evaluate(() => (document.activeElement?.textContent ?? "").trim());
     await own.p.keyboard.press("Enter");
@@ -168,7 +179,8 @@ try {
     const code = qItem().getByRole("img", { name: `Kode QRIS untuk ${seed.qris.number}` });
     await code.waitFor();
     const png = await code.screenshot();
-    const dir = process.env.QR_DECODER_DIR!;
+    const dir = process.env.QR_DECODER_DIR;
+    if (!dir) throw new Error("QR_DECODER_DIR is not set (a directory with jsqr and pngjs installed; docs/ui-runs.md)");
     const { PNG } = (await import(`${dir}/node_modules/pngjs/lib/png.js`)).default as { PNG: { sync: { read(b: Buffer): { width: number; height: number; data: Buffer } } } };
     const jsQR = (await import(`${dir}/node_modules/jsqr/dist/jsQR.js`)).default as (d: Uint8ClampedArray, w: number, h: number) => { data: string } | null;
     const img = PNG.sync.read(png);
@@ -198,7 +210,7 @@ try {
     const ob = await open("ownb", "203.0.113.35");
     await ob.p.goto(`${BASE}/saya/tagihan-server`);
     await ob.p.getByRole("heading", { level: 1 }).waitFor();
-    flow.push(["a clinic without invoices sees the empty state", /Belum ada tagihan server/.test(await main(ob.p))]);
+    flow.push(["a clinic without invoices sees the empty state", /Belum ada tagihan biaya server dari vendor/.test(await main(ob.p))]);
     await ob.c.close();
   } else {
     const fin = await open("fin", "203.0.113.36");

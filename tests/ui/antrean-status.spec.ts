@@ -76,7 +76,7 @@ try {
   await p.getByLabel("Email").fill(seed.email);
   await p.getByLabel("Kata sandi").fill(seed.password);
   await p.getByRole("button", { name: "Masuk" }).click();
-  await p.waitForURL(`${BASE}/`);
+  await p.waitForURL(new RegExp(`^${BASE}/(?!masuk)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
   const main = () => p.locator("main");
   const section = (id: string) => p.locator(`main section#${id}`);
 

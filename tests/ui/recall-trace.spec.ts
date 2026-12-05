@@ -47,7 +47,7 @@ try {
   await p.getByLabel("Email").fill(seed.people.ph.email);
   await p.getByLabel("Kata sandi").fill(seed.password);
   await p.getByRole("button", { name: "Masuk" }).click();
-  await p.waitForURL(`${BASE}/`);
+  await p.waitForURL(new RegExp(`^${BASE}/(?!masuk)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
   await p.goto(`${BASE}/stok/item/${seed.item}`);
   await p.getByRole("link", { name: "Lacak penerima" }).click();
   await p.waitForURL(new RegExp(`lacak=${seed.batch}`));

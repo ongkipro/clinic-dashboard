@@ -52,7 +52,7 @@ async function signIn(page: Page, email: string, totpRole = true) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Kata sandi").fill(seed.password);
   await page.getByRole("button", { name: "Masuk" }).click();
-  await page.waitForURL(`${BASE}/`);
+  await page.waitForURL(new RegExp(`^${BASE}/(?!masuk)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
   if (!totpRole) return;
   await page.goto(`${BASE}/staf`);
   await page.waitForURL(`${BASE}/aktifkan-2fa`);
@@ -61,7 +61,7 @@ async function signIn(page: Page, email: string, totpRole = true) {
   const secret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
   await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Aktifkan" }).click();
-  await page.waitForURL(`${BASE}/`);
+  await page.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`)); // the landing page, past "/" (its streamed redirect must not overtake the next goto; HYG-AUDIT-70)
 }
 async function measure(page: Page, key: string, shot?: string) {
   (report.layout as Record<string, unknown>)[key] = await page.evaluate(() => {
@@ -76,7 +76,10 @@ async function measure(page: Page, key: string, shot?: string) {
         const r = e.getBoundingClientRect();
         const cs = getComputedStyle(e);
         const em = parseFloat(cs.fontSize);
-        return cs.display !== "inline" && r.width > 0 && r.width < 4 * em && (e.textContent ?? "").trim().length > 4;
+        // HYG-AUDIT-70: squeezed means wrapped to a sliver (more than three lines in under four characters of width), as in the
+        // other specs; a short word in a badge ("Merah", "Aktif") is narrower than 4 em on one line and is not squeezed.
+        const lh = parseFloat(cs.lineHeight) || em * 1.2;
+        return cs.display !== "inline" && r.width > 0 && r.width < 4 * em && r.height > 3 * lh && (e.textContent ?? "").trim().length > 4;
       }).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 30)}:${(e.textContent || "").trim().slice(0, 30)}`),
       wide: [...document.querySelectorAll("main *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map((e) => `${e.tagName}.${(e.className || "").toString().slice(0, 40)}:${(e.textContent || "").slice(0, 30)}`),
     };
@@ -150,7 +153,12 @@ try {
   flow.push(["sheet: Simpan Kredensial fully inside the viewport", await sheet.getByRole("button", { name: "Simpan Kredensial" }).evaluate((e: Element) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })]);
   // Profession options follow the kind (review r1 P1-2): SIPP offers Perawat only.
   await pickOption(sheet.getByLabel("Jenis"), "sipp");
-  flow.push(["sheet: SIPP offers only Perawat", (await sheet.getByLabel("Profesi").locator("option").allInnerTexts()).join("|") === "Perawat"]);
+  // Profesi is a FormSelect (a trigger button, its options in a listbox while open), so read the open list (HYG-AUDIT-70).
+  await sheet.getByLabel("Profesi").click();
+  await o.locator('[role="option"]').first().waitFor();
+  const profs = (await o.locator('[role="option"]').allInnerTexts()).map((t: string) => t.trim()).join("|");
+  await o.locator('[role="option"]').first().click(); // closes the list on the only (current) option; Escape would also close the sheet
+  flow.push(["sheet: SIPP offers only Perawat", profs === "Perawat"]);
   await pickOption(sheet.getByLabel("Profesi"), "perawat");
   await sheet.getByLabel("Nomor").fill("SIPP-CITRA-SNP");
   await sheet.getByLabel("Penerbit").fill("Dinas Kesehatan Jakarta Selatan");
@@ -158,7 +166,9 @@ try {
   await sheet.getByLabel("Berlaku sejak").fill("2025-01-01");
   await sheet.getByLabel(/^Berlaku sampai/).fill("2030-01-01");
   await box("filled");
-  await o.screenshot({ path: `${OUT}/tambah-1440.png`, fullPage: true });
+  // A viewport shot: a full-page shot resizes the viewport, and the drawer (vaul) re-anchors to the resized visual viewport and is
+  // left below the fold, so Simpan was "outside of the viewport" (HYG-AUDIT-70). The fixed sheet is all in the viewport anyway.
+  await o.screenshot({ path: `${OUT}/tambah-1440.png` });
   await sheet.getByRole("button", { name: "Simpan Kredensial" }).click();
   await sheet.getByText("Kredensial dicatat. Menunggu verifikasi Penanggung Jawab Klinik.").waitFor();
   flow.push(["owner: an SIPP recorded pending", true]);

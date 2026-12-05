@@ -50,7 +50,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
                 title={`${CLASS_LABEL[i.classification].short} · ${CLASS_LABEL[i.classification].long} · ${when(i.occurred_at)}`}
                 subtitle={[i.patient_name && `${i.patient_name} · ${i.patient_mrn}`, i.summary, l.register && `dilaporkan ${i.reported_name}`].filter(Boolean).join(" · ")}
                 trailing={
-                  <span className="flex min-w-0 max-w-[45%] flex-wrap justify-end gap-1">
+                  <span className="flex min-w-0 flex-wrap justify-end gap-1">{/* Row wraps the badges under the title (HYG-AUDIT-70) */}
                     {i.state === "investigating" && !i.investigated_at && l.register && <StatusBadge tone="warning" className="whitespace-normal text-left">Investigasi belum selesai</StatusBadge>}
                     <StatusBadge tone={STATE[i.state].tone} className="whitespace-normal text-left">{STATE[i.state].label}</StatusBadge>
                   </span>
