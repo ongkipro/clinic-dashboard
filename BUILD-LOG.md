@@ -1749,3 +1749,13 @@ commit's diff and message; review verdicts are quoted from the commit message or
 - Browser (integrated tree, `pnpm ui:nightly` with a fresh build): 71 runs (70 seeded specs, tagihan-server A and B), all exit 0 under
   the new judge, 3669 s.
 - Checks: recorded in the run; numbers in the staging deploy entry.
+
+## 2026-12-06 — staging deploy of wave 23 (`49dceb0a`)
+
+- PR #22 CI `47552152094` green; fast-forwarded to `main` `49dceb0a`; `main` CI `47553996237` green. Ledger checks (run
+  `RUN-20261205T175100Z-bbc78bd2`, boundary escalated to R3 by the workflow change, review approved): typecheck, lint, docs-check,
+  nav-sweep, build PASS; `pnpm test` 314 files / 4755 tests passed, 0 failed. Coolify deployment `hm4umw8nemh79pp7injqxdzj` finished
+  18:35 UTC; smoke: stg-app health / db / worker / masuk / undangan / pulihkan 200, stg-vendor `/vendor/masuk` 200, booking host
+  `/masuk` and `/api/health` 404, booking `/aftercare/<unknown>` 200 with all 13 inline scripts carrying the response nonce.
+  `clinic-dashboard-docs` `main` `02cdb3a`. Synthetic data only.
+- Nightly `ui-nightly.yml` run `47554018404` (manual dispatch on `49dceb0a`): green, the first honest green run on GitHub.
