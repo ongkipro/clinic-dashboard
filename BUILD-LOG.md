@@ -1719,3 +1719,16 @@ commit's diff and message; review verdicts are quoted from the commit message or
 - Browser (lane, `pnpm ui:run`): pulihkan, staf (incl. sign-in-and-return and old invite link), vendor-team, tenant-provisioning exit 0.
 - Checks: recorded in the run; numbers in the staging deploy entry.
 
+## 2026-12-05 — staging deploy of wave 22 (`32bae70d`)
+
+- PR #21 CI `47533042657` green; fast-forwarded to `main` `32bae70d`; `main` CI `47535568502` green. Ledger checks (run
+  `RUN-20261205T141033Z-25ccc456`): typecheck, lint, docs-check, nav-sweep, build PASS; `pnpm test` 313 files / 4754 tests passed,
+  0 failed. Coolify deployment `ie5nichck40b6qxkfduoy8ac` finished 15:25 UTC; smoke: stg-app health / db / masuk 200, stg-vendor 200,
+  booking host `/masuk` 404, `/media/public` traversal and unknown object 404, `/api/health/worker` 200, `/undangan` and
+  `/masuk/pulihkan` 200, an old path link `/undangan/<x>` 200 with the token absent from the page. `clinic-dashboard-docs` `main`
+  `ab54dc2`. Synthetic data only.
+- First `ui-nightly.yml` run (`47524926707`, manual dispatch on `ad2dfef0`): the workflow runs end to end on GitHub (70 specs, ~60 min)
+  and failed honestly: 5 specs exit 1, 4 with a false flow, and 12 whose spec aborted with an error yet exited 0 (the `ui-run.sh`
+  judge did not fail on `report.error`). Integrated local runs of waves 20–22 all had `error null`. Wave 23 (`HYG-AUDIT-70`) fixes the
+  judge and triages each red spec.
+
