@@ -1706,3 +1706,16 @@ commit's diff and message; review verdicts are quoted from the commit message or
   `/api/health/worker` 200, `/masuk/pulihkan/<invalid>` 200 with the neutral "Tautan pemulihan tidak berlaku." message.
   `clinic-dashboard-docs` `main` `690a9e3`. Synthetic data only.
 
+## 2026-12-05 — wave 22: one-time link tokens out of the URL path (no migration)
+
+- Branch `audit-w22`, run `RUN-20261205T141033Z-25ccc456`; lane `w22-linktoken` (`HYG-AUDIT-69`, R3, `REVIEW-W22-linktoken` Rounds 1–2,
+  APPROVE); `DEC-202`, `DEC-203`. Staff, first-Owner and Tim Vendor invitations and the IAM-15 recovery link carry the token only in
+  the URL fragment; old path links get a fixed, token-free page (nonce script) that moves the token into the fragment; sign-in from an
+  invitation returns through a token-free cookie; the tab keeps the token at most 15 minutes. Review nits accepted: a failed submit
+  restarts the 15-minute window.
+- Integration: the lane moved the old `[token]` page files with `git mv`/`git rm`, which an unstaged `git diff` patch does not carry;
+  the first ledger build failed on the route/page conflict and the integrator removed the ten stale files (export lane patches with
+  `git diff HEAD` from now on; waves 20–21 checked: no deletion or rename was lost).
+- Browser (lane, `pnpm ui:run`): pulihkan, staf (incl. sign-in-and-return and old invite link), vendor-team, tenant-provisioning exit 0.
+- Checks: recorded in the run; numbers in the staging deploy entry.
+

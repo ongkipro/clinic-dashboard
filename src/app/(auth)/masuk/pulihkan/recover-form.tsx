@@ -1,11 +1,21 @@
 "use client";
 import { useActionState } from "react";
-import { PasswordInput } from "../../../password-input";
+import { PasswordInput } from "../../password-input";
+import { forgetLinkToken, keepLinkToken } from "../../../../auth/link-token-client";
 import { type RecoverState, recoverAction } from "./actions";
-import s from "../../../auth.module.css";
+import { GONE } from "./copy";
+import s from "../../auth.module.css";
 
 export function RecoverForm({ token, email }: { token: string; email: string }) {
-  const [state, action, pending] = useActionState<RecoverState, FormData>(recoverAction, {});
+  const [state, action, pending] = useActionState<RecoverState, FormData>(async (prev, form) => {
+    // HYG-AUDIT-69: the token from the link's fragment joins the posted form here; it is never rendered into the page.
+    form.set("token", token);
+    // Dropped from the tab while the answer is pending; kept again only when the link is still usable (not on success or "gone").
+    forgetLinkToken("/masuk/pulihkan");
+    const answer = await recoverAction(prev, form);
+    if (answer?.error && answer.error !== GONE) keepLinkToken("/masuk/pulihkan", token);
+    return answer;
+  }, {});
   return (
     <form className={s.group} action={action}>
       {state.error && (
@@ -13,7 +23,6 @@ export function RecoverForm({ token, email }: { token: string; email: string }) 
           {state.error}
         </p>
       )}
-      <input type="hidden" name="token" value={token} />
       <div className={s.field}>
         <label className={s.label} htmlFor="email">
           Email

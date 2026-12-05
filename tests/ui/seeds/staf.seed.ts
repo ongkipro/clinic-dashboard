@@ -3,14 +3,17 @@
 // original T-031/T-017 seeds no longer exist. A live clinic "PT Klinik Aurelia Sintetis" with two branches (Kemang, Bintaro): an
 // Owner "Ibu Ratna", an Admin Pusat, a Manager of Kemang and a doctor without any credential (Kredensial segment row). No one has
 // 2FA yet: each spec enrols it on first sign-in. newEmail is the address the owner invites. Writes $UI_OUT/seed.json.
+// HYG-AUDIT-69 G-30: a second live clinic "PT Klinik Bintang Sintetis" (its own Owner) has invited Ibu Ratna's existing account as
+// Manajer of its branch; crossInviteToken is that one-time token (synthetic), for the sign-in-and-return flow in staf.spec.ts.
 // Copied to <worktree>/coverage/ui/ (ignored) for the run only.
 import { writeFileSync } from "node:fs";
 import { it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-import { APP_GROUP_ROLE, AUTH_GROUP_ROLE } from "../../../src/db/rls/context";
+import { APP_GROUP_ROLE, AUTH_GROUP_ROLE, withTenantContext } from "../../../src/db/rls/context";
 import { createAuth } from "../../../src/auth/server";
 import { openAppPool } from "../../../src/db/rls/pool";
-import { assignBranch, assignRole, createMembership, roleSource } from "../../../src/modules/org/identity";
+import { assignBranch, assignRole, createMembership, resolveContext, roleSource } from "../../../src/modules/org/identity";
+import { invite } from "../../../src/modules/org/staff/staff";
 import { createHarness, testPool } from "../../rls/harness";
 
 it("seeds the staf / pengaturan browser checks", { timeout: 300_000 }, async () => {
@@ -38,10 +41,20 @@ it("seeds the staf / pengaturan browser checks", { timeout: 300_000 }, async () 
     if (role === "manager" || role === "doctor") await assignBranch(h.admin, { tenantId: t, staffRoleId: rid, branchId: kemang });
     emails[key] = email;
   }
+  // G-30 (HYG-AUDIT-69): clinic B invites Ibu Ratna's existing account.
+  const tb = (await h.admin.query(`insert into tenants_registry (lifecycle_state) values ('live') returning id`)).rows[0].id as string;
+  await h.admin.query(`insert into tenants (id, legal_name, sak_framework) values ($1, 'PT Klinik Bintang Sintetis', 'emkm')`, [tb]);
+  const bBranch = (await h.admin.query(`insert into branches (tenant_id, code, name, timezone) values ($1, 'PST', 'Cabang Pusat Bintang', 'Asia/Jakarta') returning id`, [tb])).rows[0].id as string;
+  const bOwner = await auth.createStaffAccount({ email: "owner.bintang.w11@klinik-sintetis.test", name: "Ibu Bintang", password });
+  const { staffId: bStaff } = await createMembership(ownerPool, { tenantId: tb, accountId: bOwner.id, displayName: "Ibu Bintang" });
+  await assignRole(h.admin, { tenantId: tb, staffId: bStaff, role: "owner" });
+  const { token: crossInviteToken } = await withTenantContext(appPool, await resolveContext(appPool, bOwner.id, { tenantId: tb, actingRole: "owner" }), (db) =>
+    invite(db, { email: emails.owner, name: "Ibu Ratna", roles: ["manager"], branchIds: [bBranch] }),
+  );
   await ownerPool.end();
   writeFileSync(`${out}/seed.json`, JSON.stringify({
     password, ownerEmail: emails.owner, admin_pusatEmail: emails.admin_pusat, managerEmail: emails.manager, newEmail: "dewi.baru.w11@klinik-sintetis.test",
-    tenantId: t, kemang, authUrl, appUrl, db: h.dbName,
+    tenantId: t, kemang, authUrl, appUrl, db: h.dbName, crossInviteToken,
   }));
   await pool.end();
   await appPool.end();

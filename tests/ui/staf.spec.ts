@@ -21,7 +21,7 @@ async function run() {
   const { chromium } = await import(process.env.PLAYWRIGHT_CORE ? `${process.env.PLAYWRIGHT_CORE}/index.mjs` : "playwright-core");
   const BASE = process.env.BASE_URL ?? "http://localhost:3911";
   const OUT = process.argv[2] ?? "/tmp/t031ui";
-  const seed = JSON.parse(readFileSync(process.env.STAF_SEED ?? `${OUT}/seed.json`, "utf8")) as { ownerEmail: string; newEmail: string };
+  const seed = JSON.parse(readFileSync(process.env.STAF_SEED ?? `${OUT}/seed.json`, "utf8")) as { ownerEmail: string; newEmail: string; crossInviteToken: string };
   const PASSPHRASE = "kuda-laut berenang 2026"; // synthetic
   const NEW_PASSPHRASE = "camar putih terbang 2026"; // synthetic
   mkdirSync(OUT, { recursive: true });
@@ -72,7 +72,7 @@ async function run() {
     const linkBox = sheet.getByLabel("Tautan undangan");
     await linkBox.waitFor();
     const link = await linkBox.inputValue();
-    flow.push(["invitation link created", /\/undangan\/[A-Za-z0-9_-]{30,}$/.test(link)]);
+    flow.push(["invitation link created (fragment form, HYG-AUDIT-69)", /\/undangan#[A-Za-z0-9_-]{30,}$/.test(link)]);
     await page.keyboard.press("Escape");
 
     // Layouts of every page (owner).
@@ -115,9 +115,15 @@ async function run() {
     // The invited person accepts the link in another browser and signs in.
     const other = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const p2 = await other.newPage();
-    await p2.goto(link);
+    // HYG-AUDIT-69: an old path-form link (handed out before the fragment form) still opens the invitation; its response carries
+    // no token and the browser moves it to the fragment.
+    const oldLink = link.replace("/undangan#", "/undangan/");
+    const oldBody = await (await other.request.get(oldLink)).text();
+    flow.push(["old path-form response body carries no token", !oldBody.includes(link.split("#")[1]) && oldBody.includes("location.replace")]);
+    await p2.goto(oldLink);
     await p2.getByRole("heading", { name: "Undangan Staf" }).waitFor();
     await p2.getByText(/Dewi FO Baru/).first().waitFor(); // streamed after the heading (Suspense)
+    flow.push(["token gone from the address bar and the page (HYG-AUDIT-69)", p2.url() === `${BASE}/undangan` && !(await p2.content()).includes(link.split("#")[1])]);
     flow.push(["invite page shows clinic and person", (await p2.locator("main").innerText()).includes("PT Klinik Aurelia Sintetis") && (await p2.locator("main").innerText()).includes("Dewi FO Baru")]);
     await p2.screenshot({ path: `${OUT}/terima-390.png`, fullPage: true });
     await p2.getByLabel("Kata sandi baru").fill(NEW_PASSPHRASE);
@@ -151,6 +157,35 @@ async function run() {
     flow.push(["revoked device signed out", true]);
     flow.push(["seconds from revoke to signed out", Math.round((Date.now() - started) / 1000)]);
     await other.close();
+
+    // G-30 (HYG-AUDIT-69): an existing account (Ibu Ratna, TOTP enrolled above) opens clinic B's invitation, chooses "Masuk",
+    // signs in through /verifikasi and comes back to the invitation (flag cookie, token from the tab), then accepts it.
+    const g = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const pg = await g.newPage();
+    pg.on("console", (m: { type(): string; text(): string }) => m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200)));
+    await pg.goto(`${BASE}/undangan#${seed.crossInviteToken}`);
+    await pg.getByText("PT Klinik Bintang Sintetis mengundang").waitFor();
+    flow.push(["G-30: invitation opened, token gone from the address bar", pg.url() === `${BASE}/undangan`]);
+    await pg.getByRole("link", { name: "Masuk", exact: true }).click();
+    await pg.waitForURL(`${BASE}/masuk`);
+    flow.push(["G-30: no token in the sign-in URL or its flag cookie", !pg.url().includes(seed.crossInviteToken) && (await g.cookies()).some((c: { name: string; value: string }) => c.name === "clinic_undangan" && c.value === "1")]);
+    await pg.getByLabel("Email").fill(seed.ownerEmail);
+    await pg.getByLabel("Kata sandi", { exact: true }).fill(PASSPHRASE);
+    await pg.getByRole("button", { name: "Masuk" }).click();
+    await pg.waitForURL(`${BASE}/verifikasi`);
+    await pg.getByLabel("Kode 6 digit").fill(totp(secret));
+    await pg.getByRole("button", { name: "Verifikasi" }).click();
+    await pg.waitForURL(`${BASE}/undangan`);
+    await pg.getByText(`Anda masuk sebagai ${seed.ownerEmail}. Terima undangan`).waitFor();
+    flow.push(["G-30: back on the invitation after sign-in and verification", !(await pg.content()).includes(seed.crossInviteToken)]);
+    flow.push(["G-30: return flag cleared", !(await g.cookies()).some((c: { name: string }) => c.name === "clinic_undangan")]);
+    await pg.screenshot({ path: `${OUT}/g30-kembali-390.png`, fullPage: true });
+    await pg.getByRole("button", { name: "Terima Undangan" }).click();
+    await pg.waitForURL(`${BASE}/saya/klinik`);
+    // Ganti Klinik streams its list; the second clinic is one of the choices once the membership exists.
+    flow.push(["G-30: accepted into the second clinic", await pg.getByText("PT Klinik Bintang Sintetis").first().waitFor({ timeout: 15_000 }).then(() => true, () => false)]);
+    flow.push(["G-30: the tab's copy of the token is gone", (await pg.evaluate(() => sessionStorage.getItem("link-token:/undangan"))) === null]);
+    await g.close();
     await ctx.storageState({ path: `${OUT}/state.json` });
     await ctx.close();
   } catch (e) {

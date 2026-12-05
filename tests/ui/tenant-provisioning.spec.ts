@@ -27,7 +27,7 @@ async function run() {
   type Page = {
     goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp, o?: object): Promise<void>; url(): string; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
     getByLabel(t: string | RegExp, o?: object): Locator; getByRole(r: string, o?: object): Locator; locator(s: string): Locator; getByText(t: string | RegExp, o?: object): Locator;
-    evaluate<T>(f: () => T): Promise<T>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>;
+    evaluate<T>(f: () => T): Promise<T>; content(): Promise<string>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>;
     on(e: string, f: (m: { type(): string; text(): string }) => void): void;
   };
   type Context = { newPage(): Promise<Page>; close(): Promise<void>; addInitScript(s: string): Promise<void> };
@@ -162,7 +162,7 @@ async function run() {
     await po2.p.goto(`${VENDOR}${tenantPath}`);
     await po2.p.getByRole("button", { name: "Setujui Undangan" }).click();
     const linkText = (await po2.p.getByLabel("Tautan undangan Owner").innerText()).trim();
-    flow.push(["the approver sees the one-time link", linkText.startsWith(`${APP}/undangan/`) && /^[A-Za-z0-9_-]{40,}$/.test(linkText.slice(`${APP}/undangan/`.length))]);
+    flow.push(["the approver sees the one-time link", linkText.startsWith(`${APP}/undangan#`) && /^[A-Za-z0-9_-]{40,}$/.test(linkText.slice(`${APP}/undangan#`.length))]);
     await po2.p.setViewportSize({ width: 390, height: 900 });
     await measure(po2.p, "link-390", "link-390");
     await zoom200(po2.p);
@@ -177,6 +177,7 @@ async function run() {
     own.p.on("console", onConsole);
     await own.p.goto(linkText);
     await own.p.getByText("Anda didaftarkan sebagai Owner PT Klinik Aurelia Sintetis").waitFor();
+    flow.push(["token gone from the address bar and the page (HYG-AUDIT-69)", own.p.url() === `${APP}/undangan` && !(await own.p.content()).includes(linkText.split("#")[1])]);
     await measure(own.p, "accept-390", "accept-390");
     await own.p.getByLabel("Kata sandi baru").fill(OWNER_PASSPHRASE);
     await own.p.getByLabel(/Ulangi/).fill(OWNER_PASSPHRASE);

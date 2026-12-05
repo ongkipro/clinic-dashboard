@@ -51,7 +51,7 @@ export async function inviteAction(_p: ActionState, f: FormData): Promise<Action
   if ("error" in r) return r as ActionState;
   revalidatePath("/staf");
   const origin = process.env.APP_URL ?? "";
-  return { ok: `Undangan untuk ${name} dibuat. Kirim tautan ini ke ${email}; tautan hanya tampil sekali.`, link: `${origin}/undangan/${(r as { token: string }).token}` };
+  return { ok: `Undangan untuk ${name} dibuat. Kirim tautan ini ke ${email}; tautan hanya tampil sekali.`, link: `${origin}/undangan#${(r as { token: string }).token}` };
 }
 
 // Keyed session commands (HYG-AUDIT-49 m3, AGENTS.md "idempotency key on every … session command"): Batalkan undangan, Cabut Sesi /

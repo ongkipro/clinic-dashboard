@@ -27,7 +27,7 @@ async function run() {
   type Page = {
     goto(u: string): Promise<unknown>; waitForLoadState(s: string): Promise<void>; waitForURL(u: string | RegExp): Promise<void>; url(): string; setViewportSize(s: { width: number; height: number }): Promise<void>;
     getByLabel(t: string | RegExp, o?: object): Locator; getByRole(r: string, o?: object): Locator; locator(s: string): Locator; getByText(t: string | RegExp, o?: object): Locator;
-    evaluate<T>(f: () => T): Promise<T>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>;
+    evaluate<T>(f: () => T): Promise<T>; content(): Promise<string>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>;
     on(e: string, f: (m: { type(): string; text(): string }) => void): void;
   };
   type Context = { newPage(): Promise<Page>; close(): Promise<void>; addInitScript(s: string): Promise<void> };
@@ -132,6 +132,9 @@ async function run() {
     await p.getByRole("heading", { name: "Undangan Tim Vendor" }).waitFor();
     await p.getByLabel("Kata sandi baru").fill(password);
     await p.getByLabel("Ulangi kata sandi").fill(password);
+    // HYG-AUDIT-69: the token left the address bar (fragment cleared, old path form moved) and is nowhere in the page.
+    const token = link.split(/[#/]/).at(-1)!;
+    if (p.url() !== `${VENDOR}/vendor/undangan` || (await p.content()).includes(token)) throw new Error(`token still visible: ${p.url()}`);
     await p.getByRole("button", { name: "Terima Undangan" }).click();
     // HYG-AUDIT-50: accepted lands on sign-in with a confirmation
     await p.waitForURL(/\/vendor\/masuk\?undangan=diterima$/);
@@ -149,13 +152,13 @@ async function run() {
     await layouts(a.p, "/vendor/tim", "Tim Vendor", "tim");
     // 2. Invite the second platform owner and an onboarding member.
     const link2 = await invite(a.p, "Bima Pemilik Platform", po2, "Pemilik Platform");
-    flow.push(["invitation link shown once", new RegExp(`^${VENDOR.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/vendor/undangan/[A-Za-z0-9_-]{40,}$`).test(link2)]);
+    flow.push(["invitation link shown once", new RegExp(`^${VENDOR.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/vendor/undangan#[A-Za-z0-9_-]{40,}$`).test(link2)]);
     await a.p.setViewportSize({ width: 390, height: 900 });
     await measure(a.p, "tim-link-390", "tim-link-390");
     await a.p.setViewportSize({ width: 1440, height: 900 });
     const linkOnb = await invite(a.p, "Sari Onboarding", onbEmail, "Onboarding");
     await a.p.goto(`${VENDOR}/vendor/tim`);
-    flow.push(["open invitations listed without links", (await a.p.locator("main:visible").innerText()).includes("Undangan Terbuka") && !(await a.p.locator("main:visible").innerText()).includes("/vendor/undangan/")]);
+    flow.push(["open invitations listed without links", (await a.p.locator("main:visible").innerText()).includes("Undangan Terbuka") && !(await a.p.locator("main:visible").innerText()).includes("/vendor/undangan")]);
     // 3. Accept: weak password refused with the policy message; then accepted.
     const x = await newCtx();
     await x.p.setViewportSize({ width: 390, height: 900 });
@@ -171,7 +174,9 @@ async function run() {
     await x.c.close();
     expected = /status of (401|403|404|409)/;
     await accept(link2, PW2);
-    await accept(linkOnb, PW2);
+    // HYG-AUDIT-69: an old path-form link (handed out before the fragment form) still works; the browser moves it to the fragment.
+    await accept(linkOnb.replace("/vendor/undangan#", "/vendor/undangan/"), PW2);
+    flow.push(["old path-form link accepted", true]);
     const y = await newCtx();
     await y.p.goto(link2);
     await y.p.getByText("Undangan sudah tidak berlaku").waitFor();

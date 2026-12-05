@@ -44,6 +44,8 @@ Configuration (all optional; set in Coolify, never in the repository):
 
 Alerts fire from the app when a probe request evaluates degraded, so an external uptime monitor must poll `/api/health/worker` and `/api/health/backup` (every 1–5 min) for alerts to exist; app-down and DB-down are caught by that monitor itself, not by the app. There is no e-mail alert channel (no mail transport in the codebase). Error tracking (OBS-6): logs only by default; a self-hosted tracker (e.g. GlitchTip or self-hosted Sentry on the same Biznet Gio project) is a deploy choice that needs an owner decision; no SaaS SDK is added.
 
+Request logs and one-time links (HYG-AUDIT-69): the repository configures no request or proxy access log (`deploy/staging/` sets no Traefik `accesslog`; the Coolify-managed proxy config is not in the repo, so whether it logs paths is unverified, and staging traffic also passes the Cloudflare proxy); invitation and recovery links therefore carry their token in the URL fragment (`/undangan#…`, `/vendor/undangan#…`, `/masuk/pulihkan#…`), which no server receives, and old path-form links are moved to the fragment in the browser (only their first request still carried the token in its path).
+
 ## Recommended production probes
 
 Add probes for database connectivity, background jobs, queue/worker health, or a

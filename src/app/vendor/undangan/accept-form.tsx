@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
-import s from "../../_lib/console.module.css";
+import { forgetLinkToken, keepLinkToken } from "../../../auth/link-token-client";
+import s from "../_lib/console.module.css";
 
 const COPY: Record<string, string> = {
   ACCOUNT_EXISTS: "Email ini sudah punya akun. Minta Pemilik Platform mengundang email lain.",
@@ -19,6 +20,8 @@ export function MemberAcceptForm({ token, email }: { token: string; email: strin
     if (password !== String(f.get("confirm") ?? "")) return setError("Kedua kata sandi tidak sama.");
     setBusy(true);
     setError(undefined);
+    // HYG-AUDIT-69: dropped from the tab while the answer is pending; kept again only when the link is still usable.
+    forgetLinkToken("/vendor/undangan");
     const res = await fetch("/vendor/api/console/staff-invite-accept", {
       method: "POST",
       credentials: "same-origin",
@@ -26,9 +29,10 @@ export function MemberAcceptForm({ token, email }: { token: string; email: strin
       body: JSON.stringify({ token, password }),
     }).catch(() => null);
     setBusy(false);
+    const data = res ? ((await res.json().catch(() => ({}))) as { ok?: boolean; code?: string; message?: string }) : {};
+    if (res?.ok && data.ok) return window.location.replace("/vendor/masuk?undangan=diterima");
+    if (data.code !== "ERR_NOT_FOUND") keepLinkToken("/vendor/undangan", token);
     if (!res) return setError("Koneksi terputus. Coba Lagi.");
-    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; code?: string; message?: string };
-    if (res.ok && data.ok) return window.location.replace("/vendor/masuk?undangan=diterima");
     setError(data.code === "PASSWORD_POLICY" && data.message ? data.message : (COPY[String(data.code)] ?? "Permintaan tidak dapat diproses. Coba Lagi."));
   }
 

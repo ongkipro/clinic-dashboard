@@ -101,7 +101,7 @@ async function run() {
       throw new Error(`recovery link not shown: ${(await sheet.innerText()).replace(/\s+/g, " ").slice(0, 300)} (${String(e)})`);
     });
     const link = await box.inputValue();
-    flow.push(["recovery link shown once", /\/masuk\/pulihkan\/[A-Za-z0-9_-]{43}$/.test(link)]);
+    flow.push(["recovery link shown once (fragment form, HYG-AUDIT-69)", /\/masuk\/pulihkan#[A-Za-z0-9_-]{43}$/.test(link)]);
     await page.screenshot({ path: `${OUT}/pulihkan-link-390.png` });
     await page.keyboard.press("Escape");
     await page.reload();
@@ -112,9 +112,16 @@ async function run() {
     const other = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const p2 = await other.newPage();
     p2.on("console", onConsole);
-    await p2.goto(link);
+    // HYG-AUDIT-69: an old path-form link still opens the same page; the browser moves the token to the fragment and clears it.
+    const token = link.split("#")[1];
+    await p2.goto(link.replace("/masuk/pulihkan#", "/masuk/pulihkan/"));
     await p2.getByRole("heading", { name: "Pulihkan Akses" }).waitFor();
     const named = p2.getByText(new RegExp(seed.people.fo.name)).first();
+    await named.waitFor();
+    flow.push(["old path-form link opens the page", p2.url() === `${BASE}/masuk/pulihkan`]);
+    await p2.goto(link);
+    await named.waitFor();
+    flow.push(["token gone from the address bar and the page", p2.url() === `${BASE}/masuk/pulihkan` && !(await p2.content()).includes(token)]);
     await measure(p2, "pulihkan-link", "pulihkan-page", () => named.waitFor());
     await p2.setViewportSize({ width: 390, height: 844 });
     await p2.reload();

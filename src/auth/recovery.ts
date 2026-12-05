@@ -9,7 +9,8 @@ import { verifyStepUp } from "./server";
 export const RECOVERY_MINUTES = 30;
 // 32 random bytes, base64url: 43 characters.
 export const RECOVERY_TOKEN = /^[A-Za-z0-9_-]{43}$/;
-export const recoveryPath = (token: string) => `/masuk/pulihkan/${token}`;
+// HYG-AUDIT-69: the token travels in the fragment, which no server sees (src/auth/link-token.ts).
+export const recoveryPath = (token: string) => `/masuk/pulihkan#${token}`;
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
 const CODE = /^(ERR_[A-Z_]+):/;

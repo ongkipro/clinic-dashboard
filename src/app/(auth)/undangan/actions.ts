@@ -6,23 +6,70 @@
 // from the same page (acceptSignedInAction; HYG-AUDIT-2 G-30, IAM-3, TEN-11: one account, several
 // memberships). TOTP roles enrol at the first sign-in (T-006 gate).
 // The inviter sends the link personally (DEC-031 D1); it works once until it expires.
+// HYG-AUDIT-69: the link is /undangan#<token>; the page's client component posts the token here (viewInvitationAction, then the
+// accept actions). No action logs, stores or returns the token.
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { getAuth } from "../../../../auth/instance";
-import { AccountExistsError, PasswordPolicyError } from "../../../../auth/server";
-import { appPool } from "../../../../modules/org/context/store";
-import { CommandError } from "../../../../lib/command";
-import { acceptInvite, acceptOwnerInvite, acceptOwnerWithNewAccount, acceptWithNewAccount, lookupOwnerInvite } from "../../../../modules/org/staff/staff";
+import { ROLE_LABEL } from "../../../components/shell/nav";
+import { getAuth } from "../../../auth/instance";
+import { LINK_TOKEN } from "../../../auth/link-token";
+import { GONE } from "./copy";
+import { AccountExistsError, PasswordPolicyError } from "../../../auth/server";
+import { appPool } from "../../../modules/org/context/store";
+import { CommandError } from "../../../lib/command";
+import { acceptInvite, acceptOwnerInvite, acceptOwnerWithNewAccount, acceptWithNewAccount, lookupInvite, lookupOwnerInvite } from "../../../modules/org/staff/staff";
 
 export type AcceptState = { error?: string };
 
-const GONE = "Undangan sudah tidak berlaku. Minta undangan baru ke klinik Anda.";
+// What the invitation page shows. Who is signed in decides the form: nobody → a new account (or "sign in first"); the invited
+// email → accept with that account; another account → say so and offer Keluar; a sign-in step still due → finish it first. The
+// email is shown to the person who holds the link only.
+export type InvitationView =
+  | { kind: "gone" }
+  | {
+      kind: "open";
+      owner: boolean;
+      displayName: string;
+      clinic: string;
+      roles: string[];
+      email: string;
+      session: "anonymous" | "ok" | "unfinished" | "other";
+      signedIn: string;
+    };
+
+// The invitation behind a posted token (it was the [token] page's server render before HYG-AUDIT-69).
+export async function viewInvitationAction(token: unknown): Promise<InvitationView> {
+  if (typeof token !== "string" || !LINK_TOKEN.test(token)) return { kind: "gone" };
+  const pool = await appPool();
+  const info = await lookupInvite(pool, token);
+  // The first Owner of a new clinic (DEC-033): issued from the vendor console.
+  const owner = info ? null : await lookupOwnerInvite(pool, token);
+  const invited = info ?? owner;
+  if (!invited) return { kind: "gone" };
+  const h = await headers();
+  const auth = await getAuth();
+  const gate = (await auth.checkSession(h, { activity: false })).gate;
+  const signedIn = gate === "anonymous" ? "" : ((await auth.ownSecurity(h))?.email ?? "");
+  const session =
+    gate === "anonymous" ? "anonymous" : signedIn.toLowerCase() !== invited.email.toLowerCase() ? "other" : gate === "ok" ? "ok" : "unfinished";
+  return {
+    kind: "open",
+    owner: !info,
+    displayName: invited.displayName,
+    clinic: invited.clinic,
+    roles: info ? info.roles.map((r) => ROLE_LABEL[r]) : [],
+    email: invited.email,
+    session,
+    signedIn,
+  };
+}
+
 
 export async function acceptAction(_prev: AcceptState, form: FormData): Promise<AcceptState> {
   const token = form.get("token");
   const password = form.get("password");
   const confirm = form.get("confirm");
-  if (typeof token !== "string" || !/^[A-Za-z0-9_-]{20,64}$/.test(token)) return { error: "Undangan tidak valid." };
+  if (typeof token !== "string" || !LINK_TOKEN.test(token)) return { error: "Undangan tidak valid." };
   if (typeof password !== "string" || typeof confirm !== "string" || password.length > 128) return { error: "Masukkan kata sandi." };
   if (password !== confirm) return { error: "Kedua kata sandi tidak sama." };
   let accepted;
@@ -47,7 +94,7 @@ export async function acceptAction(_prev: AcceptState, form: FormData): Promise<
 // tenant_owner_invite_accept), and adds the membership.
 export async function acceptSignedInAction(_prev: AcceptState, form: FormData): Promise<AcceptState> {
   const token = form.get("token");
-  if (typeof token !== "string" || !/^[A-Za-z0-9_-]{20,64}$/.test(token)) return { error: "Undangan tidak valid." };
+  if (typeof token !== "string" || !LINK_TOKEN.test(token)) return { error: "Undangan tidak valid." };
   const session = await (await getAuth()).checkSession(await headers(), { activity: false });
   if (session.gate !== "ok") return { error: "Masuk kembali dengan email undangan, lalu buka tautan ini lagi." };
   try {

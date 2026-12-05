@@ -4,8 +4,9 @@
 // every outcome. The body is validated here for shape only; the database validates values.
 import { NextResponse } from "next/server";
 import { ipHeader, vendorAuth, vendorOrigin, vendorPool } from "../../../_lib/server";
+import { LINK_TOKEN } from "../../../../../auth/link-token";
 import { AccountExistsError, PasswordPolicyError } from "../../../../../auth/server";
-import { acceptMemberWithNewAccount, cancelMemberInvite, inviteMember, setMemberRoles, setMemberState } from "../../../../../modules/vendor/team/team";
+import { acceptMemberWithNewAccount, cancelMemberInvite, inviteMember, lookupMemberInvite, setMemberRoles, setMemberState } from "../../../../../modules/vendor/team/team";
 import { setChecklistItem } from "../../../../../modules/vendor/checklist/checklist";
 import { cancelBilling, decideBilling, issueBilling, noteAttempt, requestBilling } from "../../../../../modules/vendor/billing/console";
 import { exportVendorActionsCsv } from "../../../../../modules/vendor/console/audit.export";
@@ -65,12 +66,22 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
   // Accepting a Tim Vendor invitation (DEC-036) is the one action without a session: the
   // token names the invitation; a new account for the invited email is created with the
   // IAM-1 policy and removed again when accepting is refused.
+  // HYG-AUDIT-69: the invitation page (/vendor/undangan#<token>) posts the token from the link's fragment here to show the invited
+  // name, email and roles; the same token-only rule as accepting. Nothing here logs or returns the token.
+  if (action === "staff-invite-lookup") {
+    const raw = (await request.json().catch(() => null)) as unknown;
+    const token = raw && typeof raw === "object" && !Array.isArray(raw) ? str((raw as Record<string, unknown>).token, 64) : "";
+    const info = LINK_TOKEN.test(token) ? await lookupMemberInvite(await vendorPool(), token) : null;
+    return info
+      ? json({ ok: true, name: info.name, email: info.email, roles: info.roles })
+      : json({ ok: false, code: "ERR_NOT_FOUND" }, 404);
+  }
   if (action === "staff-invite-accept") {
     const raw = (await request.json().catch(() => null)) as unknown;
     const body = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
     const token = str(body?.token, 64);
     const password = str(body?.password, 128);
-    if (!/^[A-Za-z0-9_-]{20,64}$/.test(token) || !password) return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
+    if (!LINK_TOKEN.test(token) || !password) return json({ ok: false, code: "ERR_INVALID_INPUT" }, 400);
     try {
       const r = await acceptMemberWithNewAccount(await vendorPool(), await vendorAuth(), token, password);
       return r.ok ? json({ ok: true }) : json({ ok: false, code: "ERR_NOT_FOUND" }, 404);
@@ -104,7 +115,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
     case "owner-invite-approve": {
       r = await approveOwnerInvite(db, c, uuid(body.invitationId));
       // The link is shown once, to the approver; never logged or stored.
-      if (r.ok) return json({ ok: true, link: `${process.env.APP_URL ?? ""}/undangan/${r.data.token}` });
+      if (r.ok) return json({ ok: true, link: `${process.env.APP_URL ?? ""}/undangan#${r.data.token}` });
       break;
     }
     case "owner-invite-cancel": {
@@ -165,7 +176,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
     case "staff-invite": {
       const roles = Array.isArray(body.roles) ? body.roles.filter((x): x is string => typeof x === "string").slice(0, 5) : [];
       r = await inviteMember(db, c, str(body.email), str(body.name, 120), roles);
-      if (r.ok) return json({ ok: true, link: `${vendorOrigin()}/vendor/undangan/${r.data.token}` });
+      if (r.ok) return json({ ok: true, link: `${vendorOrigin()}/vendor/undangan#${r.data.token}` });
       break;
     }
     case "staff-invite-cancel":
