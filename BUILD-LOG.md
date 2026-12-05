@@ -1697,3 +1697,12 @@ commit's diff and message; review verdicts are quoted from the commit message or
   `nfr2-load` are left to the first nightly run.
 - Checks: recorded in the run; numbers in the staging deploy entry.
 
+## 2026-12-05 — staging deploy of wave 21 (`ad2dfef0`)
+
+- PR #17 CI `47521850124` green; fast-forwarded to `main` `ad2dfef0`; `main` CI `47524299576` green. Ledger checks (run
+  `RUN-20261205T114025Z-a3077808`): typecheck, lint, docs-check, nav-sweep, build PASS; `pnpm test` 312 files / 4737 tests passed,
+  0 failed. Coolify deployment `zxjvlcphjw3itizfnterzcma` (commit `ad2dfef0`, migration `0181`) finished 13:24 UTC; smoke: stg-app
+  health / db / masuk 200, stg-vendor 200, booking host `/masuk` 404, `/media/public` traversal and unknown object 404,
+  `/api/health/worker` 200, `/masuk/pulihkan/<invalid>` 200 with the neutral "Tautan pemulihan tidak berlaku." message.
+  `clinic-dashboard-docs` `main` `690a9e3`. Synthetic data only.
+
