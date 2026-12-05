@@ -1797,3 +1797,10 @@ commit's diff and message; review verdicts are quoted from the commit message or
   spec artifact of injecting it after render); a fallback-only run now fails (review should-fix).
 - Browser (lane, rebased on wave 24 deps, fresh build): `ringkasan-owner` verdict PASS, 17 flows true, console empty.
 - Checks: recorded in the run; numbers in the staging deploy entry.
+
+## 2026-12-06 — staging deploy of wave 25 (`ac49d7d3`)
+
+- PR #24 CI `47570634490` green; fast-forwarded to `main` `ac49d7d3`; `main` CI `47573177541` green. Ledger checks (run
+  `RUN-20261205T210113Z-031126c5`, boundary PASS at R2): typecheck, lint, docs-check, nav-sweep, build PASS; `pnpm test` 314 files /
+  4755 tests passed, 0 failed. Coolify deployment `3th0pq6m4ddf4azfomniiz5r` finished 21:52 UTC; smoke: stg-app health / db / worker /
+  masuk 200, stg-vendor `/vendor/masuk` 200, booking host `/masuk` 404. `clinic-dashboard-docs` `main` `d33728c`. Synthetic data only.
