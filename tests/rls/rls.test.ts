@@ -1049,6 +1049,10 @@ describe("functions (TEN-16)", () => {
     "ops_health_snapshot()", // GAP-04 (0180): /api/health/worker + /api/health/backup — platform-wide counts and ages only
     "stock_opening_open(uuid)", // GAP-07 (0177): Impor Stok Awal dry run — stock_actor (pharmacist own branch, purchasing), no amounts
     "stock_opening_import(uuid,jsonb)", // GAP-07 (0177): Impor Stok Awal — stock_actor, every row through stock_receive_costed (stok_awal)
+    "account_recovery_issue(uuid,text,text,integer)", // W21 IAM-15 (0181): Pulihkan Akses — staff_admin_lock, Owner only, not self/Owner/shared account (tests/auth/recovery.test.ts)
+    "account_recovery_cancel(uuid)", // W21 IAM-15 (0181): Batalkan tautan pemulihan — Owner only, own tenant
+    "account_recovery_lookup(text)", // W21 IAM-15 (0181): recovery link page, outside a tenant context, open unexpired grant by hash only
+    "account_recovery_use(text,uuid)", // W21 IAM-15 (0181): recovery link use, outside a tenant context, every rule re-checked after staff_access
   ];
 
   it("the app executes no SECURITY DEFINER function outside the allow-list", async () => {

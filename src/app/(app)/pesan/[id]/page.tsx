@@ -46,11 +46,11 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
   const staffOptions = t.can_write && ASSIGNERS.includes(d.role) ? d.staff.filter((s) => s.id !== c.assignee_staff_id) : [];
   return (
     <section className="grid min-w-0 gap-4">
-      <Link href="/pesan" className={`${tint} self-start min-[700px]:hidden`}>Kembali ke Pesan</Link>
+      <Link href="/pesan" className={`${tint} self-start @min-[40rem]:hidden`}>Kembali ke Pesan</Link>
       <PageTitle title={title} />
       {done && <SuccessNotice message={done} />}
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 min-[700px]:grid-cols-[16rem_minmax(0,1fr)] min-[1180px]:grid-cols-[16rem_minmax(0,1fr)_20rem]">
-        <nav aria-label="Percakapan lain" className="hidden min-w-0 content-start min-[700px]:row-span-2 min-[700px]:grid">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @min-[40rem]:grid-cols-[16rem_minmax(0,1fr)] @min-[60rem]:grid-cols-[16rem_minmax(0,1fr)_20rem]">
+        <nav aria-label="Percakapan lain" className="hidden min-w-0 content-start @min-[40rem]:row-span-2 @min-[40rem]:grid">
           <RowList label="Daftar percakapan">
             {others.map((o) => (
               <li key={o.id} className={o.id === c.id ? "bg-accent" : undefined}>
@@ -93,7 +93,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
           {t.can_write && !c.sending && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--warning-soft)] px-3 py-2">Nomor WhatsApp ini sedang tidak dapat mengirim. Lihat Pesan › Nomor.</p>}
           {!t.can_write && <p className={muted}>Mode baca: Owner melihat percakapan tanpa membalas.</p>}
         </div>
-        <aside aria-label="Panel samping" className="grid min-w-0 content-start gap-4 min-[700px]:col-start-2 min-[1180px]:col-start-3 min-[1180px]:row-start-1">
+        <aside aria-label="Panel samping" className="grid min-w-0 content-start gap-4 @min-[40rem]:col-start-2 @min-[60rem]:col-start-3 @min-[60rem]:row-start-1">
           <section className={panel}>
             <h2 className="m-0 text-base font-semibold text-foreground">Kontak</h2>
             <p className="m-0 [overflow-wrap:anywhere]">{phone(c.contact_wa_id)}</p>
@@ -137,9 +137,11 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
   );
 }
 
+// GAP-14 round 3: the columns follow the page's own width in rem (a container query on <main>), not the viewport, so at 200 %
+// text the 16rem list and 20rem side panel stack instead of pushing the thread past the screen (WCAG 1.4.4 / 1.4.10).
 export default function ConversationPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1280px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="@container mx-auto grid w-full max-w-[1280px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<><PageTitle title="Percakapan" /><LoadingList rows={4} label="Memuat percakapan" /></>}>
         <Body params={params} searchParams={searchParams} />
       </Suspense>

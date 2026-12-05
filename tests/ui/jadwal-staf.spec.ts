@@ -123,8 +123,11 @@ try {
   await m.getByRole("navigation", { name: "Menu utama" }).getByRole("link", { name: "Jadwal Praktik" }).click();
   await m.waitForURL(/\/jadwal-staf/);
   await m.getByRole("heading", { name: "Jadwal Staf", exact: true }).waitFor();
+  // The title is also in the Suspense fallback: wait for the streamed body (its hours heading) before reading the page (W20 round 3).
+  await m.locator("main:visible").getByRole("heading", { level: 2, name: /^Jam buka & libur / }).waitFor();
+  // The page writes times the Indonesian way, 07.00 (`dot()` in page.tsx since HYG-AUDIT-1); the spec had kept "07:00" (W20 round 3).
   const first = await main(m);
-  flow.push(["the Manager opens Jadwal Praktik from the menu and sees the branch hours and the roster", first.includes("Jam buka & libur Cabang Kemang") && first.includes("07:00–22:00") && first.includes(doc1) && first.includes("Ners Citra")]);
+  flow.push(["the Manager opens Jadwal Praktik from the menu and sees the branch hours and the roster", first.includes("Jam buka & libur Cabang Kemang") && first.includes("07.00–22.00") && first.includes(doc1) && first.includes("Ners Citra")]);
   await layouts(m, `/jadwal-staf?minggu=${next}`, "week");
   await m.goto(`${BASE}/jadwal-staf?minggu=${next}`);
   const wk = form(m, "Jadwal minggu ini");

@@ -1,0 +1,48 @@
+// After every clinic sign-in step (Masuk, Verifikasi, Aktifkan 2FA): when the account was just recovered through an Owner's recovery
+// link (IAM-15), the holder sees a one-time notice before the app; otherwise this page sends straight on to "/".
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { withTenantContext } from "../../../../db/rls/context";
+import { appPool, requestContext } from "../../../../modules/org/context/store";
+import { AuthHeader } from "../../auth-header";
+import { acknowledgeRecoveryAction } from "./actions";
+import { recoveryNotice } from "./notice";
+import s from "../../auth.module.css";
+
+export const metadata: Metadata = { title: "Akses Dipulihkan", robots: { index: false, follow: false } };
+
+const when = new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Jakarta" });
+
+async function Notice() {
+  await connection();
+  const rc = await requestContext({ activity: false });
+  // Anything but a ready session goes on to "/", which gates as before (enrolment, lock, sign-in): no flow changes for anyone else.
+  if (rc.kind !== "ok") redirect("/");
+  const n = await withTenantContext(await appPool(), rc.active.context, (db) => recoveryNotice(db));
+  if (!n) redirect("/");
+  return (
+    <form className={s.group} action={acknowledgeRecoveryAction}>
+      <p className={s.lead} role="status">
+        Akses akun Anda dipulihkan pada {when.format(n.at)} WIB oleh Owner. Bila bukan Anda yang meminta, segera hubungi Owner.
+      </p>
+      <button className={s.primary} type="submit">
+        Saya Mengerti
+      </button>
+    </form>
+  );
+}
+
+export default function DipulihkanPage() {
+  return (
+    <main className={s.screen}>
+      <div className={s.panel}>
+        <AuthHeader title="Akses Dipulihkan" />
+        <Suspense fallback={<p className={s.lead} aria-busy="true" />}>
+          <Notice />
+        </Suspense>
+      </div>
+    </main>
+  );
+}

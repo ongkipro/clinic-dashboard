@@ -248,9 +248,12 @@ export function TemplateForms({ ctx }: { ctx: RenderedContext }) {
   const [s, act, pending] = useActionState<PesanState, FormData>(saveTemplateAction, {});
   const id = useId();
   const v = s.values ?? {};
+  // W20 rounds 3-4: every answer (refusal or success) opens the sheet over its message. `open` alone only changes on a transition
+  // (`open={!!s.error}` folded the sheet over "Draf templat disimpan."; a folded sheet stayed folded on a second answer), so the
+  // sheet is keyed by the answer count and mounts afresh, open, on each one.
   return (
-    <details className="w-full max-w-3xl min-w-0 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs" open={!!s.error}>
-      <summary className="cursor-pointer text-base font-semibold text-foreground">Buat Draf Templat</summary>
+    <details key={`t${s.n ?? 0}`} className="w-full max-w-3xl min-w-0 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs" open={!!(s.error || s.ok)}>
+      <summary className="flex min-h-[var(--target)] cursor-pointer items-center text-base font-semibold text-foreground">Buat Draf Templat</summary>
       <form action={act} key={`d${s.n ?? 0}`} aria-label="Draf templat" className="mt-3 grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key />
         <div className="grid min-w-0 content-start gap-1">

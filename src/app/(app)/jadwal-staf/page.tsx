@@ -58,9 +58,9 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
             />
           )}
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <Link className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`} href={href({ minggu: shift(p.week, -7) })} aria-label="Minggu sebelumnya">‹<span className="max-md:sr-only"> Minggu sebelumnya</span></Link>
+            <Link className={`${buttonVariants({ variant: "outline", size: "sm" })} min-w-[var(--target)] no-underline`} href={href({ minggu: shift(p.week, -7) })} aria-label="Minggu sebelumnya">‹<span className="max-md:sr-only"> Minggu sebelumnya</span></Link>
             <span className="px-2 text-sm font-semibold text-foreground">{dayLabel(p.days[0])} – {dayLabel(p.days[6])}</span>
-            <Link className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`} href={href({ minggu: shift(p.week, 7) })} aria-label="Minggu berikutnya"><span className="max-md:sr-only">Minggu berikutnya </span>›</Link>
+            <Link className={`${buttonVariants({ variant: "outline", size: "sm" })} min-w-[var(--target)] no-underline`} href={href({ minggu: shift(p.week, 7) })} aria-label="Minggu berikutnya"><span className="max-md:sr-only">Minggu berikutnya </span>›</Link>
             {p.week !== mondayOf(p.today) && <Link className={`${buttonVariants({ variant: "secondary", size: "sm" })} no-underline`} href={href({ minggu: "" })}>Minggu ini</Link>}
           </div>
         </div>

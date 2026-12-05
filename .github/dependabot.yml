@@ -1,0 +1,32 @@
+# Dependency updates (GAP-13, DEC-193: GitHub-native Dependabot instead of Renovate, which needs a GitHub App install).
+# Weekly, Monday 02:00 WIB. npm minor/patch updates come as one grouped PR; a major update gets its own PR. Every PR runs
+# ci.yml like any other change (pinned versions in package.json stay exact: Dependabot keeps the pin style). Security
+# updates follow the repository's Dependabot security setting (an owner setting).
+version: 2
+updates:
+  - package-ecosystem: npm # pnpm-lock.yaml is detected under the npm ecosystem
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "02:00"
+      timezone: Asia/Jakarta
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "chore(deps)"
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "02:00"
+      timezone: Asia/Jakarta
+    open-pull-requests-limit: 3
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "chore(ci)"

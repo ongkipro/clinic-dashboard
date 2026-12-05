@@ -2,7 +2,8 @@
 // Wave 18 copy of the T-130 sweep seed (t130/seed-sweep.test.ts) for scripts/ui-run.sh: a synthetic live clinic with one account per
 // role (16), each signed in through the real Better Auth API (UI_BASE / UI_SECRET of the runner) and marked TOTP-verified; one
 // Playwright storage state per role in $UI_OUT/states (session cookies; scripts/ui-run.sh deletes them at the end of the run). specEnv switches
-// tests/ui/nav-sweep.spec.ts to its browser mode (RUN_UI_SWEEP=1) and lets node resolve its extensionless imports (ts-ext-hook).
+// tests/ui/nav-sweep.spec.ts to its browser mode (RUN_UI_SWEEP=1); the runner's ts-ext-hook resolves its extensionless imports.
+// Also the seed of tests/ui/nfr4-sweep.spec.ts and tests/ui/nfr2-load.spec.ts (GAP-14), which read the same per-role states.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { it } from "vitest";
@@ -54,6 +55,7 @@ it("seeds 16 roles and writes Playwright storage states", { timeout: 300_000 }, 
   }
   await ownerPool.end(); await authPool.end(); await appPool.end();
   writeFileSync(join(out, "seed.json"), JSON.stringify({ db: h.dbName, authUrl, appUrl, tenantId, branchId,
-    specEnv: { RUN_UI_SWEEP: "1", SWEEP_STATES: statesDir, SWEEP_OUT: join(out, "sweep"),
-      NODE_OPTIONS: "--import=/home/ongki/Documents/work/notes/clinic-dashboard/system-audit-20261201/capture/ts-ext-hook.mjs" } }));
+    // GAP-13: no NODE_OPTIONS hook path from outside the repository (it broke CI); scripts/ui-run.sh already loads
+    // tests/ui/support/ts-ext-hook.mjs for every spec.
+    specEnv: { RUN_UI_SWEEP: "1", SWEEP_STATES: statesDir, SWEEP_OUT: join(out, "sweep") } }));
 });

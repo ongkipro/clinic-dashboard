@@ -1674,3 +1674,26 @@ commit's diff and message; review verdicts are quoted from the commit message or
   `/masuk` 404, `/media/public` traversal and unknown object 404; new probes `/api/health/worker` 200 `ok` and `/api/health/backup`
   200 `off` (no `OPS_BACKUP_MAX_AGE_HOURS` on staging). `clinic-dashboard-docs` `main` `f3bf6c6`. Synthetic data only.
 
+## 2026-12-05 — wave 21: account and factor recovery (IAM-15), nightly browser CI, NFR-2 / NFR-4 probes (migration `0181`)
+
+- Branch `audit-w21`, run `RUN-20261205T114025Z-a3077808`. Two lanes, each with an independent review; `DEC-193`–`DEC-201`.
+  - `w21-recovery` (`HYG-AUDIT-68`, R3, `REVIEW-W21-recovery` Rounds 1–3, APPROVED): the Owner (fresh TOTP step-up, in-person
+    identity check) issues a one-time recovery link from Staf (30 minutes, single use, hashed at rest, shown once; `0181`). The holder
+    sets a new password and enrols a new TOTP; old factor and backup codes go, every session is revoked, no session can be created
+    while the reset runs (review Major-1, race test), holder and Owner are notified, Log Audit records it, and the holder sees a
+    one-time notice at the next sign-in. Owner and vendor-staff recovery are design-only; a second approver for clinical signers is
+    an owner decision (`DEC-201`). Tokens out of the URL path is `HYG-AUDIT-69`.
+  - `w20-qa` (`HYG-AUDIT-67`, `REVIEW-W20-qa` Rounds 1–2, APPROVE): nightly browser CI (`ui-nightly.yml`, playwright-core 1.64.1,
+    per-spec cap) and Dependabot; `scripts/load-probe.mjs` (NFR-2); the NFR-4 sweep with axe; Antrean status spec. Defects found and
+    fixed: LinkTabs chip width, Jadwal Staf week arrows, Situs publish-blocker links, Pesan draft-sheet message and thread at 200 %
+    (container layout), Antrean "Dipanggil." live region.
+- Also integrated (from `REVIEW-W21-integrated`, APPROVE, minors closed, and the integrated browser run):
+  - `/ringkasan/cabang` routes owner / admin_pusat before the page Suspense boundary and the tenant transaction (still a streamed
+    redirect under the `(app)` layout); the nav sweep lets the URL settle before reading `<main>`.
+  - `scripts/ui-nightly.sh` fails a run that exits 0 with a false flow; Pembelian PO supplier link reaches the target size.
+  - DEC evidence line references corrected; the docs repo `ops/` playbook and runbook describe the built recovery flow.
+- Browser (`pnpm ui:run` on the integrated build): pulihkan, staf, antrean-status, antrean, pesan, jadwal-staf, situs, pembelian,
+  ringkasan-peran, nav-routes, nav-sweep, nfr4-sweep (axe 0) and context exit 0 with no false flow. The remaining seeded specs and
+  `nfr2-load` are left to the first nightly run.
+- Checks: recorded in the run; numbers in the staging deploy entry.
+

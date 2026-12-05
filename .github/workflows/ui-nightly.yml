@@ -1,0 +1,88 @@
+# Nightly browser specs (GAP-13): build the standalone app once, then run every seeded tests/ui/*.spec.ts through
+# scripts/ui-run.sh (scripts/ui-nightly.sh), exactly as `pnpm ui:run` does locally (docs/ui-runs.md): a throwaway harness
+# database per spec on the service PostgreSQL, per-run generated secrets, synthetic seeds only, no third-party calls (the
+# specs that need a stub serve it on loopback themselves). The evidence folder is uploaded whatever the result.
+name: ui-nightly
+
+on:
+  schedule:
+    - cron: "0 19 * * *" # 02:00 WIB, outside clinic hours
+  workflow_dispatch:
+    inputs:
+      specs:
+        description: "Space-separated spec paths (empty = every seeded spec), e.g. tests/ui/antrean-status.spec.ts"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+# One nightly at a time per ref; a new run waits for the running one instead of cancelling it (GitHub keeps one pending run per
+# group: a third trigger replaces the waiting one).
+concurrency:
+  group: ui-nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    # 70 seeded specs (+1 second phase) at 60-170 s each locally, nfr4-sweep ~400 s: about 2-3.5 h on a hosted runner; each spec is
+    # capped at 20 min by scripts/ui-nightly.sh. 330 min stays under the 360 min hosted-runner limit; record the first real run's
+    # duration and shard the spec list over a matrix if it comes near this.
+    timeout-minutes: 330
+    services:
+      postgres:
+        image: postgres:16.15-bookworm
+        env:
+          POSTGRES_USER: clinic
+          POSTGRES_PASSWORD: clinic_ci_only
+          POSTGRES_DB: clinic_dashboard
+        ports:
+          - 5432:5432
+        # --init (HYG-005): the postmaster must not be PID 1 (see ci.yml).
+        options: >-
+          --init
+          --health-cmd "pg_isready -U clinic -d clinic_dashboard -t 2"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      # Superuser of the throwaway CI service: the harness creates a database and roles per spec (as `pnpm test` in ci.yml).
+      TEST_DATABASE_URL: postgres://clinic:clinic_ci_only@127.0.0.1:5432/clinic_dashboard
+      # The playwright-core the specs import (PLAYWRIGHT_CORE). scripts/ui-run.sh resolves no version of its own: it takes the
+      # PLAYWRIGHT_CORE directory it is given, and the repository has no playwright dependency (package.json stays browser-free;
+      # pnpm-lock.yaml lists only an unused optional peer). Every local browser run so far (docs/ui-runs.md, the wave evidence)
+      # used playwright-core 1.64.1, so CI pins exactly that version and its own Chromium build; bump both together.
+      PLAYWRIGHT_CORE_VERSION: "1.64.1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install playwright-core and its Chromium (pinned)
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-save --ignore-scripts --no-audit --no-fund "playwright-core@${PLAYWRIGHT_CORE_VERSION}"
+          node "$RUNNER_TEMP/pw/node_modules/playwright-core/cli.js" install --with-deps chromium
+          echo "PLAYWRIGHT_CORE=$RUNNER_TEMP/pw/node_modules/playwright-core" >> "$GITHUB_ENV"
+      - run: pnpm run build
+      - name: Browser specs
+        env:
+          SPECS: ${{ inputs.specs }}
+        run: |
+          # shellcheck disable=SC2086 # SPECS is a space-separated list of paths on purpose
+          bash scripts/ui-nightly.sh $SPECS
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-nightly-evidence
+          # Screenshots, reports and logs; not seed.json (a synthetic password and throwaway role URLs, dead after the drop).
+          path: |
+            coverage/ui-runs/
+            !coverage/ui-runs/**/seed.json
+          if-no-files-found: warn
+          retention-days: 14

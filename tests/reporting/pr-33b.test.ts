@@ -276,11 +276,21 @@ describe("T-110 route mount: page, error boundary and page body (no database)", 
   });
   it("loading: while the body streams the page shows the title with a busy skeleton (Suspense fallback), never a figure", async () => {
     const m = await import("../../src/app/(app)/ringkasan/cabang/page");
-    const el = m.default({ searchParams: Promise.resolve({}) }) as { props: { fallback: unknown } };
+    gate.rc = ctxOf("manager");
+    const el = (await m.default({ searchParams: Promise.resolve({}) })) as { props: { fallback: unknown } };
     const out = renderToStaticMarkup(el.props.fallback as never);
     expect(out).toContain('aria-busy="true"');
     expect(out).toContain("Ringkasan Cabang");
     expect(out).not.toMatch(/Perlu Ditangani|Buat PO|data-kpi/);
+  });
+  it("owner and admin_pusat are routed before the page Suspense boundary and the tenant transaction; sign-in redirect too", async () => {
+    const m = await import("../../src/app/(app)/ringkasan/cabang/page");
+    gate.rc = ctxOf("owner");
+    await expect(m.default({ searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_REDIRECT /ringkasan/owner/cabang");
+    gate.rc = ctxOf("admin_pusat");
+    await expect(m.default({ searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_REDIRECT /pengaturan/cabang");
+    gate.rc = { kind: "redirect", to: "/masuk" };
+    await expect(m.default({ searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_REDIRECT /masuk");
   });
   it("error boundary: the title, 'Coba Lagi' wired to retry, and never the error's own text", async () => {
     const e = await import("../../src/app/(app)/ringkasan/cabang/error");

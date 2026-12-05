@@ -286,6 +286,11 @@ export function createAuth(config: AuthConfig) {
       await tx.delete(schema.authLoginFailure).where(cond);
     });
   };
+  // Is a writer (a recovery reset) holding this account's credential row? 55P03 = lock_not_available.
+  const credentialBusy = async (userId: string): Promise<boolean> =>
+    config.pool
+      .query(`select 1 from auth_account where user_id = $1 and provider_id = 'credential' for share nowait`, [userId])
+      .then(() => false, (e: { code?: string }) => (e.code === "55P03" ? true : Promise.reject(e)));
   const pruneOld = async () => {
     await db
       .delete(schema.authLoginFailure)
@@ -422,6 +427,11 @@ export function createAuth(config: AuthConfig) {
                 data: { ...session, lastActiveAt: now(), lockedAt: null, surface, secondFactorAt: carried.secondFactorAt, expiresAt: carried.expiresAt },
               };
             }
+            // W21 review Major-1 (IAM-15): no session is created while a recovery reset of this account is in flight. The reset holds
+            // the credential row FOR UPDATE until it commits; a sign-in or second-factor check that verified the old password or
+            // the old authenticator would otherwise insert a session that the reset's delete cannot see. NOWAIT: refused at once
+            // (the person retries), never queued behind the reset. A brief refusal also hits a sign-in racing a password change.
+            if (await credentialBusy(session.userId)) return false;
             return { data: { ...session, lastActiveAt: now(), lockedAt: null, surface, secondFactorAt: null } };
           },
         },
@@ -913,7 +923,70 @@ export function createAuth(config: AuthConfig) {
     }
   }
 
-  return { auth, createStaffAccount, discardNewAccount, checkSession, unlock, endSession, ownSecurity, ownSessions, endOwnSession, stepUp, freshStepUp };
+  // IAM-15 account recovery (src/auth/recovery.ts recoverWithLink is the only caller): in one auth-pool transaction, the account's
+  // credential gets the new password (IAM-1 policy), its authenticator and backup codes are removed (two_factor_enabled off, so the
+  // session gate sends a TOTP role to enrolment at the next sign-in), its RATE-2 failures clear and every session ends.
+  // Order (W21 review): consume first. `consume` marks the recovery grant used in the clinic database (account_recovery_use, on its own
+  // app connection with lock and statement timeouts) while this transaction is still open; the reset commits only if the grant was
+  // consumed. The reverse order would fail open (password reset, link still usable). Residual: a failed COMMIT after the grant
+  // committed leaves the grant used ("Akses dipulihkan" in Log Audit) and the account unchanged; it fails closed, is logged with ids
+  // only, and the Owner issues a new link.
+  // Sessions (review Major-1): the credential row lock is taken first and held to COMMIT, and the session create hook refuses a new
+  // session of this account while it is held (credentialBusy); the sessions are deleted after consume, right before COMMIT, and once
+  // more after COMMIT (a session whose insert raced the hook check; the holder cannot sign in with the new password before this returns).
+  // A concurrent use of the same link waits on the credential row lock (lock_timeout 5 s), then finds the grant used and rolls back.
+  async function recoverAccount(accountId: string, password: string, consume: () => Promise<boolean>): Promise<"ok" | "gone" | { policy: string }> {
+    const ctx = await auth.$context;
+    const c = await config.pool.connect();
+    let consumed = false;
+    try {
+      await c.query("begin");
+      // No wait through Node can hang: PostgreSQL cannot see a cycle that passes through the other pool.
+      await c.query(`set local lock_timeout = '5s'`);
+      await c.query(`set local idle_in_transaction_session_timeout = '15s'`);
+      // Serialized on the credential row, never on auth_user: account_recovery_use writes an audit row whose account_id FK takes
+      // KEY SHARE on auth_user from the app pool while this transaction waits for it, so a lock (or a queued waiter) there would hang.
+      await c.query(`select 1 from auth_account where user_id = $1 and provider_id = 'credential' for update`, [accountId]);
+      const { rows } = await c.query<{ email: string }>(`select email from auth_user where id = $1`, [accountId]);
+      const email = rows[0]?.email;
+      const problem = email === undefined ? null : passwordProblem(password, email);
+      let out: "ok" | "gone" | { policy: string } = email === undefined ? "gone" : problem ? { policy: problem } : "ok";
+      if (out === "ok") {
+        const hash = await ctx.password.hash(password);
+        const set = await c.query(`update auth_account set password = $2, updated_at = now() where user_id = $1 and provider_id = 'credential'`, [accountId, hash]);
+        if (set.rowCount !== 1) out = "gone";
+      }
+      if (out === "ok") {
+        await c.query(`delete from auth_two_factor where user_id = $1`, [accountId]);
+        await c.query(`update auth_user set two_factor_enabled = false, updated_at = now() where id = $1`, [accountId]);
+        await c.query(`delete from auth_login_failure where email = $1`, [email]);
+        consumed = await consume();
+        if (!consumed) out = "gone";
+      }
+      if (out !== "ok") {
+        await c.query("rollback");
+        return out;
+      }
+      await c.query(`delete from auth_session where user_id = $1`, [accountId]);
+      await c.query("commit");
+    } catch (e) {
+      await c.query("rollback").catch(() => {});
+      if (consumed) console.error("auth: recovery commit failed", { accountId, error: e instanceof Error ? e.name : "unknown" });
+      // lock_timeout / statement_timeout: the same link in use by another request, or the clinic side too slow; nothing committed here.
+      if (["55P03", "57014"].includes((e as { code?: string }).code ?? "")) return "gone";
+      throw e;
+    } finally {
+      c.release();
+    }
+    // The reset has committed: a failed sweep is logged (ids only) and the answer stays "ok"; the hook already refused every session
+    // the old credentials tried to create while the reset held the credential row (review Nit-R2-1).
+    await config.pool.query(`delete from auth_session where user_id = $1`, [accountId]).catch((e: unknown) => {
+      console.error("auth: recovery session sweep failed", { accountId, error: e instanceof Error ? e.name : "unknown" });
+    });
+    return "ok";
+  }
+
+  return { auth, createStaffAccount, discardNewAccount, checkSession, unlock, endSession, ownSecurity, ownSessions, endOwnSession, stepUp, freshStepUp, recoverAccount };
 }
 
 export class AccountExistsError extends Error {

@@ -196,7 +196,7 @@ export function PublishControls({
           {blockers.map((b) => (
             <li key={b.href} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
               <span className="text-foreground [overflow-wrap:anywhere]">Terkunci: {b.text}.</span>
-              <Link href={b.href} className="font-semibold text-primary">{b.link}</Link>
+              <Link href={b.href} className="inline-flex min-h-[var(--target)] items-center font-semibold text-primary">{b.link}</Link>
             </li>
           ))}
         </ul>

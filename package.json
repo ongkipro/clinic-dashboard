@@ -27,6 +27,8 @@
     "test:idempotency": "vitest run tests/idempotency",
     "test:ui": "RUN_UI=1 node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/ui/shell.spec.ts",
     "ui:run": "bash scripts/ui-run.sh",
+    "ui:nightly": "bash scripts/ui-nightly.sh",
+    "load:probe": "node scripts/load-probe.mjs",
     "test:vendor": "vitest run tests/vendor",
     "test:events": "vitest run tests/events",
     "test:approvals": "vitest run tests/approvals",

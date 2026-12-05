@@ -30,7 +30,7 @@ This file defines the current release boundary. It is repository truth for relea
 - **Base** — no production release exists, so there is no "last deployed commit". The release-tooling docs do not define a
   first-release base; this draft uses the repository root commit `fa33bb38` (2026-11-02, spec pack promotion, no application code),
   so the release delta is the whole product. Staging deploys (latest `4d47c493`, wave 18) are not production bases.
-- **Declared-Risk R4** — tenant isolation, money, clinical records, auth/vendor access and 181 migrations (expected value noted
+- **Declared-Risk R4** — tenant isolation, money, clinical records, auth/vendor access and 182 migrations (expected value noted
   since the first draft).
 - **Rollback-Ref** equals `Base`: for a first release, "roll back" means returning production to *no running application*;
   there is no previous production image to redeploy (see the application-only rollback below).
@@ -69,8 +69,8 @@ Last resort — database point-in-time restore (owner decision required, in writ
 
 ## Migrations in this release
 
-All of `drizzle/` from `0000_uuid_v7.sql` (181 files, `0000`–`0180`, at this draft's head), applied in order by `src/db/migrate.ts`
-from `drizzle/meta/_journal.json`. At freeze, record the exact list with `ls drizzle/*.sql` and the journal's last entry here (`0180_ops_probes.sql`, DEC-187–DEC-191, is
+All of `drizzle/` from `0000_uuid_v7.sql` (182 files, `0000`–`0181`, at this draft's head), applied in order by `src/db/migrate.ts`
+from `drizzle/meta/_journal.json`. At freeze, record the exact list with `ls drizzle/*.sql` and the journal's last entry here (`0181_account_recovery.sql`, DEC-197–DEC-200, is
 the last today).
 
 Wave 19 migrations and the application-only rollback (no new owner gate):
@@ -98,6 +98,12 @@ Wave 20 (audit-w20) migrations and the application-only rollback (no new owner g
 - `0180_ops_probes` (DEC-187–DEC-191) adds the platform tables `ops_worker_heartbeats` and `ops_backup_runs`, the `ops_worker_beat`,
   `ops_record_backup` and `ops_health_snapshot` functions, and re-creates `vendor_console_health` with one added `ops` key. A previous
   image never calls the new functions.
+
+Wave 21 (audit-w21) migration and the application-only rollback (no new owner gate):
+
+- `0181_account_recovery` (DEC-197–DEC-200) adds the append-only tenant table `account_recovery_grants` (owner-only RLS read, no
+  DELETE/TRUNCATE), the `account_recovery_issue` / `_cancel` / `_lookup` / `_use` definers and their helpers, and two notification types.
+  A previous image never calls them; grants already written stay as history (an open one simply expires).
 
 ## Owner gates (OPEN — the release stays DRAFT until each is closed with evidence)
 
@@ -132,6 +138,16 @@ Operator configuration and steps added in wave 20:
 - Emergency vendor console address while IP enforcement is on: `vendor:allow-address` from the server terminal as the owner role
   (`deploy/staging/README.md`, "Emergency: add a console address"). The same section holds the production-gate check: Traefik ≥ v3.1.3
   with no `forwardedHeaders.insecure` / `trustedIPs`, recorded in the release evidence.
+
+Operator notes added in wave 21:
+
+- Clinic staff account recovery (IAM-15): the Owner issues a one-time link on Staf ▸ Data Staf ▸ the staff member ▸ Pemulihan Akses
+  (TOTP step-up, in-person identity check and note). The link lasts 30 minutes, works once and is shown once; it is handed over in
+  person. There is no email transport, so nothing is sent by mail. Owner and vendor-staff recovery are not built; they go to the
+  vendor by the interim escalation in `clinic-dashboard-docs/ops/SUPPORT-PLAYBOOK.md`. The second approver for clinical signers
+  (DEC-201) is an open owner decision.
+- Nightly browser CI (`ui-nightly.yml`) and Dependabot (`dependabot.yml`) start on push; neither needs a secret. Making `ci` / `verify`
+  a required check on `main` is an owner setting.
 
 Runbook at release (`HYG-AUDIT-14`): every tenant republishes its public site once (Situs ▸ Terbitkan, with its own clinic email)
 so the legal pages stop carrying the placeholder contact; verify with a fetch of the privacy page.

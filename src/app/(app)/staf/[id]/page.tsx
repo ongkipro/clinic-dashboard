@@ -13,6 +13,7 @@ import { AssignRoleSheet, EndMembership, RemoveRole, RevokeSession } from "../fo
 import { assignChoices } from "../roles";
 import { DecideCredential, EndCredential, RecordCredentialSheet } from "../kredensial-forms";
 import { DECIDE_BLOCKED, KIND_LABEL, PROFESSION_LABEL } from "../kredensial-labels";
+import { RecoverySection } from "../pulihkan-section";
 
 export const metadata: Metadata = { title: "Detail Staf — Clinic Dashboard" };
 
@@ -164,6 +165,10 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
                   ),
               },
             ]
+          : []),
+        // IAM-15 Pulihkan Akses: the Owner only, never on their own record or on an Owner (the vendor recovers an Owner account).
+        ...(d.isOwner && !d.self && d.staff.active && !d.staff.roles.some((r) => r.role === "owner")
+          ? [{ id: "pemulihan", label: "Pemulihan Akses", content: <RecoverySection staffId={d.staff.staffId} name={d.staff.name} ctx={d.ctx} /> }]
           : []),
         ...(manage && d.staff.active
           ? [{ id: "keanggotaan", label: "Keanggotaan", content: <EndMembership staffId={d.staff.staffId} ctx={d.ctx} /> }]

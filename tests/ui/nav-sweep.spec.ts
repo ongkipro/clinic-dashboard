@@ -541,6 +541,9 @@ async function browserSweep() {
             continue;
           }
           const res = await page.goto(`${BASE}${p.href}`, { waitUntil: "load" });
+          // A role-routed page (e.g. owner on /ringkasan/cabang) redirects on the client after the layout streamed: let the URL
+          // settle before reading <main>, so the sweep never reads the loading skeleton mid-redirect.
+          for (let i = 0, last = page.url(); i < 10; i++) { await page.waitForTimeout(150); if (page.url() === last) break; last = page.url(); }
           await page.locator("main h1, main h2").first().waitFor({ timeout: 10_000 }).catch(() => {});
           const status = res?.status() ?? 0;
           const body = await page.locator("main").first().innerText().catch(() => "");
@@ -586,6 +589,16 @@ async function browserSweep() {
   }
   writeFileSync(join(OUT, "report.json"), JSON.stringify({ roles, missingStates: ROLES16.filter((r) => !roles.includes(r)), report }, null, 2));
   const failed = report.filter((r) => !r.ok);
+  // W20 round 4: the runner's judge reads report.json in the run folder (argv[2]); the sweep's own report sits in SWEEP_OUT
+  // (<run>/sweep under scripts/ui-run.sh), so the run always ended "NO report.json" (rc 1) even with every check passing.
+  const runDir = process.argv[2];
+  if (runDir && join(runDir) !== join(OUT)) {
+    writeFileSync(join(runDir, "report.json"), JSON.stringify({ layout: {}, console: [], flow: [
+      [`nav-sweep: ${report.length - failed.length}/${report.length} checks ok`, failed.length === 0],
+      [`states for ${roles.length}/16 roles`, roles.length === ROLES16.length],
+      ...failed.slice(0, 20).map((f) => [`${f.role} ${f.width} ${f.href}: ${f.note}`, false]),
+    ] }, null, 2));
+  }
   console.log(`nav-sweep: ${report.length - failed.length}/${report.length} ok; states for ${roles.length}/16 roles; report ${OUT}/report.json`);
   if (failed.length || roles.length < ROLES16.length) {
     throw new Error(`nav-sweep failed: ${failed.length} failed checks, ${roles.length}/16 roles (${JSON.stringify(failed.slice(0, 10))})`);

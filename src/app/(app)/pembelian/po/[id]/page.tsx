@@ -26,7 +26,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       <PageTitle title={po.number} />
       <p className="m-0 flex min-w-0 flex-wrap items-center gap-2">
         <StatusBadge tone={PO_STATE[po.state].tone}>{PO_STATE[po.state].label}</StatusBadge>
-        <Link href={`/pembelian/pemasok/${po.supplier_id}`} className="text-sm font-semibold text-[var(--tint)] [overflow-wrap:anywhere]">{po.supplier_name}</Link>
+        <Link href={`/pembelian/pemasok/${po.supplier_id}`} className="inline-flex min-h-[var(--target)] items-center text-sm font-semibold text-[var(--tint)] [overflow-wrap:anywhere]">{po.supplier_name}</Link>
         <span className={muted}>{[`dibuat ${date(po.created_at)}`, receivable && po.expected_date && `perkiraan tiba ${date(po.expected_date)}`, po.total != null && `total ${rp(po.total)}`].filter(Boolean).join(" · ")}</span>
       </p>
       {po.state === "cancelled" && <BlockedState reason={`PO dibatalkan: ${po.cancel_reason}`} unblock="Buat PO baru bila masih perlu" />}

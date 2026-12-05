@@ -43,12 +43,14 @@ type Locator = {
   first(): Locator; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: { exact?: boolean }): Locator;
   waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
   selectOption(v: string | object): Promise<unknown>; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator; inputValue(): Promise<string>;
+  allInnerTexts(): Promise<string[]>;
 };
 type Page = {
   goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp): Promise<void>; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
   getByLabel(t: string, o?: { exact?: boolean }): Locator; getByRole(r: string, o?: object): Locator; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator; locator(s: string): Locator;
   evaluate<T>(f: () => T): Promise<T>; evaluate<T, A>(f: (a: A) => T, a: A): Promise<T>; url(): string; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>;
   addStyleTag(o: { content: string }): Promise<unknown>; reload(): Promise<unknown>; on(e: "console", f: (m: { type(): string; text(): string }) => void): void;
+  keyboard: { press(k: string): Promise<void> };
 };
 async function signIn(page: Page, email: string, totpRole: boolean) {
   await page.goto(`${BASE}/masuk`);
@@ -164,9 +166,15 @@ try {
   flow.push(["Milikku now lists the taken conversation", /Sari Sintetis/.test(await main(fo.p))]);
   await fo.p.goto(`${BASE}/pesan/${C.closedWindow}`);
   await fo.p.getByText("Jendela 24 jam habis — pilih templat.").waitFor();
+  // Pilih Templat is a FormCombobox (a4593751, DEC-135), not a native <select>: open it and read its options (W20 round 3; the
+  // old `locator("option")` count read 0 under the button). 3 approved templates besides the placeholder, never the unapproved one.
+  await fo.p.getByLabel("Pilih Templat").click();
+  await fo.p.getByRole("option").first().waitFor();
+  const offered = (await fo.p.getByRole("option").allInnerTexts()).map((x: string) => x.trim()).filter((x: string) => x && x !== "Pilih templat yang disetujui");
+  await fo.p.keyboard.press("Escape");
   flow.push(["26 h after the last patient message: no free-form reply, only approved templates (PR-28)",
-    (await fo.p.getByRole("form", { name: "Balas pesan" }).count()) === 0 && (await fo.p.getByLabel("Pilih Templat").locator("option").count()) === 4
-      && !/sapaan_baru/.test(await fo.p.getByLabel("Pilih Templat").innerText())]);
+    (await fo.p.getByRole("form", { name: "Balas pesan" }).count()) === 0 && offered.length === 3 && !offered.some((x: string) => /sapaan_baru/.test(x))]);
+  flow.push(["templates offered after the window closed", offered.join(" | ")]);
   await layouts(fo.p, `/pesan/${C.closedWindow}`, "thread-closed");
   await pickOption(fo.p.getByLabel("Pilih Templat"), { label: "konfirmasi_booking · Utilitas" });
   await fo.p.getByLabel("Isian {{1}}").fill("Senin 10.00");
@@ -219,9 +227,26 @@ try {
   await df2.getByLabel("Isi").fill("Selamat pagi dari klinik kami.");
   await df2.getByRole("button", { name: "Simpan Draf" }).click();
   await mk.p.getByText("Draf templat disimpan.").first().waitFor();
+  // W20 round 4 (M2): every answer shows its message in an open sheet, a second save after folding the sheet included.
+  const sheet = mk.p.locator("details", { has: mk.p.locator("summary", { hasText: "Buat Draf Templat" }) });
+  await mk.p.evaluate(() => { (window as unknown as { __sheet?: Element | null }).__sheet = [...document.querySelectorAll("details")].find((d) => d.textContent?.includes("Buat Draf Templat")) ?? null; });
+  await sheet.locator("summary").click(); // fold
+  await sheet.locator("summary").click(); // open again to type
+  const df3 = mk.p.getByRole("form", { name: "Draf templat" });
+  await df3.getByLabel("Nama").fill("salam_sore");
+  await df3.getByLabel("Isi").fill("Selamat sore dari klinik kami.");
+  await df3.getByRole("button", { name: "Simpan Draf" }).click();
+  // The first answer's message is still inside the reopened sheet, so wait for the second answer itself: a new sheet element.
+  const second = () => mk.p.evaluate(() => {
+    const d = [...document.querySelectorAll("details")].find((x) => x.textContent?.includes("Buat Draf Templat")) as HTMLDetailsElement | undefined;
+    return Boolean(d?.open) && d !== (window as unknown as { __sheet?: Element | null }).__sheet && Boolean(d?.querySelector("[role=status]")?.textContent?.includes("Draf templat disimpan."));
+  });
+  let fresh = false;
+  for (let i = 0; i < 60 && !(fresh = await second()); i++) await mk.p.waitForTimeout(250);
+  flow.push(["marketing: a second save shows Draf templat disimpan. in an open, freshly mounted sheet", fresh]);
   await mk.p.reload();
   await mk.p.getByRole("list", { name: "Templat" }).waitFor();
-  flow.push(["marketing: a clinical draft is refused (W-05), a neutral one saved as Draf", /salam_pagi · id[\s\S]*Draf/.test(await main(mk.p))]);
+  flow.push(["marketing: a clinical draft is refused (W-05), a neutral one saved as Draf", /salam_pagi · id[\s\S]*Draf/.test(await main(mk.p)) && /salam_sore · id/.test(await main(mk.p))]);
   await mk.p.goto(`${BASE}/pesan/${C.open}`);
   await mk.p.getByRole("heading", { level: 1 }).waitFor();
   flow.push(["marketing has no thread access", /Anda tidak memiliki akses ke percakapan WhatsApp/.test(await main(mk.p))]);

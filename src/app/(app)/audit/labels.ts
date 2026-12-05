@@ -18,7 +18,7 @@ export const ACTION_LABEL: Record<string, string> = {
 
 // object_kind → what the row is about.
 export const OBJECT_LABEL: Record<string, string> = {
-  account: "Akun", addition_release: "Izin tindakan tambahan", appointment: "Reservasi", approval: "Persetujuan", gateway_settlement: "Setoran QRIS/EDC", automation_scenario_draft: "Draf otomasi",
+  account: "Akun", account_recovery: "Pemulihan akses", addition_release: "Izin tindakan tambahan", appointment: "Reservasi", approval: "Persetujuan", gateway_settlement: "Setoran QRIS/EDC", automation_scenario_draft: "Draf otomasi",
   booking_deposit: "DP reservasi", branch_price: "Harga cabang", breach: "Kebocoran data", breach_notice: "Pemberitahuan kebocoran",
   care_plan: "Rencana perawatan", campaign: "Kampanye", campaign_segment: "Segmen kampanye", cash_shift: "Kas shift", catalog_item: "Item katalog",
   catalog_version: "Versi katalog", clinical_incident: "Insiden klinis", clinical_media: "Foto klinis", clinical_request: "Permintaan klinis",
@@ -119,7 +119,10 @@ const REASON_LABEL: Record<string, string> = {
   role_assigned: "Peran diberikan", first_owner_joined: "Owner pertama bergabung", invitation_created: "Undangan staf dibuat",
   invitation_accepted: "Undangan staf diterima", invitation_cancelled: "Undangan staf dibatalkan", duty_assigned: "Tugas staf diberikan",
   duty_removed: "Tugas staf dicabut", branch_assigned: "Cabang staf ditetapkan", session_revoked: "Sesi masuk staf dicabut",
-  membership_ended: "Akses staf diakhiri", stock_received: "Stok diterima", stock_count_started: "Hitung stok dimulai",
+  membership_ended: "Akses staf diakhiri",
+  account_recovery_issued: "Tautan pemulihan akses dibuat", account_recovery_used: "Akses dipulihkan",
+  account_recovery_cancelled: "Tautan pemulihan akses dibatalkan", account_recovery_expired: "Tautan pemulihan akses kedaluwarsa",
+  stock_received: "Stok diterima", stock_count_started: "Hitung stok dimulai",
   stock_count_submitted: "Hitung stok diajukan", stock_count_applied: "Hitung stok diterapkan", stock_vial_opened: "Vial dibuka",
   material_requested: "Bahan diminta", material_issued: "Bahan dikeluarkan", material_consumed: "Bahan dipakai",
   dispensing_prepared: "Obat disiapkan", dispensing_cancelled: "Penyerahan obat dibatalkan", period_locked: "Periode buku dikunci",

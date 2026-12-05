@@ -3,7 +3,7 @@
 // and a per-mount idempotency key (a retry replays; a remount after an answer gets a new key). The search
 // is a POST (the query never goes into a URL); the pairing link is shown once in this answer only.
 import Link from "next/link";
-import { useActionState, useId, useState } from "react";
+import { createContext, useActionState, useContext, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
@@ -74,9 +74,40 @@ export function WalkIn({ ctx, branch, focus = false, register = false }: { ctx: 
   );
 }
 
+// GAP-14: Panggil and Lewati move the ticket to another list, so the row (and its own role=status answer) remounts with the
+// refreshed board and the answer is lost. The board keeps one live region mounted above the lists (QueueAnnouncer around the
+// page, Announcement under the title); a ticket's successful call or skip is written there from the action's own answer, so
+// it outlives the row. The wrapper makes the action a client function: a submit before hydration waits for React's replay
+// instead of a native server-action POST (acceptable on a signed-in staff board).
+const Announce = createContext<(m: string) => void>(() => {});
+const AnnouncementText = createContext({ text: "", n: 0 });
+export function QueueAnnouncer({ children }: { children: React.ReactNode }) {
+  const [say, setSay] = useState({ text: "", n: 0 });
+  return (
+    <Announce.Provider value={(text) => setSay((s) => ({ text, n: s.n + 1 }))}>
+      <AnnouncementText.Provider value={say}>{children}</AnnouncementText.Provider>
+    </Announce.Provider>
+  );
+}
+// Always mounted (a live region must exist before its text changes); empty it is sr-only, so it takes no grid row. The text is
+// keyed by a counter, so the same answer twice is read twice.
+export function Announcement() {
+  const { text, n } = useContext(AnnouncementText);
+  return <p role="status" aria-live="polite" className={text ? "m-0 font-semibold text-[var(--success)]" : "sr-only"}><span key={n}>{text}</span></p>;
+}
+
 export function TicketActions({ ctx, ticket, label, rooms, state }: { ctx: RenderedContext; ticket: string; label: string; rooms: { id: string; name: string }[]; state: string }) {
-  const [c, call, pc] = useActionState<QueueState, FormData>(callAction, {});
-  const [k, skip, pk] = useActionState<QueueState, FormData>(skipAction, {});
+  const announce = useContext(Announce);
+  const [c, call, pc] = useActionState<QueueState, FormData>(async (prev, f) => {
+    const r = await callAction(prev, f);
+    if (r.ok) announce(`Nomor ${label} dipanggil ke ${rooms.find((x) => x.id === f.get("room"))?.name ?? "ruang"}.`);
+    return r;
+  }, {});
+  const [k, skip, pk] = useActionState<QueueState, FormData>(async (prev, f) => {
+    const r = await skipAction(prev, f);
+    if (r.ok) announce(`Nomor ${label} dilewati.`);
+    return r;
+  }, {});
   const id = useId();
   if (state === "done") return null;
   return (
@@ -99,7 +130,8 @@ export function TicketActions({ ctx, ticket, label, rooms, state }: { ctx: Rende
           </form>
         )}
       </div>
-      <Notice s={c} /><Notice s={k} />
+      {/* Refusals stay on the row; a success is said once, in the board's live region (a Panggil Ulang row does not move). */}
+      <Notice s={{ error: c.error }} /><Notice s={{ error: k.error }} />
     </div>
   );
 }

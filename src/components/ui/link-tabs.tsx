@@ -6,6 +6,8 @@ import Link from "next/link";
 
 // Phones: one horizontally scrolling row instead of a track that wraps to two or three rows (H-06a; lead stages, jadwal status,
 // pesan filters, kasir/komisi segments). Each chip keeps its 44 px height and its width; the page itself never scrolls sideways.
+// Every chip is at least var(--target) wide (DEC-168: 44 px compact or coarse, 36 px on a fine pointer from 768 px), so a short
+// label ("PO") is never a narrower target than the rule (GAP-14 NFR-4 sweep).
 const PHONE_ROW = "max-[699px]:w-full max-[699px]:flex-nowrap max-[699px]:overflow-x-auto max-[699px]:*:shrink-0";
 
 export type LinkTabItem = {
@@ -46,7 +48,7 @@ export function LinkTabs({
             prefetch={false}
             aria-current={item.active ? ariaCurrent : undefined}
             className={cn(
-              "inline-flex h-8 max-md:min-h-[44px] items-center gap-1.5 rounded-lg border px-3 text-sm font-medium no-underline transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+              "inline-flex h-8 max-md:min-h-[44px] min-w-[var(--target)] items-center justify-center gap-1.5 rounded-lg border px-3 text-sm font-medium no-underline transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
               item.active
                 ? "border-primary/30 bg-accent font-semibold text-accent-foreground shadow-xs"
                 : "border-border bg-card text-muted-foreground hover:bg-muted/60 hover:text-foreground",
@@ -79,7 +81,7 @@ export function LinkTabs({
           prefetch={false}
           aria-current={item.active ? ariaCurrent : undefined}
           className={cn(
-            "inline-flex h-8 max-md:min-h-[44px] items-center gap-1.5 rounded-md px-3 text-sm no-underline transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+            "inline-flex h-8 max-md:min-h-[44px] min-w-[var(--target)] items-center justify-center gap-1.5 rounded-md px-3 text-sm no-underline transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
             item.active
               ? "bg-background font-semibold text-foreground shadow-xs"
               : "font-medium text-muted-foreground hover:bg-background/50 hover:text-foreground",

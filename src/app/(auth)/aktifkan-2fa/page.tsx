@@ -20,7 +20,7 @@ export default function Aktifkan2faPage() {
         <Suspense>
           <AccountCue auth={getAuth} />
         </Suspense>
-        <EnrolForm />
+        <EnrolForm home="/masuk/dipulihkan" />
         <SignOutLink prompt="Belum bisa sekarang?" />
       </div>
     </main>
