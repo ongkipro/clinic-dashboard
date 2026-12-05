@@ -115,12 +115,6 @@ export function formatDose(micro: number): string {
   const frac = s.slice(-6).replace(/0+$/, "");
   return frac ? `${int},${frac}` : int;
 }
-export function parseDose(text: string): number | null {
-  const m = /^(\d{1,4})(?:[.,](\d{1,6}))?$/.exec(text.trim());
-  if (!m) return null;
-  const v = Number(m[1]) * 1_000_000 + Number((m[2] ?? "").padEnd(6, "0"));
-  return v >= 1 && v <= 1_000_000_000 ? v : null;
-}
 // UI-6 rupiah ("Rp1.500.000"): Intl puts a no-break space after "Rp"; the app prints it without one.
 export const rupiah = (n: number | null) =>
   n == null ? "Harga belum ada" : new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n).replace(/\s/g, "");

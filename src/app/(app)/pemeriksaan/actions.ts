@@ -20,9 +20,14 @@ import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/contex
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { addPrescriptionItem, confirmSelection, createPrescription, removePrescriptionItem, type SelectionItem, signPrescription } from "../../../modules/pharmacy/pharmacy";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
-import { ICD10_MAX, icdRankOrder, parseC10, parseDose, parseIcd10List, SECTION_LABEL, TEMPLATE_FIELDS, VITALS } from "./labels";
+import { ICD10_MAX, icdRankOrder, parseC10, parseIcd10List, SECTION_LABEL, TEMPLATE_FIELDS, VITALS } from "./labels";
+import { parseQtyId, qtyField } from "../../../modules/import/sheet";
 
-export type ExamState = { error?: string; ok?: string; n?: number };
+// values (GAP-07 round 5): on a refusal of the plan-item and map-mark forms the typed fields come back, so the remounted form keeps them.
+export type ExamState = { error?: string; ok?: string; n?: number; values?: Record<string, string> };
+const keepTyped = (r: ExamState, f: FormData, names: string[]): ExamState =>
+  r.error ? { ...r, values: Object.fromEntries(names.map((k) => [k, typeof f.get(k) === "string" ? (f.get(k) as string) : ""])) } : r;
+const DOSE_HINT = "titik pemisah ribuan, koma desimal (mis. 4 atau 0,5)";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
@@ -33,6 +38,14 @@ const COPY: Record<string, string> = {
   ERR_TENANT_SUSPENDED: "Klinik sedang tidak melayani kunjungan.",
   ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
 };
+// Round 4: a dose by the app's one number rule ("." thousands, "," decimal, up to 6 decimals) as integer micro-units (no float).
+function doseOf(text: string): number | null {
+  const q = parseQtyId(text, 6, 1000);
+  if (q === null) return null;
+  const [i, d = ""] = q.split(".");
+  const v = Number(i) * 1_000_000 + Number(d.padEnd(6, "0"));
+  return v >= 1 && v <= 1_000_000_000 ? v : null;
+}
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: ExamState, s: ExamState): ExamState => ({ ...s, n: (p.n ?? 0) + 1 });
 const message = (e: unknown) => {
@@ -239,6 +252,9 @@ export async function verifyAction(p: ExamState, f: FormData): Promise<ExamState
 }
 
 export async function markAction(p: ExamState, f: FormData): Promise<ExamState> {
+  return keepTyped(await mark(p, f), f, ["x", "y", "layer", "label", "version", "dose", "dose_unit"]);
+}
+async function mark(p: ExamState, f: FormData): Promise<ExamState> {
   const x = Number(str(f, "x"));
   const y = Number(str(f, "y"));
   if (!/^\d{1,4}$/.test(str(f, "x")) || !/^\d{1,4}$/.test(str(f, "y")) || x > 1000 || y > 1000) return next(p, { error: "Pilih titik pada peta." });
@@ -246,8 +262,8 @@ export async function markAction(p: ExamState, f: FormData): Promise<ExamState> 
   const mark: Parameters<typeof setMark>[3] = { template: str(f, "template") as MapTemplate, layer, x, y, label: str(f, "label") };
   if (!mark.label) return next(p, { error: "Tulis keterangan titik." });
   if (layer === "tindakan") {
-    const dose = parseDose(str(f, "dose"));
-    if (dose === null) return next(p, { error: "Dosis titik tindakan diisi angka (mis. 4 atau 0,5)." });
+    const dose = doseOf(str(f, "dose"));
+    if (dose === null) return next(p, { error: `Dosis titik tindakan diisi angka: ${DOSE_HINT}.` });
     mark.dose_micro = dose;
     mark.dose_unit = str(f, "dose_unit") as DoseUnit;
     const version = str(f, "version");
@@ -270,6 +286,9 @@ export async function planAction(p: ExamState, f: FormData): Promise<ExamState> 
 }
 
 export async function itemAction(p: ExamState, f: FormData): Promise<ExamState> {
+  return keepTyped(await planItem(p, f), f, ["version", "stage", "qty", "dose", "dose_unit", "note"]);
+}
+async function planItem(p: ExamState, f: FormData): Promise<ExamState> {
   const plan = str(f, "plan");
   const version = str(f, "version");
   if (!UUID.test(plan) || !UUID.test(version)) return next(p, { error: "Pilih item katalog." });
@@ -277,8 +296,8 @@ export async function itemAction(p: ExamState, f: FormData): Promise<ExamState> 
   const item: Parameters<typeof addPlanItem>[4] = { stage: Number(str(f, "stage")), catalog_version_id: version, qty: Number(str(f, "qty")) };
   const doseText = str(f, "dose");
   if (doseText) {
-    const dose = parseDose(doseText);
-    if (dose === null) return next(p, { error: "Dosis diisi angka (mis. 4 atau 0,5)." });
+    const dose = doseOf(doseText);
+    if (dose === null) return next(p, { error: `Dosis diisi angka: ${DOSE_HINT}.` });
     item.dose_micro = dose;
     item.dose_unit = str(f, "dose_unit") as DoseUnit;
   }
@@ -319,7 +338,7 @@ const RX_COPY: Record<string, string> = {
   product_without_stock_item: "Produk ini belum terdaftar sebagai item stok aktif. Minta apoteker mendaftarkannya.",
   "product not found": "Pilih produk aktif dari katalog.",
   "prescription validity setting": "Masa berlaku resep (SET-48) belum diatur.",
-  quantity: "Jumlah diisi angka lebih dari 0, mis. 10 atau 0,5.",
+  quantity: "Jumlah diisi angka lebih dari 0: titik pemisah ribuan, koma desimal (mis. 10, 1.000 atau 0,5).",
   item: "Periksa kembali isian obat.",
 };
 const RETRY = "Belum pasti tersimpan. Kirim ulang tanpa mengubah isian untuk mengulang permintaan yang sama, atau muat ulang halaman untuk melihat keadaannya.";
@@ -360,7 +379,7 @@ export async function addRxItemAction(p: RxState, f: FormData): Promise<RxState>
   if (!rx) return next(p, { error: COPY.ERR_NOT_FOUND });
   const version = rxId(f, "version");
   if (!version) return next(p, { error: "Pilih obat dari katalog." });
-  const quantity = str(f, "qty").replace(",", ".");
+  const quantity = qtyField(str(f, "qty")); // round 4: one quantity rule ("." thousands, "," decimal)
   if (!/^\d{1,6}(\.\d{1,4})?$/.test(quantity) || Number(quantity) <= 0) return next(p, { error: RX_COPY.quantity });
   const dose = str(f, "dose");
   const freq = str(f, "freq");
@@ -399,7 +418,7 @@ const SELECTION_REASON: Record<string, string> = {
   "the selection of this visit is confirmed": "Pilihan kunjungan ini sudah dikonfirmasi dan dikirim ke Kasir.",
   "the visit is closed": "Kunjungan sudah selesai.",
   "plan item not found": "Item rencana tidak ditemukan atau rencananya sudah ditutup. Muat ulang halaman.",
-  quantity: "Jumlah diisi angka lebih dari 0 (paling banyak 1000).",
+  quantity: "Jumlah diisi angka lebih dari 0 (paling banyak 1000; koma desimal, mis. 2,5).",
   // The doctor path's database rules (0156): the examining doctor, after signing, on a visit no BC accompanies.
   "only the examining doctor confirms": "Hanya dokter pemeriksa kunjungan ini yang mengirim pilihan ke Kasir.",
   "the examination is not signed": "Tanda tangani pemeriksaan dulu, lalu kirim ke Kasir.",
@@ -416,7 +435,7 @@ export async function sendToKasirAction(p: RxState, f: FormData): Promise<RxStat
   const items: SelectionItem[] = [];
   const values: Record<string, string> = {};
   for (const id of chosen) {
-    const q = str(f, `qty_${id}`).replace(",", ".");
+    const q = qtyField(str(f, `qty_${id}`));
     if (q && !/^\d{1,4}(\.\d{1,4})?$/.test(q)) return next(p, { error: SELECTION_REASON.quantity });
     items.push(q ? { planItemId: id, quantity: q } : { planItemId: id });
     values[`item_${id}`] = "1";

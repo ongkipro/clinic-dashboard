@@ -8,6 +8,7 @@ import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
+import { parseWholeId } from "../../../modules/import/sheet";
 import { recordEntry, setSchedule, type DeviceResult, type EntryInput, type SterilizationMethod, type WasteCategory } from "../../../modules/safety/safety";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { METHOD, RESULT, WASTE } from "./labels";
@@ -84,12 +85,12 @@ export async function entryAction(p: LogFormState, f: FormData): Promise<LogForm
     e = { kind, performedOn, deviceId: dev, result: result as DeviceResult, performerName: str(f, "performer_name"), certificateNo: opt(f, "certificate_no"), note: opt(f, "note") };
   } else if (kind === "b3_waste") {
     const cat = str(f, "waste_category");
-    const g = str(f, "quantity_grams").replace(/[.\s]/g, "");
+    const g = parseWholeId(str(f, "quantity_grams"), 100_000_000); // DEC-192: "1.5" / "1.00" refused, never read as 15 / 100
     if (!(cat in WASTE)) return next(p, { error: "Pilih kategori limbah." });
-    if (!/^\d{1,9}$/.test(g) || Number(g) < 1) return next(p, { error: REASON.quantity_grams });
+    if (g === null || g < 1) return next(p, { error: REASON.quantity_grams });
     if (str(f, "handler_name").length < 2) return next(p, { error: REASON.handler_name });
     if (!str(f, "handover_ref")) return next(p, { error: REASON.handover_ref });
-    e = { kind, performedOn, wasteCategory: cat as WasteCategory, quantityGrams: Number(g), handlerName: str(f, "handler_name"), handoverRef: str(f, "handover_ref"), note: opt(f, "note") };
+    e = { kind, performedOn, wasteCategory: cat as WasteCategory, quantityGrams: g, handlerName: str(f, "handler_name"), handoverRef: str(f, "handover_ref"), note: opt(f, "note") };
   } else return next(p, { error: COPY.ERR_INVALID_INPUT });
   // Koreksi: a new entry that names the one it corrects (the database checks same kind and branch); never an edit.
   const corrects = str(f, "corrects");

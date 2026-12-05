@@ -1045,6 +1045,10 @@ describe("functions (TEN-16)", () => {
     "package_substitution_pending()", // HYG-AUDIT-22 S5 money (0159): Permintaan Tukar Sesi decision list (doctor/facility head, active branch)
     "package_substitution_states(uuid)", // HYG-AUDIT-22 S5 money (0159): Paket & Saldo Tukar Sesi state and billed flag (Kasir readers)
     "guiding_bc_plans(uuid)", // HYG-AUDIT-42 (0163): Pendampingan BC Pendamping card — actor lock, BC of the visit's branch, no amounts
+    "ops_worker_beat(text,bigint,boolean,integer)", // GAP-04 (0180): worker heartbeat upsert, platform table, no tenant data
+    "ops_health_snapshot()", // GAP-04 (0180): /api/health/worker + /api/health/backup — platform-wide counts and ages only
+    "stock_opening_open(uuid)", // GAP-07 (0177): Impor Stok Awal dry run — stock_actor (pharmacist own branch, purchasing), no amounts
+    "stock_opening_import(uuid,jsonb)", // GAP-07 (0177): Impor Stok Awal — stock_actor, every row through stock_receive_costed (stok_awal)
   ];
 
   it("the app executes no SECURITY DEFINER function outside the allow-list", async () => {

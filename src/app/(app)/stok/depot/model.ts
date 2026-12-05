@@ -13,7 +13,7 @@ export type MoveCheck = { ok: true } | { ok: false; error: string };
 export function checkMove(i: { from: string; to: string; batch: string; quantity: string }, available: number | null): MoveCheck {
   if (!i.from || !i.to || !i.batch) return { ok: false, error: "Pilih depot asal, depot tujuan, dan batch." };
   if (i.from === i.to) return { ok: false, error: "Depot asal dan tujuan harus berbeda." };
-  if (!QTY.test(i.quantity) || Number(i.quantity) <= 0) return { ok: false, error: "Isi jumlah lebih dari 0 (maksimal 3 desimal)." };
+  if (!QTY.test(i.quantity) || Number(i.quantity) <= 0) return { ok: false, error: "Isi jumlah lebih dari 0: titik pemisah ribuan, koma desimal (mis. 1.000 atau 2,5; maksimal 3 desimal)." };
   if (available !== null && Number(i.quantity) > available) return { ok: false, error: "Jumlah melebihi stok batch di depot asal." };
   return { ok: true };
 }

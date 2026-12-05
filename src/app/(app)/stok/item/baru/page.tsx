@@ -33,6 +33,12 @@ async function Body() {
   return (
     <section className="grid min-w-0 gap-4">
       <Title />
+      {/* GAP-07: opening stock for many batches at once (the stock receivers; items are added from the file's unit). */}
+      {d.stock.can_receive && (d.stock.role === "pharmacist" || d.stock.role === "purchasing") && (
+        <p className={card}>
+          Menyiapkan stok awal klinik? <Link href="/stok/impor" className={link}>Impor Stok Awal dari spreadsheet</Link> sekaligus menambahkan item ke Master Item.
+        </p>
+      )}
       {d.options.length === 0 && (
         <p className={card}>
           Semua bahan dan produk katalog sudah ada di Master Item.{" "}

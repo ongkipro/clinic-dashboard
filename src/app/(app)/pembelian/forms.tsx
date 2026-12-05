@@ -16,6 +16,7 @@ import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormInput } from "../../../components/ui/form-input";
+import { formatQtyId } from "../../../modules/import/sheet";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground";
@@ -117,7 +118,7 @@ export function PoForm({ ctx, branch, suppliers, items, money }: { ctx: Rendered
                 {items.map((x) => <option key={x.id} value={x.id}>{`${x.name} (${x.unit})`}</option>)}
               </FormCombobox>
             </F>
-            <F id={`${id}-q${i}`} label="Jumlah"><FormInput id={`${id}-q${i}`} lock="decimal" name={`qty:${i}`} placeholder="Contoh: 10" /></F>
+            <F id={`${id}-q${i}`} label="Jumlah"><FormInput id={`${id}-q${i}`} lock="none" inputMode="decimal" name={`qty:${i}`} placeholder="Contoh: 1.000 atau 2,5" /></F>
             <F id={`${id}-p${i}`} label="Harga satuan (Rp)"><FormInput id={`${id}-p${i}`} lock="digits" name={`price:${i}`} placeholder="Contoh: 75000" /></F>
           </fieldset>
         ))}
@@ -173,7 +174,7 @@ export function ReceiveForm({ ctx, branch, supplier, suppliers, po, lines, items
         <F id={`${id}-n`} label="Nomor surat jalan (opsional)"><input id={`${id}-n`} name="note" placeholder="Contoh: SJ-2026-001" className={input} /></F>
         {rows.map((l, i) => (
           <fieldset key={i} className="m-0 grid min-w-0 gap-2 border-0 border-t border-[var(--separator)] p-0 pt-3">
-            <legend className="mb-1 font-semibold [overflow-wrap:anywhere]">{l.name ? `${l.name} · sisa PO ${l.open} ${l.unit}` : `Baris ${i + 1}`}</legend>
+            <legend className="mb-1 font-semibold [overflow-wrap:anywhere]">{l.name ? `${l.name} · sisa PO ${formatQtyId(l.open)} ${l.unit}` : `Baris ${i + 1}`}</legend>
             {l.item_id ? <input type="hidden" name={`item:${i}`} value={l.item_id} /> : (
               <F id={`${id}-i${i}`} label="Item">
                 <FormCombobox id={`${id}-i${i}`} name={`item:${i}`} defaultValue="" searchPlaceholder="Cari item…">
@@ -185,7 +186,7 @@ export function ReceiveForm({ ctx, branch, supplier, suppliers, po, lines, items
             <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 min-[700px]:grid-cols-3 items-start">
               <F id={`${id}-b${i}`} label="Nomor batch"><FormInput id={`${id}-b${i}`} lock="uppercaseCode" name={`batch:${i}`} placeholder="Contoh: B260401" /></F>
               <F id={`${id}-e${i}`} label="Kedaluwarsa"><FormDatePicker id={`${id}-e${i}`} name={`expiry:${i}`}  /></F>
-              <F id={`${id}-q${i}`} label="Jumlah diterima"><FormInput id={`${id}-q${i}`} lock="decimal" name={`qty:${i}`} placeholder="Contoh: 10" /></F>
+              <F id={`${id}-q${i}`} label="Jumlah diterima"><FormInput id={`${id}-q${i}`} lock="none" inputMode="decimal" name={`qty:${i}`} placeholder="Contoh: 1.000 atau 2,5" /></F>
             </div>
             {!po && <F id={`${id}-c${i}`} label="Harga satuan (Rp)"><FormInput id={`${id}-c${i}`} lock="digits" name={`cost:${i}`} placeholder="Contoh: 75000" /></F>}
           </fieldset>
@@ -218,10 +219,10 @@ export function ReturnForm({ ctx, branch, suppliers, batches }: { ctx: RenderedC
           <F id={`${id}-b`} label="Batch">
             <FormCombobox id={`${id}-b`} name="batch" required defaultValue="" searchPlaceholder="Cari batch…">
               <option value="" disabled>Pilih batch</option>
-              {batches.filter((b) => b.supplier_id === sup).map((b) => <option key={b.batch_id} value={b.batch_id}>{`${b.label} · dapat diretur ${b.open}`}</option>)}
+              {batches.filter((b) => b.supplier_id === sup).map((b) => <option key={b.batch_id} value={b.batch_id}>{`${b.label} · dapat diretur ${formatQtyId(b.open)}`}</option>)}
             </FormCombobox>
           </F>
-          <F id={`${id}-q`} label="Jumlah"><FormInput id={`${id}-q`} lock="decimal" name="qty" required placeholder="Contoh: 1" /></F>
+          <F id={`${id}-q`} label="Jumlah"><FormInput id={`${id}-q`} lock="none" inputMode="decimal" name="qty" required placeholder="Contoh: 1 atau 2,5" /></F>
           <F id={`${id}-r`} label="Alasan">
             <FormSelect id={`${id}-r`} name="reason" required defaultValue="">
               <option value="" disabled>Pilih alasan</option>
@@ -272,7 +273,7 @@ export function TransferForm({ ctx, depots, branches, batches, fromBranch }: { c
               {batches.filter((b) => b.depot_id === from).map((b) => <option key={b.batch_id} value={b.batch_id}>{b.label}</option>)}
             </FormCombobox>
           </F>
-          <F id={`${id}-q`} label="Jumlah"><FormInput id={`${id}-q`} lock="decimal" name="qty" required placeholder="Contoh: 5" /></F>
+          <F id={`${id}-q`} label="Jumlah"><FormInput id={`${id}-q`} lock="none" inputMode="decimal" name="qty" required placeholder="Contoh: 5 atau 2,5" /></F>
         </div>
         <Notice s={s} />
         <Button type="submit" aria-disabled={pending} className="justify-self-start">Kirim</Button>

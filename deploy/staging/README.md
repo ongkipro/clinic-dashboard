@@ -53,6 +53,12 @@ media and exports in PostgreSQL (today's staging). Set only with a synthetic sta
 or key); a partial set stops `app` and `worker`, and a set store needs `KEK_FILE` (already mounted). Set the same values on both
 services.
 
+Ops probes and alerts (HYG-AUDIT-66, [`../../OBSERVABILITY.md`](../../OBSERVABILITY.md) has the defaults and runbooks), on `app`:
+`HEALTH_PROBE_TOKEN` (≥ 32 characters; unset = no probe details), `OPS_WORKER_STALE_SECONDS`, `OPS_WORKER_FAILING_SECONDS`,
+`OPS_OUTBOX_BACKLOG_SECONDS`, `OPS_BACKUP_MAX_AGE_HOURS` (unset = `/api/health/backup` reports `off`; 26 once the backup job
+records runs), `ALERT_WEBHOOK_URL` (a Coolify secret when it embeds a bot token; unset = alerts off), `ALERT_WEBHOOK_CHAT_ID`,
+`ALERT_SOURCE`, `ALERT_DEDUPE_SECONDS`, `ALERT_MAX_PER_HOUR`. An external uptime monitor must poll the probes for alerts to fire.
+
 Never in Coolify: the KEK.
 
 ## One-time host preparation (KEK)
@@ -89,6 +95,40 @@ default (DEC-042, DEC-141, migration 0146); without them no first entry is made.
 enforcement on, because an empty list then denies every console request.
 
 Then sign in at `https://stg-vendor.klinikmu.com/vendor/masuk` and enrol TOTP.
+
+### Emergency: add a console address while enforcement is on (`HYG-012`, DEC-042, migration 0179)
+
+Mainly a production tool; it lives here until the production runbook (`RELEASE.md`) exists, which should link this section.
+When enforcement is on and a platform owner's address changed (the console refuses sign-in), add ONE range from the server
+terminal with the same one-off container and owner `DATABASE_URL` as above (no TTY needed):
+
+```sh
+docker run --rm --network "$APP" -e DATABASE_URL -u node -w /app/migrate --entrypoint node "$IMG" \
+  --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/db/vendor-allow-address.ts \
+  203.0.113.7/32 --operator "<your full name>" --reason "IP kantor berubah, konsol terkunci" [--label "Kantor baru"]
+```
+
+(`pnpm vendor:allow-address <cidr> --operator "..." --reason "..."` in a checkout.) `--operator` (2–80 characters, the person
+running it) is required: inside the container the OS user is always `node`, so the OS user alone does not identify anyone; both
+are logged. An IPv4-mapped IPv6 range (`::ffff:203.0.113.7`) is stored as its IPv4 range (`203.0.113.7/32`), as the console compares
+addresses. Rules: a bare address is one host (/32, /128); no range wider
+than /16 (IPv4) or /32 (IPv6), so `0.0.0.0/0` and `::/0` are refused; reason 10–500 characters; refused while enforcement is off
+(add ranges from Konsol Vendor › Profil Vendor instead); the same range again changes nothing. It never removes a range and never
+switches enforcement (platform owner, Profil Vendor, step-up). Every run, refused or not, is a `vendor_actions` row
+(`vendor_allow_address`, `service:terminal`, the range) with the operator, OS user, database role and reason in `vendor_action_notes`. Only
+the owner role can run it. Remove a stale range afterwards from the console (logged, step-up). The image must ship the script next
+to `vendor-bootstrap.ts` (Dockerfile `COPY src/db/vendor-allow-address.ts ./migrate/src/db/vendor-allow-address.ts`, present).
+
+Client address source: in production the vendor console always reads `x-real-ip`, which Coolify's Traefik (no
+`forwardedHeaders.trustedIPs` by default) deletes from the client request and sets to the TCP peer; `TRUSTED_IP_HEADER` is ignored
+there because Traefik passes every other header through. Staging keeps `cf-connecting-ip` (`OD-I9`), which is client-settable for
+anyone who reaches the origin directly until port 443 is limited to Cloudflare's ranges. Never add
+`--entrypoints.*.forwardedHeaders.insecure` or a broad `trustedIPs` to the Coolify proxy.
+
+Production-gate / M0 check: the Coolify proxy runs Traefik ≥ v3.1.3 (CVE-2024-45410: older versions let a client drop the
+`X-Real-Ip` Traefik set by naming it in `Connection:`, which leaves the vendor log without an address; it fails closed) and its
+entrypoints carry no `forwardedHeaders.insecure` / `forwardedHeaders.trustedIPs`. Record `docker exec coolify-proxy traefik version`
+and the proxy command line in the release evidence.
 
 ## Synthetic demo seed & reset (`HYG-DEMO-1`)
 

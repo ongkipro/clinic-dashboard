@@ -12,7 +12,10 @@ import { type AdminHomeData, assemble, localDate, type Raw, waitingFor } from ".
 
 const countBy = (rows: { branch_id: string; n: string | number }[]) => Object.fromEntries(rows.map((r) => [r.branch_id, Number(r.n)]));
 
-export async function readAdminHome(db: pg.ClientBase, now: Date = new Date()): Promise<AdminHomeData> {
+// The branch setup facts PR-33g assesses (assessBranch). Shared with the Owner home's "Persiapan klinik" card (GAP-17,
+// ../owner/setup.ts), which reads them under RLS as the owner.
+export type BranchFacts = Omit<Raw, "invitationsPending" | "approvalsPending" | "roleRequestsPending">;
+export async function readBranchFacts(db: pg.ClientBase, now: Date = new Date()): Promise<BranchFacts> {
   const branches = await listBranches(db);
   const hours = (await db.query(`select branch_id, count(*) as n from branch_hours group by branch_id`)).rows;
   const rooms = (await db.query(`select branch_id, count(*) as n from rooms where is_active group by branch_id`)).rows;
@@ -20,13 +23,7 @@ export async function readAdminHome(db: pg.ClientBase, now: Date = new Date()): 
   const catalog = await commercialCatalog(db);
   const staff = await listStaff(db);
   const credentials = await listCredentials(db);
-  const invitations = (await db.query(`select count(*) as n from staff_invitations where state = 'pending' and expires_at > now()`)).rows[0].n;
-  const approvals = (await db.query(`select id, type from approvals where state = 'pending' and requested_by = app_staff_id() order by requested_at`)).rows;
-  const roleRequests = (await db.query(
-    `select r.id, s.display_name, r.role, r.change, r.state from role_requests r join staff s on s.tenant_id = r.tenant_id and s.id = r.staff_id
-      where r.state in ('pending', 'awaiting_confirmation') order by r.created_at`,
-  )).rows;
-  const raw: Raw = {
+  return {
     branches: branches.map((b) => ({
       id: b.id, code: b.code, name: b.name, timezone: b.timezone, licenceComplete: licenceComplete(b),
       published: !!b.publishFrom && b.publishFrom <= now && (!b.publishUntil || b.publishUntil > now),
@@ -36,10 +33,23 @@ export async function readAdminHome(db: pg.ClientBase, now: Date = new Date()): 
     activeServiceIds: catalog.filter((c) => c.kind === "service").map((c) => c.itemId),
     staff: staff.map((s) => ({ staffId: s.staffId, name: s.name, active: s.active, roles: s.roles })),
     credentials: credentials.map((c) => ({ staffId: c.staffId, state: c.state, kind: c.kind, profession: c.profession, validFrom: c.validFrom, expiresOn: c.expiresOn, superseded: c.superseded })),
+    today: Object.fromEntries(branches.map((b) => [b.id, localDate(b.timezone, now)])),
+  };
+}
+
+export async function readAdminHome(db: pg.ClientBase, now: Date = new Date()): Promise<AdminHomeData> {
+  const facts = await readBranchFacts(db, now);
+  const invitations = (await db.query(`select count(*) as n from staff_invitations where state = 'pending' and expires_at > now()`)).rows[0].n;
+  const approvals = (await db.query(`select id, type from approvals where state = 'pending' and requested_by = app_staff_id() order by requested_at`)).rows;
+  const roleRequests = (await db.query(
+    `select r.id, s.display_name, r.role, r.change, r.state from role_requests r join staff s on s.tenant_id = r.tenant_id and s.id = r.staff_id
+      where r.state in ('pending', 'awaiting_confirmation') order by r.created_at`,
+  )).rows;
+  const raw: Raw = {
+    ...facts,
     invitationsPending: Number(invitations),
     approvalsPending: approvals.map((a) => ({ id: a.id, type: a.type, typeLabel: APPROVAL_TYPES[a.type]?.label ?? a.type, waitingFor: waitingFor(APPROVAL_TYPES[a.type]?.approverRoles ?? []) })),
     roleRequestsPending: roleRequests.map((r) => ({ id: r.id, staffName: r.display_name, role: r.role, change: r.change, state: r.state })),
-    today: Object.fromEntries(branches.map((b) => [b.id, localDate(b.timezone, now)])),
   };
   return assemble(raw);
 }

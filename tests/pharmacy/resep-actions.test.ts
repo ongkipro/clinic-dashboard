@@ -159,6 +159,32 @@ beforeEach(() => {
 });
 
 describe("Resep actions (D-06)", () => {
+  // GAP-07 round 4: the prescription quantity follows the app's one rule ("." thousands, "," decimal); "2.5" is refused.
+  // GAP-07 round 5: a dose on the map (and on a plan item) follows the same rule: "2,5" is 2.5, "2.5" is refused with the hint and
+  // the typed fields come back so the form keeps them.
+  it("dose entry: 2,5 accepted (2.500.000 micro), 2.5 refused with the hint; the refusal returns the typed fields", async () => {
+    const v = await visit(A, DOC);
+    await as(DOC, (db) => openExam(db, crypto.randomUUID(), v));
+    const exam = (await h.admin.query(`select id from examinations where visit_id = $1`, [v])).rows[0].id as string;
+    await acting(DOC);
+    const mark = (dose: string) => form(DOC, { visit: v, exam, template: "face_front", layer: "tindakan", x: "500", y: "400", label: "Titik toksin dahi", dose, dose_unit: "unit" });
+    expect(await a.markAction({}, await mark("2,5"))).toMatchObject({ ok: "Titik tersimpan." });
+    expect((await h.admin.query(`select dose_micro::bigint d from face_map_marks where examination_id = $1`, [exam])).rows.map((r) => Number(r.d))).toEqual([2_500_000]);
+    const refused = await a.markAction({}, await mark("2.5"));
+    expect(refused.error).toMatch(/titik pemisah ribuan, koma desimal/);
+    expect(refused.values).toMatchObject({ label: "Titik toksin dahi", dose: "2.5", x: "500", y: "400", layer: "tindakan" });
+    expect((await h.admin.query(`select count(*)::int c from face_map_marks where examination_id = $1`, [exam])).rows[0].c).toBe(1);
+  });
+
+  it("quantity: 1.000 = 1000 and 1,5 = 1.5; a dotted decimal is refused and adds nothing", async () => {
+    const { v, rx } = await draft();
+    expect(await add(DOC, v, rx, { qty: "1.000" })).toMatchObject({ ok: "Obat ditambahkan ke resep." });
+    expect(await add(DOC, v, rx, { version: toner, qty: "1,5" })).toMatchObject({ ok: "Obat ditambahkan ke resep." });
+    expect((await liveItems(rx)).map((i) => i.q)).toEqual([1000, 1.5]);
+    expect((await add(DOC, v, rx, { qty: "2.5" })).error).toBeTruthy();
+    expect((await liveItems(rx)).length).toBe(2);
+  });
+
   it("drafts, adds, removes and signs with the TOTP step-up; the signed prescription is locked and queued", async () => {
     const { v, rx } = await draft();
     expect(await add(DOC, v, rx, { kfa: "93001234", external: "1" })).toMatchObject({ ok: "Obat ditambahkan ke resep." });

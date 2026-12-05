@@ -12,6 +12,7 @@ import {
   type ReceiveReason, type Storage,
 } from "../../../modules/inventory/stock";
 import { receiveFromSupplier } from "../../../modules/purchasing/suppliers/suppliers";
+import { QTY_HINT, qtyField } from "../../../modules/import/sheet";
 import { parseWhole } from "../../../modules/settings/spec";
 import { openVialIn, startDepotCount } from "../../../modules/inventory/depots/depots";
 import { receiveCosted } from "../../../modules/inventory/costing/costing";
@@ -22,7 +23,10 @@ import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { known } from "../kasir/retry";
 
-export type StockFormState = { error?: string; ok?: string; n?: number; id?: string };
+// values (round 4, review R3-m1): on a refusal the typed fields come back, so a remounted form keeps them.
+export type StockFormState = { error?: string; ok?: string; n?: number; id?: string; values?: Record<string, string> };
+const keepTyped = (r: StockFormState, f: FormData, names: string[]): StockFormState =>
+  r.error ? { ...r, values: Object.fromEntries(names.map((k) => [k, str(f, k)])) } : r;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const QTY = /^\d{1,10}(\.\d{1,4})?$/;
@@ -78,7 +82,10 @@ const REASON: Record<string, string> = {
   "unit cost or delivery note": "Periksa harga satuan dan nomor surat jalan (huruf, angka, titik, garis miring, spasi atau tanda hubung).",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
-const dec = (s: string) => s.replace(",", ".");
+// Round 3: one Indonesian quantity rule for every stock form, shared with the spreadsheet import (parseQtyId): "." groups thousands,
+// "," is the decimal separator (up to 4 decimals, as the schema); a mixed or invalid grouping becomes "x", which every check below
+// refuses (an empty field stays empty for the optional vial size).
+const dec = (s: string) => qtyField(s);
 const next = (p: StockFormState, s: StockFormState): StockFormState => ({ ...s, n: (p.n ?? 0) + 1 });
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
@@ -121,7 +128,7 @@ export async function saveItemAction(p: StockFormState, f: FormData): Promise<St
   if (!item && !UUID.test(cat)) return next(p, { error: "Pilih item katalog." });
   if (!/^[a-zA-Z][a-zA-Z0-9.]{0,11}$/.test(unit)) return next(p, { error: "Tulis satuan pakai (mis. ml, U, pcs)." });
   if ((vial === "") !== (hours === "") || (vial && !QTY.test(vial)) || (hours && !/^\d{1,4}$/.test(hours)))
-    return next(p, { error: "Untuk vial isi ukuran vial dan batas pakai (jam) bersama; kosongkan keduanya untuk item lain." });
+    return next(p, { error: `Untuk vial isi ukuran vial dan batas pakai (jam) bersama; kosongkan keduanya untuk item lain. ${QTY_HINT}` });
   if (!["ruang", "sejuk", "dingin"].includes(storage)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   return run(p, f, item ? "Item disimpan." : "Item ditambahkan ke Master Item.", (db, key) =>
     saveItem(db, key, item || null, {
@@ -131,6 +138,9 @@ export async function saveItemAction(p: StockFormState, f: FormData): Promise<St
 }
 
 export async function receiveAction(p: StockFormState, f: FormData): Promise<StockFormState> {
+  return keepTyped(await receive(p, f), f, ["reason", "supplier", "batch_no", "expiry", "quantity", "unit_cost", "note"]);
+}
+async function receive(p: StockFormState, f: FormData): Promise<StockFormState> {
   const item = str(f, "item");
   const batchNo = str(f, "batch_no");
   const expiry = str(f, "expiry");
@@ -139,7 +149,7 @@ export async function receiveAction(p: StockFormState, f: FormData): Promise<Sto
   if (!UUID.test(item)) return next(p, { error: COPY.ERR_NOT_FOUND });
   if (!DATE.test(expiry)) return next(p, { error: REASON["a batch without expiry cannot be received"] });
   if (!/^[A-Za-z0-9][A-Za-z0-9./-]{0,39}$/.test(batchNo)) return next(p, { error: "Tulis nomor batch (huruf, angka, titik, garis miring atau tanda hubung)." });
-  if (!QTY.test(quantity) || Number(quantity) <= 0) return next(p, { error: "Jumlah harus lebih dari 0." });
+  if (!QTY.test(quantity) || Number(quantity) <= 0) return next(p, { error: `Jumlah harus lebih dari 0. ${QTY_HINT}` });
   if (reason !== "stok_awal" && reason !== "penerimaan") return next(p, { error: COPY.ERR_INVALID_INPUT });
   // Review L4: integer rupiah through the shared money parser (parseWhole, settings/spec.ts): plain digits or id-ID
   // thousands ("12.500", "1.250.000"), an optional "Rp" prefix; a decimal ("12.50", "1,5") is refused, never shifted.
@@ -205,11 +215,14 @@ export async function disposeVialAction(p: StockFormState, f: FormData): Promise
 }
 
 export async function levelAction(p: StockFormState, f: FormData): Promise<StockFormState> {
+  return keepTyped(await level(p, f), f, ["min", "target"]);
+}
+async function level(p: StockFormState, f: FormData): Promise<StockFormState> {
   const item = str(f, "item");
   const min = dec(str(f, "min"));
   const target = dec(str(f, "target"));
   if (!UUID.test(item)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (!QTY.test(min) || !QTY.test(target) || Number(target) < Number(min)) return next(p, { error: "Target harus sama atau lebih dari minimum." });
+  if (!QTY.test(min) || !QTY.test(target) || Number(target) < Number(min)) return next(p, { error: `Isi minimum dan target; target harus sama atau lebih dari minimum. ${QTY_HINT}` });
   return run(p, f, "Batas stok disimpan.", (db, key) => setLevel(db, key, branchOf(f), item, min, target));
 }
 
@@ -228,7 +241,7 @@ export async function recordCountAction(p: StockFormState, f: FormData): Promise
   const line = str(f, "line");
   const counted = dec(str(f, "counted"));
   if (!UUID.test(count) || !UUID.test(line)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (!QTY.test(counted)) return next(p, { error: "Isi jumlah terhitung (0 atau lebih)." });
+  if (!QTY.test(counted)) return next(p, { error: `Isi jumlah terhitung (0 atau lebih). ${QTY_HINT}` });
   return run(p, f, "Tercatat.", (db, key) => recordCount(db, key, count, line, counted));
 }
 
@@ -265,7 +278,7 @@ export async function disposeAction(p: StockFormState, f: FormData): Promise<Sto
   const quantity = dec(str(f, "quantity"));
   const reason = str(f, "reason");
   if (!UUID.test(batch)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (!QTY.test(quantity) || Number(quantity) <= 0) return next(p, { error: "Jumlah harus lebih dari 0." });
+  if (!QTY.test(quantity) || Number(quantity) <= 0) return next(p, { error: `Jumlah harus lebih dari 0. ${QTY_HINT}` });
   if (!UUID.test(witness)) return next(p, { error: "Pilih saksi." });
   if (reason.length < 3 || reason.length > 500) return next(p, { error: "Tulis keterangan pemusnahan (3–500 huruf)." });
   return run(p, f, "", (db, key) => disposeBatch(db, key, { batchId: batch, quantity, witnessId: witness, reason }), (r) => ({

@@ -15,6 +15,7 @@ import {
 } from "../../../modules/treatment/treatment";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { BLOCKER_LABEL, OUTCOME_LABEL } from "./labels";
+import { QTY_HINT, qtyField } from "../../../modules/import/sheet";
 
 export type RoomFormState = { error?: string; ok?: string; n?: number; blockers?: string[] };
 
@@ -109,8 +110,8 @@ export async function finishAction(p: RoomFormState, f: FormData): Promise<RoomF
   for (const [k, v] of f.entries()) {
     const m = /^m:([0-9a-f-]{36}):([0-9a-f-]{36})$/i.exec(k);
     if (!m || typeof v !== "string" || v.trim() === "") continue;
-    const q = v.trim().replace(",", ".");
-    if (!QTY.test(q)) return next(p, { error: "Jumlah bahan tidak valid." });
+    const q = qtyField(v); // round 4: one quantity rule ("." thousands, "," decimal)
+    if (!QTY.test(q)) return next(p, { error: `Jumlah bahan tidak valid. ${QTY_HINT}` });
     (materials[m[1]] ??= []).push({ itemId: m[2], quantity: q });
   }
   return run(p, f, `Tindakan dicatat: ${OUTCOME_LABEL[outcome].toLowerCase()}.`, (db, key) =>
@@ -123,10 +124,10 @@ export async function extraMaterialAction(p: RoomFormState, f: FormData): Promis
   const item = str(f, "item");
   const depot = str(f, "depot");
   const stock = str(f, "stock");
-  const qty = str(f, "qty").replace(",", ".");
+  const qty = qtyField(str(f, "qty"));
   if (!UUID.test(visit) || !UUID.test(item)) return next(p, { error: COPY.ERR_NOT_FOUND });
   if (!UUID.test(depot) || !UUID.test(stock)) return next(p, { error: "Pilih depot ruang dan bahan." });
-  if (!QTY.test(qty) || Number(qty) <= 0) return next(p, { error: "Tulis jumlah bahan." });
+  if (!QTY.test(qty) || Number(qty) <= 0) return next(p, { error: `Tulis jumlah bahan. ${QTY_HINT}` });
   return run(p, f, "Permintaan bahan tambahan dikirim ke apoteker.", (db, key) =>
     requestMaterials(db, key, { visitId: visit, roomDepotId: depot, planItemId: item, lines: [{ itemId: stock, quantity: qty }] }));
 }

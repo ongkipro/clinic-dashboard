@@ -30,7 +30,7 @@ This file defines the current release boundary. It is repository truth for relea
 - **Base** — no production release exists, so there is no "last deployed commit". The release-tooling docs do not define a
   first-release base; this draft uses the repository root commit `fa33bb38` (2026-11-02, spec pack promotion, no application code),
   so the release delta is the whole product. Staging deploys (latest `4d47c493`, wave 18) are not production bases.
-- **Declared-Risk R4** — tenant isolation, money, clinical records, auth/vendor access and 177 migrations (expected value noted
+- **Declared-Risk R4** — tenant isolation, money, clinical records, auth/vendor access and 181 migrations (expected value noted
   since the first draft).
 - **Rollback-Ref** equals `Base`: for a first release, "roll back" means returning production to *no running application*;
   there is no previous production image to redeploy (see the application-only rollback below).
@@ -69,8 +69,8 @@ Last resort — database point-in-time restore (owner decision required, in writ
 
 ## Migrations in this release
 
-All of `drizzle/` from `0000_uuid_v7.sql` (177 files, `0000`–`0176`, at this draft's head), applied in order by `src/db/migrate.ts`
-from `drizzle/meta/_journal.json`. At freeze, record the exact list with `ls drizzle/*.sql` and the journal's last entry here (`0176_vendor_password_audit.sql`, DEC-175, is
+All of `drizzle/` from `0000_uuid_v7.sql` (181 files, `0000`–`0180`, at this draft's head), applied in order by `src/db/migrate.ts`
+from `drizzle/meta/_journal.json`. At freeze, record the exact list with `ls drizzle/*.sql` and the journal's last entry here (`0180_ops_probes.sql`, DEC-187–DEC-191, is
 the last today).
 
 Wave 19 migrations and the application-only rollback (no new owner gate):
@@ -84,6 +84,20 @@ Wave 19 migrations and the application-only rollback (no new owner gate):
   new `special_item` refusal. On a database that already holds special marks (staging, not Release 1), an open
   material request for a marked item can only be cancelled after `0175`, not issued.
 - `0176_vendor_password_audit` (DEC-175) adds one definer granted to `clinic_vendor` and changes no table.
+
+Wave 20 (audit-w20) migrations and the application-only rollback (no new owner gate):
+
+- `0177_catalog_stock_import` (DEC-176–DEC-179) adds the `stock_opening_import` and `stock_opening_open` definers and two internal
+  helpers, and re-creates `stock_receive_costed` so a manual Stok awal takes the same per-branch opening lock. It changes no table.
+- `0178_recall_after_days` (DEC-180–DEC-183) changes tables: it adds the nullable `catalog_versions.recall_after_days` (1–730), widens
+  `followups_check` to the `recall` rule, adds the `treatment_executions_30_recall` trigger, and re-creates `catalog_publish`,
+  `followup_list` and `pharmacy_recall_trace`. No value is seeded, so no recall fires until a service has one. A previous image omits the
+  field, which `catalog_publish` carries forward; recall follow-ups already created stay (correct by dismissing, never by deleting).
+- `0179_vendor_allow_address` (DEC-184) adds the append-only platform table `vendor_action_notes` and the owner-only
+  `vendor_allow_address` function (no grant). A previous image never calls it.
+- `0180_ops_probes` (DEC-187–DEC-191) adds the platform tables `ops_worker_heartbeats` and `ops_backup_runs`, the `ops_worker_beat`,
+  `ops_record_backup` and `ops_health_snapshot` functions, and re-creates `vendor_console_health` with one added `ops` key. A previous
+  image never calls the new functions.
 
 ## Owner gates (OPEN — the release stays DRAFT until each is closed with evidence)
 
@@ -106,6 +120,18 @@ Wave 19 migrations and the application-only rollback (no new owner gate):
     `clinic-dashboard-docs/ops/DR-3-downtime-sop.md` (every *(usulan)* value fixed, the pharmacist's paper Rx / dispensing forms added,
     the printed allergy list decided) and run one witnessed drill.
 12. **Release-ID and `Status: READY`** set only after gates 1–11 close and the owner approves the deployment.
+
+Operator configuration and steps added in wave 20:
+
+- Set on the app (Coolify; the staging compose passes them through, unset = off): `HEALTH_PROBE_TOKEN` (≥ 32 characters; unset = no
+  probe details), `ALERT_WEBHOOK_URL` (a Coolify secret when it embeds a bot token; unset = alerts off), optional
+  `ALERT_WEBHOOK_CHAT_ID`, `ALERT_SOURCE`, `ALERT_DEDUPE_SECONDS`, `ALERT_MAX_PER_HOUR`, the `OPS_*` thresholds, and
+  `OPS_BACKUP_MAX_AGE_HOURS` (production 26, OBS-4; `/api/health/backup` stays `off` until it is set and a backup job calls
+  `ops_record_backup`). An external uptime monitor must poll `/api/health/worker` and `/api/health/backup`, because alerts fire only on
+  probe evaluations (`OBSERVABILITY.md` runbook).
+- Emergency vendor console address while IP enforcement is on: `vendor:allow-address` from the server terminal as the owner role
+  (`deploy/staging/README.md`, "Emergency: add a console address"). The same section holds the production-gate check: Traefik ≥ v3.1.3
+  with no `forwardedHeaders.insecure` / `trustedIPs`, recorded in the release evidence.
 
 Runbook at release (`HYG-AUDIT-14`): every tenant republishes its public site once (Situs ▸ Terbitkan, with its own clinic email)
 so the legal pages stop carrying the placeholder contact; verify with a fetch of the privacy page.

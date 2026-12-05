@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { ListPage } from "../../../../components/templates/templates";
 import { LoadingList } from "../../../../components/ui/states";
 import { leagueHref } from "./compose";
-import { loadSummary } from "./data";
+import { loadSetup, loadSummary } from "./data";
 import { OwnerSummary } from "./view";
 
 export const metadata: Metadata = { title: "Ringkasan Owner — Clinic Dashboard" };
@@ -20,6 +20,8 @@ async function Body({ searchParams }: { searchParams: Promise<SP> }) {
   if (r.kind === "redirect") redirect(r.to);
   if (r.kind === "not-found") notFound();
   if (r.kind !== "ok") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "ringkasan owner" }} />;
+  // GAP-17: the clinic-wide setup card on the consolidated view only (a branch filter shows that branch's figures).
+  const setup = r.scope.filtered ? undefined : await loadSetup();
   const bulan = r.periods.kind === "bulan";
   const keep = r.scope.filtered && q.cabang ? `&cabang=${q.cabang}` : "";
   // F1-14 (actions part, 19:46): Setujui → Persetujuan; Kirim Ringkasan → Kirim Laporan Terjadwal; both in the owner's menu. Ekspor
@@ -40,6 +42,7 @@ async function Body({ searchParams }: { searchParams: Promise<SP> }) {
         { label: "Bulan ini", href: `/ringkasan/owner?periode=bulan${keep}`, active: bulan },
       ]}
       state={{ kind: "ready", data: r.data }}
+      setup={setup}
     />
   );
 }

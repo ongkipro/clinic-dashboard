@@ -17,6 +17,7 @@ import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles"
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormInput } from "../../../components/ui/form-input";
 import { ConfirmSubmit } from "../kasir/confirm";
+import { formatQtyId } from "../../../modules/import/sheet";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground";
@@ -81,7 +82,7 @@ export function ItemForm({ ctx, options, value, unitLocked = false }: {
         </div>
         <div className={field}>
           <label htmlFor={`${id}-v`}>Ukuran vial (satuan pakai)</label>
-          <FormInput id={`${id}-v`} lock="decimal" name="vial_size" defaultValue={v?.vial_size ?? ""} placeholder="Contoh: 100" />
+          <FormInput id={`${id}-v`} lock="none" inputMode="decimal" name="vial_size" defaultValue={formatQtyId(v?.vial_size)} placeholder="Contoh: 100 atau 0,5" />
         </div>
         <div className={field}>
           <label htmlFor={`${id}-h`}>Batas pakai setelah dibuka (jam)</label>
@@ -124,24 +125,24 @@ export function ReceiveForm({ ctx, item, branch, unit, suppliers, prominent }: {
           {reason === "penerimaan" && (
             <div className={field}>
               <label htmlFor={`${id}-s`}>Pemasok</label>
-              <FormCombobox id={`${id}-s`} name="supplier" required requiredMessage="Pilih pemasok, atau ubah Asal ke Stok awal." defaultValue="" searchPlaceholder="Cari pemasok…">
+              <FormCombobox id={`${id}-s`} name="supplier" required requiredMessage="Pilih pemasok, atau ubah Asal ke Stok awal." defaultValue={s.values?.supplier ?? ""} searchPlaceholder="Cari pemasok…">
                 <option value="" disabled>Pilih pemasok</option>
                 {suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
               </FormCombobox>
               {suppliers.length === 0 && <p className={hint}>Belum ada pemasok aktif. Tambahkan dulu di Pembelian › Pemasok.</p>}
             </div>
           )}
-          <div className={field}><label htmlFor={`${id}-b`}>Nomor batch</label><FormInput id={`${id}-b`} lock="uppercaseCode" name="batch_no" required maxLength={40} placeholder="Contoh: B260401" /></div>
-          <div className={field}><label htmlFor={`${id}-e`}>Kedaluwarsa</label><FormDatePicker id={`${id}-e`} name="expiry" required  /></div>
-          <div className={field}><label htmlFor={`${id}-q`}>{`Jumlah (${unit})`}</label><FormInput id={`${id}-q`} lock="decimal" name="quantity" required placeholder="Contoh: 10" /></div>
+          <div className={field}><label htmlFor={`${id}-b`}>Nomor batch</label><FormInput id={`${id}-b`} lock="uppercaseCode" name="batch_no" required maxLength={40} defaultValue={s.values?.batch_no} placeholder="Contoh: B260401" /></div>
+          <div className={field}><label htmlFor={`${id}-e`}>Kedaluwarsa</label><FormDatePicker id={`${id}-e`} name="expiry" required defaultValue={s.values?.expiry} /></div>
+          <div className={field}><label htmlFor={`${id}-q`}>{`Jumlah (${unit})`}</label><FormInput id={`${id}-q`} lock="none" inputMode="decimal" name="quantity" required defaultValue={s.values?.quantity} placeholder="Contoh: 1.000 atau 2,5" /></div>
           {/* HYG-AUDIT-46: Stok awal is valued too (opening stock at its unit cost, 11), so the price is asked for both origins. */}
           <div className={field}>
             <label htmlFor={`${id}-c`}>{`Harga satuan per ${unit} (Rp)`}</label>
-            <FormInput id={`${id}-c`} lock="digits" name="unit_cost" required placeholder="Contoh: 75000" />
+            <FormInput id={`${id}-c`} lock="digits" name="unit_cost" required defaultValue={s.values?.unit_cost} placeholder="Contoh: 75000" />
             {reason === "stok_awal" && <p className={hint}>Nilai pokok stok awal; dipakai untuk nilai persediaan dan pemusnahan.</p>}
           </div>
           {reason === "penerimaan" && (
-            <div className={field}><label htmlFor={`${id}-n`}>Nomor surat jalan (opsional)</label><FormInput id={`${id}-n`} lock="none" name="note" maxLength={40} placeholder="Contoh: SJ-2026-001" /></div>
+            <div className={field}><label htmlFor={`${id}-n`}>Nomor surat jalan (opsional)</label><FormInput id={`${id}-n`} lock="none" name="note" maxLength={40} defaultValue={s.values?.note} placeholder="Contoh: SJ-2026-001" /></div>
           )}
         </div>
         <Notice s={s} />
@@ -159,8 +160,8 @@ export function LevelForm({ ctx, item, branch, min, target, unit }: { ctx: Rende
       <form action={act} key={`l${s.n ?? 0}`} aria-label="Atur batas stok" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key /><input type="hidden" name="item" value={item} /><input type="hidden" name="branch" value={branch} />
         <div className="grid min-w-0 gap-3 min-[820px]:grid-cols-2 items-start">
-          <div className={field}><label htmlFor={`${id}-m`}>{`Minimum (${unit})`}</label><FormInput id={`${id}-m`} lock="decimal" name="min" required defaultValue={min ?? ""} placeholder="Contoh: 5" /></div>
-          <div className={field}><label htmlFor={`${id}-t`}>{`Target (${unit})`}</label><FormInput id={`${id}-t`} lock="decimal" name="target" required defaultValue={target ?? ""} placeholder="Contoh: 20" /></div>
+          <div className={field}><label htmlFor={`${id}-m`}>{`Minimum (${unit})`}</label><FormInput id={`${id}-m`} lock="none" inputMode="decimal" name="min" required defaultValue={s.values?.min ?? formatQtyId(min)} placeholder="Contoh: 5 atau 2,5" /></div>
+          <div className={field}><label htmlFor={`${id}-t`}>{`Target (${unit})`}</label><FormInput id={`${id}-t`} lock="none" inputMode="decimal" name="target" required defaultValue={s.values?.target ?? formatQtyId(target)} placeholder="Contoh: 1.000" /></div>
         </div>
         <Notice s={s} />
         <Button type="submit" aria-disabled={pending} className="justify-self-start">Simpan Batas</Button>
@@ -265,7 +266,7 @@ export function CountLineForm({ ctx, count, line, counted, unit, label }: { ctx:
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="count" value={count} /><input type="hidden" name="line" value={line} />
       <div className="grid min-w-0 flex-1 gap-1">
         <label htmlFor={`${id}-q`}>{`Terhitung (${unit})`}</label>
-        <FormInput id={`${id}-q`} lock="decimal" name="counted" required defaultValue={counted ?? ""} placeholder="Masukkan hasil hitung" />
+        <FormInput id={`${id}-q`} lock="none" inputMode="decimal" name="counted" required defaultValue={formatQtyId(counted)} placeholder="Masukkan hasil hitung, mis. 40 atau 2,5" />
       </div>
       <Button type="submit" variant="plain" aria-disabled={pending}>Catat</Button>
       <div className="basis-full"><Notice s={s} /></div>
@@ -344,7 +345,7 @@ export function DisposeForm({ ctx, batch, label, unit, max, witnesses }: {
 }) {
   const [s, act, pending] = useActionState<StockFormState, FormData>(disposeAction, {});
   const [confirm, setConfirm] = useState(false);
-  const [quantity, setQuantity] = useState(String(max));
+  const [quantity, setQuantity] = useState(formatQtyId(max));
   const id = useId();
   return (
     <Sheet label="Catat Pemusnahan">
@@ -353,8 +354,8 @@ export function DisposeForm({ ctx, batch, label, unit, max, witnesses }: {
         <div className="grid min-w-0 gap-3 min-[820px]:grid-cols-2 items-start">
           <div className={field}>
             <label htmlFor={`${id}-q`}>{`Jumlah (${unit})`}</label>
-            <FormInput id={`${id}-q`} lock="decimal" name="quantity" required value={quantity} onChange={(e) => { setQuantity(e.target.value); setConfirm(false); }} />
-            <p className={hint}>{`Paling banyak sisa batch: ${max} ${unit}.`}</p>
+            <FormInput id={`${id}-q`} lock="none" inputMode="decimal" name="quantity" required placeholder="Contoh: 1.000 atau 2,5" value={quantity} onChange={(e) => { setQuantity(e.target.value); setConfirm(false); }} />
+            <p className={hint}>{`Paling banyak sisa batch: ${formatQtyId(max)} ${unit}.`}</p>
           </div>
           <div className={field}>
             <label htmlFor={`${id}-w`}>Saksi</label>

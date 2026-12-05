@@ -125,6 +125,9 @@ describe("background worker scheduler (DEL-4, OBS-3)", () => {
     expect(hb.tick).toBe(1);
     expect(hb.errors).toEqual([]);
     expect(Number.isFinite(Date.parse(hb.at))).toBe(true);
+    // GAP-04: the daemon also beats into ops_worker_heartbeats (read by /api/health/worker); ids and counts only.
+    const beat = (await h.admin.query(`select worker_id, tick, ok, error_count from ops_worker_heartbeats where worker_id = 'daemon-worker'`)).rows;
+    expect(beat).toEqual([{ worker_id: "daemon-worker", tick: "1", ok: true, error_count: 0 }]);
 
     // One-shot run ignores WORKER_HEARTBEAT_FILE so running WORKER_ONCE=1 via docker exec never disturbs a live daemon's heartbeat.
     const beforeRaw = readFileSync(hbPath, "utf8");
@@ -137,6 +140,7 @@ describe("background worker scheduler (DEL-4, OBS-3)", () => {
     const summary = await runWorkerLoop(appPool, onceCfg);
     expect(summary?.ok).toBe(true);
     expect(readFileSync(hbPath, "utf8")).toBe(beforeRaw);
+    expect((await h.admin.query(`select 1 from ops_worker_heartbeats where worker_id = 'once-worker'`)).rowCount).toBe(0);
   });
 
   it("isolates job failures, clears stale heartbeats on startup, and marks ok=false on maintenance/daily/outbox failures without advancing retry timestamps", async () => {

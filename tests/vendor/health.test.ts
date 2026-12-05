@@ -16,6 +16,7 @@ import {
   visible, type ProviderRow,
 } from "../../src/app/vendor/kesehatan/model";
 import { HealthView } from "../../src/app/vendor/kesehatan/view";
+import { evaluateBackup, evaluateWorker, projectOps, thresholdsFrom } from "../../src/lib/observability/ops";
 
 const A = "0193a000-0000-7000-8000-00000000000a";
 const B = "0193a000-0000-7000-8000-00000000000b";
@@ -58,7 +59,7 @@ describe("allowlist projection (PR-60, PR-62)", () => {
     const walk = (x: unknown) => { if (Array.isArray(x)) x.forEach(walk); else if (x && typeof x === "object") for (const [k, v] of Object.entries(x)) { keys.add(k); walk(v); } };
     walk(p.health);
     expect([...keys].sort()).toEqual([
-      "at", "attempts1h", "code", "codes", "count", "deadLetter", "failed1h", "failed24h", "id", "kind", "lastActivity", "name", "notMeasured", "oldestSeconds", "open",
+      "at", "attempts1h", "code", "codes", "count", "deadLetter", "failed1h", "failed24h", "id", "kind", "lastActivity", "name", "notMeasured", "oldestSeconds", "open", "ops",
       "platform", "provider", "providers", "state", "tenants", "unrouted", "value", "walArchivedAt", "walFailedAt", "walReadable",
     ]);
   });
@@ -130,6 +131,37 @@ describe("Option A: the sources without data are 'Belum terpantau', never a numb
   });
 });
 
+describe("GAP-04: worker heartbeat and backup age from ops_health_snapshot", () => {
+  const snap = projectOps({
+    at: "2026-12-05T03:00:00Z",
+    worker: { workers: 1, last_beat_at: "2026-12-05T02:50:00Z", beat_age_seconds: 600, ok: true, tick: 9, error_count: 0 },
+    outbox: { pending: 4, oldest_pending_seconds: 120, dead_letter: 0 },
+    backup: { last_at: "2026-12-04T23:00:00Z", age_seconds: 4 * 3600, wal_readable: false },
+  })!;
+  const t = thresholdsFrom({ OPS_BACKUP_MAX_AGE_HOURS: "26" });
+  const ops = { snapshot: snap, worker: evaluateWorker(snap, t), backup: evaluateBackup(snap, t) };
+  const view = (o: typeof ops | null) => renderToStaticMarkup(HealthView({ state: resolveView({ allowed: true, read: { ok: true, raw: raw() }, filter: parseFilter({}), ops: o }) }));
+  it("measured sources leave the not-measured list and render their values; the stale beat reads Lewat ambang with its reason", () => {
+    const p = projectHealth(raw(), ops);
+    if (p.kind !== "ok") throw new Error("invalid");
+    expect(p.health.notMeasured).toEqual(["uptime", "error_rate"]);
+    const h = view(ops);
+    expect(h).toMatch(/data-metric="worker_heartbeat" data-state="degraded"/);
+    expect(h).toContain("Detak terakhir lewat batas");
+    expect(h).toContain("Antrean event 4");
+    expect(h).toMatch(/data-metric="backup_age" data-state="ok"/);
+    expect(h).toContain("4 jam 0 menit");
+    expect(h).not.toContain("Proses worker belum berjalan");
+  });
+  it("no snapshot, a worker never seen or no backup record stays Belum terpantau", () => {
+    expect(view(null)).toContain("Proses worker belum berjalan");
+    const empty = projectOps({ at: "2026-12-05T03:00:00Z", worker: { workers: 0 }, outbox: {}, backup: {} })!;
+    const p = projectHealth(raw(), { snapshot: empty, worker: evaluateWorker(empty, t), backup: evaluateBackup(empty, t) });
+    if (p.kind !== "ok") throw new Error("invalid");
+    expect(p.health.notMeasured).toEqual([...NOT_MEASURED]);
+  });
+});
+
 describe("Scenario PR-62 (rendered): counts and ages are shown, no patient name or message text", () => {
   const h = html(raw());
   it("shows counts, ages, codes and the OBS-4 status", () => {
@@ -193,7 +225,12 @@ describe("filters, roles and states", () => {
 const IP = "203.0.113.10";
 const HCAPS = { open: 0, oldest_seconds: 0, failed_1h: 0, failed_24h: 0, attempts_1h: 0, dead_letter: 0, codes: 0, last_activity: 0 };
 const ALLOWED_KEYS: Record<string, readonly string[]> = {
-  root: ["ok", "at", "tenants", "platform", "not_measured"],
+  root: ["ok", "at", "tenants", "platform", "not_measured", "ops"],
+  // GAP-04 (0180): the guarded reader's ops_health_snapshot — counts, ages and instants only
+  ops: ["at", "worker", "outbox", "backup"],
+  ops_worker: ["workers", "last_beat_at", "beat_age_seconds", "ok", "tick", "error_count", "failing_seconds"],
+  ops_outbox: ["pending", "oldest_pending_seconds", "dead_letter"],
+  ops_backup: ["last_at", "age_seconds", "wal_readable", "wal_archived_at", "wal_failed_at"],
   tenant: ["id", "name", "state", "providers"],
   providers: [...PROVIDERS],
   provider: Object.keys(HCAPS),
@@ -209,6 +246,9 @@ function keyViolations(r: Record<string, unknown>): string[] {
   };
   check(r, "root", "$");
   check(r.platform, "platform", "$.platform");
+  const ops = (r.ops ?? {}) as Record<string, unknown>;
+  check(ops, "ops", "$.ops");
+  for (const k of ["worker", "outbox", "backup"]) check(ops[k], `ops_${k}`, `$.ops.${k}`);
   for (const [i, t] of ((r.tenants as Record<string, unknown>[] | undefined) ?? []).entries()) {
     check(t, "tenant", `$.tenants[${i}]`);
     const ps = (t.providers ?? {}) as Record<string, Record<string, unknown>>;
@@ -275,7 +315,8 @@ describe("vendor_console_health on PostgreSQL", () => {
   it("an empty database: no tenant, zero unrouted, WAL not readable, the four not_measured keys — never an error", async () => {
     const r = await read(await session(PO));
     expect(r).toMatchObject({ ok: true, tenants: [], platform: { unrouted: 0, wal_readable: false, wal_archived_at: null, wal_failed_at: null },
-      not_measured: ["uptime", "worker_heartbeat", "backup_age", "error_rate"] });
+      not_measured: ["uptime", "worker_heartbeat", "backup_age", "error_rate"],
+      ops: { worker: { workers: 0, last_beat_at: null }, outbox: { pending: 0, dead_letter: 0 }, backup: { last_at: null } } });
     expect(keyViolations(r)).toEqual([]);
     expect(resolveView({ allowed: true, read: { ok: true, raw: r }, filter: parseFilter({}) }).kind).toBe("empty");
   });

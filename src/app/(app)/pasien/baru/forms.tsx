@@ -51,7 +51,7 @@ function MatchList({ label, matches }: { label: string; matches: Match[] }) {
     <ul aria-label={label} className="m-0 grid list-none gap-2 p-0">
       {matches.map((m) => (
         <li key={m.id} className="grid min-w-0 gap-1 rounded-[var(--radius-field)] border border-[var(--separator)] p-3">
-          <Link href={`/pasien/${m.id}`} className="font-semibold text-[var(--tint)] [overflow-wrap:anywhere]">{m.fullName}</Link>
+          <span className="font-semibold [overflow-wrap:anywhere]">{m.fullName}</span>
           <span className={`${hintCls} [overflow-wrap:anywhere]`}>{m.mrn} · lahir {m.birthYear}{m.maskedPhone ? ` · ${m.maskedPhone}` : ""}</span>
           <div className="flex min-w-0 flex-wrap gap-x-4">
             <Link href={`/pasien/${m.id}`} className={tint}>Buka Profil<span className="sr-only">{` ${m.fullName}`}</span></Link>

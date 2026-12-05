@@ -13,7 +13,7 @@ export type Amount = { state: "value"; rp: number } | { state: "unavailable"; re
 export type Rows<T> = { state: "value"; rows: T[]; incomplete?: string; note?: string } | { state: "unavailable"; reason: string };
 
 // Follow-up reasons the BC queue can hold (FOLLOWUP_RULES); the word, never the clinical source.
-export type FollowupReason = "control_due" | "package_stage" | "package_expiry" | "instalment_locked" | "receivable" | "plan_unselected" | "no_show" | "dormant" | "reschedule_request" | "survey_low";
+export type FollowupReason = "control_due" | "package_stage" | "package_expiry" | "instalment_locked" | "receivable" | "plan_unselected" | "no_show" | "dormant" | "reschedule_request" | "survey_low" | "recall";
 export type ContactRow = { id: string; patient: string; mrn: string; reason: FollowupReason; dueOn: string; overdue: boolean; href: string | null };
 export type WaitingRow = { visitId: string; patient: string; mrn: string; arrived: string; href: string | null }; // intake sent by this BC, the doctor has not started; `arrived` = check-in time
 // `items`, `value`, `sessionsLeft`, `validUntil` are null when the BC's reader does not carry them (never 0): the section's `note` says so. `overdueDays` = days past the task's due date.
@@ -46,7 +46,7 @@ export type PasienkuProps = { staff: string; branch: string; state: ScreenState<
 export const REASON: Record<FollowupReason, string> = {
   control_due: "Jadwal kontrol", package_stage: "Lanjut sesi paket", package_expiry: "Paket hampir kedaluwarsa", instalment_locked: "Cicilan tertahan",
   receivable: "Sisa tagihan", plan_unselected: "Rencana belum dipilih", no_show: "Tidak datang", dormant: "Lama tidak datang",
-  reschedule_request: "Minta ubah jadwal", survey_low: "Nilai survei rendah",
+  reschedule_request: "Minta ubah jadwal", survey_low: "Nilai survei rendah", recall: "Waktunya perawatan ulang",
 };
 export const UNAVAILABLE = "Belum tersedia";
 

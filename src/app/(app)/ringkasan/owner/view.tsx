@@ -12,6 +12,7 @@ import {
   type LeagueKey, type LeagueProps, type LeagueRow, money, moneyWithReason, NO_RECOMMENDATION, NO_RECOMMENDED_VALUE, openAttention, type OwnerSummaryData, type OwnerSummaryProps,
   type Period, type Ratio, ratioShown, type Shown, rp, sortLeague, TREND_H, trendDomain, trendFinding, trendY, UNAVAILABLE,
 } from "./model";
+import type { SetupItem } from "./setup";
 import { OwnerTrendChart } from "./trend-chart";
 
 const panel = "grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
@@ -307,7 +308,32 @@ function Context({ scope, period }: { scope: string; period: Period }) {
 
 // UX-20: consolidated or one-branch owner summary. `actions`: the owner's page actions of 19:46 (Setujui, Ekspor, Kirim Ringkasan), one
 // prominent (the first), the others plain links (DESIGN: one tinted action per view).
-export function OwnerSummary(p: OwnerSummaryProps & { filters?: { label: string; href: string; active?: boolean }[]; actions?: { label: string; href: string; download?: boolean }[] }) {
+// GAP-17 "Persiapan klinik": what is missing before go-live, each linked to where it is fixed; nothing renders when complete.
+export function SetupCard({ items }: { items: SetupItem[] }) {
+  if (items.length === 0) return null;
+  return (
+    <section aria-labelledby="persiapan" data-setup="" className={panel}>
+      <h2 id="persiapan" className={h2}>Persiapan klinik</h2>
+      <p className={muted}>{`${count(items.length)} hal belum lengkap sebelum klinik berjalan penuh.`}</p>
+      <ul aria-label="Yang belum lengkap" className="m-0 grid list-none gap-0 p-0">
+        {items.map((i) => (
+          <li key={i.key} data-setup-item={i.key} className="border-t border-[var(--separator)] [border-top-width:0.5px]">
+            {i.href ? (
+              <Link href={i.href} className="flex min-h-[44px] min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1 text-[var(--label)] no-underline">
+                <span className="min-w-[min(100%,12em)] flex-1 [overflow-wrap:break-word]">{i.text}</span>
+                <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-[var(--tint)]">Lengkapi<span className="sr-only"> {i.text}</span><ChevronRight aria-hidden="true" className="size-4" /></span>
+              </Link>
+            ) : (
+              <p className="m-0 flex min-h-[44px] items-center py-1 [overflow-wrap:break-word]">{i.text}</p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function OwnerSummary(p: OwnerSummaryProps & { filters?: { label: string; href: string; active?: boolean }[]; actions?: { label: string; href: string; download?: boolean }[]; setup?: SetupItem[] }) {
   const title = p.title ?? "Ringkasan";
   if (p.state.kind !== "ready") return <ListPage as={p.as} title={title} state={p.state} />;
   const [primary, ...rest] = p.actions ?? [];
@@ -325,6 +351,7 @@ export function OwnerSummary(p: OwnerSummaryProps & { filters?: { label: string;
         </ul>
       )}
       <Context scope={p.scope.label} period={p.period} />
+      {p.setup && <SetupCard items={p.setup} />}
       <SummaryBody d={p.state.data} period={p.period} league={p.league} leagueHref={p.leagueHref} />
     </ListPage>
   );

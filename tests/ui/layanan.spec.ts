@@ -40,14 +40,14 @@ function totp(secret: string): string {
 }
 type Locator = {
   first(): Locator; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string): Locator; getAttribute(n: string): Promise<string | null>;
-  waitFor(): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
+  waitFor(o?: { state?: string; timeout?: number }): Promise<void>; click(): Promise<void>; isDisabled(): Promise<boolean>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
   check(): Promise<void>; selectOption(v: string): Promise<unknown>; allInnerTexts(): Promise<string[]>;
 };
 type Page = {
   goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp, o?: { waitUntil?: "load" | "commit" }): Promise<void>; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
   getByLabel(t: string, o?: { exact?: boolean }): Locator; getByRole(r: string, o?: object): Locator; getByText(t: string): Locator; locator(s: string): Locator; url(): string;
   evaluate<T>(f: () => T): Promise<T>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>; addStyleTag(o: { content: string }): Promise<unknown>;
-  on(e: "console", f: (m: { type(): string; text(): string }) => void): void;
+  on(e: "console", f: (m: { type(): string; text(): string }) => void): void; keyboard: { press(k: string): Promise<void> };
 };
 async function signIn(page: Page, email: string, totpRole = true) {
   await page.goto(`${BASE}/masuk`);
@@ -131,6 +131,9 @@ try {
   await m.getByLabel("Tindakan (menit)").waitFor();
   await m.getByLabel("Tindakan (menit)").fill("60");
   await m.getByLabel("Ruang konsultasi").check();
+  // GAP-10: the recall days are an operational field (Simpan, active at once); the placeholder is Indonesian (NFR-4)
+  const recallPh = await m.getByLabel("Pengingat perawatan ulang (hari)").getAttribute("placeholder");
+  await m.getByLabel("Pengingat perawatan ulang (hari)").fill("90");
   await m.getByLabel("Alasan perubahan").fill("Durasi disesuaikan");
   const simpan = await m.getByRole("button", { name: "Simpan", exact: true }).count();
   await m.getByRole("button", { name: "Simpan", exact: true }).click();
@@ -138,14 +141,22 @@ try {
   await m.getByRole("heading", { name: "Riwayat versi" }).waitFor();
   const v3 = await main(m);
   const dur3 = await section(m, "Durasi & Sumber Daya");
+  const umum3 = await section(m, "Umum");
+  flow.push(["the recall days save with the operational change and show on the detail (GAP-10)", recallPh === "Contoh: 90" && umum3.includes("Pengingat perawatan ulang") && umum3.includes("90 hari setelah tindakan")]);
   flow.push(["an operational change saves with Simpan and is active at once as a new version", simpan === 1 && dur3.includes("60 menit") && dur3.includes("Ruang konsultasi") && v3.includes("Versi 2") && v3.includes("Versi lama") && !v3.includes("Menunggu review")]);
 
   // Clinical + recipe: the nurse with written delegation and a BHP recipe.
   await m.goto(`${BASE}/layanan/${seed.laser}/ubah`);
   await m.getByLabel("Perawat", { exact: true }).waitFor();
-  const nurseOpts = await m.getByLabel("Perawat", { exact: true }).locator("option").allInnerTexts();
-  const therOpts = await m.getByLabel("Terapis", { exact: true }).locator("option").allInnerTexts();
-  flow.push(["the floor: on a non-ablative laser the nurse may be supervised or assist, never perform; the therapist not at all", !nurseOpts.includes("Melakukan") && nurseOpts.includes("Melakukan dengan pelimpahan tertulis") && nurseOpts.includes("Membantu saja") && therOpts.length === 1 && therOpts[0].includes("Tidak boleh")]);
+  // FormSelect (a4593751) renders a trigger and role=option items only while open (as tests/ui/_select.ts reads them).
+  await m.getByLabel("Perawat", { exact: true }).click();
+  await m.locator('[role="option"]').first().waitFor({ state: "visible", timeout: 5000 });
+  const nurseOpts = (await m.locator('[role="option"]').allInnerTexts()).map((x: string) => x.trim());
+  await m.keyboard.press("Escape");
+  await m.locator('[role="option"]').first().waitFor({ state: "hidden", timeout: 5000 });
+  const ther = m.getByLabel("Terapis", { exact: true });
+  const therOff = (await ther.isDisabled()) && (await ther.innerText()).includes("Tidak boleh untuk kategori ini");
+  flow.push(["the floor: on a non-ablative laser the nurse may be supervised or assist, never perform; the therapist not at all", !nurseOpts.includes("Melakukan") && nurseOpts.includes("Melakukan dengan pelimpahan tertulis") && nurseOpts.includes("Membantu saja") && therOff]);
   await pickOption(m.getByLabel("Perawat", { exact: true }), "supervised");
   // Review round 1 (Argon): the button follows what will be posted. A narrower category (filler: the
   // nurse may only assist) drops the nurse row, so nothing clinical changes and the button is Simpan;

@@ -242,6 +242,16 @@ export function writeHeartbeat(filePath: string, payload: HeartbeatPayload): voi
   renameSync(tmp, filePath);
 }
 
+export async function beatDatabase(pool: pg.Pool, workerId: string, summary: CycleSummary): Promise<boolean> {
+  try {
+    await pool.query("select ops_worker_beat($1, $2, $3, $4)", [workerId, summary.tick, summary.ok, summary.errors.length]);
+    return true;
+  } catch (err) {
+    console.error("worker: database heartbeat failed", { worker: workerId, code: errorCodeOf(err) });
+    return false;
+  }
+}
+
 export async function runWorkerLoop(
   pool: pg.Pool,
   cfg: WorkerConfig,
@@ -288,6 +298,9 @@ export async function runWorkerLoop(
       } catch (err) {
         console.error("worker: heartbeat write failed", { worker: cfg.workerId, code: errorCodeOf(err) });
       }
+      // GAP-04: the same beat in the database, so the app's /api/health/worker and the vendor health page can see it (the file above
+      // lives in this container only). A failure is logged and never stops the loop.
+      await beatDatabase(pool, cfg.workerId, summary);
     }
 
     opts.onCycle?.(summary);

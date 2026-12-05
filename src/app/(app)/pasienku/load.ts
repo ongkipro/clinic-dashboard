@@ -65,7 +65,7 @@ const gap = (reason: string): { state: "unavailable"; reason: string } => ({ sta
 
 const REASON_OF: Record<string, FollowupReason> = {
   control_due: "control_due", package_stage: "package_stage", package_expiry: "package_expiry", instalment_locked: "instalment_locked", receivable: "receivable",
-  plan_unselected: "plan_unselected", no_show: "no_show", dormant: "dormant", reschedule_request: "reschedule_request", survey_low: "survey_low",
+  plan_unselected: "plan_unselected", no_show: "no_show", dormant: "dormant", reschedule_request: "reschedule_request", survey_low: "survey_low", recall: "recall",
 };
 // "Perlu Dihubungi" holds the BC's due-or-overdue contact tasks; the plan and package rules have their own sections below.
 const OWN_SECTION_RULES: FollowupRule[] = ["plan_unselected", "package_expiry"];

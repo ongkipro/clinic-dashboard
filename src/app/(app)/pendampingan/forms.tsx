@@ -14,6 +14,7 @@ import { CHIP_LABEL, CHIP_ORDER, FACT_LABEL, FACT_ORDER } from "./labels";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
 import { ConfirmSubmit } from "../kasir/confirm";
+import { formatQtyId, parseQtyId } from "../../../modules/import/sheet";
 
 const input = FIELD_INPUT;
 const hintCls = "m-0 text-xs text-muted-foreground";
@@ -148,7 +149,8 @@ export function selectionQuestion(rows: Row[], f: FormData): string | null {
     if (!chosen.has(r.id)) continue;
     n += 1;
     const typed = String(f.get(`qty_${r.id}`) ?? "").trim();
-    const q = typed === "" ? Number(r.qty) : /^\d{1,4}$/.test(typed) ? Number(typed) : NaN;
+    const parsed = typed === "" ? String(r.qty) : parseQtyId(typed); // round 4: the app's one quantity rule
+    const q = parsed === null ? NaN : Number(parsed);
     total = total !== null && r.unit_price != null && Number.isSafeInteger(q) ? total + r.unit_price * q : null;
   }
   if (n === 0) return null; // nothing chosen: no question; the press posts and the server says "Pilih minimal satu item…"
@@ -176,7 +178,7 @@ export function SelectionForm({ ctx, visit, plans }: { ctx: RenderedContext; vis
               {selectable && (
                 <div className="grid min-w-0 content-start gap-1">
                   <label htmlFor={`${id}-${r.id}`} className={hintCls}>Jumlah</label>
-                  <FormInput id={`${id}-${r.id}`} name={`qty_${r.id}`} lock="decimal" maxLength={9} defaultValue={String(r.qty)} className="tabular-nums" />
+                  <FormInput id={`${id}-${r.id}`} name={`qty_${r.id}`} lock="none" inputMode="decimal" maxLength={13} defaultValue={formatQtyId(r.qty)} className="tabular-nums" />
                 </div>
               )}
             </li>

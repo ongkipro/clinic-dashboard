@@ -193,8 +193,8 @@ export const leadEvents = pgTable(
   ],
 );
 
-export const FOLLOWUP_RULES = ["control_due", "package_stage", "package_expiry", "instalment_locked", "receivable", "plan_unselected", "no_show", "dormant", "reschedule_request", "survey_low"] as const;
-export const FOLLOWUP_SOURCES = ["consultation_control", "package", "instalment_row", "receivable", "care_plan", "appointment", "patient", "survey"] as const;
+export const FOLLOWUP_RULES = ["control_due", "package_stage", "package_expiry", "instalment_locked", "receivable", "plan_unselected", "no_show", "dormant", "reschedule_request", "survey_low", "recall"] as const;
+export const FOLLOWUP_SOURCES = ["consultation_control", "package", "instalment_row", "receivable", "care_plan", "appointment", "patient", "survey", "treatment_execution"] as const;
 export const FOLLOWUP_STATES = ["open", "done", "dismissed"] as const;
 export const FOLLOWUP_QUEUES = ["cs", "bc"] as const;
 export const FOLLOWUP_DONE_OUTCOMES = ["dihubungi", "jadwal_dibuat", "sudah_bayar", "tidak_tertarik", "tidak_merespons", "lainnya"] as const;
@@ -203,7 +203,8 @@ export const FOLLOWUP_DISMISS_OUTCOMES = ["dilewati", "diganti"] as const;
 const RULE_SHAPE = sql.raw(
   "(('control_due','consultation_control','bc'), ('package_stage','package','bc'), ('package_expiry','package','bc'), " +
     "('instalment_locked','instalment_row','cs'), ('receivable','receivable','cs'), ('plan_unselected','care_plan','bc'), " +
-    "('no_show','appointment','cs'), ('dormant','patient','cs'), ('reschedule_request','appointment','cs'), ('survey_low','survey','cs'))",
+    "('no_show','appointment','cs'), ('dormant','patient','cs'), ('reschedule_request','appointment','cs'), ('survey_low','survey','cs'), " +
+    "('recall','treatment_execution','bc'))",
 );
 
 export const followups = pgTable(

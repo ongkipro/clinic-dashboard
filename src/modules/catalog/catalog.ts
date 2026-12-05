@@ -53,6 +53,8 @@ export type CatalogFields = {
   buffer_min?: number;
   online_bookable?: boolean;
   aftercare_text?: string | null;
+  // GAP-10: days to the recall follow-up (1–730); null turns it off; omitted carries forward.
+  recall_after_days?: number | null;
   resources?: { kind: "room" | "device"; code: string; required?: boolean }[];
   // Exactly one of role or staff_id per row.
   eligibility?: { role?: string; staff_id?: string; mode: string }[];
@@ -108,6 +110,7 @@ export type VersionRow = {
   consentTemplate: string | null; delegation: string | null; reason: string; createdBy: string; createdAs: string; createdAt: Date;
   approvalId: string | null; materialsApprovalId: string | null; decidedAt: Date | null; referencedAt: Date | null;
   category: string | null; prepMin: number | null; treatmentMin: number | null; bufferMin: number | null; onlineBookable: boolean; aftercareText: string | null;
+  recallAfterDays: number | null;
 };
 
 // Every version of an item the caller may read (RLS decides: clinical-content roles see active and
@@ -122,6 +125,7 @@ export async function itemVersions(db: pg.ClientBase, itemId: string): Promise<V
     reason: r.reason, createdBy: r.created_by, createdAs: r.created_as, createdAt: r.created_at, approvalId: r.approval_id,
     materialsApprovalId: r.materials_approval_id, decidedAt: r.decided_at, referencedAt: r.referenced_at,
     category: r.category, prepMin: r.prep_min, treatmentMin: r.treatment_min, bufferMin: r.buffer_min, onlineBookable: r.online_bookable, aftercareText: r.aftercare_text,
+    recallAfterDays: r.recall_after_days,
   }));
 }
 

@@ -11,6 +11,7 @@ import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/con
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
 import { DEPOT_WRITERS } from "./data";
+import { qtyField } from "../../../../modules/import/sheet";
 import { checkMove } from "./model";
 
 export type DepotState = { error?: string; ok?: string; n?: number };
@@ -66,7 +67,8 @@ export async function createDepotAction(prev: DepotState, f: FormData): Promise<
 }
 
 export async function moveAction(prev: DepotState, f: FormData): Promise<DepotState> {
-  const i = { from: str(f, "from"), to: str(f, "to"), batch: str(f, "batch"), quantity: str(f, "quantity") };
+  // Round 3: the shared Indonesian quantity rule ("." thousands, "," decimal; 3 decimals here as before), then the depot check.
+  const i = { from: str(f, "from"), to: str(f, "to"), batch: str(f, "batch"), quantity: qtyField(str(f, "quantity"), 3) };
   const chk = checkMove(i, null);
   if (!chk.ok || !UUID.test(i.from) || !UUID.test(i.to) || !UUID.test(i.batch)) return { error: chk.ok ? COPY.ERR_INVALID_INPUT : chk.error, n: (prev.n ?? 0) + 1 };
   return run(prev, f, "Stok dipindahkan antar depot.", (db, key) => transferBetweenDepots(db, key, { fromDepotId: i.from, toDepotId: i.to, lines: [{ batchId: i.batch, quantity: i.quantity }] }));

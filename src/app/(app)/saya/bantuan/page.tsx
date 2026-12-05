@@ -32,7 +32,7 @@ export const HELP: { title: string; items: Item[] }[] = [
   { title: "Perlu bantuan lebih lanjut", items: [
     ["Akses atau peran", "Hubungi Owner atau Admin Pusat klinik Anda."],
     ["Data pasien atau rekam medis", "Hubungi Penanggung Jawab Klinik atau Perekam Medis."],
-    ["Kendala aplikasi", "Hubungi Owner; Owner dapat membuka sesi dukungan vendor di Akses Vendor."],
+    ["Kendala aplikasi", "Hubungi Owner. Bila perlu, tim KlinikMu meminta sesi dukungan dan Owner menyetujuinya di Akses Vendor."],
   ] },
   { title: "Tampilan", items: [
     ["Kurangi transparansi dan ukuran teks", "Diatur per perangkat.", [{ href: "/saya/tampilan", label: "Atur tampilan" }]],

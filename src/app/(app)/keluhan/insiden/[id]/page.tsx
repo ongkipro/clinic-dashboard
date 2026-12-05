@@ -53,7 +53,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         <h2 className="m-0 text-base font-semibold text-foreground">Laporan</h2>
         <dl className={dl}>
           <Field label="Waktu kejadian" value={when(i.occurred_at)} />
-          {i.patient_name && <Field label="Pasien" value={i.patient_id ? <Link href={`/pasien/${i.patient_id}`} className="text-[var(--tint)]">{`${i.patient_name} · ${i.patient_mrn}`}</Link> : i.patient_name} />}
+          {i.patient_name && <Field label="Pasien" value={i.patient_id ? <Link href={`/pasien/${i.patient_id}`} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)] [overflow-wrap:anywhere]">{`${i.patient_name} · ${i.patient_mrn}`}</Link> : i.patient_name} />}
           {!i.patient_name && i.has_patient && <Field label="Pasien" value="Tercatat (tidak ditampilkan untuk peran ini)" />}
           <Field label="Pelapor" value={`${i.reported_name} (${roleLabel(i.reported_as)}), ${when(i.reported_at)}`} />
           <Field label="Ringkasan" value={i.summary} wide />

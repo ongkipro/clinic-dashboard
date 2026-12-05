@@ -14,6 +14,7 @@ import { type LayananState, publishServiceAction, withdrawServiceAction } from "
 import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { FormInput, type InputLockMode } from "../../../components/ui/form-input";
+import { formatQtyId, parseQtyId } from "../../../modules/import/sheet";
 
 const input = FIELD_INPUT;
 const area = FIELD_TEXTAREA;
@@ -25,7 +26,7 @@ export type ServiceInitial = {
   name: string; tax_category: string; tax_basis: string; normal_price: string; control_count: string; control_validity_days: string;
   booking_dp_enabled: boolean; booking_dp_amount: string; min_dp_pct: string; installments_allowed: boolean; validity_days: string; commission_scope: string[];
   indications: string; contraindications: string; consent_template: string; delegation: string; aftercare_text: string;
-  category: string; prep_min: string; treatment_min: string; buffer_min: string; online_bookable: boolean;
+  category: string; prep_min: string; treatment_min: string; buffer_min: string; online_bookable: boolean; recall_after_days: string;
   resources: string[]; eligibility: Elig; recipe: Recipe;
 };
 // What the active version holds: the review baseline (DEC-047: always the active version).
@@ -96,7 +97,7 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff, hidden = []
   const [recipe, setRecipe] = useState<{ material: string; qty: string; unit: string }[]>(() =>
     Array.from({ length: rows }, (_, i) => ({
       material: sv?.[`bhp_material_${i}`] ?? initial.recipe[i]?.material ?? "",
-      qty: sv?.[`bhp_qty_${i}`] ?? (initial.recipe[i] ? String(initial.recipe[i].qty).replace(".", ",") : ""),
+      qty: sv?.[`bhp_qty_${i}`] ?? (initial.recipe[i] ? formatQtyId(initial.recipe[i].qty) : ""),
       unit: sv?.[`bhp_unit_${i}`] ?? initial.recipe[i]?.unit ?? "",
     })));
   const resources = sv ? (sv.resource ?? "").split("\n").filter(Boolean) : initial.resources;
@@ -122,7 +123,7 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff, hidden = []
         : staff.some((s) => s.id === e.staffId && staffModes(s).includes(e.mode as never)))]
     : [];
   const recipeNow: Recipe = recipe.filter((r) => r.material.trim() || r.qty.trim() || r.unit.trim())
-    .map((r) => ({ material: r.material, qty: Number(r.qty.replace(",", ".")), unit: r.unit }));
+    .map((r) => ({ material: r.material, qty: Number(parseQtyId(r.qty, 3) ?? NaN), unit: r.unit }));
   const clinicalChanged = CLINICAL.some((k) => (clinical[k] ?? "").trim() !== (baseline.clinical[k] ?? "").trim()) || eligKey(eligNow) !== eligKey(baseline.eligibility);
   const recipeChanged = recipeKey(recipeNow) !== recipeKey(baseline.recipe);
   const label = clinicalChanged && recipeChanged ? "Minta Review Klinis & BHP" : clinicalChanged ? "Minta Review Klinis" : recipeChanged ? "Minta Review BHP" : "Simpan";
@@ -149,6 +150,8 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff, hidden = []
             <Text name="control_validity_days" label="Berlaku kontrol (hari)" value={v("control_validity_days")} placeholder="0" numeric />
           </div>
         </div>
+        <Text name="recall_after_days" label="Pengingat perawatan ulang (hari)" value={v("recall_after_days")} placeholder="Contoh: 90" numeric
+          hint="Hari setelah tindakan selesai sampai BC mendapat tugas menghubungi pasien (1–730). Kosongkan bila tidak dipakai." />
         <fieldset className="grid min-w-0 gap-1 border-0 p-0">
           <legend className="font-semibold">Komisi untuk</legend>
           <div className="flex flex-wrap gap-x-5">
@@ -248,7 +251,7 @@ export function ServiceForm({ ctx, itemId, initial, baseline, staff, hidden = []
               {(["material", "qty", "unit"] as const).map((k) => (
                 <label key={k} className="grid min-w-0 content-start gap-1">
                   <span className="text-[0.94rem]">{k === "material" ? `Bahan ${i + 1}` : k === "qty" ? "Jumlah" : "Satuan"}</span>
-                  <FormInput lock={k === "qty" ? "decimal" : "none"} name={`bhp_${k}_${i}`} value={r[k]}
+                  <FormInput lock="none" inputMode={k === "qty" ? "decimal" : undefined} name={`bhp_${k}_${i}`} value={r[k]}
                     placeholder={k === "material" ? "Contoh: Krim anestesi" : k === "qty" ? "Contoh: 1" : "Contoh: ml"}
                     onChange={(e) => setRecipe((cur) => cur.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)))} />
                 </label>

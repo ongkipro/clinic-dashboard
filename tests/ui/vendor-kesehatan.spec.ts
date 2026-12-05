@@ -2,7 +2,8 @@
 // text. Platform owner and support see the page (nav row present); vendor finance does not (nav row absent, direct URL → permission state).
 // The seed (slice 2, after the migration) gives tenant A a queued WhatsApp message older than 15 minutes, queued SATUSEHAT work and a free-
 // text error code, with sentinel patient names and message bodies in the source rows: the page shows counts, ages, "lainnya" and the
-// OBS-4 alert, "Belum terpantau" for uptime / worker heartbeat / backup age / app error rate, and none of the sentinels. Filters by
+// OBS-4 alert, "Belum terpantau" for uptime / app error rate, worker heartbeat and backup age from the seeded beat and backup record
+// (GAP-04), and none of the sentinels. Filters by
 // provider and "Hanya yang perlu dicek"; keyboard reaches every link. No CSP violation, no console error.
 // Runs on request: RUN_UI=1 VENDOR_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/vendor-kesehatan.spec.ts out-dir
 // Seed: tests/ui/seeds/vendor-kesehatan.seed.ts — run: pnpm ui:run tests/ui/vendor-kesehatan.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
@@ -118,7 +119,11 @@ try {
   await po.p.getByRole("link", { name: "Kesehatan Platform" }).click();
   await po.p.getByRole("heading", { name: "Kesehatan Platform" }).waitFor();
   const main = await po.p.locator("main:visible").innerText();
-  flow.push(["four sources read Belum terpantau with their reason", (main.match(/Belum terpantau/g) ?? []).length >= 4 && /Proses worker belum berjalan/.test(main)]);
+  // GAP-04: the seed beats the worker and records a backup, so those two cards show values; uptime and the app error rate stay unmeasured
+  flow.push(["uptime and error rate read Belum terpantau; worker heartbeat and backup age show values (GAP-04)",
+    (main.match(/Belum terpantau/g) ?? []).length >= 2 && !/Proses worker belum berjalan/.test(main) && !/Catatan backup belum tersedia/.test(main)
+      && (await po.p.locator('main:visible [data-metric="worker_heartbeat"]').count()) === 1 && /Antrean event \d+/.test(main)
+      && (await po.p.locator('main:visible [data-metric="backup_age"]').count()) === 1 && /Umur backup\s*\d+ jam/.test(main)]);
   flow.push(["the seeded clinic shows counts, an age over 15 minutes as Lewat ambang, and lainnya for a free-text code",
     main.includes(seed.tenantName) && /Lewat ambang/.test(main) && /lainnya/.test(main)]);
   flow.push(["no sentinel (patient name, message body, payload, error body) in the page", !leak(await po.p.content())]);

@@ -38,6 +38,10 @@ COPY src/db/migrate.ts ./migrate/src/db/migrate.ts
 #   cd /app/migrate && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/db/vendor-bootstrap.ts \
 #     --email ... --nama "..." --cidr ... --label "..."   (DATABASE_URL = migration role; password prompted)
 COPY src/db/vendor-bootstrap.ts ./migrate/src/db/vendor-bootstrap.ts
+# Emergency console address while IP enforcement is on (HYG-012, 0179), from the server terminal:
+#   cd /app/migrate && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/db/vendor-allow-address.ts \
+#     <ip/cidr> --operator "<name>" --reason "..."   (DATABASE_URL = migration role)
+COPY src/db/vendor-allow-address.ts ./migrate/src/db/vendor-allow-address.ts
 COPY src/auth/policy.ts ./migrate/src/auth/policy.ts
 COPY drizzle ./migrate/drizzle
 # Compiled background worker scheduler (DEL-4, OBS-3): runs from this same image via

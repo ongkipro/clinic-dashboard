@@ -22,7 +22,7 @@ async function Body() {
       <ServiceForm ctx={p.ctx} itemId={null} staff={p.staff} baseline={{ clinical: EMPTY, eligibility: [], recipe: [] }}
         initial={{ name: "", tax_category: "exempt_medical", tax_basis: "", normal_price: "", control_count: "0", control_validity_days: "", booking_dp_enabled: false,
           booking_dp_amount: "", min_dp_pct: "", installments_allowed: false, validity_days: "", commission_scope: [], ...EMPTY,
-          category: "", prep_min: String(p.durations.persiapan), treatment_min: String(p.durations.tindakan), buffer_min: String(p.durations.jeda), online_bookable: false, resources: [], eligibility: [], recipe: [] }} />
+          category: "", prep_min: String(p.durations.persiapan), treatment_min: String(p.durations.tindakan), buffer_min: String(p.durations.jeda), online_bookable: false, recall_after_days: "", resources: [], eligibility: [], recipe: [] }} />
     </main>
   );
 }

@@ -12,6 +12,7 @@ import { cancelApproval } from "../../../modules/approvals/approvals";
 import { CatalogError, type CatalogFields, publish } from "../../../modules/catalog/catalog";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
+import { QTY_HINT, parseWholeId, qtyField } from "../../../modules/import/sheet";
 
 export type LayananState = { error?: string; ok?: string; values?: Record<string, string> };
 
@@ -31,29 +32,30 @@ const COPY: Record<string, string> = {
 };
 
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
-// Whole rupiah, count or minutes: digits only (thousand separators allowed), empty = null.
+// Whole rupiah, count or minutes by the one number rule (DEC-192: "." groups thousands, so "1.5" and "1.00" are refused), empty = null.
 function whole(f: FormData, k: string): number | null | "bad" {
-  const s = str(f, k).replace(/[.\s]/g, "");
+  const s = str(f, k);
   if (s === "") return null;
-  return /^\d{1,13}$/.test(s) ? Number(s) : "bad";
+  return parseWholeId(s, 9_999_999_999_999) ?? "bad";
 }
 
 function fieldsOf(f: FormData): CatalogFields | string {
-  const nums = ["normal_price", "control_count", "control_validity_days", "booking_dp_amount", "min_dp_pct", "validity_days", "prep_min", "treatment_min", "buffer_min"] as const;
+  const nums = ["normal_price", "control_count", "control_validity_days", "booking_dp_amount", "min_dp_pct", "validity_days", "prep_min", "treatment_min", "buffer_min", "recall_after_days"] as const;
   const n = Object.fromEntries(nums.map((k) => [k, whole(f, k)])) as Record<(typeof nums)[number], number | null | "bad">;
-  if (Object.values(n).includes("bad")) return "Angka hanya boleh berisi digit.";
+  if (Object.values(n).includes("bad")) return "Angka hanya boleh berisi digit, dengan titik sebagai pemisah ribuan (mis. 150.000).";
   if (n.normal_price === null) return "Isi harga normal.";
   if (n.prep_min === null || n.treatment_min === null || n.buffer_min === null) return "Isi durasi persiapan, tindakan dan jeda (menit).";
+  if (n.recall_after_days !== null && ((n.recall_after_days as number) < 1 || (n.recall_after_days as number) > 730)) return "Pengingat perawatan ulang 1–730 hari, atau kosongkan.";
   const tax = str(f, "tax_category");
   if (!(TAX as readonly string[]).includes(tax)) return "Pilih kategori pajak.";
   // Recipe rows: material, quantity (comma or dot decimals), unit; an empty row is skipped.
   const formula: { material: string; qty: number; unit: string }[] = [];
   for (let i = 0; f.has(`bhp_material_${i}`); i++) {
     const material = str(f, `bhp_material_${i}`);
-    const qty = str(f, `bhp_qty_${i}`).replace(",", ".");
+    const qty = qtyField(str(f, `bhp_qty_${i}`), 3); // round 4: one quantity rule ("." thousands, "," decimal)
     const unit = str(f, `bhp_unit_${i}`);
     if (!material && !qty && !unit) continue;
-    if (!material || !unit || !/^\d{1,6}(\.\d{1,3})?$/.test(qty) || Number(qty) <= 0) return "Setiap baris resep BHP perlu bahan, jumlah lebih dari 0 dan satuan.";
+    if (!material || !unit || !/^\d{1,6}(\.\d{1,3})?$/.test(qty) || Number(qty) <= 0) return `Setiap baris resep BHP perlu bahan, jumlah lebih dari 0 (paling banyak 3 desimal) dan satuan. ${QTY_HINT}`;
     formula.push({ material, qty: Number(qty), unit });
   }
   const eligibility: { role?: string; staff_id?: string; mode: string }[] = [];
@@ -86,6 +88,7 @@ function fieldsOf(f: FormData): CatalogFields | string {
     buffer_min: n.buffer_min as number,
     online_bookable: f.get("online_bookable") === "1",
     aftercare_text: str(f, "aftercare_text") || null,
+    recall_after_days: n.recall_after_days as number | null,
     resources: f.getAll("resource").filter((x): x is string => typeof x === "string" && /^(room|device):[a-z_]{2,32}$/.test(x))
       .map((x) => ({ kind: x.split(":")[0] as "room" | "device", code: x.split(":")[1] })),
     eligibility,

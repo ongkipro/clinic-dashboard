@@ -170,6 +170,9 @@ export type Prescription = {
 export type RecallTrace = {
   batch_id: string; batch_no: string; expiry: string; state: string; item: ItemRef;
   dispensed: { dispensing_id: string; patient: PatientRef; quantity: number; handed_at: string }[];
+  // GAP-11 (0178): reached in a treatment room — consumed from this batch, used as a bulk estimate (no batch recorded), or issued
+  // and not yet consumed; `returned` is what came back from the room (issued rows only).
+  room: { request_id: string; patient: PatientRef; quantity: number; returned: number; at: string; basis: "consumed" | "estimated" | "issued" }[];
   holds: { from: string; to: string; reason: string; at: string }[];
 };
 const read = async <T>(db: pg.ClientBase, sql: string, args: unknown[]): Promise<T> => (await call(() => db.query(sql, args))).rows[0].r as T;

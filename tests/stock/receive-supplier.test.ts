@@ -67,7 +67,7 @@ async function receive(p: P, fields: Record<string, string>, opts: { item?: stri
   f.append("item", opts.item ?? gel);
   f.append("branch", opts.branch ?? A.b1);
   f.append("expiry", day(200));
-  f.append("quantity", "5");
+  if (!("quantity" in fields)) f.append("quantity", "5");
   for (const [k, v] of Object.entries(fields)) if (k !== "key") f.append(k, v);
   return stok.receiveAction(opts.prev ?? {}, f);
 }
@@ -155,6 +155,19 @@ describe("DEC-145 (4): a Penerimaan in Stok requires a supplier", () => {
     await drain();
     // review m4: the amounts, not only the accounts: 5 × Rp12.500
     expect(await journalOf("AWAL-1")).toEqual([["inventory", 62_500, 0], ["opening_balance_equity", 0, 62_500]]);
+  });
+
+  // GAP-07 round 3: Terima Stok reads quantities by the shared Indonesian rule ("." thousands, "," decimal), never 1.000 as 1.
+  it("Indonesian quantities: 1.000 = 1000, 1,5 = 1.5, 1.000,25 = 1000.25; 1.00 and 1,23456 refused with the format hint", async () => {
+    const q = async (b: string) => Number((await h.admin.query(`select quantity from stock_batches where batch_no = $1`, [b])).rows[0].quantity);
+    for (const [b, v, want] of [["QID-1", "1.000", 1000], ["QID-2", "1,5", 1.5], ["QID-3", "1.000,25", 1000.25]] as const) {
+      expect(await receive(PH, { reason: "stok_awal", batch_no: b, quantity: v, unit_cost: "100" }), v).toMatchObject({ ok: "Stok awal diterima dengan nilainya." });
+      expect(await q(b), v).toBe(want);
+    }
+    for (const [b, v] of [["QID-4", "1.00"], ["QID-5", "1,23456"]] as const) {
+      expect(await receive(PH, { reason: "stok_awal", batch_no: b, quantity: v, unit_cost: "100" }), v).toMatchObject({ error: expect.stringMatching(/titik pemisah ribuan, koma desimal/) });
+      expect(await batches(b), v).toBe(0);
+    }
   });
 
   // review m3 (kasir/retry.ts `known`): the same key with another body is not a known answer: the key is kept (n unchanged), so a

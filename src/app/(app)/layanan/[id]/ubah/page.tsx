@@ -36,7 +36,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
     control_validity_days: s(a.controlValidityDays), booking_dp_enabled: a.bookingDpEnabled, booking_dp_amount: s(a.bookingDpAmount), min_dp_pct: s(a.minDpPct),
     installments_allowed: a.installmentsAllowed, validity_days: s(a.validityDays), commission_scope: a.commissionScope,
     indications: a.indications ?? "", contraindications: a.contraindications ?? "", consent_template: a.consentTemplate ?? "", delegation: a.delegation ?? "",
-    aftercare_text: a.aftercareText ?? "", category: a.category ?? "", prep_min: s(a.prepMin), treatment_min: s(a.treatmentMin), buffer_min: s(a.bufferMin),
+    aftercare_text: a.aftercareText ?? "", category: a.category ?? "", prep_min: s(a.prepMin), treatment_min: s(a.treatmentMin), buffer_min: s(a.bufferMin), recall_after_days: s(a.recallAfterDays),
     online_bookable: a.onlineBookable, resources: a.rows.resources.map((r) => `${r.kind}:${r.code}`), eligibility: a.rows.eligibility, recipe: recipe(a),
   };
   const baseline: Baseline = active

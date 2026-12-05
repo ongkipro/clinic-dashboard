@@ -82,6 +82,8 @@ export const catalogVersions = pgTable(
     bufferMin: integer("buffer_min"),
     onlineBookable: boolean("online_bookable").notNull().default(false),
     aftercareText: text("aftercare_text"),
+    // GAP-10 (migration 0178): days after a completed treatment to the PR-30 recall follow-up; null = off. Operational (no review).
+    recallAfterDays: integer("recall_after_days"),
     reason: text("reason").notNull(),
     createdBy: uuid("created_by").notNull(),
     createdAs: text("created_as").notNull(),
@@ -121,6 +123,7 @@ export const catalogVersions = pgTable(
     check("catalog_versions_service_check", sql`(${t.category} is null or ${t.category} in ('filler','toxin','threads','laser_ablative','injection','infusion','laser_non_ablative','peeling_chemical','microneedling','facial','body_treatment','consultation'))
       and (${t.prepMin} is null or ${t.prepMin} between 0 and 120) and (${t.treatmentMin} is null or ${t.treatmentMin} between 5 and 480) and (${t.bufferMin} is null or ${t.bufferMin} between 0 and 120)
       and coalesce(length(${t.aftercareText}), 0) <= 4000`),
+    check("catalog_versions_recall_check", sql`${t.recallAfterDays} is null or ${t.recallAfterDays} between 1 and 730`),
   ],
 );
 

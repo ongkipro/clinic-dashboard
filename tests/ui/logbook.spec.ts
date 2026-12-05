@@ -238,7 +238,7 @@ try {
   await cl.getByRole("button", { name: "Simpan" }).click();
   await fh.p.getByText("Rak diberi pemisah dan label warna").first().waitFor();
   const closed = await main(fh.p);
-  flow.push(["closed with the corrective action and the full history", /Ditutup/.test(closed) && /Dilaporkan ·[\s\S]*Mulai ditangani ·[\s\S]*Investigasi selesai ·[\s\S]*Keputusan pelaporan ·[\s\S]*Ditutup ·/.test(closed)]);
+  flow.push(["closed with the corrective action and the full history", /Ditutup/.test(closed) && /Dilaporkan\s+\d[\s\S]*Mulai ditangani\s+\d[\s\S]*Investigasi selesai\s+\d[\s\S]*Keputusan pelaporan\s+\d[\s\S]*Ditutup\s+\d/.test(closed)]);
   await fh.c.close();
 
   // Owner reads the logbook of a chosen branch (no Catat).

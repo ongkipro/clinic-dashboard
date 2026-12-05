@@ -5,14 +5,14 @@
 //   VENDOR_DATABASE_URL   login in clinic_vendor only (EXECUTE on vendor_* functions)
 //   BETTER_AUTH_SECRET    same secret as the clinic app (one account store)
 //   TRUSTED_IP_HEADER     header the origin proxy sets to the client address (default
-//                         x-real-ip); a client-sent header of that name is overwritten by
-//                         the proxy, so it is never taken from the browser
+//                         x-real-ip); honoured only outside production and on staging
+//                         (DEPLOY_ENV=staging): production always reads x-real-ip (ipHeader)
 //
 // Every database call names the caller by its vendor-surface session token only; the
 // database resolves the account and the time the session last passed TOTP from
 // auth_session (vendor_session, 0034). Neither this process nor the request names an actor.
-// The client IP comes from TRUSTED_IP_HEADER, which the origin proxy (Traefik) must set
-// and overwrite; the vendor host must not be reachable except through that proxy.
+// The client IP comes from ipHeader(), which the origin proxy (Traefik) must set and
+// overwrite; the vendor host must not be reachable except through that proxy.
 import "server-only";
 import { headers } from "next/headers";
 import type pg from "pg";
@@ -22,6 +22,7 @@ import { type Auth, createAuth } from "../../../auth/server";
 import { withAuthorityRecheck } from "../../../modules/vendor/authority";
 import { listSessions } from "../../../modules/vendor/support/support";
 import { logVendorPasswordChange } from "../../../modules/vendor/staff/staff";
+import { envOf } from "../../../modules/platform/residency";
 
 let auth: Promise<Auth> | undefined;
 let pool: Promise<pg.Pool> | undefined;
@@ -32,8 +33,18 @@ function env(name: string): string {
   return v;
 }
 
+// The vendor host is DNS-only behind Coolify's Traefik (AGENTS.md; OD-I9 proxies staging only). Traefik's default entrypoints set no
+// forwardedHeaders.trustedIPs, so it deletes a client-sent X-Real-Ip (and every X-Forwarded-*) and sets X-Real-Ip to the TCP peer;
+// it passes every OTHER header through untouched. So in production the vendor reads x-real-ip whatever TRUSTED_IP_HEADER says (one
+// process serves the Cloudflare-proxied booking host too, which may need cf-connecting-ip): a cf-connecting-ip or x-forwarded-for
+// sent straight to the origin would otherwise choose the address the IP allowlist and the vendor log see (HYG-012 / GAP-27).
+// Staging (DEPLOY_ENV=staging, every host behind Cloudflare, OD-I9) keeps its configured header; the origin's 443 must still be
+// limited to Cloudflare ranges there (deploy/staging/README.md). A `demo` deployment reads x-real-ip too: behind Cloudflare that is
+// the edge address, so an enforced allowlist there fails closed (enforcement is off by default, DEC-141).
 export function ipHeader(): string {
-  const h = (process.env.TRUSTED_IP_HEADER ?? "x-real-ip").toLowerCase();
+  const e = process.env;
+  if (e.NODE_ENV === "production" && envOf(e.DEPLOY_ENV) !== "staging") return "x-real-ip";
+  const h = (e.TRUSTED_IP_HEADER ?? "x-real-ip").toLowerCase();
   if (!/^[a-z0-9-]{1,64}$/.test(h)) throw new Error("TRUSTED_IP_HEADER must be a header name");
   return h;
 }

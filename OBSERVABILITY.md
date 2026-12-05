@@ -1,6 +1,6 @@
 # Observability Contract — clinic-dashboard
 
-Updated: 2026-11-27
+Updated: 2026-12-05
 Status: REQUIRED
 
 Probe format:
@@ -15,12 +15,34 @@ endpoints only; private-network probes require an explicit local-test override.
 
 Probe: app|TBD|200-399|TBD|2000
 Probe: health|TBD|200-299|TBD|1000
+Probe: worker|TBD|200-299|TBD|1500
+Probe: backup|TBD|200-299|TBD|1500
 
 Production probes stay TBD until a production host exists (`RELEASE.md`). Implemented endpoints (`docs/spec/16`, `OBS-3`):
 - `GET /api/health` (`APP_HOST` only): HTTP 200 `{ "status": "ok" }` liveness probe (`no-store`, zero DB/tenant access).
 - `GET /api/health/db` (`APP_HOST` only): HTTP 200 `{ "status": "ok", "check": "db" }` / 503 readiness probe via bounded `SELECT 1` on `clinic_app` (`TEN-2`).
 - Worker container heartbeat (`DEL-4`, `src/workers/runner.ts`): atomic JSON liveness heartbeat at `WORKER_HEARTBEAT_FILE` (`/tmp/clinic-worker-heartbeat.json`) verified by Docker healthcheck (live positive PID, `ok === true`, publication age < 180 s). This verifies process liveness only and does **not** replace outbox age monitoring.
-- Remaining planned endpoints (`docs/spec/16`, `OBS-3`): `/api/health/worker` (combined worker heartbeat **and** outbox backlog age), backup age, and SATUSEHAT/WhatsApp provider backlog metrics (outbox age and provider backlogs are currently surfaced per tenant in Konsol Vendor › Kesehatan Platform, `UX-45`, via `vendor_console_health`).
+- `GET /api/health/worker` (`APP_HOST` only; GAP-04, `src/lib/observability/probe.ts`): worker heartbeat (the worker also beats into `ops_worker_heartbeats` each cycle via `ops_worker_beat`, `drizzle/0180_ops_probes.sql`) and domain-event outbox backlog, platform-wide. HTTP 200 `{ "status": "ok", "check": "worker" }` / 503 `degraded`. Degraded when: no beat ever, beat older than `OPS_WORKER_STALE_SECONDS` (300), cycles failing for longer than `OPS_WORKER_FAILING_SECONDS` (300; one transient job error does not degrade), oldest retryable receipt older than `OPS_OUTBOX_BACKLOG_SECONDS` (900), or any dead-letter receipt.
+- `GET /api/health/backup` (`APP_HOST` only): age of the last backup recorded in `ops_backup_runs` plus the WAL archiver's failure state. 200 `off` while `OPS_BACKUP_MAX_AGE_HOURS` is unset; production sets `26` (OBS-4). Degraded: no backup record, record older than the limit, or `pg_stat_archiver.last_failed_time` newer than `last_archived_time` (RPO, DR-1).
+- The snapshot is read at most once per 10 s per app process (single-flight, bounded connect); unauthenticated callers get the cached result. Details (reason codes, counts, ages, instants; never tenant ids, names or content) only with `Authorization: Bearer $HEALTH_PROBE_TOKEN` (>= 32 characters, compared in constant time; unset = no details for anyone). Konsol Vendor › Kesehatan Platform shows the same worker and backup figures inside its guarded reader (`vendor_console_health` key `ops`). `ops_worker_heartbeats` is an operational table: rows silent for 7 days are pruned by `ops_worker_beat`; at most 50 fresh worker ids.
+- Provider backlogs (SATUSEHAT, WhatsApp, webhooks) stay per tenant in Konsol Vendor › Kesehatan Platform (`UX-45`, `vendor_console_health`).
+
+Configuration (all optional; set in Coolify, never in the repository):
+
+| Variable | Default | Effect |
+|---|---|---|
+| `HEALTH_PROBE_TOKEN` | unset | Bearer token that unlocks probe details |
+| `OPS_WORKER_STALE_SECONDS` | 300 | heartbeat age that degrades `/api/health/worker` |
+| `OPS_WORKER_FAILING_SECONDS` | 300 | how long consecutive failed worker cycles may last before it degrades |
+| `OPS_OUTBOX_BACKLOG_SECONDS` | 900 | oldest retryable outbox receipt age that degrades it |
+| `OPS_BACKUP_MAX_AGE_HOURS` | unset (off) | backup age that degrades `/api/health/backup`; production `26` |
+| `ALERT_WEBHOOK_URL` | unset (alerts off) | https endpoint receiving `POST {text, probe, status, reasons, at}` (redirects refused); a Telegram `https://api.telegram.org/bot<token>/sendMessage` URL works. **Secret** when it embeds a bot token: store it as a Coolify secret (locally via `secrets-env`), never in plain config or the repository |
+| `ALERT_WEBHOOK_CHAT_ID` | unset | added as `chat_id` (Telegram) |
+| `ALERT_SOURCE` | `klinikmu` | prefix in the alert text, e.g. `staging` |
+| `ALERT_DEDUPE_SECONDS` | 1800 | the same probe + status + reasons is sent once per window; a recovery is sent once |
+| `ALERT_MAX_PER_HOUR` | 10 | sends per app process per hour |
+
+Alerts fire from the app when a probe request evaluates degraded, so an external uptime monitor must poll `/api/health/worker` and `/api/health/backup` (every 1–5 min) for alerts to exist; app-down and DB-down are caught by that monitor itself, not by the app. There is no e-mail alert channel (no mail transport in the codebase). Error tracking (OBS-6): logs only by default; a self-hosted tracker (e.g. GlitchTip or self-hosted Sentry on the same Biznet Gio project) is a deploy choice that needs an owner decision; no SaaS SDK is added.
 
 ## Recommended production probes
 
@@ -38,9 +60,7 @@ Probe: critical-errors|https://example.com/health/errors|200-299|critical_errors
 
 ## Runbook
 
-No runbook entry exists yet. Add one for each probe or alert whose failure needs
-more than `RELEASE.md` Rollback-Command; when an entry becomes a fixed command
-sequence, move it into a script and name the script.
+Template for new entries:
 
 ```text
 ### <probe-name>
@@ -53,3 +73,34 @@ sequence, move it into a script and name the script.
 
 After user-visible downtime, data loss, or a manual rollback, add a short
 blameless note to `BUILD-LOG.md`: impact, cause, fix, and the check that now catches it.
+
+### app-down
+- Signal: uptime monitor reports `GET https://$APP_HOST/api/health` non-2xx or timeout; Coolify shows the `app` container unhealthy or restarting. Staff cannot sign in or work.
+- First checks: Coolify → app → Logs (last deploy, `instrumentation` startup errors such as missing `KEK_FILE` or a partial `OBJECT_STORE_*`); `docker ps` on the host (restart count); `curl -sS -H "Host: $APP_HOST" http://127.0.0.1:3000/api/health` from the host; `df -h` (see disk-full).
+- Fix: a startup configuration error → correct the variable in Coolify and redeploy; a bad release → `RELEASE.md` Rollback-Command (expand-only migrations stay; the previous image runs on them); host resource exhaustion → restart the container after freeing the resource.
+- Escalation: engineering owner; Biznet Gio status/support for host or network faults.
+
+### db-down
+- Signal: `GET /api/health/db` 503 (also the `app` container healthcheck); `/api/health/worker` degraded with `snapshot_unreadable`; worker logs `ECONNREFUSED` / `57P01`.
+- First checks: Coolify → postgres container state and logs (`FATAL`, `PANIC`, `could not write`); `pg_isready` from the host; connection count `select count(*) from pg_stat_activity`; `df -h` on the data volume; replication (when a standby exists): `select client_addr, state, replay_lag from pg_stat_replication` on the primary, `select pg_last_wal_replay_lsn(), now() - pg_last_xact_replay_timestamp()` on the standby.
+- Fix: container stopped → start it; connection exhaustion → find the holder in `pg_stat_activity` and lower the pool `max`, restart the app; data-volume full → disk-full; corruption or lost volume → restore from pgBackRest (`pgbackrest --stanza=<stanza> restore`, DR-1 drill steps), then run migrations up to the release head. Never point the app at a different database by hand.
+- Escalation: engineering owner; the restore needs the owner's go-ahead (RTO 2 h, DR-1).
+
+### worker-stalled
+- Signal: `GET /api/health/worker` 503; details reasons `worker_never_seen` / `worker_stale` / `worker_job_errors` (cycles failing > `OPS_WORKER_FAILING_SECONDS`) / `outbox_backlog` / `outbox_dead_letter`; Kesehatan Platform "Detak worker" Lewat ambang; the `worker` container unhealthy (file heartbeat).
+- First checks: Coolify → worker → Logs: `worker: job failed {phase, job, code}` lines name the failing job; `docker inspect --format '{{.State.Health.Status}}'` on the worker; for `outbox_dead_letter`, the tenant and consumer are in Kesehatan Platform › Antrean event (dead letters per clinic).
+- Fix: process dead or wedged → restart the worker container (jobs are idempotent and leased; a restart is safe); a job failing on one code → fix forward and redeploy; a dead-letter receipt → fix the consumer, then reset that receipt's `attempts` in a reviewed migration or support script (never delete the receipt or the event); a worker started without `APP_DATABASE_URL`/`KEK_FILE` → correct the configuration.
+- Escalation: engineering owner; a ledger-posting (`ledger.posting`) dead letter blocks accounting and is R3 — owner review before replay.
+
+### backup-stale
+- Signal: `GET /api/health/backup` 503 with `backup_missing`, `backup_stale` (older than `OPS_BACKUP_MAX_AGE_HOURS`) or `wal_archive_failing`; Kesehatan Platform "Umur backup" / "Arsip WAL terakhir".
+- Backup record: after each successful pgBackRest backup the backup job runs, as the database owner, `psql "$OWNER_DATABASE_URL" -c "select ops_record_backup('<full|diff|incr>', '<stop timestamp from pgbackrest info --output=json>')"`. No record is written on failure; the probe sees the gap.
+- First checks: `pgbackrest --stanza=<stanza> info` (last backup, status); `pgbackrest --stanza=<stanza> check` (archive push works); `select * from pg_stat_archiver` (`failed_count`, `last_failed_wal`); the backup sidecar's logs; object-storage credentials and bucket reachability (`deploy/object-storage.md`); `df -h` for the spool.
+- Fix: archive failing → fix repository credentials/network, then `pgbackrest check`; a missed schedule → run `pgbackrest --stanza=<stanza> --type=full backup` now and record it; a repository full → expire per retention (`pgbackrest expire`), never delete WAL by hand.
+- Escalation: engineering owner; RPO 15 min (DR-1) is breached while WAL archiving fails — tell the owner if it lasts > 15 min.
+
+### disk-full
+- Signal: database or app errors `53100` / `could not extend file` / `ENOSPC`; Coolify host disk warning; often appears as db-down or backup-stale first.
+- First checks: `df -h` and `df -i` on the host; `du -xh --max-depth=1 /var/lib/docker | sort -h`; `docker system df`; PostgreSQL `pg_wal` size (WAL piles up when archiving fails — see backup-stale); container log sizes.
+- Fix: archiving stuck → fix it so PostgreSQL recycles WAL (never delete `pg_wal` files); old images and build cache → `docker image prune` / `docker builder prune` (approved on the host only); oversize logs → set Docker log rotation; otherwise resize the volume in Biznet Gio and grow the filesystem.
+- Escalation: engineering owner; resize needs the owner's approval (cost).

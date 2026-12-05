@@ -266,9 +266,9 @@ describe("host isolation over HTTP (ARCH-3, SEC-21)", { timeout: 60_000 }, () =>
     }
   });
 
-  it("/api/health and /api/health/db serve APP_HOST only and fail closed without DB", async () => {
+  it("/api/health, /api/health/db, /api/health/worker and /api/health/backup serve APP_HOST only and fail closed without DB", async () => {
     for (const host of [HOSTS.booking, HOSTS.vendor, "unknown.test"]) {
-      for (const path of ["/api/health", "/api/health/db"]) {
+      for (const path of ["/api/health", "/api/health/db", "/api/health/worker", "/api/health/backup"]) {
         expect(await get(host, path), `${host}${path}`).toEqual({ status: 404, refused: true });
       }
     }

@@ -6,6 +6,7 @@ import { withTenantContext } from "../../../../db/rls/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import type { ActingContext } from "../../../../modules/org/identity";
 import { type Branch, detailIn, leagueIn, type NotFound, summaryIn } from "./load";
+import { readOwnerSetup } from "./setup";
 
 export const OWNER_ONLY = ["owner"] as const;
 export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden" } | NotFound;
@@ -31,4 +32,10 @@ export async function loadDetail(id: string, q: { periode?: string }, now?: Date
   const g = await gate();
   if (g.kind !== "ok") return g;
   return withTenantContext(await appPool(), g.context, (db) => detailIn(db, g.context.actingRole, g.branches, id, q, now));
+}
+// GAP-17 "Persiapan klinik": what is missing before go-live (Owner only, read-only; setup.ts).
+export async function loadSetup(now?: Date) {
+  const g = await gate();
+  if (g.kind !== "ok") return [];
+  return withTenantContext(await appPool(), g.context, (db) => readOwnerSetup(db, now));
 }

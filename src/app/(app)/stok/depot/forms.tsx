@@ -64,7 +64,7 @@ export function MoveForm({ ctx, depots, batches }: { ctx: RenderedContext; depot
           <option value="" disabled>{mine.length === 0 ? "Tidak ada stok layak di depot ini" : "Pilih batch"}</option>
           {mine.map((b) => <option key={b.batchId} value={b.batchId}>{b.label}</option>)}
         </FormCombobox></label>
-      <label htmlFor={ids.q} className="grid gap-1"><span>Jumlah</span><FormInput id={ids.q} lock="decimal" name="quantity" required pattern="\d{1,9}(\.\d{1,3})?" placeholder="Contoh: 5" /></label>
+      <label htmlFor={ids.q} className="grid gap-1"><span>Jumlah</span><FormInput id={ids.q} lock="none" inputMode="decimal" name="quantity" required placeholder="Contoh: 1.000 atau 2,5" /></label>
       <div className="grid gap-2 @min-[36em]:col-span-2"><Notice s={s} /><Button type="submit" aria-disabled={pending || mine.length === 0} className="justify-self-start">Pindahkan</Button></div>
       </div>
     </form>

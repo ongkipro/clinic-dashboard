@@ -146,7 +146,7 @@ export function NewRequestForm({ ctx, plans, catalog, preset, canDose }: {
         <div key={`d:${kind}:${target}`} className="grid min-w-0 grid-cols-2 gap-2 items-start">
           <div className="grid min-w-0 content-start gap-1">
             <label htmlFor={`${id}-d`} className="font-semibold">Dosis (opsional)</label>
-            <FormInput id={`${id}-d`} lock="decimal" name="dose" defaultValue={kind === "plan_change" && t?.dose_micro ? formatDose(t.dose_micro).replace(",", ".") : ""} placeholder="Contoh: 0,5" />
+            <FormInput id={`${id}-d`} lock="none" inputMode="decimal" name="dose" defaultValue={kind === "plan_change" && t?.dose_micro ? formatDose(t.dose_micro) : ""} placeholder="Contoh: 0,5" />
           </div>
           <div className="grid min-w-0 content-start gap-1">
             <label htmlFor={`${id}-u`} className="font-semibold">Satuan</label>

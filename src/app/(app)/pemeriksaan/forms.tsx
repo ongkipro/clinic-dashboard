@@ -22,6 +22,7 @@ import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
 import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
+import { formatQtyId } from "../../../modules/import/sheet";
 
 const input = FIELD_INPUT;
 const hintCls = "m-0 text-xs text-muted-foreground";
@@ -272,6 +273,12 @@ export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Ma
   // The layer switch on the drawing (17:129, 10:73): one layer, or all of them together.
   const [view, setView] = useState<string>("semua");
   const [pt, setPt] = useState<{ x: number; y: number } | null>(null);
+  // GAP-07 round 5: the point stays after a refusal (the typed fields come back in s.values); it clears after a saved point.
+  const [seenN, setSeenN] = useState(s.n ?? 0);
+  if ((s.n ?? 0) !== seenN) {
+    setSeenN(s.n ?? 0);
+    if (s.ok) setPt(null);
+  }
   const id = useId();
   const numbered = marks.filter((m) => m.template === tpl).map((m, i) => ({ ...m, n: i + 1 }));
   const shown = view === "semua" ? numbered : numbered.filter((m) => m.layer === view);
@@ -326,8 +333,7 @@ export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Ma
             </div>
           ) : <p className={hintCls}>{view === "semua" ? `Belum ada titik pada ${MAP_LABEL[tpl].toLowerCase()}.` : `Belum ada titik lapisan ${LAYER_LABEL[view].toLowerCase()} pada ${MAP_LABEL[tpl].toLowerCase()}.`}</p>}
           {editable && (
-            <form action={act} key={`m${s.n ?? 0}`} aria-label="Tambah titik" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-3 shadow-xs"
-              onSubmit={() => setPt(null)}>
+            <form action={act} key={`m${s.n ?? 0}`} aria-label="Tambah titik" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-3 shadow-xs">
               <Hidden {...ids} /><Key /><input type="hidden" name="template" value={tpl} />
               <p className={hintCls}>Ketuk gambar untuk memilih titik, atau isi posisi X/Y (0–1000).</p>
               <div className="grid min-w-0 grid-cols-2 gap-2 items-start">
@@ -346,19 +352,19 @@ export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Ma
                   options={Object.entries(LAYER_LABEL).map(([k, v]) => ({ value: k, label: v }))}
                 /></div>
               <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-k`}>Keterangan titik</label>
-                <input id={`${id}-k`} name="label" required maxLength={120} placeholder="Contoh: Komedo area pipi kanan" className={input} /></div>
+                <input id={`${id}-k`} name="label" required maxLength={120} defaultValue={s.values?.label} placeholder="Contoh: Komedo area pipi kanan" className={input} /></div>
               {layer === "tindakan" && (
                 <>
                   <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-p`}>Produk / layanan (opsional)</label>
-                    <FormCombobox id={`${id}-p`} name="version" defaultValue="" searchPlaceholder="Cari produk atau layanan…">
+                    <FormCombobox id={`${id}-p`} name="version" defaultValue={s.values?.version ?? ""} searchPlaceholder="Cari produk atau layanan…">
                       <option value="">—</option>
                       {catalog.filter((c) => c.kind !== "package").map((c) => <option key={c.versionId} value={c.versionId}>{c.name}</option>)}
                     </FormCombobox></div>
                   <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_120px] gap-2">
                     <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-d`}>Dosis titik</label>
-                      <FormInput id={`${id}-d`} lock="decimal" name="dose" required placeholder="mis. 4 atau 0,5" /></div>
+                      <FormInput id={`${id}-d`} lock="none" inputMode="decimal" name="dose" required defaultValue={s.values?.dose} placeholder="mis. 4 atau 0,5" /></div>
                     <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-u`}>Satuan</label>
-                      <FormSelect id={`${id}-u`} name="dose_unit" defaultValue="unit">
+                      <FormSelect id={`${id}-u`} name="dose_unit" defaultValue={s.values?.dose_unit || "unit"}>
                         {Object.entries(UNIT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                       </FormSelect></div>
                   </div>
@@ -443,26 +449,26 @@ function AddItem({ ids, plan, catalog, next }: { ids: Ids; plan: string; catalog
       <form action={act} key={`i${s.n ?? 0}`} aria-label="Tambah item rencana" className="grid min-w-0 gap-3 pt-2">
         <Hidden {...ids} /><Key /><input type="hidden" name="plan" value={plan} />
         <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-v`}>Item katalog</label>
-          <FormCombobox id={`${id}-v`} name="version" required defaultValue="" searchPlaceholder="Cari produk atau layanan…">
+          <FormCombobox id={`${id}-v`} name="version" required defaultValue={s.values?.version ?? ""} searchPlaceholder="Cari produk atau layanan…">
             <option value="" disabled>Pilih layanan, produk atau paket</option>
             {catalog.filter((c) => c.kind !== "material").map((c) => <option key={c.versionId} value={c.versionId}>{c.name}</option>)}
           </FormCombobox></div>
         <div className="grid min-w-0 grid-cols-2 gap-2 items-start">
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-s`}>Tahap</label>
-            <FormInput id={`${id}-s`} lock="digits" maxLength={2} name="stage" required pattern="\d{1,2}" defaultValue={next} placeholder="1" /></div>
+            <FormInput id={`${id}-s`} lock="digits" maxLength={2} name="stage" required pattern="\d{1,2}" defaultValue={s.values?.stage ?? next} placeholder="1" /></div>
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-q`}>Jumlah</label>
-            <FormInput id={`${id}-q`} lock="digits" maxLength={4} name="qty" required pattern="\d{1,4}" defaultValue={1} placeholder="1" /></div>
+            <FormInput id={`${id}-q`} lock="digits" maxLength={4} name="qty" required pattern="\d{1,4}" defaultValue={s.values?.qty ?? 1} placeholder="1" /></div>
         </div>
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_120px] gap-2">
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-d`}>Dosis (opsional)</label>
-            <FormInput id={`${id}-d`} lock="decimal" name="dose" placeholder="Contoh: 0,5" /></div>
+            <FormInput id={`${id}-d`} lock="none" inputMode="decimal" name="dose" defaultValue={s.values?.dose} placeholder="Contoh: 0,5" /></div>
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-u`}>Satuan</label>
-            <FormSelect id={`${id}-u`} name="dose_unit" defaultValue="ml">
+            <FormSelect id={`${id}-u`} name="dose_unit" defaultValue={s.values?.dose_unit || "ml"}>
               {Object.entries(UNIT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </FormSelect></div>
         </div>
         <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-n`}>Catatan (opsional)</label>
-          <input id={`${id}-n`} name="note" maxLength={500} placeholder="Tambahkan catatan (opsional)" className={input} /></div>
+          <input id={`${id}-n`} name="note" maxLength={500} defaultValue={s.values?.note} placeholder="Tambahkan catatan (opsional)" className={input} /></div>
         <Notice s={s} />
         <Button type="submit" variant="secondary" aria-disabled={pending}>Tambah ke Rencana</Button>
       </form>
@@ -529,7 +535,7 @@ export function SendToKasir({ ctx, visit, plans }: { ctx: RenderedContext; visit
               {selectable && (
                 <div className="grid min-w-0 content-start gap-1">
                   <label htmlFor={`${id}-${r.id}`} className={hintCls}>Jumlah</label>
-                  <FormInput id={`${id}-${r.id}`} name={`qty_${r.id}`} lock="decimal" maxLength={9} defaultValue={v?.[`qty_${r.id}`] ?? String(r.qty)} className="tabular-nums" />
+                  <FormInput id={`${id}-${r.id}`} name={`qty_${r.id}`} lock="none" inputMode="decimal" maxLength={13} defaultValue={v?.[`qty_${r.id}`] ?? formatQtyId(r.qty)} className="tabular-nums" />
                 </div>
               )}
             </li>

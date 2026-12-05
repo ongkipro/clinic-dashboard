@@ -13,6 +13,7 @@ import { CLINICAL_CONTROL, OUTCOME_LABEL, OUTCOME_NOTE, STAGE_LABEL } from "./la
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT_CLINICAL } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
+import { formatQtyId } from "../../../modules/import/sheet";
 
 const input = FIELD_INPUT_CLINICAL;
 const hint = "m-0 text-xs text-muted-foreground";
@@ -188,8 +189,8 @@ export function FinishForm({ ctx, execution, lines }: { ctx: RenderedContext; ex
           {!deviate && <Button type="button" variant="plain" onClick={() => setDeviate(true)} className={`${CLINICAL_CONTROL} justify-self-start`}>Ada penyimpangan bahan</Button>}
           {deviate && lines.map((l) => (
             <div key={`${l.request}:${l.item}`} className="grid min-w-0 grid-cols-[minmax(0,1fr)_8rem] items-center gap-2">
-              <label htmlFor={`${id}-${l.request}-${l.item}`} className="[overflow-wrap:anywhere]">{`${l.name} (dikeluarkan ${l.issued} ${l.unit}, sisa ${l.open})`}</label>
-              <FormInput id={`${id}-${l.request}-${l.item}`} lock="decimal" name={`m:${l.request}:${l.item}`} placeholder={String(l.open)} className={input} />
+              <label htmlFor={`${id}-${l.request}-${l.item}`} className="[overflow-wrap:anywhere]">{`${l.name} (dikeluarkan ${formatQtyId(l.issued)} ${l.unit}, sisa ${formatQtyId(l.open)})`}</label>
+              <FormInput id={`${id}-${l.request}-${l.item}`} lock="none" inputMode="decimal" name={`m:${l.request}:${l.item}`} placeholder={formatQtyId(l.open)} className={input} />
             </div>
           ))}
         </div>
@@ -228,7 +229,7 @@ export function ExtraMaterialForm({ ctx, visit, item, depots, stock }: { ctx: Re
         </div>
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-q`}>Jumlah</label>
-          <FormInput id={`${id}-q`} lock="decimal" name="qty" required placeholder="Contoh: 1" className={input} />
+          <FormInput id={`${id}-q`} lock="none" inputMode="decimal" name="qty" required placeholder="Contoh: 1 atau 0,5" className={input} />
         </div>
       </div>
       <Notice s={s} />

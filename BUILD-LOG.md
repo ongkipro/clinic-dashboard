@@ -1633,3 +1633,35 @@ commit's diff and message; review verdicts are quoted from the commit message or
   `xk2qvlywpcsaogr2h6yplcoi` (commit `669ac248`, migrations `0174`–`0176`) finished 21:18 UTC; smoke: stg-app health / db / masuk 200,
   stg-vendor 200, booking host `/masuk` 404, `/media/public` traversal and unknown object 404. `clinic-dashboard-docs` `main` `573e35d`.
   Synthetic data only.
+
+## 2026-12-05 — wave 20: catalog and stock-opening import, recall, vendor allow-address and setup card, ops probes (migrations `0177`–`0180`)
+
+- Branch `audit-w20`, run `RUN-20261205T074525Z-595f1dfd`. Four lanes, each with an independent review; `DEC-176`–`DEC-192`.
+  - `w20-import` (`HYG-AUDIT-63`, R3, `REVIEW-W20-import` Rounds 1–4, APPROVE): `/katalog/impor` (Owner, Admin Pusat; branch prices
+    Owner only) and `/stok/impor` (pharmacist own branch, purchasing) on the T-128 template → dry run → confirmed apply model
+    (`stock_opening_open`, `stock_opening_import`, `0177`); opening stock goes through `stock_receive_costed` (`stok_awal`) and is
+    refused once the branch has other movements. Review found `/stok` reading `1.000` as 1000 while other modules read it as 1, so one
+    Indonesian number rule now covers every quantity, dose and whole-number field (`parseQtyId`, `parseWholeId`, `formatQtyId`;
+    `DEC-192`); stored values re-save unchanged.
+  - `w20-recall` (`HYG-AUDIT-64`, R3, `REVIEW-W20-recall` APPROVE): `recall_after_days` (1–730) on the service version; a completed
+    execution creates one BC recall follow-up (savepoint; ids-only `RecallFollowUpFailed` on failure, completion never blocked); the
+    BPOM recall trace includes room batches (`0178`). No patient WhatsApp until go-live (`DEC-182`).
+  - `w20-vendorip` (`HYG-AUDIT-65`, R3, `REVIEW-W20-vendorip` APPROVE): `pnpm vendor:allow-address` (owner DB role, enforcement on,
+    ranges no wider than /16 or /32, `0179`), production console address from Traefik `x-real-ip`, Owner home "Persiapan klinik" card.
+  - `w20-ops` (`HYG-AUDIT-66`, R3, `REVIEW-W20-ops` APPROVE): DB worker heartbeat, backup age and `ops_health_snapshot` (`0180`);
+    `/api/health/worker` and `/api/health/backup` (status only; details behind `HEALTH_PROBE_TOKEN`); one webhook alert route;
+    five runbooks in `OBSERVABILITY.md`.
+- Also integrated (from `REVIEW-W20-integrated`, APPROVE WITH CHANGES, all closed, and the integrated browser run):
+  - `deploy/staging/compose.yaml` passes `HEALTH_PROBE_TOKEN`, `OPS_*` and `ALERT_*` to `app` (without it the probes and alerts
+    could not be configured on staging); documented in `deploy/staging/README.md` (the repository has no `.env.example`).
+  - Layanan minutes, days and price and logbook grams read by `parseWholeId` (`"1.5"` was read as 15); dead `parseDose` removed;
+    layanan recipe quantity action test.
+  - Saya › Bantuan copy: the vendor requests a support session and the Owner approves it (found by the GAP-16 support playbook).
+  - Pasien Baru duplicate step: the patient name is text, not a second 21 px link beside Buka Profil; Insiden patient link reaches
+    the target size; the logbook spec reads the history as rendered (heading, then date).
+  - `tests/platform/hosts.test.ts` skips `_`-prefixed private folders (the new shared `src/app/(app)/_impor/` is not a route).
+- Browser (`pnpm ui:run`, evidence under `coverage/ui-runs/`): impor-katalog-stok, stok, layanan, recall-trace, persiapan,
+  vendor-kesehatan, vendor, pembelian, ruang, apotek, pemeriksaan, permintaan, pendampingan, katalog, pasien-baru, nav-routes,
+  w4-fixb, ringkasan-peran and logbook exit 0 with no false flow.
+- Checks: recorded in the run; numbers in the staging deploy entry.
+

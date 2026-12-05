@@ -16,6 +16,7 @@ import {
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { known } from "../kasir/retry";
 import { BLOCKER_LABEL } from "./labels";
+import { QTY_HINT, qtyField } from "../../../modules/import/sheet";
 
 export type PharmacyFormState = { error?: string; ok?: string; n?: number };
 
@@ -76,10 +77,10 @@ export async function mapAction(p: PharmacyFormState, f: FormData): Promise<Phar
   const version = str(f, "version");
   const row = Number(str(f, "row"));
   const item = str(f, "item");
-  const qty = str(f, "qty").replace(",", ".");
+  const qty = qtyField(str(f, "qty")); // round 4: one quantity rule ("." thousands, "," decimal)
   if (!UUID.test(version) || !Number.isInteger(row) || row < 0 || row > 49) return next(p, { error: COPY.ERR_NOT_FOUND });
   if (!UUID.test(item)) return next(p, { error: "Pilih item stok." });
-  if (!QTY.test(qty) || Number(qty) <= 0) return next(p, { error: "Tulis jumlah per tindakan." });
+  if (!QTY.test(qty) || Number(qty) <= 0) return next(p, { error: `Tulis jumlah per tindakan. ${QTY_HINT}` });
   return run(p, f, "Baris resep dipetakan.", (db, key) => mapRecipe(db, key, version, row, { stockItemId: item, quantity: qty }));
 }
 

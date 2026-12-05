@@ -49,6 +49,10 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
               { label: "Perlu perhatian", href: `/stok/item?tampil=perhatian${extra}`, active: filter === "watch" },
             ]}
           />
+          {/* GAP-07: opening stock from a spreadsheet (the stock receivers). */}
+          {d.stock.can_receive && (d.stock.role === "pharmacist" || d.stock.role === "purchasing") && (
+            <Link href="/stok/impor" className="inline-flex min-h-[var(--target)] items-center justify-self-start font-semibold text-[var(--tint)]">Impor Stok Awal</Link>
+          )}
           <ul aria-label="Item stok" className="m-0 grid min-w-0 list-none gap-2 p-0">
             {rows.map((i) => (
               <li key={i.id} className="min-w-0 rounded-[var(--radius-group)] border border-border bg-card shadow-xs transition-colors hover:border-primary/35">

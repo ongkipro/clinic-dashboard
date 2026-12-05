@@ -47,7 +47,13 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       }
     >
       {/* T-035: branch prices for every member; the Owner changes them there (PR-42). */}
-      <Link href="/katalog/harga-cabang" className="inline-flex min-h-[var(--target)] items-center justify-self-start font-semibold text-[var(--tint)]">Harga Cabang</Link>
+      <div className="flex min-w-0 flex-wrap gap-x-5">
+        <Link href="/katalog/harga-cabang" className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Harga Cabang</Link>
+        {/* GAP-07: catalog and branch prices from a spreadsheet (Owner, Admin Pusat). */}
+        {(p.role === "owner" || p.role === "admin_pusat") && (
+          <Link href="/katalog/impor" className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Impor dari Spreadsheet</Link>
+        )}
+      </div>
       {unpublished.length > 0 && (
         <RowList label="Belum aktif">
           {unpublished.map((r) => (

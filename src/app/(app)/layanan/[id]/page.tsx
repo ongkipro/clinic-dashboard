@@ -89,6 +89,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         ["Kategori", a.category ? CATEGORY_LABEL[a.category] ?? a.category : "Belum dipilih"],
         ["Harga normal", rupiah(a.normalPrice)],
         ["Kontrol gratis", a.controlCount ? `${a.controlCount} kali dalam ${a.controlValidityDays} hari` : "Tidak ada"],
+        ["Pengingat perawatan ulang", a.recallAfterDays ? `${a.recallAfterDays} hari setelah tindakan` : "Tidak aktif"],
         ["Komisi untuk", a.commissionScope.length ? a.commissionScope.map((s) => SCOPE_LABEL[s]).join(", ") : "—"],
         ["Versi aktif", `Versi ${a.version}`],
       ]} /> },

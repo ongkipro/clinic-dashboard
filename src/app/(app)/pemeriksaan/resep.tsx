@@ -130,7 +130,7 @@ function AddRxItem({ base, rx, products }: { base: Base; rx: string; products: (
         </FormCombobox></div>
       <div className="grid min-w-0 grid-cols-2 items-start gap-2">
         <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-q`}>Jumlah</label>
-          <FormInput id={`${id}-q`} lock="decimal" name="qty" required maxLength={11} defaultValue={v.qty ?? "1"} placeholder="Contoh: 10" /></div>
+          <FormInput id={`${id}-q`} lock="none" inputMode="decimal" name="qty" required maxLength={13} defaultValue={v.qty ?? "1"} placeholder="Contoh: 10 atau 2,5" /></div>
         <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-k`}>Kode KFA (opsional)</label>
           <input id={`${id}-k`} name="kfa" defaultValue={v.kfa ?? ""} maxLength={40} pattern="[0-9A-Za-z.\-]{3,40}" placeholder="Contoh: 93001234" className={FIELD_INPUT} /></div>
       </div>

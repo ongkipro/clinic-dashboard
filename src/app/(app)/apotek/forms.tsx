@@ -51,7 +51,7 @@ export function MapForm({ ctx, version, row, material, items }: { ctx: RenderedC
         </div>
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-q`}>Per tindakan</label>
-          <FormInput id={`${id}-q`} name="qty" lock="decimal" placeholder="Contoh: 1" required />
+          <FormInput id={`${id}-q`} name="qty" lock="none" inputMode="decimal" placeholder="Contoh: 1 atau 0,5" required />
         </div>
       </div>
       <Notice s={s} />

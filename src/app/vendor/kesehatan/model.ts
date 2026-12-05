@@ -1,9 +1,12 @@
 // Konsol Vendor › Kesehatan Platform, pure (UX-45, PR-62, OBS-2–OBS-4; T-118, Panel 2 D1 = Option A). The reader vendor_console_health
 // (SQL-DRAFT.sql) returns aggregates only; projectHealth keeps an explicit allowlist of keys so a reader that returned more (patient ids,
 // contacts, payloads, provider bodies, amounts, order refs) renders none of it (PR-60, PR-62 "error codes and counts only"). Error codes
-// pass a strict pattern or become "lainnya". Uptime, worker heartbeat, backup age and the app error rate have no source yet: they are
-// "not_measured" and render "Belum terpantau" — never a fake 0 or 100 %. OBS-4 thresholds are constants here (class F, not settings).
+// pass a strict pattern or become "lainnya". Uptime and the app error rate have no source yet: they are "not_measured" and render
+// "Belum terpantau" — never a fake 0 or 100 %. GAP-04: worker heartbeat and backup age come from ops_health_snapshot (drizzle/0180) when
+// the page passes it (the guarded reader's `ops` key, data.ts opsView); a missing snapshot, a worker never seen or no backup record keeps them "Belum terpantau".
+// OBS-4 thresholds are constants here (class F, not settings); the worker/backup checks use src/lib/observability/ops.ts thresholdsFrom.
 // No database, no Next.js: tests/vendor/health.test.ts runs this module.
+import type { Check, OpsSnapshot } from "../../../lib/observability/ops";
 
 export const HEALTH_ROLES = ["platform_owner", "support"] as const;
 export const ROUTE = "/vendor/kesehatan";
@@ -53,7 +56,10 @@ export type Health = {
   tenants: TenantHealth[];
   platform: { unrouted: Count; walArchivedAt: string | null; walFailedAt: string | null; walReadable: boolean };
   notMeasured: NotMeasuredKey[];
+  // GAP-04: present only with a readable snapshot; worker / backup is null when that source has no record yet (stays not measured).
+  ops: { worker: { snap: OpsSnapshot["worker"]; outbox: OpsSnapshot["outbox"]; check: Check } | null; backup: { snap: OpsSnapshot["backup"]; check: Check } | null } | null;
 };
+export type OpsInput = { snapshot: OpsSnapshot; worker: Check; backup: Check } | null;
 export type Projection = { kind: "ok"; health: Health } | { kind: "invalid" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -82,7 +88,7 @@ function provider(p: Provider, v: unknown): ProviderRow {
 
 // Allowlist projection. Reads exactly: at; tenants[].{id, name, state, providers.<PROVIDERS>.{open, oldest_seconds, failed_1h, failed_24h,
 // attempts_1h, dead_letter, codes[].{code, count}, last_activity}}; platform.{unrouted, wal_archived_at, wal_failed_at, wal_readable}; not_measured.
-export function projectHealth(raw: unknown): Projection {
+export function projectHealth(raw: unknown, opsIn: OpsInput = null): Projection {
   const r = obj(raw);
   const at = iso(r.at);
   if (!at || !Array.isArray(r.tenants)) return { kind: "invalid" };
@@ -96,13 +102,19 @@ export function projectHealth(raw: unknown): Projection {
   }
   const pl = obj(r.platform);
   const nm = Array.isArray(r.not_measured) ? r.not_measured.filter((x): x is NotMeasuredKey => (NOT_MEASURED as readonly unknown[]).includes(x)) : [];
+  const ops: Health["ops"] = opsIn && {
+    worker: opsIn.snapshot.worker.lastBeatAt ? { snap: opsIn.snapshot.worker, outbox: opsIn.snapshot.outbox, check: opsIn.worker } : null,
+    backup: opsIn.snapshot.backup.lastAt ? { snap: opsIn.snapshot.backup, check: opsIn.backup } : null,
+  };
+  const measured = new Set<NotMeasuredKey>([...(ops?.worker ? ["worker_heartbeat" as const] : []), ...(ops?.backup ? ["backup_age" as const] : [])]);
   return {
     kind: "ok",
     health: {
       at, tenants: tenants.sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "", "id") || a.id.localeCompare(b.id)),
       platform: { unrouted: cnt(pl.unrouted), walArchivedAt: iso(pl.wal_archived_at), walFailedAt: iso(pl.wal_failed_at), walReadable: pl.wal_readable === true },
-      // Option A: the four sources that do not exist are always reported as not measured, whatever the reader says.
-      notMeasured: [...new Set<NotMeasuredKey>([...NOT_MEASURED, ...nm])],
+      // Option A: a source without data is always reported as not measured, whatever the reader says; GAP-04 measures two of them.
+      notMeasured: [...new Set<NotMeasuredKey>([...NOT_MEASURED, ...nm])].filter((k) => !measured.has(k)),
+      ops,
     },
   };
 }
@@ -129,6 +141,14 @@ export function statusOf(row: ProviderRow): Status {
   return { tone: "ok", reasons: [] };
 }
 export const needsAttention = (t: TenantHealth) => t.providers.some((p) => statusOf(p).tone === "alert" || statusOf(p).tone === "warning");
+
+// GAP-04 reason codes (src/lib/observability/ops.ts) in the console's words.
+export const OPS_REASON: Record<string, string> = {
+  worker_never_seen: "Worker belum pernah berdetak", worker_stale: "Detak terakhir lewat batas", worker_job_errors: "Ada job worker yang gagal",
+  outbox_backlog: "Antrean event tertua lewat batas", outbox_dead_letter: "Ada event habis percobaan",
+  backup_missing: "Belum ada catatan backup", backup_stale: "Backup terakhir lewat batas", wal_archive_failing: "Arsip WAL sedang gagal",
+};
+export const opsReasons = (c: Check) => c.reasons.map((r) => OPS_REASON[r] ?? OTHER);
 
 // ── formatting ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 const nf = new Intl.NumberFormat("id-ID");
@@ -165,10 +185,10 @@ export function visible(h: Health, f: Filter): TenantHealth[] {
 export type ViewState =
   | { kind: "permission" } | { kind: "error" } | { kind: "empty"; health: Health }
   | { kind: "filtered-empty"; health: Health; filter: Filter } | { kind: "ok"; health: Health; filter: Filter; rows: TenantHealth[] };
-export function resolveView(i: { allowed: boolean; read: { ok: true; raw: unknown } | { ok: false } ; filter: Filter }): ViewState {
+export function resolveView(i: { allowed: boolean; read: { ok: true; raw: unknown } | { ok: false } ; filter: Filter; ops?: OpsInput }): ViewState {
   if (!i.allowed) return { kind: "permission" };
   if (!i.read.ok) return { kind: "error" };
-  const p = projectHealth(i.read.raw);
+  const p = projectHealth(i.read.raw, i.ops ?? null);
   if (p.kind === "invalid") return { kind: "error" };
   if (p.health.tenants.length === 0) return { kind: "empty", health: p.health };
   const rows = visible(p.health, i.filter);

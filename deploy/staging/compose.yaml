@@ -114,6 +114,18 @@ services:
       RESIDENCY_ERROR_TRACKING_PROVIDER: ${RESIDENCY_ERROR_TRACKING_PROVIDER:-Biznet Gio}
       RESIDENCY_ERROR_TRACKING_REGION: ${RESIDENCY_ERROR_TRACKING_REGION:-Jakarta}
       RESIDENCY_ERROR_TRACKING_COUNTRY: ${RESIDENCY_ERROR_TRACKING_COUNTRY:-ID}
+      # Ops probes and alert route (HYG-AUDIT-66, OBSERVABILITY.md): unset = details off, defaults, alerts off.
+      # ALERT_WEBHOOK_URL is a secret when it embeds a bot token: set it as a Coolify secret.
+      HEALTH_PROBE_TOKEN: ${HEALTH_PROBE_TOKEN:-}
+      OPS_WORKER_STALE_SECONDS: ${OPS_WORKER_STALE_SECONDS:-}
+      OPS_WORKER_FAILING_SECONDS: ${OPS_WORKER_FAILING_SECONDS:-}
+      OPS_OUTBOX_BACKLOG_SECONDS: ${OPS_OUTBOX_BACKLOG_SECONDS:-}
+      OPS_BACKUP_MAX_AGE_HOURS: ${OPS_BACKUP_MAX_AGE_HOURS:-}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_WEBHOOK_CHAT_ID: ${ALERT_WEBHOOK_CHAT_ID:-}
+      ALERT_SOURCE: ${ALERT_SOURCE:-}
+      ALERT_DEDUPE_SECONDS: ${ALERT_DEDUPE_SECONDS:-}
+      ALERT_MAX_PER_HOUR: ${ALERT_MAX_PER_HOUR:-}
       NEXT_TELEMETRY_DISABLED: "1"
     # KEK custody (ARCH-7, H-06): a host file, owned by uid 1000 (the image's node user), mode 0400, mounted read-only.
     # Never a Coolify variable. Created once on the host: see README.md.

@@ -106,7 +106,7 @@ describe("host resolver", () => {
     for (const group of ["(app)", "(auth)"]) {
       const dir = new URL(`../../src/app/${group}/`, import.meta.url);
       if (!existsSync(dir)) continue;
-      for (const e of readdirSync(dir, { withFileTypes: true })) if (e.isDirectory()) folders.add(e.name);
+      for (const e of readdirSync(dir, { withFileTypes: true })) if (e.isDirectory() && !e.name.startsWith("_")) folders.add(e.name); // "_x" is a Next private folder, never a route
     }
     folders.delete("layout"); // layout file, not a segment
     // Top-level app routes outside the groups (the paired queue display, T-048) are staff-host pages too.

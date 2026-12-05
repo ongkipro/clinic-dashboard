@@ -74,6 +74,9 @@ it("seeds the T-118 browser check", { timeout: 300_000 }, async () => {
                        values ($1, 'mock', 'acct', 'local', 'evt-ui-1', $2, 1234567, false, true, 'rejected_signature', $3)`, [A.id, sentinels.orderRef, "a".repeat(64)]);
   await h.admin.query(`insert into meta_webhook_receipts (provider_event_id, kind, tenant_id, signature_ok, state, body_sha256, raw_payload_enc, payload_dek_ref, error_code)
                        values ('wamid.ui.1', 'status', $1, true, 'held_out_of_order', $2, $3, 'dek:v1', 'status_before_message')`, [A.id, "b".repeat(64), sentinels.payload]);
+  // GAP-04: one worker beat and a full backup finished 3 hours ago (the backup job calls ops_record_backup as the owner)
+  await h.admin.query(`select ops_worker_beat('ui-worker', 7, true, 0)`);
+  await h.admin.query(`select ops_record_backup('full', now() - interval '3 hours')`);
   op.release();
   await ownerPool.end();
   writeFileSync(`${out}/seed.json`, JSON.stringify({

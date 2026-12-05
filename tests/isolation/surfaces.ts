@@ -149,6 +149,8 @@ export const EXEMPT: Exemption[] = [
   { kind: "route", id: "/dev/templat", reason: "development-only page-template gallery with static sample data, refused in production (T-014)" },
   { kind: "route", id: "/api/health#route", reason: "platform liveness probe (OBS-3, OBSERVABILITY.md): no DB query and no tenant data; APP_HOST only (tests/platform/health.test.ts, tests/platform/hosts.spec.ts)" },
   { kind: "route", id: "/api/health/db#route", reason: "platform database readiness probe (OBS-3, TEN-2): runs SELECT 1 only on unbound clinic_app pool, touches no tenant tables and leaks no errors; APP_HOST only (tests/platform/health.test.ts, tests/platform/hosts.spec.ts)" },
+  { kind: "route", id: "/api/health/worker#route", reason: "platform worker probe (GAP-04, OBS-3): ops_health_snapshot returns platform-wide counts and ages only, no tenant id or content; details behind HEALTH_PROBE_TOKEN (tests/observability/ops-db.test.ts asserts no tenant id in the body)" },
+  { kind: "route", id: "/api/health/backup#route", reason: "platform backup probe (GAP-04, OBS-4, DR-1): last backup age and WAL archiver state only, no tenant data (tests/observability/ops-db.test.ts)" },
 ];
 
 const key = (s: SurfaceRef) => `${s.kind}:${s.id}`;

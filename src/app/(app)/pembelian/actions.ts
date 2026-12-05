@@ -18,6 +18,7 @@ import { returnToSupplier, saveSupplier, type ReturnReason } from "../../../modu
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { known } from "../kasir/retry";
 import { RETURN_REASON } from "./labels";
+import { QTY_HINT, qtyField } from "../../../modules/import/sheet";
 
 export type BuyFormState = { error?: string; ok?: string; n?: number; id?: string };
 
@@ -66,7 +67,8 @@ const REASON: Record<string, string> = {
   "expectation written_off": "Harapan kredit ini sudah dihapus.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
-const dec = (s: string) => s.replace(",", ".");
+// Round 4: one quantity rule across the app (parseQtyId: "." thousands, "," decimal); an invalid value becomes "x" (refused by QTY).
+const dec = (s: string) => qtyField(s);
 const money = (s: string) => s.replace(/[.\s]/g, "");
 const next = (p: BuyFormState, s: BuyFormState): BuyFormState => ({ ...s, n: (p.n ?? 0) + 1 });
 const message = (e: unknown) => {
@@ -131,7 +133,7 @@ export async function poSaveAction(p: BuyFormState, f: FormData): Promise<BuyFor
   const supplier = str(f, "supplier");
   const lines = poLines(f);
   if (!UUID.test(supplier)) return next(p, { error: "Pilih pemasok." });
-  if (!lines || lines.length === 0) return next(p, { error: "Isi item, jumlah, dan harga satuan." });
+  if (!lines || lines.length === 0) return next(p, { error: `Isi item, jumlah, dan harga satuan. ${QTY_HINT}` });
   const expected = str(f, "expected");
   if (expected && !DATE.test(expected)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   return run(p, f, po ? "PO disimpan." : "PO dibuat sebagai draf.", (db, key) => savePurchaseOrder(db, key, UUID.test(po) ? po : null, {
@@ -163,7 +165,8 @@ export async function receiveAction(p: BuyFormState, f: FormData): Promise<BuyFo
     const expiry = str(f, `expiry:${i}`);
     if (!expiry) return next(p, { error: REASON.expiry_missing });
     const cost = money(str(f, `cost:${i}`));
-    if (!UUID.test(item) || !QTY.test(q) || Number(q) <= 0 || !DATE.test(expiry) || !str(f, `batch:${i}`) || (cost && !MONEY.test(cost))) return next(p, { error: COPY.ERR_INVALID_INPUT });
+    if (!QTY.test(q) || Number(q) <= 0) return next(p, { error: `Jumlah diterima baris ${i + 1} harus lebih dari 0. ${QTY_HINT}` });
+    if (!UUID.test(item) || !DATE.test(expiry) || !str(f, `batch:${i}`) || (cost && !MONEY.test(cost))) return next(p, { error: COPY.ERR_INVALID_INPUT });
     if (!cost && !UUID.test(po)) return next(p, { error: "Isi harga satuan (penerimaan tanpa PO)." });
     lines.push({ itemId: item, batchNo: str(f, `batch:${i}`), expiry, quantity: q, unitCost: cost ? Number(cost) : null });
   }
@@ -181,7 +184,7 @@ export async function returnAction(p: BuyFormState, f: FormData): Promise<BuyFor
   const reason = str(f, "reason") as ReturnReason;
   const note = str(f, "note");
   if (!UUID.test(supplier) || !UUID.test(batch)) return next(p, { error: "Pilih pemasok dan batch." });
-  if (!QTY.test(q) || Number(q) <= 0) return next(p, { error: "Tulis jumlah retur." });
+  if (!QTY.test(q) || Number(q) <= 0) return next(p, { error: `Tulis jumlah retur. ${QTY_HINT}` });
   if (!(reason in RETURN_REASON)) return next(p, { error: "Pilih alasan retur." });
   if (note.length < 3) return next(p, { error: "Tulis catatan retur (minimal 3 huruf)." });
   return run(p, f, "Retur dicatat; nota kredit ditunggu dari pemasok.", (db, key) => returnToSupplier(db, key, branchOf(f), {
@@ -196,7 +199,7 @@ export async function transferSendAction(p: BuyFormState, f: FormData): Promise<
   const batch = str(f, "batch");
   const q = dec(str(f, "qty"));
   if (!UUID.test(from) || !UUID.test(to) || !UUID.test(batch)) return next(p, { error: "Pilih depot asal, cabang tujuan, dan batch." });
-  if (!QTY.test(q) || Number(q) <= 0) return next(p, { error: "Tulis jumlah." });
+  if (!QTY.test(q) || Number(q) <= 0) return next(p, { error: `Tulis jumlah. ${QTY_HINT}` });
   return run(p, f, "Transfer dikirim.", (db, key) => sendToBranch(db, key, { fromDepotId: from, toBranchId: to, lines: [{ batchId: batch, quantity: q }] }), (r) => r.transferId);
 }
 export async function transferActAction(p: BuyFormState, f: FormData): Promise<BuyFormState> {

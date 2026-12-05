@@ -309,6 +309,9 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["material_issue_queue", async () => ["select material_issue_queue()", []], ["pharmacist"]],
     // T-063 (PR-46): the costed receipt and the value readers take the actor lock first.
     ["stock_receive_costed", async () => ["select stock_receive_costed(null, '{}'::jsonb)", []], ["pharmacist"]],
+    // GAP-07 (0177): the opening-stock import and its dry-run reader take the actor lock first (stock_actor).
+    ["stock_opening_open", async () => ["select stock_opening_open(null)", []], ["pharmacist"]],
+    ["stock_opening_import", async () => ["select stock_opening_import(null, '[]'::jsonb)", []], ["pharmacist"]],
     ["stock_cost_list", async () => ["select stock_cost_list(null)", []], ["manager"]],
     ["stock_movement_value_list", async () => ["select stock_movement_value_list($1, null, 10)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     // T-064 (PR-14): treatment room writers and readers take the actor lock first.

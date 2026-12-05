@@ -6,7 +6,7 @@ import { StatusBadge, type StatusTone } from "../../../components/ui/status-badg
 import { PermissionState } from "../_lib/shell";
 import s from "../_lib/console.module.css";
 import {
-  type Count, duration, filterHref, type Filter, type Health, needsAttention, NOT_MEASURED_COPY, type Provider, PROVIDER_LABEL, PROVIDERS,
+  type Count, duration, filterHref, type Filter, type Health, needsAttention, NOT_MEASURED_COPY, opsReasons, type Provider, PROVIDER_LABEL, PROVIDERS,
   type ProviderRow, showCount, showFailed, statusOf, type TenantHealth, type Tone, type ViewState, when,
 } from "./model";
 
@@ -44,6 +44,30 @@ function Summary({ h, attention }: { h: Health; attention: number }) {
             <p className={s.boxMuted}>{NOT_MEASURED_COPY[k].why}.</p>
           </li>
         ))}
+        {h.ops?.worker && (
+          <li className={s.card} data-metric="worker_heartbeat" data-state={h.ops.worker.check.status}>
+            <p className={s.cardTitle}>Detak worker</p>
+            <p className={s.boxText}>
+              <StatusBadge tone={h.ops.worker.check.status === "ok" ? "success" : "danger"}>{h.ops.worker.check.status === "ok" ? "Normal" : "Lewat ambang"}</StatusBadge>
+            </p>
+            <p className={s.boxMuted}>
+              Terakhir {when(h.ops.worker.snap.lastBeatAt)} ({age(h.ops.worker.snap.beatAgeSeconds)} lalu). Antrean event {showCount({ kind: "count", value: h.ops.worker.outbox.pending })}
+              {h.ops.worker.outbox.oldestPendingSeconds !== null && `, tertua ${duration(h.ops.worker.outbox.oldestPendingSeconds)}`}
+              {h.ops.worker.outbox.deadLetter > 0 && `, ${showCount({ kind: "count", value: h.ops.worker.outbox.deadLetter })} habis percobaan`}.
+            </p>
+            {h.ops.worker.check.reasons.length > 0 && <p className={s.boxMuted}>{opsReasons(h.ops.worker.check).join("; ")}.</p>}
+          </li>
+        )}
+        {h.ops?.backup && (
+          <li className={s.card} data-metric="backup_age" data-state={h.ops.backup.check.status}>
+            <p className={s.cardTitle}>Umur backup</p>
+            <p className={s.boxText}>{age(h.ops.backup.snap.ageSeconds)}</p>
+            <p className={s.boxMuted}>
+              Terakhir {when(h.ops.backup.snap.lastAt)}.{" "}
+              {h.ops.backup.check.status === "off" ? "Batas umur backup belum diatur." : h.ops.backup.check.status === "ok" ? "Dalam batas." : `${opsReasons(h.ops.backup.check).join("; ")}.`}
+            </p>
+          </li>
+        )}
         <li className={s.card} data-metric="wal_archive" data-state={h.platform.walReadable ? "value" : "not_measured"}>
           <p className={s.cardTitle}>Arsip WAL terakhir</p>
           {h.platform.walReadable ? (

@@ -15,6 +15,7 @@ import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/contex
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { CHIP_ORDER, FACT_ORDER, REFUSAL } from "./labels";
+import { qtyField } from "../../../modules/import/sheet";
 
 export type IntakeState = { error?: string; ok?: string; n?: number };
 
@@ -115,7 +116,7 @@ export async function confirmAction(p: IntakeState, f: FormData): Promise<Intake
   if (chosen.length > 50) return next(p, { error: COPY.ERR_INVALID_INPUT });
   const items: SelectionItem[] = [];
   for (const id of chosen) {
-    const q = str(f, `qty_${id}`).replace(",", ".");
+    const q = qtyField(str(f, `qty_${id}`)); // round 4: one quantity rule ("." thousands, "," decimal)
     if (q && !/^\d{1,4}(\.\d{1,4})?$/.test(q)) return next(p, { error: SELECTION_REASON.quantity });
     items.push(q ? { planItemId: id, quantity: q } : { planItemId: id });
   }

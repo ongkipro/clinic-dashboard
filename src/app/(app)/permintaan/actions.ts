@@ -13,6 +13,7 @@ import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/contex
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { KIND_LABEL, UNIT_LABEL } from "./labels";
+import { parseQtyId } from "../../../modules/import/sheet";
 
 export type RequestFormState = { error?: string; ok?: string; n?: number; id?: string; consentOpened?: string };
 
@@ -83,7 +84,9 @@ export async function createRequestAction(p: RequestFormState, f: FormData): Pro
   const stage = int(str(f, "stage"));
   const qty = int(str(f, "qty"));
   const reason = str(f, "reason");
-  const doseText = str(f, "dose").replace(",", ".");
+  // Round 4: one number rule ("." thousands, "," decimal); a dose keeps its six decimals (micro-units, no float maths).
+  const doseNorm = str(f, "dose") === "" ? "" : parseQtyId(str(f, "dose"), 6, 1000) ?? "x";
+  const doseText = doseNorm;
   const unit = str(f, "dose_unit");
   if (!UUID.test(visit) || !UUID.test(plan)) return next(p, { error: "Pilih pasien dan rencana." });
   if (!(kind in KIND_LABEL)) return next(p, { error: "Pilih jenis permintaan." });
@@ -93,7 +96,7 @@ export async function createRequestAction(p: RequestFormState, f: FormData): Pro
   if (reason.length < 3) return next(p, { error: "Tulis alasan (minimal 3 huruf)." });
   let dose: { doseMicro: number; doseUnit: DoseUnit } | null = null;
   if (doseText || unit) {
-    if (!/^[0-9]{1,4}(\.[0-9]{1,6})?$/.test(doseText) || !(unit in UNIT_LABEL)) return next(p, { error: "Tulis dosis dan satuannya." });
+    if (!/^[0-9]{1,4}(\.[0-9]{1,6})?$/.test(doseText) || !(unit in UNIT_LABEL)) return next(p, { error: "Tulis dosis dan satuannya (koma desimal, mis. 0,5)." });
     const [i, d = ""] = doseText.split(".");
     dose = { doseMicro: Number(i) * 1_000_000 + Number(d.padEnd(6, "0")), doseUnit: unit as DoseUnit };
   }
