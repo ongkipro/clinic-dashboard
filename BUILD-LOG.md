@@ -1863,3 +1863,11 @@ commit's diff and message; review verdicts are quoted from the commit message or
   the script runs against the production host.
 - Checks: recorded in the run; numbers in the staging deploy entry.
 
+## 2026-12-06 — staging deploy of wave 28 (`772b8716`)
+
+- PR #28 CI `47630719363` green; fast-forwarded to `main` `772b8716`; `main` CI `47632305391` green. Ledger checks (run
+  `RUN-20261206T083511Z-a4be7d16`, boundary R3, independent review approved): typecheck, lint, docs-check, nav-sweep, build PASS;
+  `pnpm test` 317 files / 4855 tests passed, 0 failed. Coolify deployment `25bkmecpzjooliodtvdwxwax` finished 09:18 UTC; smoke:
+  stg-app health / db / worker / masuk / undangan / masuk/pulihkan 200, stg-vendor `/vendor/masuk` 200 and `/` 308, booking host
+  `/masuk` and `/api/health` 404. `clinic-dashboard-docs` `main` `41879e7`. Synthetic data only.
+
