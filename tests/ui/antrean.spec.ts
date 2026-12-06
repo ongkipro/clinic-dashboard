@@ -55,7 +55,7 @@ async function signIn(page: Page, email: string, totpRole: boolean) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Kata sandi").fill(seed.password);
   await page.getByRole("button", { name: "Masuk" }).click();
-  await page.waitForURL(`${BASE}${totpRole ? "/aktifkan-2fa" : "/"}`);
+  await page.waitForURL(totpRole ? `${BASE}/aktifkan-2fa` : new RegExp(`^${BASE}/(?!masuk|verifikasi|aktifkan-2fa)[^?#]`)); // the landing page, never "/" (HYG-AUDIT-74)
   if (!totpRole) return;
   await page.getByLabel("Kata sandi").fill(seed.password);
   await page.getByRole("button", { name: "Lanjut" }).click();

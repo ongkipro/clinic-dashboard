@@ -32,6 +32,10 @@ async function run() {
   };
   type Context = { newPage(): Promise<Page>; close(): Promise<void>; addInitScript(s: string): Promise<void> };
   const APP = process.env.APP_URL ?? "http://localhost:3911";
+  // Never wait for "/" itself: its streamed redirect can overtake the next goto (docs/ui-runs.md, HYG-AUDIT-74). SIGNED_IN is past
+  // the sign-in pages (an Owner without TOTP lands on /aktifkan-2fa); LANDED is the role's landing page.
+  const SIGNED_IN = new RegExp(`^${APP}/(?!masuk|verifikasi)[^?#]`);
+  const LANDED = new RegExp(`^${APP}/(?!masuk|verifikasi|aktifkan-2fa)[^?#]`);
   const VENDOR = process.env.VENDOR_URL ?? "http://vendor.localhost:3911";
   const OUT = process.argv[2] ?? "/tmp/t023ui";
   const seed = JSON.parse(readFileSync(process.env.SEED ?? `${OUT}/seed.json`, "utf8")) as { po: string; po2: string; onb: string; ownerEmail: string };
@@ -186,7 +190,7 @@ async function run() {
     await own.p.getByLabel("Email").fill(seed.ownerEmail);
     await own.p.getByLabel("Kata sandi").fill(OWNER_PASSPHRASE);
     await own.p.getByRole("button", { name: "Masuk" }).click();
-    await own.p.waitForURL(`${APP}/`);
+    await own.p.waitForURL(SIGNED_IN);
     await own.p.goto(`${APP}/saya/keamanan`);
     await own.p.waitForURL(/\/aktifkan-2fa$/);
     flow.push(["the Owner must enrol TOTP before any clinic page", true]);
@@ -195,7 +199,7 @@ async function run() {
     let ownerSecret = (await own.p.getByLabel("Kunci autentikator").innerText()).trim();
     await own.p.getByLabel("3. Masukkan kode 6 digit").fill(totp(ownerSecret));
     await own.p.getByRole("button", { name: "Aktifkan" }).click();
-    await own.p.waitForURL(`${APP}/`);
+    await own.p.waitForURL(LANDED);
     await own.p.goto(linkText);
     await own.p.getByText("Undangan sudah tidak berlaku").waitFor();
     flow.push(["the link works once", true]);
@@ -214,7 +218,7 @@ async function run() {
     await other.p.waitForURL(/\/verifikasi$/);
     await other.p.getByLabel(/kode/i).first().fill(totp(ownerSecret, Date.now() + 30_000));
     await other.p.getByRole("button", { name: /Verifikasi|Lanjut/ }).first().click();
-    await other.p.waitForURL(`${APP}/`);
+    await other.p.waitForURL(LANDED);
     await own.p.goto(`${APP}/saya/keamanan`);
     await own.p.getByRole("button", { name: "Keluarkan" }).first().click();
     await own.p.getByText("Sesi dikeluarkan.").waitFor();
@@ -263,7 +267,7 @@ async function run() {
       await own.p.waitForURL(/\/verifikasi$/);
       await own.p.getByLabel(/kode/i).first().fill(await freshCode());
       await own.p.getByRole("button", { name: /Verifikasi|Lanjut/ }).first().click();
-      await own.p.waitForURL(`${APP}/`);
+      await own.p.waitForURL(LANDED);
       await own.p.goto(`${APP}/saya/keamanan`);
     }
     await own.p.locator("#offPassword").fill(NEW_PASSPHRASE);
@@ -275,7 +279,7 @@ async function run() {
     ownerSecret = (await own.p.getByLabel("Kunci autentikator").innerText()).trim();
     await own.p.getByLabel("3. Masukkan kode 6 digit").fill(totp(ownerSecret));
     await own.p.getByRole("button", { name: "Aktifkan" }).click();
-    await own.p.waitForURL(`${APP}/`);
+    await own.p.waitForURL(LANDED);
     flow.push(["authenticator replaced through re-enrolment", true]);
     expected = /status of (401|403|404|409)/;
 

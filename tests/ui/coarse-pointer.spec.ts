@@ -50,12 +50,12 @@ async function run() {
     await page.goto(`${BASE}/masuk`, { waitUntil: "load" });
     await page.fill("#email", acc.email);
     await page.fill("#password", acc.password);
-    await Promise.all([page.waitForURL((u) => !u.pathname.startsWith("/masuk"), { timeout: 20_000 }), page.click("button[type=submit]")]);
+    await Promise.all([page.waitForURL((u) => u.pathname !== "/" && !u.pathname.startsWith("/masuk"), { timeout: 20_000 }), page.click("button[type=submit]")]);
     for (let i = 0; i < 2 && /\/verifikasi$/.test(new URL(page.url()).pathname); i++) {
       const ms = Date.now() % 30_000;
       if (ms > 26_000) await page.waitForTimeout(30_500 - ms);
       await page.fill("#code", totp(acc.totpSecret!));
-      await Promise.all([page.waitForURL((u) => !/\/verifikasi$/.test(u.pathname), { timeout: 15_000 }).catch(() => {}), page.click("button[type=submit]")]);
+      await Promise.all([page.waitForURL((u) => u.pathname !== "/" && !/\/verifikasi$/.test(u.pathname), { timeout: 15_000 }).catch(() => {}), page.click("button[type=submit]")]);
     }
     await page.waitForLoadState("load");
     // HYG-AUDIT-70: the runner's seed accounts (pasien-360 credentials.json) have no TOTP yet, so an owner or doctor lands on
@@ -69,7 +69,7 @@ async function run() {
         await page.getByRole("button", { name: "Lanjut" }).click();
         acc.totpSecret = (await page.getByLabel("Kunci autentikator").textContent())!.trim();
         await page.getByLabel("3. Masukkan kode 6 digit").fill(totp(acc.totpSecret));
-        await Promise.all([page.waitForURL((u) => !/\/aktifkan-2fa$/.test(u.pathname), { timeout: 20_000 }), page.getByRole("button", { name: "Aktifkan" }).click()]);
+        await Promise.all([page.waitForURL((u) => u.pathname !== "/" && !/\/aktifkan-2fa$/.test(u.pathname), { timeout: 20_000 }), page.getByRole("button", { name: "Aktifkan" }).click()]);
         await page.waitForLoadState("load");
       }
     }

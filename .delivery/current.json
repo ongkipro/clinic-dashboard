@@ -1,14 +1,14 @@
 {
   "activeRun": null,
   "lastRun": {
-    "finishedAt": "2026-12-06T00:25:29Z",
+    "finishedAt": "2026-12-06T02:22:25Z",
     "result": "PASS",
-    "runId": "RUN-20261206T000618Z-1fac0a12"
+    "runId": "RUN-20261206T020301Z-077d2c04"
   },
-  "observedHead": "a399c26469e0b3d7ddaf59a983aee516acc1b32a",
+  "observedHead": "d94e57736b16bfe184902e30743f1c824eb375e6",
   "observedState": "INTEGRATING",
   "project": "clinic-dashboard",
   "schemaVersion": 1,
   "statusAuthority": "STATUS.md",
-  "updatedAt": "2026-12-06T00:25:29Z"
+  "updatedAt": "2026-12-06T02:22:25Z"
 }
