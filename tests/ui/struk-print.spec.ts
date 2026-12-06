@@ -51,12 +51,12 @@ async function run() {
     await page.goto(`${BASE}/masuk`, { waitUntil: "load" });
     await page.fill("#email", acc.email);
     await page.fill("#password", acc.password);
-    await Promise.all([page.waitForURL((u) => !/\/masuk$/.test(u.pathname), { timeout: 20_000 }), page.click("button[type=submit]")]);
+    await Promise.all([page.waitForURL((u) => u.pathname !== "/" && !/^\/masuk/.test(u.pathname), { timeout: 20_000 }), page.click("button[type=submit]")]);
     for (let i = 0; i < 2 && /\/verifikasi$/.test(new URL(page.url()).pathname); i++) {
       const ms = Date.now() % 30_000;
       if (ms > 26_000) await page.waitForTimeout(30_500 - ms);
       await page.fill("#code", totp(acc.totpSecret!));
-      await Promise.all([page.waitForURL((u) => !/\/verifikasi$/.test(u.pathname), { timeout: 15_000 }).catch(() => {}), page.click("button[type=submit]")]);
+      await Promise.all([page.waitForURL((u) => u.pathname !== "/" && !/\/verifikasi$/.test(u.pathname), { timeout: 15_000 }).catch(() => {}), page.click("button[type=submit]")]);
     }
     await page.waitForLoadState("load");
     return !/\/(masuk|verifikasi|aktifkan-2fa|terkunci)$/.test(new URL(page.url()).pathname);

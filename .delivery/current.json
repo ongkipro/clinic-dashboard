@@ -1,14 +1,23 @@
 {
-  "activeRun": null,
+  "activeRun": "RUN-20261206T020301Z-077d2c04",
+  "activeTask": "HYG-AUDIT-74",
+  "capability": "unattributed",
+  "job": "Wave 27: browser specs never wait for the app root after sign-in (null goto in the situs nightly); guard test",
   "lastRun": {
     "finishedAt": "2026-12-06T00:25:29Z",
     "result": "PASS",
     "runId": "RUN-20261206T000618Z-1fac0a12"
   },
-  "observedHead": "a399c26469e0b3d7ddaf59a983aee516acc1b32a",
+  "model": "claude-opus-5-5",
+  "observedHead": "d94e57736b16bfe184902e30743f1c824eb375e6",
   "observedState": "INTEGRATING",
   "project": "clinic-dashboard",
+  "provider": "anthropic",
+  "reasoningEffort": "high",
+  "requirement": "NFR-4",
+  "risk": "R2",
   "schemaVersion": 1,
   "statusAuthority": "STATUS.md",
-  "updatedAt": "2026-12-06T00:25:29Z"
+  "updatedAt": "2026-12-06T02:21:58Z",
+  "worker": "unknown"
 }

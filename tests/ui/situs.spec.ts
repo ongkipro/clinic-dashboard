@@ -164,7 +164,7 @@ async function run() {
     await appPage.getByLabel("Email").fill(seed.ownerEmail);
     await appPage.getByLabel("Kata sandi").fill(seed.password);
     await appPage.getByRole("button", { name: "Masuk" }).click();
-    await appPage.waitForURL(`${APP_BASE}/`, { timeout: 15_000 });
+    await appPage.waitForURL(new RegExp(`^${APP_BASE}/(?!masuk|verifikasi)[^?#]`), { timeout: 15_000 }); // past "/", whose streamed redirect overtook the next goto (HYG-AUDIT-74)
     await appPage.goto(`${APP_BASE}/situs`, { waitUntil: "networkidle" });
     if ((await appPage.evaluate(() => window.location.pathname)).includes("aktifkan-2fa")) {
       await appPage.getByLabel("Kata sandi").fill(seed.password);
@@ -172,7 +172,7 @@ async function run() {
       const secret = ((await appPage.getByLabel("Kunci autentikator").textContent()) ?? "").trim();
       await appPage.getByLabel("3. Masukkan kode 6 digit").fill(totp(secret));
       await appPage.getByRole("button", { name: "Aktifkan" }).click();
-      await appPage.waitForURL(`${APP_BASE}/`, { timeout: 15_000 });
+      await appPage.waitForURL(new RegExp(`^${APP_BASE}/(?!masuk|verifikasi|aktifkan-2fa)[^?#]`), { timeout: 15_000 }); // the landing page
     }
 
     const situsRes = await appPage.goto(`${APP_BASE}/situs`, { waitUntil: "networkidle" });

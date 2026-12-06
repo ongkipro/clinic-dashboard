@@ -59,12 +59,12 @@ async function run() {
     await page.goto(`${BASE}/masuk`, { waitUntil: "load" });
     await page.fill("#email", acc.email);
     await page.fill("#password", acc.password);
-    await Promise.all([page.waitForURL((u) => !/\/masuk$/.test(u.pathname), { timeout: 20_000 }), page.click("button[type=submit]")]);
+    await Promise.all([page.waitForURL((u) => u.pathname !== "/" && !/^\/masuk/.test(u.pathname), { timeout: 20_000 }), page.click("button[type=submit]")]);
     for (let i = 0; i < 2 && /\/verifikasi$/.test(new URL(page.url()).pathname); i++) {
       const ms = Date.now() % 30_000;
       if (ms > 26_000) await page.waitForTimeout(30_500 - ms);
       await page.fill("#code", totp(acc.totpSecret!));
-      await Promise.all([page.waitForURL((u) => !/\/verifikasi$/.test(u.pathname), { timeout: 15_000 }).catch(() => {}), page.click("button[type=submit]")]);
+      await Promise.all([page.waitForURL((u) => u.pathname !== "/" && !/\/verifikasi$/.test(u.pathname), { timeout: 15_000 }).catch(() => {}), page.click("button[type=submit]")]);
     }
     // A clinical account without an authenticator (a seeded browser-check account, not a demo one) enrols here once; the secret is
     // kept so the next sign-in of that role goes through /verifikasi. The enrolment gate shows on the first staff page, not on "/".
@@ -80,7 +80,7 @@ async function run() {
       const ms = Date.now() % 30_000;
       if (ms > 26_000) await page.waitForTimeout(30_500 - ms);
       await page.fill("#code", totp(acc.totpSecret));
-      await Promise.all([page.waitForURL((u) => !/\/aktifkan-2fa$/.test(u.pathname), { timeout: 15_000 }).catch(() => {}), page.click("button:has-text('Aktifkan')")]);
+      await Promise.all([page.waitForURL((u) => u.pathname !== "/" && !/\/aktifkan-2fa$/.test(u.pathname), { timeout: 15_000 }).catch(() => {}), page.click("button:has-text('Aktifkan')")]);
     }
     await page.waitForLoadState("load");
     return !/\/(masuk|verifikasi|aktifkan-2fa|terkunci)$/.test(new URL(page.url()).pathname);

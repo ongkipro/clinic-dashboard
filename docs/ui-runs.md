@@ -48,7 +48,10 @@ Spec authoring rules learned from the first nightly (HYG-AUDIT-70):
 
 - after a sign-in, wait for the landing page, never for `/` itself: sign-in passes `/masuk/dipulihkan` and `/`, whose streamed
   redirect to the role's landing page can overtake the spec's next `goto` on a slower runner (the specs wait for `^${BASE}/(?!masuk)[^?#]`;
-  after Aktifkan on `/aktifkan-2fa`, exclude that path too; a role whose landing page is `/` itself would time out there, loudly);
+  after Aktifkan on `/aktifkan-2fa` or a code on `/verifikasi`, exclude that path too, since `waitForURL` resolves at once on a
+  matching current URL; a role whose landing page is `/` itself would time out there, loudly). A predicate wait on a sign-in page
+  also excludes `/` (`u.pathname !== "/" && …`). `tests/platform/ui-spec-waits.test.ts` fails on a bare-root `waitForURL` and on a
+  sign-in predicate that does not exclude `/` (HYG-AUDIT-74: the nightly's `situs` run got a null response from `goto("/situs")`);
 - FormSelect / FormCombobox / FormTimePicker are not native controls: pick with `tests/ui/_select.ts` (`pickOption`), read options from the
   open listbox, type into the visible time field, and by keyboard press Enter on the option before Tab;
 - a sheet (vaul drawer) re-anchors when a full-page screenshot resizes the viewport: shoot the viewport while a sheet is open.

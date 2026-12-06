@@ -1827,3 +1827,14 @@ commit's diff and message; review verdicts are quoted from the commit message or
   `/situs returned undefined` (a null `goto` response): the spec waited for `/` itself after sign-in, whose streamed redirect
   overtook the next `goto` — the HYG-AUDIT-70 rule the wave 23 sweep missed here and in `tenant-provisioning`. Fix: `HYG-AUDIT-74`.
 
+## 2026-12-06 — wave 27: sign-in waits end past the app root (no migration)
+
+- Branch `audit-w27`, run `RUN-20261206T020301Z-077d2c04`; lane `w27-situs` (`HYG-AUDIT-74`, R2, `REVIEW-W27-signin-waits` Round 1,
+  no blockers). Root cause (reviewer-confirmed in Next 16.4.6): a redirect inside Suspense is a meta refresh the client turns into a
+  hard navigation; a wait that resolves on `/` lets that pending load cancel the spec's next `goto` (null response in `situs`).
+- `situs` and `tenant-provisioning` waited for `` `${BASE}/` ``; review found the same race in `antrean` (ternary `"/"`) and in the
+  predicate waits of `coarse-pointer`, `pasien-360` and `struk-print` (`!/\/masuk$/` resolves on `/masuk/dipulihkan` or `/`). All
+  now end past `/`. `tests/platform/ui-spec-waits.test.ts` fails on those forms (red on the six old specs, green after).
+- Browser (lane, fresh build): the six specs verdict PASS.
+- Checks: recorded in the run; numbers in the staging deploy entry.
+
