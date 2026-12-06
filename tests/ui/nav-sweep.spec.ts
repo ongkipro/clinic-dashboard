@@ -524,12 +524,19 @@ async function browserSweep() {
     a === "fo_cashier" ? -1 : b === "fo_cashier" ? 1 : 0,
   );
   const report: { role: string; width: number; href: string; ok: boolean; note: string }[] = [];
+  // HYG-AUDIT-73: console errors on any swept page fail the run (the judge reads report.console); expected 401/403/404 answers
+  // (the foreign-page check, shell prefetches) are not errors of the page.
+  const consoleErrors: string[] = [];
   const browser = await chromium.launch();
   try {
     for (const role of roles) {
       for (const width of [390, 1440]) {
         const ctx = await browser.newContext({ storageState: join(STATES, `${role}.json`), viewport: { width, height: 900 } });
         const page = await ctx.newPage();
+        page.on("console", (m: { type(): string; text(): string }) => {
+          if (m.type() === "error" && !/status of 40[134]\b|caret-color/.test(m.text())) consoleErrors.push(`${role} ${width} ${page.url().replace(BASE, "")}: ${m.text().slice(0, 160)}`);
+        });
+        page.on("pageerror", (e: Error) => consoleErrors.push(`${role} ${width} ${page.url().replace(BASE, "")}: pageerror: ${e.message.slice(0, 160)}`));
         const allowed = [...nav.menuFor(role).flatMap((g) => g.pages), ...nav.sayaFor(role)];
         const seenHref = new Set<string>();
         for (const p of allowed) {
@@ -587,13 +594,13 @@ async function browserSweep() {
   } finally {
     await browser.close();
   }
-  writeFileSync(join(OUT, "report.json"), JSON.stringify({ roles, missingStates: ROLES16.filter((r) => !roles.includes(r)), report }, null, 2));
+  writeFileSync(join(OUT, "report.json"), JSON.stringify({ roles, missingStates: ROLES16.filter((r) => !roles.includes(r)), report, console: consoleErrors }, null, 2));
   const failed = report.filter((r) => !r.ok);
   // W20 round 4: the runner's judge reads report.json in the run folder (argv[2]); the sweep's own report sits in SWEEP_OUT
   // (<run>/sweep under scripts/ui-run.sh), so the run always ended "NO report.json" (rc 1) even with every check passing.
   const runDir = process.argv[2];
   if (runDir && join(runDir) !== join(OUT)) {
-    writeFileSync(join(runDir, "report.json"), JSON.stringify({ layout: {}, console: [], flow: [
+    writeFileSync(join(runDir, "report.json"), JSON.stringify({ layout: {}, console: consoleErrors, flow: [
       [`nav-sweep: ${report.length - failed.length}/${report.length} checks ok`, failed.length === 0],
       [`states for ${roles.length}/16 roles`, roles.length === ROLES16.length],
       ...failed.slice(0, 20).map((f) => [`${f.role} ${f.width} ${f.href}: ${f.note}`, false]),

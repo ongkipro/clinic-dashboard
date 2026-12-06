@@ -41,12 +41,16 @@ function totp(secret: string): string {
   return String((((m[o] & 0x7f) << 24) | (m[o + 1] << 16) | (m[o + 2] << 8) | m[o + 3]) % 1e6).padStart(6, "0");
 }
 
-const report: Record<string, unknown> = { layout: {}, flow: [] };
+const report: Record<string, unknown> = { layout: {}, flow: [], console: [] };
+const onConsole = (m: { type(): string; text(): string }) =>
+  m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
 const flow = report.flow as unknown[];
 const browser = await chromium.launch();
 try {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await ctx.newPage();
+  page.on("console", onConsole);
+  page.on("pageerror", (e: Error) => (report.console as string[]).push(`pageerror: ${e.message.slice(0, 200)}`));
   await page.goto(`${BASE}/audit`);
   await page.waitForURL(`${BASE}/masuk`);
   flow.push(["no session redirects", page.url()]);

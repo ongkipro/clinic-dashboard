@@ -38,7 +38,11 @@ and the nightly workflow. A run FAILS (non-zero) when any of these holds, and it
 - any flow is `false` (a flow records an expectation met, so a check whose right answer is "absent" is written as
   `menu hides Keuangan: true`, never as a raw `false` fact; other values such as URLs, counts and labels are recorded on purpose);
 - any layout entry is bad: `overflowX`, `under`, `touch.under`, `unnamed` or `squeezed` non-empty (`wide` is an intentional
-  scroll). `layout-bad` lists each entry with `why`.
+  scroll). `layout-bad` lists each entry with `why`;
+- `report.console` is not an array (`console not recorded`) or is non-empty (HYG-AUDIT-73). Each spec records `console` errors
+  itself (`page.on("console", …)` on every page it opens; audit and nav-sweep also record uncaught `pageerror`s), leaving
+  out only answers it expects (401/403/404 prefetches and forbidden-page checks, Chromium's `caret-color` note); a spec
+  without a browser writes `console: []`.
 
 Spec authoring rules learned from the first nightly (HYG-AUDIT-70):
 

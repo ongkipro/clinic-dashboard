@@ -1804,3 +1804,15 @@ commit's diff and message; review verdicts are quoted from the commit message or
   `RUN-20261205T210113Z-031126c5`, boundary PASS at R2): typecheck, lint, docs-check, nav-sweep, build PASS; `pnpm test` 314 files /
   4755 tests passed, 0 failed. Coolify deployment `3th0pq6m4ddf4azfomniiz5r` finished 21:52 UTC; smoke: stg-app health / db / worker /
   masuk 200, stg-vendor `/vendor/masuk` 200, booking host `/masuk` 404. `clinic-dashboard-docs` `main` `d33728c`. Synthetic data only.
+
+## 2026-12-06 — wave 26: console errors fail a browser run; shell scripts must parse (no migration)
+
+- Branch `audit-w26`, run `RUN-20261206T000618Z-1fac0a12`; lane `w26-console` (`HYG-AUDIT-73`, R2, `REVIEW-W26-console` Round 1,
+  no blockers); `DEC-211`. The `ui-run.sh` judge fails a run whose `report.console` is missing or non-empty; `audit` records console
+  errors (it wrote none before), `nav-sweep` records them per role, width and page; both also record uncaught `pageerror`s (review nit).
+- `tests/platform/shell-syntax.test.ts` runs `bash -n` on every tracked `*.sh` (7 scripts): an apostrophe inside the judge's
+  single-quoted `node -e` program made every run exit 2 in the first lane nightly.
+- Browser (lane, fresh build): full `pnpm ui:nightly` 72 runs exit 0, `audit` and `nav-sweep` console `[]` (review should-fix: no
+  expected 401/403 line leaks); after the `pageerror` capture `audit` and `nav-sweep` (1028/1028 checks) re-run PASS.
+- Checks: recorded in the run; numbers in the staging deploy entry.
+
