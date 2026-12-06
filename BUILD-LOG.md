@@ -1838,3 +1838,12 @@ commit's diff and message; review verdicts are quoted from the commit message or
 - Browser (lane, fresh build): the six specs verdict PASS.
 - Checks: recorded in the run; numbers in the staging deploy entry.
 
+## 2026-12-06 — staging deploy of wave 27 (`b5b34ad3`)
+
+- PR #27 CI `47597909096` green (PR #26, same code, closed: pushed before the ledger run finished); fast-forwarded to `main`
+  `b5b34ad3`; `main` CI `47600333209` green. Ledger checks (run `RUN-20261206T020301Z-077d2c04`, boundary escalated to R3 by diff
+  risk, independent review approved): typecheck, lint, docs-check, nav-sweep, build PASS; `pnpm test` 316 files / 4845 tests passed,
+  0 failed. Coolify deployment `ucjhwrspjl4yoxauhwsb1sva` finished 02:52 UTC; smoke: stg-app health / db / worker / masuk / undangan /
+  masuk/pulihkan 200, stg-vendor `/vendor/masuk` 200 and `/` 308, booking host `/masuk` and `/api/health` 404.
+  `clinic-dashboard-docs` `main` `0e80ae6`. `ui-nightly` `47600349110` (dispatched on `b5b34ad3`) green. Synthetic data only.
+
