@@ -1816,3 +1816,14 @@ commit's diff and message; review verdicts are quoted from the commit message or
   expected 401/403 line leaks); after the `pageerror` capture `audit` and `nav-sweep` (1028/1028 checks) re-run PASS.
 - Checks: recorded in the run; numbers in the staging deploy entry.
 
+## 2026-12-06 — staging deploy of wave 26 (`1c09dfe1`)
+
+- PR #25 CI `47587683218` green; fast-forwarded to `main` `1c09dfe1`; `main` CI `47589286337` green. Ledger checks (run
+  `RUN-20261206T000618Z-1fac0a12`, boundary PASS at R2): typecheck, lint, docs-check, nav-sweep, build PASS; `pnpm test` 315 files /
+  4763 tests passed, 0 failed. Coolify deployment `ldycvxxk8fdcecedxtsepx3l` finished 00:48 UTC; smoke: stg-app health / db / worker /
+  masuk / undangan / masuk/pulihkan 200, stg-vendor `/vendor/masuk` 200 and `/` 308, booking host `/masuk` and `/api/health` 404.
+  `clinic-dashboard-docs` `main` `0f8bb22`. Synthetic data only.
+- Scheduled `ui-nightly` `47589378787` on `1c09dfe1`: 71 of 72 runs green, every console list empty; `situs` failed with
+  `/situs returned undefined` (a null `goto` response): the spec waited for `/` itself after sign-in, whose streamed redirect
+  overtook the next `goto` — the HYG-AUDIT-70 rule the wave 23 sweep missed here and in `tenant-provisioning`. Fix: `HYG-AUDIT-74`.
+
