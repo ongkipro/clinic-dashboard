@@ -79,7 +79,7 @@ blameless note to `BUILD-LOG.md`: impact, cause, fix, and the check that now cat
 ### app-down
 - Signal: uptime monitor reports `GET https://$APP_HOST/api/health` non-2xx or timeout; Coolify shows the `app` container unhealthy or restarting. Staff cannot sign in or work.
 - First checks: Coolify → app → Logs (last deploy, `instrumentation` startup errors such as missing `KEK_FILE` or a partial `OBJECT_STORE_*`); `docker ps` on the host (restart count); `curl -sS -H "Host: $APP_HOST" http://127.0.0.1:3000/api/health` from the host; `df -h` (see disk-full).
-- Fix: a startup configuration error → correct the variable in Coolify and redeploy; a bad release → `RELEASE.md` Rollback-Command (expand-only migrations stay; the previous image runs on them); host resource exhaustion → restart the container after freeing the resource.
+- Fix: a startup configuration error → correct the variable in Coolify and redeploy; a bad release → `RELEASE.md` Rollback-Command (`scripts/release-rollback.mjs`: `plan`, then `rollback --to <Rollback-Ref> --execute`, or `stop --execute` for Release 1; expand-only migrations stay; the previous image runs on them); host resource exhaustion → restart the container after freeing the resource.
 - Escalation: engineering owner; Biznet Gio status/support for host or network faults.
 
 ### db-down

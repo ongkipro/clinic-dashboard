@@ -1847,3 +1847,19 @@ commit's diff and message; review verdicts are quoted from the commit message or
   masuk/pulihkan 200, stg-vendor `/vendor/masuk` 200 and `/` 308, booking host `/masuk` and `/api/health` 404.
   `clinic-dashboard-docs` `main` `0e80ae6`. `ui-nightly` `47600349110` (dispatched on `b5b34ad3`) green. Synthetic data only.
 
+## 2026-12-06 — wave 28: production rollback script and staging drill (no migration)
+
+- Branch `audit-w28`, run `RUN-20261206T083511Z-a4be7d16` (started with requirement NFR-4 by mistake; the run records the correction
+  to DEL-4); lane `w28-rollback` (`HYG-AUDIT-75`, R3, `REVIEW-W28-rollback` Round 1, no blockers, six should-fixes fixed); `DEC-212`.
+- `scripts/release-rollback.mjs` (RELEASE.md owner gate 9) over the Coolify API (checked against Coolify's openapi.json, server
+  4.7.6): `plan`; `rollback --to <commit> --execute` (a listed rollback image that is not running; then the image current,
+  `running:healthy` without a break for 180 s, `/api/health` + `/api/health/db` 200); `stop --execute` for Release 1
+  (`docker_cleanup=false`). Dry run by default, https only, 15 s per request, configuration from the environment.
+- Staging drill (synthetic data; staging only): rollback `fe6178ef` → `b5b34ad3` in 284 s and back in 233 s; `stop` in 12 s
+  (`exited`, app 503), restored with Coolify start; smoke green after each. Earlier drill rounds found Coolify's status reading
+  `running:healthy`, then `running:starting` about a minute after a finished deployment (hence the 180 s window and the
+  current-image check), and that `stop` also stopped the staging PostgreSQL, which is a service of the same compose application
+  (data kept): production runs PostgreSQL as a separate Coolify resource (RELEASE.md). `Rollback-Command` stays `UNSET` until
+  the script runs against the production host.
+- Checks: recorded in the run; numbers in the staging deploy entry.
+
