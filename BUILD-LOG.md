@@ -1939,3 +1939,14 @@ commit's diff and message; review verdicts are quoted from the commit message or
 - Independent reviews: REVIEW-W30 (two reviewers; GC + executor: no blocker, four should-fixes fixed; guiding BC: approve, nits fixed;
   edge: approve with three should-fixes, fixed and re-drilled). Stale TASKS states recorded for HYG-AUDIT-29 and HYG-AUDIT-45.
 - Checks: recorded in the run.
+
+## 2026-12-07 — staging deploy of wave 30 (`b8258dbc`)
+
+- PR #31 CI `47762514783` green; fast-forwarded to `main` `b8258dbc`; `main` CI `47764854905` green. Ledger run
+  `RUN-20261207T052456Z-418a21ea` PASS (boundary R3, reviews approved): typecheck, lint, docs-check, nav-sweep, build, edge drill PASS;
+  `pnpm test` 322 files / 4896 tests passed, 0 failed. Pre-deploy check (review 1 #8): staging had 0 lifecycle requests, so
+  switching the executor on applied nothing. Coolify deployment `ccfupc4i6ccqi6bb6kzlvemu` finished 06:39 UTC; migrate created
+  `clinic_executor_login` (member of `clinic_executor` only) beside the four logins; the app's executor URL connects as that login with
+  one group; the worker runs the lifecycle executor (no `worker_lifecycle_executor_disabled`). Smoke: stg-app health / db / worker /
+  masuk / undangan / masuk/pulihkan 200, stg-vendor `/vendor/masuk` 200 and `/` 308, booking host `/masuk` and `/api/health` 404; no
+  `X-Powered-By`. Object GC idle (no `OBJECT_STORE_*` on staging). `clinic-dashboard-docs` `main` `d3df16c`. Synthetic data only.
