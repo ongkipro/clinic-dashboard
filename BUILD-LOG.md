@@ -1906,3 +1906,13 @@ commit's diff and message; review verdicts are quoted from the commit message or
   Wednesday; `archive-push-queue-max` in the repo2 template with the trade-off and a recommendation; the drill restores from repo2
   alone (repo1 not mounted) and checks a failing backup and the 8-day rule (clock moved 9 days for `backup.sh` only).
 - Not deployed: production needs the host (TSK-083, owner gate 1) and the bucket (owner gate 2). Checks: recorded in the run.
+
+## 2026-12-07 — staging deploy of wave 29 (`15c31a4e`)
+
+- PR #30 CI `47748219704` green (the restore drill ran in CI: `backup.test.ts` with `backup.sh`, repo2-only restore, failing-backup
+  and 8-day cases); fast-forwarded to `main` `15c31a4e`; `main` CI `47751363325` green. Ledger run `RUN-20261207T032936Z-d898db47`
+  PASS (boundary R3, review approved): typecheck, lint, docs-check, nav-sweep, build PASS; `pnpm test` 318 files / 4858 tests
+  passed, 0 failed. Coolify deployment `7sr4mx4tktijp0g9fevicwou` finished 04:49 UTC; the new migrate step ran on staging (marker
+  check before migrations passed, four single-group logins, `platform_environment = staging`). Smoke: stg-app health / db / worker /
+  masuk / undangan / masuk/pulihkan 200, stg-vendor `/vendor/masuk` 200 and `/` 308, booking host `/masuk` and `/api/health` 404.
+  `clinic-dashboard-docs` `main` `83aac39`. Production definition not deployed (owner gates 1 and 2). Synthetic data only.
