@@ -62,8 +62,9 @@ is supported before setting the variables (the code supports both styles). R2: e
 ## pgBackRest off-server repository (H-07) — template
 
 `repo1` stays the local repository on the database host; `repo2` is the off-server copy in the backup bucket. Values in `<...>`
-come from the owner; the cipher pass and the S3 key live in the host's root-only pgBackRest config (mode 0600), never in Coolify or
-the repository.
+come from the owner. The file below is `/data/klinikmu/production/pgbackrest/repo2.conf` on the production host (owner uid 999, the
+image's postgres, mode 0400), mounted into the database container's `/etc/pgbackrest/conf.d` (`deploy/production/README.md`): the cipher pass and the
+S3 key never enter Coolify or the repository.
 
 ```ini
 [global]
@@ -82,19 +83,28 @@ repo2-retention-full=4
 repo2-retention-diff=14
 repo2-bundle=y
 repo2-block=y
-start-fast=y
+archive-push-queue-max=<owner decision, recommended about a quarter of the database disk's free space, e.g. 8GiB>
 process-max=2
 compress-type=zst
-
-[klinikmu]
-pg1-path=/var/lib/postgresql/data
 ```
 
-WAL archiving in `postgresql.conf`: `archive_mode = on` and
-`archive_command = 'pgbackrest --stanza=klinikmu archive-push %p'`. Schedule (cron on the host or the sidecar): weekly
-`pgbackrest --stanza=klinikmu --repo=2 --type=full backup` and daily `pgbackrest --stanza=klinikmu --repo=2 --type=diff backup`.
-After the first backup, run `pgbackrest --stanza=klinikmu check` and a restore drill into a scratch instance (RELEASE.md); record both. The retention above keeps about four weeks of fulls with
-point-in-time recovery inside that window; change it only with an owner decision (privacy 13 retention).
+Only `repo2-*` lines and options the image does not set: the image's entrypoint (`ops/pgbackrest/entrypoint-pgbackrest.sh`) writes
+repo1, `start-fast`, archiving and the `[klinikmu]` stanza section (`pg1-path`, `pg1-user`), and pgBackRest refuses an option set
+twice (`option 'start-fast' cannot be set multiple times`; production layout drill 2026-12-07, which ran this file against an
+S3-compatible TLS endpoint: full and diff backups, `check`, and a restore from repo2).
+
+`archive-push-queue-max`: WAL is archived to every repository, so while the bucket is unreachable `pg_wal` grows on the database
+disk until PostgreSQL stops for every clinic. With the limit, pgBackRest drops the queued WAL once it passes the size and reports
+success, keeping the database up; the price is a gap in point-in-time recovery until the next full backup (the probe shows
+`wal_archive_failing` meanwhile, and the drop is logged). Recommended: set it (availability over a recovery-point gap during an
+outage) and alert on disk use above 80 %; without it, the bucket outage becomes a database outage. The stanza name comes from
+`PGBACKREST_STANZA` (`klinikmu` in `deploy/production/database.compose.yaml`); the image archives WAL to every repository.
+
+Schedule: Coolify scheduled tasks running `backup.sh` in the database container (`deploy/production/README.md`): weekly full and
+daily diff to repo2, recorded with `ops_record_backup` for `/api/health/backup`; a weekly local full on repo1 so its WAL expires.
+After the first backup, run `pgbackrest --stanza=klinikmu check` and a restore drill into a scratch instance (RELEASE.md); record
+both. The retention above keeps about four weeks of fulls with point-in-time recovery inside that window; change it only with an
+owner decision (privacy 13 retention).
 
 
 ## Go-live gates before the first real patient object (RESEARCH-VALIDATION-W14, DEC-158)

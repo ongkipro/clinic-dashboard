@@ -1,0 +1,54 @@
+# Production database for Coolify: its own Coolify resource, separate from the application (deploy/production/compose.yaml), so the
+# application-only rollback (`scripts/release-rollback.mjs stop`, RELEASE.md) never stops PostgreSQL (staging drill 2026-12-06).
+# Real patient data: ARCH-10 gate first (RELEASE.md owner gate 8). Not the local-dev compose.yaml (fsync=off) and not staging.
+#
+# Coolify: Docker Compose build pack, base directory "/", compose file "/deploy/production/database.compose.yaml", auto-deploy off.
+# No domain. Runbook: deploy/production/README.md.
+#
+# PostgreSQL 16 with pgBackRest (ops/pgbackrest, H-07, DR-1): WAL archived to every configured repository. repo1 = the local
+# volume below; repo2 = the off-server Biznet Gio bucket, configured in a host file readable only by uid 999 (postgres in the
+# image), mounted into conf.d (its S3 key and cipher pass never enter Coolify, deploy/object-storage.md). Scheduled backups: backup.sh via Coolify scheduled tasks (README).
+services:
+  postgres:
+    build: ops/pgbackrest
+    # tini is the image's PID 1 (HYG-005); no `init: true` here.
+    stop_grace_period: 60s
+    environment:
+      POSTGRES_USER: clinic_owner
+      # Set by hand in Coolify, the same value in the application resource (a generated SERVICE_PASSWORD_* is per resource).
+      POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD:?}
+      POSTGRES_DB: clinic_dashboard
+      PGBACKREST_STANZA: klinikmu
+      PGBACKREST_REPO1_CIPHER_PASS: ${PGBACKREST_REPO1_CIPHER_PASS:?}
+      PGBACKREST_REPO1_RETENTION_FULL: "2"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - pgbackrest-repo:/var/lib/pgbackrest
+      # repo2 (off-server). pgBackRest reads every *.conf in conf.d. The host directory holds one file, owned by uid 999 (postgres
+      # in the image), mode 0400. Absent = repo1 only.
+      - /data/klinikmu/production/pgbackrest:/etc/pgbackrest/conf.d:ro
+    # No `ports:`: reachable only on the shared network, by the alias below.
+    networks:
+      default:
+      klinikmu-production:
+        aliases: [klinikmu-db]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "clinic_owner", "-d", "clinic_dashboard", "-t", "2"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    shm_size: 256mb
+    deploy:
+      resources:
+        limits:
+          memory: 3g
+    restart: unless-stopped
+
+networks:
+  # Created once on the host (README); the application resource joins the same network.
+  klinikmu-production:
+    external: true
+
+volumes:
+  pgdata:
+  pgbackrest-repo:

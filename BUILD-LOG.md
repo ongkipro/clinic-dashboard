@@ -1871,3 +1871,38 @@ commit's diff and message; review verdicts are quoted from the commit message or
   stg-app health / db / worker / masuk / undangan / masuk/pulihkan 200, stg-vendor `/vendor/masuk` 200 and `/` 308, booking host
   `/masuk` and `/api/health` 404. `clinic-dashboard-docs` `main` `41879e7`. Synthetic data only.
 
+
+## 2026-12-07 — wave 29: production deploy definition and backup job (no migration)
+
+- Branch `audit-w29`, run `RUN-20261207T032936Z-d898db47` (`HYG-AUDIT-76`, R3, requirement NFR-3 / DR-1); `DEC-213`. The files were
+  drafted and drilled before `start`; they were saved, reverted, the run started clean and the identical patch re-applied (recorded
+  in the run as `pre-start-edits`).
+- `deploy/production/database.compose.yaml` (PostgreSQL + pgBackRest, no published port, alias `klinikmu-db` on the external
+  network `klinikmu-production`, repo2 from a root-only conf.d file) and `deploy/production/compose.yaml` (`migrate`, `app`,
+  `worker`; production hosts; required residency variables, no defaults); runbook `deploy/production/README.md`.
+  `ops/pgbackrest/backup.sh`: pgBackRest backup, then `ops_record_backup` from `pgbackrest info --output=json` (repo2 only).
+  `deploy/staging/roles.sh` accepts `DEPLOY_ENV=production` and refuses another environment's marker.
+- Drill findings fixed: (1) under a named owner role (`POSTGRES_USER=clinic_owner`) there is no `postgres` role, so pgBackRest's
+  stanza-create, check and backup failed (exit 56) and WAL archiving would have failed in production; the entrypoint now writes
+  `pg1-user`, and the restore drill uses a named owner role (mutation: removing the line fails the drill). (2) The repo2 template
+  in `deploy/object-storage.md` repeated `start-fast` and the stanza section, which the entrypoint writes; pgBackRest refused the
+  backup (`option 'start-fast' cannot be set multiple times`). (3) WAL is archived to every repository and expires only behind
+  that repository's backups, so repo1 gets a weekly local full.
+- Restore drill (`ops/pgbackrest/restore-drill.sh`): `backup.sh` full and diff to a repo2 from conf.d, a local full on repo1,
+  recorded `full,diff` only, restore from repo2 with row counts and checksums equal (RTO 19 s). Local production layout drill
+  (synthetic, Docker on the workstation, both compose files with an override for host paths): migrate wrote
+  `platform_environment = production` and the four login roles; no published database port, `fsync=on`, `archive_mode=on`;
+  `/api/health` and `/api/health/db` 200; `/api/health/backup` 503 before a backup and 200 after `backup.sh`; the application
+  stopped with the database healthy and queryable, then restarted healthy; a `DEPLOY_ENV=staging` migrate against it was
+  refused and the marker stayed `production`; repo2 on an S3-compatible TLS endpoint (MinIO) with the documented template: full
+  and diff recorded, `pgbackrest check` passed, restore from repo2 into a scratch instance (production marker, 182 migrations).
+- Independent review (`REVIEW-W29-production-backup`, Round 1: request changes) and its fixes: database passwords are
+  `openssl rand -hex 32` and `roles.sh` refuses a login password outside `A-Z a-z 0-9 _ -` (base64 `/` breaks the `postgres://`
+  URL; the four staging passwords were checked on the host, yes/no only: all comply); the marker is checked before migrations in
+  `roles-entrypoint.sh` (a staging stack on a production database stops with nothing migrated; four cases run against PostgreSQL);
+  `TURNSTILE_SITE_KEY` reaches `app` (staging and production; without it production booking OTP could never pass); `backup.sh`
+  refuses before the application's migrate exists, runs `stanza-create` only for a repository without a stanza, and does not
+  record a diff while the newest full is older than 8 days; first-deploy order, 4 h timeout for fulls, the local full on
+  Wednesday; `archive-push-queue-max` in the repo2 template with the trade-off and a recommendation; the drill restores from repo2
+  alone (repo1 not mounted) and checks a failing backup and the 8-day rule (clock moved 9 days for `backup.sh` only).
+- Not deployed: production needs the host (TSK-083, owner gate 1) and the bucket (owner gate 2). Checks: recorded in the run.

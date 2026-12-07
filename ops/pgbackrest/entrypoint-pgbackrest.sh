@@ -19,7 +19,7 @@ repo_type="${PGBACKREST_REPO1_TYPE:-posix}"
 [[ "$PGBACKREST_STANZA" =~ ^[a-z0-9_-]+$ ]] || { echo "PGBACKREST_STANZA must match [a-z0-9_-]+" >&2; exit 1; }
 for v in PGBACKREST_REPO1_TYPE PGBACKREST_REPO1_PATH PGBACKREST_REPO1_RETENTION_FULL \
          PGBACKREST_REPO1_S3_BUCKET PGBACKREST_REPO1_S3_ENDPOINT PGBACKREST_REPO1_S3_REGION \
-         PGBACKREST_REPO1_S3_URI_STYLE PGDATA; do
+         PGBACKREST_REPO1_S3_URI_STYLE PGDATA POSTGRES_USER; do
   val="${!v:-}"
   if [[ "$val" == *$'\n'* || "$val" == *$'\r'* ]]; then
     echo "$v contains a newline" >&2
@@ -53,6 +53,9 @@ install -d -m 0750 -o postgres -g postgres /etc/pgbackrest
   echo
   echo "[${PGBACKREST_STANZA}]"
   echo "pg1-path=${PGDATA:-/var/lib/postgresql/data}"
+  # pgBackRest connects over the local socket as this role; with POSTGRES_USER set (production: clinic_owner) there is no
+  # "postgres" role, and without this line stanza-create, check and backup fail (production layout drill, 2026-12-07).
+  echo "pg1-user=${POSTGRES_USER:-postgres}"
 } > "$conf"
 chown postgres:postgres "$conf"
 chmod 0640 "$conf"

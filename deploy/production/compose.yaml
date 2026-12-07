@@ -1,0 +1,185 @@
+# Production application for Coolify (DEL-3, H-02c, OD-I10): app, worker and the one-shot migrate, all one image. PostgreSQL is a
+# separate Coolify resource (deploy/production/database.compose.yaml) on the shared external network `klinikmu-production`, so the
+# application-only rollback (scripts/release-rollback.mjs, RELEASE.md) stops or redeploys this resource without the database.
+# Deploying it is an owner decision: RELEASE.md, production-gate and every owner gate first; real patient data needs ARCH-10.
+#
+# Coolify: Docker Compose build pack, base directory "/", compose file "/deploy/production/compose.yaml", auto-deploy off.
+# Domains (service "app", port 3000): https://app.klinikmu.com:3000, https://vendor.klinikmu.com:3000, https://klinikmu.id:3000.
+# Variables and host preparation: deploy/production/README.md. `${NAME:?}` = required: Coolify and compose refuse to start without it.
+#
+# Order: migrate (migrations, login roles, platform_environment = production; exits 0) -> app and worker.
+services:
+  # One-shot: migrations (owner role) then the four login roles and the environment marker (deploy/staging/roles.sh, shared with
+  # staging; it accepts DEPLOY_ENV staging or production and never overwrites another environment's marker). The scripts are baked
+  # into this image at build time (Coolify turns relative bind mounts into empty directories), through a named build context.
+  migrate:
+    build:
+      context: .
+      additional_contexts:
+        app_image: service:app
+        staging: ./deploy/staging
+      dockerfile_inline: |
+        FROM app_image
+        COPY --from=staging --chmod=0555 roles.sh roles-entrypoint.sh /app/deploy/
+    user: node
+    working_dir: /app/migrate
+    entrypoint: ["/bin/sh", "/app/deploy/roles-entrypoint.sh"]
+    environment:
+      DATABASE_URL: postgres://clinic_owner:${DB_OWNER_PASSWORD:?}@klinikmu-db:5432/clinic_dashboard
+      PGHOST: klinikmu-db
+      PGUSER: clinic_owner
+      PGPASSWORD: ${DB_OWNER_PASSWORD:?}
+      PGDATABASE: clinic_dashboard
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?}
+      VENDOR_DB_PASSWORD: ${VENDOR_DB_PASSWORD:?}
+      OPERATOR_DB_PASSWORD: ${OPERATOR_DB_PASSWORD:?}
+      DEPLOY_ENV: production
+    restart: "no"
+    # Coolify: do not count this one-shot service in the application's health.
+    labels:
+      - coolify.exclude_from_hc=true
+    networks: [default, klinikmu-production]
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    user: node
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+      DEPLOY_ENV: production
+      APP_HOST: app.klinikmu.com
+      BOOKING_HOST: klinikmu.id
+      VENDOR_HOST: vendor.klinikmu.com
+      APP_URL: https://app.klinikmu.com
+      VENDOR_URL: https://vendor.klinikmu.com
+      # Read only by the booking-host routes (public booking OTP, aftercare). klinikmu.id is the one proxied production host (H-02c);
+      # the header is trustworthy only once the booking router accepts Cloudflare ranges with Authenticated Origin Pulls (TSK-083).
+      # app. and vendor. are DNS-only: the vendor console reads x-real-ip in production whatever this says (src/app/vendor/_lib/server.ts).
+      TRUSTED_IP_HEADER: cf-connecting-ip
+      APP_DATABASE_URL: postgres://clinic_app_login:${APP_DB_PASSWORD:?}@klinikmu-db:5432/clinic_dashboard
+      AUTH_DATABASE_URL: postgres://clinic_auth_login:${AUTH_DB_PASSWORD:?}@klinikmu-db:5432/clinic_dashboard
+      VENDOR_DATABASE_URL: postgres://clinic_vendor_login:${VENDOR_DB_PASSWORD:?}@klinikmu-db:5432/clinic_dashboard
+      KEK_FILE: /run/secrets/kek
+      BETTER_AUTH_SECRET: ${SERVICE_BASE64_64_AUTH}
+      AFTERCARE_OTP_SECRET: ${SERVICE_BASE64_64_AFTERCARE}
+      IMPORT_HMAC_SECRET: ${SERVICE_BASE64_64_IMPORT}
+      PIXEL_CONSENT_SECRET: ${SERVICE_BASE64_64_PIXEL}
+      PUBLIC_BOOKING_HMAC_SECRET: ${SERVICE_BASE64_64_BOOKING}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+      # Public site key: with it booking step 3 renders the Turnstile widget (DEC-138 (5)); set it together with the secret key.
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+      APP_RELEASE_DIGEST: ${APP_RELEASE_DIGEST:-}
+      RESIDENCY_DATABASE_PROVIDER: ${RESIDENCY_DATABASE_PROVIDER:?}
+      RESIDENCY_DATABASE_REGION: ${RESIDENCY_DATABASE_REGION:?}
+      RESIDENCY_DATABASE_COUNTRY: ${RESIDENCY_DATABASE_COUNTRY:?}
+      RESIDENCY_OBJECT_STORAGE_PROVIDER: ${RESIDENCY_OBJECT_STORAGE_PROVIDER:?}
+      RESIDENCY_OBJECT_STORAGE_REGION: ${RESIDENCY_OBJECT_STORAGE_REGION:?}
+      RESIDENCY_OBJECT_STORAGE_COUNTRY: ${RESIDENCY_OBJECT_STORAGE_COUNTRY:?}
+      RESIDENCY_BACKUPS_PROVIDER: ${RESIDENCY_BACKUPS_PROVIDER:?}
+      RESIDENCY_BACKUPS_REGION: ${RESIDENCY_BACKUPS_REGION:?}
+      RESIDENCY_BACKUPS_COUNTRY: ${RESIDENCY_BACKUPS_COUNTRY:?}
+      # S3-compatible object store (HYG-AUDIT-53, deploy/object-storage.md): all six or none. Unset = media and exports stay in
+      # PostgreSQL; a partial set stops the process. Production: the Biznet Gio clinical bucket, never the backup bucket's key.
+      OBJECT_STORE_ENDPOINT: ${OBJECT_STORE_ENDPOINT:-}
+      OBJECT_STORE_REGION: ${OBJECT_STORE_REGION:-}
+      OBJECT_STORE_BUCKET: ${OBJECT_STORE_BUCKET:-}
+      OBJECT_STORE_ACCESS_KEY_ID: ${OBJECT_STORE_ACCESS_KEY_ID:-}
+      OBJECT_STORE_SECRET_ACCESS_KEY: ${OBJECT_STORE_SECRET_ACCESS_KEY:-}
+      OBJECT_STORE_PATH_STYLE: ${OBJECT_STORE_PATH_STYLE:-}
+      RESIDENCY_LOGS_PROVIDER: ${RESIDENCY_LOGS_PROVIDER:?}
+      RESIDENCY_LOGS_REGION: ${RESIDENCY_LOGS_REGION:?}
+      RESIDENCY_LOGS_COUNTRY: ${RESIDENCY_LOGS_COUNTRY:?}
+      RESIDENCY_ERROR_TRACKING_PROVIDER: ${RESIDENCY_ERROR_TRACKING_PROVIDER:?}
+      RESIDENCY_ERROR_TRACKING_REGION: ${RESIDENCY_ERROR_TRACKING_REGION:?}
+      RESIDENCY_ERROR_TRACKING_COUNTRY: ${RESIDENCY_ERROR_TRACKING_COUNTRY:?}
+      # Ops probes and alert route (HYG-AUDIT-66, OBSERVABILITY.md): unset = details off, defaults, alerts off.
+      # ALERT_WEBHOOK_URL is a secret when it embeds a bot token: set it as a Coolify secret.
+      HEALTH_PROBE_TOKEN: ${HEALTH_PROBE_TOKEN:-}
+      OPS_WORKER_STALE_SECONDS: ${OPS_WORKER_STALE_SECONDS:-}
+      OPS_WORKER_FAILING_SECONDS: ${OPS_WORKER_FAILING_SECONDS:-}
+      OPS_OUTBOX_BACKLOG_SECONDS: ${OPS_OUTBOX_BACKLOG_SECONDS:-}
+      OPS_BACKUP_MAX_AGE_HOURS: ${OPS_BACKUP_MAX_AGE_HOURS:-26} # OBS-4: backup older than 26 h degrades /api/health/backup
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_WEBHOOK_CHAT_ID: ${ALERT_WEBHOOK_CHAT_ID:-}
+      ALERT_SOURCE: ${ALERT_SOURCE:-}
+      ALERT_DEDUPE_SECONDS: ${ALERT_DEDUPE_SECONDS:-}
+      ALERT_MAX_PER_HOUR: ${ALERT_MAX_PER_HOUR:-}
+      NEXT_TELEMETRY_DISABLED: "1"
+    # KEK custody (ARCH-7, H-06): a host file, owned by uid 1000 (the image's node user), mode 0400, mounted read-only.
+    # Never a Coolify variable. Created once on the host: see README.md.
+    volumes:
+      - /data/klinikmu/production/kek:/run/secrets/kek:ro
+    networks: [default, klinikmu-production]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "const h=require('node:http');const req=h.request({host:'127.0.0.1',port:3000,path:'/api/health/db',headers:{host:process.env.APP_HOST}},r=>{r.resume();process.exit(r.statusCode===200?0:1)});req.on('error',()=>process.exit(1));req.end()"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+    restart: unless-stopped
+
+  # Background worker scheduler (DEL-4, OBS-3, T-122, T-126): reuses the exact built app image,
+  # runs internal DB jobs only (outbox ledger posting, tenant export + 24h purge, booking PII purge,
+  # and daily scans) as clinic_app_login with zero live external provider calls.
+  worker:
+    build:
+      context: .
+      additional_contexts:
+        app_image: service:app
+      dockerfile_inline: |
+        FROM app_image
+    user: node
+    init: true
+    stop_grace_period: 30s
+    command: ["node", "/app/migrate/worker/workers/runner.js"]
+    environment:
+      NODE_ENV: production
+      DEPLOY_ENV: production
+      APP_DATABASE_URL: postgres://clinic_app_login:${APP_DB_PASSWORD:?}@klinikmu-db:5432/clinic_dashboard
+      # PR-56 lifecycle executor (HYG-AUDIT-4, DEC-144): a login that is a member of clinic_executor only, set in Coolify.
+      # Unset or empty: the job is skipped (worker_lifecycle_executor_disabled); a login of any other role is fatal.
+      EXECUTOR_DATABASE_URL: ${EXECUTOR_DATABASE_URL:-}
+      KEK_FILE: /run/secrets/kek
+      WORKER_HEARTBEAT_FILE: /tmp/clinic-worker-heartbeat.json
+      # S3-compatible object store (HYG-AUDIT-53, deploy/object-storage.md): all six or none. Unset = media and exports stay in
+      # PostgreSQL; a partial set stops the process. Production: the Biznet Gio clinical bucket, never the backup bucket's key.
+      OBJECT_STORE_ENDPOINT: ${OBJECT_STORE_ENDPOINT:-}
+      OBJECT_STORE_REGION: ${OBJECT_STORE_REGION:-}
+      OBJECT_STORE_BUCKET: ${OBJECT_STORE_BUCKET:-}
+      OBJECT_STORE_ACCESS_KEY_ID: ${OBJECT_STORE_ACCESS_KEY_ID:-}
+      OBJECT_STORE_SECRET_ACCESS_KEY: ${OBJECT_STORE_SECRET_ACCESS_KEY:-}
+      OBJECT_STORE_PATH_STYLE: ${OBJECT_STORE_PATH_STYLE:-}
+      NEXT_TELEMETRY_DISABLED: "1"
+    volumes:
+      - /data/klinikmu/production/kek:/run/secrets/kek:ro
+    networks: [default, klinikmu-production]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "const fs=require('node:fs');try{const h=JSON.parse(fs.readFileSync(process.env.WORKER_HEARTBEAT_FILE||'/tmp/clinic-worker-heartbeat.json','utf8'));if(!Number.isInteger(h.pid)||h.pid<=0)process.exit(1);const age=Date.now()-Date.parse(h.at);process.kill(h.pid,0);process.exit(h.ok===true&&Number.isFinite(age)&&age>=-5000&&age<180000?0:1)}catch{process.exit(1)}"]
+      interval: 20s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    restart: unless-stopped
+
+networks:
+  # The database resource's network (deploy/production/database.compose.yaml), created once on the host.
+  klinikmu-production:
+    external: true

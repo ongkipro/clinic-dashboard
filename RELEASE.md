@@ -61,11 +61,13 @@ Default — application-only (every release), scripted in `scripts/release-rollb
    schema (the previous image's `migrate` finds nothing to apply).
    Production layout requirement (staging drill, 2026-12-06): Coolify's stop acts on the whole application, and on staging PostgreSQL
    is a service of the same compose application, so `stop` stopped the database too (data kept in its volume). Production runs
-   PostgreSQL (and the pgBackRest sidecar) as a separate Coolify resource, so `stop` leaves the database running for step 2. The stop
+   PostgreSQL (with pgBackRest in its image) as a separate Coolify resource, so `stop` leaves the database running for step 2
+   (defined in `deploy/production/`, `HYG-AUDIT-76`: database and application resources; drilled locally 2026-12-07, the stopped
+   application left the database healthy). The stop
    passes `docker_cleanup=false`, so a disk-threshold cleanup cannot prune the images a later rollback needs.
-2. Take a fresh pgBackRest backup of the current state before any further action:
-   `pgbackrest --stanza=$PGBACKREST_STANZA --repo=2 --type=full backup` (the configured production stanza, `deploy/object-storage.md`;
-   never the drill's stanza).
+2. Take a fresh pgBackRest backup of the current state before any further action: Coolify › database resource › Scheduled Tasks ›
+   `backup-full` › Execute Now, or `docker exec <database container> backup.sh full` (repo2, the production stanza, recorded for
+   `/api/health/backup`; `deploy/production/README.md`).
 3. Record the incident in `BUILD-LOG.md` per `OBSERVABILITY.md`.
 
 Last resort — database point-in-time restore (owner decision required, in writing, naming the records that will be lost):
@@ -119,7 +121,9 @@ Wave 21 (audit-w21) migration and the application-only rollback (no new owner ga
 
 1. **TSK-083 server hardening** of the production host, including the Cloudflare-IP origin lock (`STATUS.md`).
 2. **Object storage and backups**: Biznet Gio production bucket, second-region copy and a restore drill against it (DEC-153,
-   DEC-158, `deploy/object-storage.md`); the first production pgBackRest full backup supplies `Backup-Proof`.
+   DEC-158, `deploy/object-storage.md`); the first production pgBackRest full backup supplies `Backup-Proof`. Engineering side done
+   (`HYG-AUDIT-76`): the database resource, the repo2 conf.d file and the scheduled `backup.sh` job, drilled locally against an
+   S3-compatible TLS endpoint (backup, `check`, restore from repo2); open until the bucket exists and the drill runs against it.
 3. **WhatsApp Cloud API account** (Meta business verification, number, templates) for the live adapter.
 4. **Processor agreement** with the clinic tenants, covering the sub-processors (hosting, object storage, messaging).
 5. **Acceptance of the process-only ledger FAILs** of waves 14 and 15 (`BUILD-LOG.md`; checks and review passed, the ledger
@@ -130,7 +134,7 @@ Wave 21 (audit-w21) migration and the application-only rollback (no new owner ga
 8. **ARCH-10 real-patient-data residency gate** passed before any real patient data enters production.
 9. **Production rollback script** written, tested on the production host and named in `Rollback-Command` (application-only
    default as above). Written and drilled on staging (`HYG-AUDIT-75`, `BUILD-LOG.md` 2026-12-06): open until it runs against the
-   production host with PostgreSQL outside the application.
+   production host with PostgreSQL outside the application (that layout is `deploy/production/`, `HYG-AUDIT-76`).
 10. **Independent review of the frozen release head**: `STATUS.md` `Independent-Review-Head` set to the reviewed commit, with
    only `STATUS.md` / `.delivery/reviews/` changing after it.
 11. **Paper downtime SOP (DR-3, `HYG-AUDIT-38`)**: the clinical lead and the responsible pharmacist sign
