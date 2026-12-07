@@ -134,7 +134,7 @@ Wave 21 (audit-w21) migration and the application-only rollback (no new owner ga
 1. **TSK-083 server hardening** of the production host, including the Cloudflare-IP origin lock (`STATUS.md`). Engineering side of
    the edge done (`HYG-AUDIT-79`): per-host Traefik routers as labels plus `deploy/production/traefik/klinikmu-edge.yaml`
    (Cloudflare ranges and per-hostname Authenticated Origin Pulls on `klinikmu.id`, rate limits, vendor allowlist from a host-only
-   file, no answer for unknown hosts or the bare IP), drilled against Traefik v3.8.0 (`edge-drill.sh`); open until the host steps in
+   file, no answer for unknown hosts or the bare IP), drilled against Traefik v3.8.0 and the production proxy's v3.7.20 (`edge-drill.sh`, HYG-AUDIT-81; host step 1 done 2026-12-07 except the provider firewall (owner), networks created, `BUILD-LOG.md`); order: the staging Origin CA certificate (covers `*.klinikmu.com`) leaves the host before `app.` / `vendor.` get DNS, and the step-6 issuer check (Let's Encrypt on `app.` / `vendor.`) passes; open until the host steps in
    `deploy/production/README.md` "Edge" run and the external checks there pass against the production host.
 2. **Object storage and backups**: Biznet Gio production bucket, second-region copy and a restore drill against it (DEC-153,
    DEC-158, `deploy/object-storage.md`); the first production pgBackRest full backup supplies `Backup-Proof`. Engineering side done

@@ -1950,3 +1950,27 @@ commit's diff and message; review verdicts are quoted from the commit message or
   one group; the worker runs the lifecycle executor (no `worker_lifecycle_executor_disabled`). Smoke: stg-app health / db / worker /
   masuk / undangan / masuk/pulihkan 200, stg-vendor `/vendor/masuk` 200 and `/` 308, booking host `/masuk` and `/api/health` 404; no
   `X-Powered-By`. Object GC idle (no `OBJECT_STORE_*` on staging). `clinic-dashboard-docs` `main` `d3df16c`. Synthetic data only.
+
+## 2026-12-07 — wave 31: production host hardening, part 1 (TSK-083, `HYG-AUDIT-81`)
+
+- Owner decision: the existing Biznet Gio host `klinikmu-indo` is the production server (no new VPS); only the NEO Object Storage
+  bucket is bought; staging leaves the host before real patient data (ARCH-10). Coolify stays co-located: needs the owner's written
+  acceptance (hardening checklist) plus 2FA and Cloudflare Access on its dashboard.
+- Read-only review: Ubuntu 24.04.5, 0 pending security updates, disk 28 %, SSH key-only, fail2ban; from outside only 22/80/443 answer
+  (6001/6002/8000/8080 dropped by `DOCKER-USER`). Coolify 4.7.6 (`AUTOUPDATE=false`); proxy Traefik **v3.7.20** (Coolify's floating
+  `traefik:v3.7`), not the v3.8.0 the drill pinned: the drill re-run on v3.7.20 passed 45/45, so the pin now follows the host.
+- Host changes (owner-approved, each verified): networks `klinikmu-production` and `klinikmu-edge`; `/data/klinikmu/production`
+  (0750 root:1000) with a new production KEK (0400 uid 1000, differs from staging, never printed; owner escrow copy pending); auditd
+  installed with watches on the KEK and Coolify `.env` (a read is logged); proxy configuration saved through the Coolify API (stored in
+  Coolify's database, so a restart keeps it): `--core.strictTLSOptions=true`, proxy on `klinikmu-edge`, default redirect off
+  (`default_redirect_503.yaml` gone, unknown hosts 404); proxy restarted, staging health 200 before and after.
+- Cloudflare: SSL/TLS mode Full → Full (strict) on `klinikmu.com` and `klinikmu.id` after checking every origin certificate (Origin
+  CA on this host; Let's Encrypt on the Hostinger page that `klinikmu.id` still points to); every site answered as before. Zero Trust is
+  not enabled on the account, so Access for the Coolify dashboard waits for the owner. No production DNS records exist yet.
+- Repository: `edge-drill.sh` defaults to `traefik:v3.7.20`; `check-dynamic.sh` uses the running proxy's image ID with `--pull never`,
+  prints it, and fails ("NOT CHECKED", exit 3) unless Traefik's file provider logged a verdict (accepted or refused). The first draft
+  reused the staging Origin CA certificate for `klinikmu.id`; the independent review found it also covers `*.klinikmu.com`, so Traefik's
+  ACME would skip Let's Encrypt for the DNS-only app./vendor. hosts (browser certificate errors) and staging would share the
+  production origin key: README step 2 keeps a new `klinikmu.id`-only certificate and requires removing the staging certificate file
+  before app./vendor. get DNS. Checks recorded in run `RUN-20261207T103836Z-1063f8f2`.
+- Open (owner): Biznet provider firewall, Coolify 2FA, Zero Trust, snapshots, OS password rotation, KEK escrow, the bucket.

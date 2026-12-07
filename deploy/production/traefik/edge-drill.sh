@@ -15,7 +15,9 @@
 # Run: heavy-run --lock clinic-dashboard-env -- deploy/production/traefik/edge-drill.sh   (needs docker and openssl; ~1 minute)
 set -euo pipefail
 
-TRAEFIK_IMAGE=traefik:v3.8.0 # Coolify's current default proxy image line (v3.8), >= v3.1.3 (CVE-2024-45410)
+# The production proxy's Traefik (`docker exec coolify-proxy traefik version` on the host: v3.7.20 on 2026-12-07; Coolify runs the
+# floating tag traefik:v3.7). Keep it equal to the host, or override: TRAEFIK_IMAGE=traefik:vX.Y.Z edge-drill.sh. >= v3.1.3 (CVE-2024-45410)
+export TRAEFIK_IMAGE=${TRAEFIK_IMAGE:-traefik:v3.7.20} # exported: check-dynamic.sh below uses the same image
 WHOAMI_IMAGE=traefik/whoami:v1.12.0
 CURL_IMAGE=curlimages/curl:8.23.0
 

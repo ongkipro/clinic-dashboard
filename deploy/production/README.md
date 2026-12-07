@@ -56,7 +56,8 @@ write the candidate outside the directory, then
 /root/check-dynamic.sh /root/klinikmu-vendor-allow.yaml && install -m 0644 /root/klinikmu-vendor-allow.yaml /data/coolify/proxy/dynamic/
 ```
 
-It loads the live directory with the candidate in place into a throwaway `traefik:v3.8.0` (no network) and refuses what Traefik's file
+It loads the live directory with the candidate in place into a throwaway Traefik of the image ID the running `coolify-proxy` uses (no
+network, never pulls; `TRAEFIK_IMAGE=` overrides; it prints the image) and refuses what Traefik's file
 provider would refuse. Edit in the Coolify UI only by pasting content that passed it. After any edit:
 `docker logs --since 2m coolify-proxy 2>&1 | grep -i 'error while building configuration'` must print nothing.
 
@@ -73,12 +74,20 @@ key (host-only). Host steps, each with the owner's approval:
    off, so Coolify deletes its catch-all `dynamic/default_redirect_503.yaml` (it answers every unknown host with 503); Traefik then
    answers 404. The provider firewall leaves only 80 and 443 open (the default proxy also publishes 8080).
 2. **Origin certificate for `klinikmu.id`** (Cloudflare › SSL/TLS › Origin Server › Create Certificate; Cloudflare generates the key,
-   hostnames `klinikmu.id` and `*.klinikmu.id`, PEM; the private key is shown once). Cloudflare trusts it in Full (strict); browsers
-   do not, which is fine because `klinikmu.id` is only reached through the proxy. No ACME runs through Cloudflare. On the host:
+   hostnames `klinikmu.id` and `*.klinikmu.id` **only**, PEM; the private key is shown once). Cloudflare trusts it in Full (strict)
+   (set on both zones 2026-12-07); browsers do not, which is fine because `klinikmu.id` is only reached through the proxy. No ACME
+   runs through Cloudflare. On the host:
    ```sh
    install -d -m 0700 -o root -g root /data/coolify/proxy/origin
    install -m 0600 -o root -g root klinikmu-id.pem klinikmu-id.key /data/coolify/proxy/origin/   # then delete the local copies
    ```
+   Do **not** reuse the staging Origin CA certificate already on the host (`/data/coolify/proxy/certs/klinikmu.pem`, loaded by
+   `dynamic/klinikmu-origin-cert.yaml`): it also covers `klinikmu.com` and `*.klinikmu.com`. A file-provided certificate covering a
+   name makes Traefik's ACME skip Let's Encrypt for it, so DNS-only `app.` / `vendor.` would be served a certificate browsers reject,
+   `sniStrict` would answer every `*.klinikmu.com` name, and staging and production would share one origin key. For the same reason
+   **remove `dynamic/klinikmu-origin-cert.yaml` and that certificate when staging leaves the host, before `app.` / `vendor.` get DNS**,
+   and check from outside: `openssl s_client -connect <server IP>:443 -servername app.klinikmu.com </dev/null | openssl x509 -noout
+   -issuer` names Let's Encrypt.
    Renew before it expires (Cloudflare shows the date). Missing files: no certificate matches `klinikmu.id` and the handshake is
    refused (drilled).
 3. **Authenticated Origin Pulls, per hostname** (Cloudflare's shared global AOP certificate is presented by every Cloudflare
@@ -107,7 +116,8 @@ key (host-only). Host steps, each with the owner's approval:
 6. Deploy the application, then from outside the server: `curl -sI https://app.klinikmu.com/api/health` (200),
    `curl -sI http://app.klinikmu.com/` (301), `curl -sI https://vendor.klinikmu.com/` from a non-listed address (403),
    `curl -sI --resolve klinikmu.id:443:<server IP> https://klinikmu.id/` (handshake refused), `curl -skI https://<server IP>/`
-   (handshake refused), `curl -sI -H 'Host: x.invalid' http://<server IP>/` (404), and `https://klinikmu.id/` through Cloudflare (200).
+   (handshake refused), `curl -sI -H 'Host: x.invalid' http://<server IP>/` (404), and `https://klinikmu.id/` through Cloudflare (200), and (required) `openssl s_client -connect <server IP>:443 -servername app.klinikmu.com </dev/null | openssl x509 -noout -issuer`
+   and the same for `vendor.klinikmu.com` name Let's Encrypt (step 2: a covering file certificate makes ACME skip them).
 
 Rollback: a Coolify rollback or redeploy of a commit from before these labels (HYG-AUDIT-79) runs `app` without routers while the
 Domains stay empty: every host answers 404 until a commit with the labels is deployed again.
@@ -124,7 +134,7 @@ clients from its gateway address, which the vendor allowlist refuses and the rat
 Traefik's default version check (an outbound call to Traefik Labs); `--global.checknewversion=false` turns it off if wanted.
 
 Drill (no Coolify, no external call): `heavy-run --lock clinic-dashboard-env -- deploy/production/traefik/edge-drill.sh` runs
-`traefik:v3.8.0` with Coolify's static settings plus `--core.strictTLSOptions=true` against the unchanged file and labels, including
+`traefik:v3.7.20` (the production proxy's version; `TRAEFIK_IMAGE=` overrides) with Coolify's static settings plus `--core.strictTLSOptions=true` against the unchanged file and labels, including
 the invalid-file, missing-file, missing-certificate and TLS-conflict cases and `check-dynamic.sh`;
 `tests/platform/production-edge.test.ts` checks that every label references a defined middleware or TLS option.
 
