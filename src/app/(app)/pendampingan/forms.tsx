@@ -192,7 +192,8 @@ export function SelectionForm({ ctx, visit, plans }: { ctx: RenderedContext; vis
 }
 
 // BC Pendamping (HYG-AUDIT-42; K17/K19 commission): per active plan, who guides it. None → "Saya BC Pendamping" (applies at once). Another
-// BC → named, no form (a replacement is an attribution_correction a BC may not request, 0022); a pending replacement → its state. Kept
+// BC → named, no form (a replacement is an attribution_correction a BC may not request, 0022): the BC asks the manager, who replaces it
+// from Profil Pasien (HYG-AUDIT-44); a pending replacement → its state. Kept
 // mounted per plan so the answer stays visible after the page re-renders; the key rotates on a known answer, stays on an unknown outcome.
 export function GuidingForm({ ctx, visit, plan }: { ctx: RenderedContext; visit: string; plan: GuidingPlan }) {
   const [s, act, pending] = useActionState<IntakeState, FormData>(guidingAction, {});
@@ -204,6 +205,7 @@ export function GuidingForm({ ctx, visit, plan }: { ctx: RenderedContext; visit:
         {active ? `BC Pendamping: ${active.mine ? "Anda" : active.name}` : "Belum ada BC Pendamping."}
       </p>
       {waiting && <p className="m-0 text-sm [overflow-wrap:anywhere]"><strong>Menunggu persetujuan:</strong> {`penggantian ke ${waiting.mine ? "Anda" : waiting.name}`}</p>}
+      {active && !waiting && <p className={hintCls}>Bila BC Pendamping perlu diganti, minta manajer cabang. Manajer mengajukannya dari Profil Pasien › BC Pendamping.</p>}
       <Notice s={s} />
       {!active && !waiting && (
         <form action={act} key={`g${s.n ?? 0}`} aria-label={`BC Pendamping ${plan.title}`} className="grid min-w-0 gap-2">

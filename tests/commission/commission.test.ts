@@ -21,7 +21,7 @@ import { captureConsent, consentText } from "../../src/modules/clinical/consent/
 import { addPlanItem, createPlan, openExam } from "../../src/modules/clinical/exam/exam";
 import { signRecord, type StepUp } from "../../src/modules/clinical/records/records";
 import { createRequest, decideRequest } from "../../src/modules/clinical/requests/requests";
-import { assignGuidingBc, attributeSale, guidingBcPlans, createRule, decideRuleVersion, decideStaffReceivable, exportBatch, exportCsv, listBatches, listRules, markBatchPaid, myCommission, newRuleVersion, openBatch, simulateRule, submitBatch } from "../../src/modules/commission/commission";
+import { assignGuidingBc, attributeSale, guidingBcManagePlans, guidingBcPlans, replaceGuidingBc, createRule, decideRuleVersion, decideStaffReceivable, exportBatch, exportCsv, listBatches, listRules, markBatchPaid, myCommission, newRuleVersion, openBatch, simulateRule, submitBatch } from "../../src/modules/commission/commission";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { saveItem } from "../../src/modules/inventory/stock";
 import { chargeConsultationFee } from "../../src/modules/cashier/consultation/consultation";
@@ -599,6 +599,58 @@ describe("review r1: consultation, batch rejection, attribution after a move, de
       expect(await code(as(p, (db) => assignGuidingBc(db, key(), s.planId, p.staffId)))).toBe("ERR_NOT_FOUND");
     }
     expect((await h.admin.query(`select count(*)::int n from guiding_bc_assignments where care_plan_id = $1`, [s.planId])).rows[0].n).toBe(2);
+  });
+
+  it("HYG-AUDIT-44 the manager replaces a guiding BC with a reason through attribution_correction; it applies once; BC/FO/doctor/owner refused; cross-tenant refused", async () => {
+    const s = await visitReady({ name: "Pasien Ganti Pendamping" });
+    const name = async (p: P) => (await h.admin.query(`select display_name from staff where id = $1`, [p.staffId])).rows[0].display_name as string;
+    const [gName, cName] = [await name(G), await name(C)];
+    const plan = async (p: P) => (await as(p, (db) => guidingBcManagePlans(db, s.pid))).plans.find((x) => x.plan_id === s.planId);
+    // the selection made G the plan's guiding BC; the manager reads it and the branch's BCs (no amounts)
+    expect(await plan(MGR)).toEqual({ plan_id: s.planId, title: "Program Komisi", active: { id: G.staffId, name: gName }, pending: null });
+    expect((await as(MGR, (db) => guidingBcManagePlans(db, s.pid))).bcs.map((b) => b.id)).toEqual(expect.arrayContaining([G.staffId, C.staffId, BC1.staffId]));
+    // only the manager: the BCs, FO/cashier, the doctor, the owner (an approver) and finance are refused, reading and replacing
+    for (const p of [G, C, FO, DOC, OWN, FIN]) {
+      expect(await code(as(p, (db) => guidingBcManagePlans(db, s.pid)))).toBe("ERR_FORBIDDEN");
+      expect(await code(as(p, (db) => replaceGuidingBc(db, key(), s.planId, C.staffId, "Pasien minta ganti pendamping")))).toBe("ERR_FORBIDDEN");
+    }
+    // a reason is required; the active BC is not a replacement
+    expect(await why(as(MGR, (db) => replaceGuidingBc(db, key(), s.planId, C.staffId, "")))).toBe("ERR_INVALID_INPUT:reason");
+    expect(await why(as(MGR, (db) => replaceGuidingBc(db, key(), s.planId, C.staffId, "  ")))).toBe("ERR_INVALID_INPUT:reason");
+    expect(await why(as(MGR, (db) => replaceGuidingBc(db, key(), s.planId, G.staffId, "Tetap sama")))).toBe("ERR_INVALID_INPUT:same_bc");
+    // only a current BC of this branch (as the card offers): a BC of branch 2 and a non-BC are refused
+    const bcB2 = await person(A, "bc", A.b2);
+    expect(await why(as(MGR, (db) => replaceGuidingBc(db, key(), s.planId, bcB2.staffId, "Ganti ke cabang lain")))).toBe("ERR_INVALID_INPUT:not_a_bc");
+    expect(await why(as(MGR, (db) => replaceGuidingBc(db, key(), s.planId, FO.staffId, "Ganti ke FO")))).toBe("ERR_INVALID_INPUT:not_a_bc");
+    // the request waits in Persetujuan; a second one is refused while it waits
+    const k = key();
+    const r1 = await as(MGR, (db) => replaceGuidingBc(db, k, s.planId, C.staffId, "Pasien minta didampingi BC lain"));
+    expect(r1).toMatchObject({ state: "pending_approval", replayed: false });
+    expect(await plan(MGR)).toMatchObject({ active: { id: G.staffId }, pending: { name: cName } });
+    expect(await why(as(MGR, (db) => replaceGuidingBc(db, key(), s.planId, BC1.staffId, "Ganti lagi")))).toBe("ERR_VERSION_CONFLICT:pending");
+    const ap = (await h.admin.query(`select a.id, a.type, a.requested_by, a.request_reason reason from approvals a join guiding_bc_assignments g on g.approval_id = a.id where g.id = $1`, [r1.assignmentId])).rows[0];
+    expect([ap.type, ap.requested_by, ap.reason]).toEqual(["attribution_correction", MGR.staffId, "Pasien minta didampingi BC lain"]);
+    // the approval decides: never the requester; the owner approves, G ends and C guides
+    expect(await code(as(MGR, (db) => decideApproval(db, ap.id, true)))).toBe("ERR_APPROVER_IS_REQUESTER");
+    await as(OWN, (db) => decideApproval(db, ap.id, true));
+    const rows = async () => (await h.admin.query(`select staff_id, state, effective_to is not null ended from guiding_bc_assignments where care_plan_id = $1 order by assigned_at, id`, [s.planId])).rows
+      .map((x) => [who(x.staff_id), x.state, x.ended]);
+    expect(await rows()).toEqual([["G", "superseded", true], ["C", "active", false]]);
+    expect(await plan(MGR)).toMatchObject({ active: { id: C.staffId, name: cName }, pending: null });
+    // it applied once: the same key replays the stored answer and writes nothing; the decided approval cannot be decided again
+    expect(await as(MGR, (db) => replaceGuidingBc(db, k, s.planId, C.staffId, "Pasien minta didampingi BC lain"))).toMatchObject({ assignmentId: r1.assignmentId, replayed: true });
+    expect(await rows()).toEqual([["G", "superseded", true], ["C", "active", false]]);
+    expect((await h.admin.query(`select count(*)::int n from approvals where subject_kind = 'guiding_bc_assignment' and subject_id = $1`, [r1.assignmentId])).rows[0].n).toBe(1);
+    expect(await code(as(OWN, (db) => decideApproval(db, ap.id, false, "Tolak")))).not.toBe("ok");
+    expect(await rows()).toEqual([["G", "superseded", true], ["C", "active", false]]);
+    // cross-tenant and cross-branch: another tenant's manager finds no patient or plan; a manager of branch 2 sees no plan here
+    const mgrB = await person(B, "manager", B.b1);
+    expect(await code(as(mgrB, (db) => guidingBcManagePlans(db, s.pid)))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(mgrB, (db) => replaceGuidingBc(db, key(), s.planId, C.staffId, "Coba dari klinik lain")))).toBe("ERR_NOT_FOUND");
+    const mgrB2 = await person(A, "manager", A.b2);
+    expect((await as(mgrB2, (db) => guidingBcManagePlans(db, s.pid))).plans).toEqual([]);
+    expect(await code(as(mgrB2, (db) => replaceGuidingBc(db, key(), s.planId, G.staffId, "Coba dari cabang lain")))).toBe("ERR_NOT_FOUND");
+    expect(await rows()).toEqual([["G", "superseded", true], ["C", "active", false]]);
   });
 
   it("P3-1 an interrupted treatment's move is recorded with cause 'interrupted'; a refund with 'refund'", async () => {

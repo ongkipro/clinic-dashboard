@@ -1,0 +1,14 @@
+[
+  {
+    "migration": "0169_rme_addendum",
+    "rule": "dropped_function",
+    "object": "patient_update(uuid,jsonb,jsonb,text)",
+    "reason": "before Release 1: no production image calls the old signature (the new p_kind has no default; a staging rollback to an image before 0169 breaks Ubah Data Pasien; wave 30 audit R-1)"
+  },
+  {
+    "migration": "0172_patient_identity_completion",
+    "rule": "dropped_function",
+    "object": "patient_identity_correct(uuid,text,text,text)",
+    "reason": "before Release 1: no production image calls the old signature (the new p_expect has no default; a staging rollback to an image before 0172 breaks the NIK correction; wave 30 audit R-2)"
+  }
+]

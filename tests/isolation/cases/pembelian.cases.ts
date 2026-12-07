@@ -11,8 +11,8 @@ import { cancelTransfer, listTransfers, sendToBranch } from "../../../src/module
 import { saveItem } from "../../../src/modules/inventory/stock";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import {
-  applyCredit, cancelPurchaseOrder, getPurchaseOrder, listPurchaseOrders, listReceipts, payableOverview, purchasingContext, receiveGoods, recordCreditNote, recordInvoice, recordPayment,
-  reversePayable, savePurchaseOrder, sendPurchaseOrder,
+  allocatePayment, applyCredit, cancelPurchaseOrder, getPurchaseOrder, listPurchaseOrders, listReceipts, payableOverview, purchasingContext, receiveGoods, recordCreditNote, recordInvoice, recordPayment,
+  reversePayable, savePurchaseOrder, sendPurchaseOrder, writeOffExpectation,
 } from "../../../src/modules/purchasing/payables/payables";
 import { getSupplier, listReturns, listSuppliers, returnToSupplier, saveSupplier } from "../../../src/modules/purchasing/suppliers/suppliers";
 import { defineCases, type IsolationEnv } from "../case";
@@ -143,6 +143,22 @@ export default defineCases(
         reverseCredit: await outcome(asB(env, "finance", (db) => recordCreditNote(db as never, k(), env.victim.branchId, { supplierId: v.supplier,
           number: `NKR-${k().slice(0, 8)}`, amount: 1, issuedOn: "2026-11-12", invoiceId: v.invoice }))
           .then(({ creditNoteId }) => asMine(env, "finance", (db) => reversePayable(db as never, k(), "credit_note", creditNoteId, "Coba lintas")))),
+        // HYG-AUDIT-80 (wave 30 audit should-fix 2) Hapus Harapan Kredit on a fresh return of B (its expectation is still 'expected')
+        writeOff: await outcome(asB(env, "purchasing", (db) => returnToSupplier(db as never, k(), env.victim.branchId, { supplierId: v.supplier, batchId: v.batch,
+          quantity: "1", reason: "quality", note: "Retur rahasia dua" }))
+          .then(({ returnId }) => asMine(env, "finance", (db) => writeOffExpectation(db as never, k(), returnId, "Coba lintas")))),
+        // Alokasikan: B overpays (no target: every open invoice of this run's supplier is settled, the rest stays unallocated), then
+        // gets a fresh open invoice; A's finance cannot allocate B's remainder to it. Last, because it settles B's open invoices.
+        allocate: await outcome(asB(env, "finance", (db) => recordPayment(db as never, k(), env.victim.branchId, { supplierId: v.supplier, amount: 1_000_000, method: "cash",
+          paidOn: "2026-11-12" }))
+          .then(async ({ paymentId }) => {
+            const { receiptId } = await asB(env, "pharmacist", (db) => receiveGoods(db as never, k(), null, { supplierId: v.supplier, poId: v.po,
+              lines: [{ itemId: v.item, batchNo: `ALC-${k().slice(0, 6)}`, expiry: "2099-01-01", quantity: "1" }] }));
+            const row = (await env.owner.query(`select id from supplier_receipts where source_id = $1`, [receiptId])).rows[0].id as string;
+            const { invoiceId } = await asB(env, "purchasing", (db) => recordInvoice(db as never, k(), env.victim.branchId, { supplierId: v.supplier,
+              number: `ALC-${k().slice(0, 8)}`, invoiceDate: "2026-11-12", lines: [{ receiptId: row }] }));
+            return asMine(env, "finance", (db) => allocatePayment(db as never, k(), paymentId, [{ invoiceId }]));
+          })),
       };
       const read = await asMine(env, "purchasing", (db) => getPurchaseOrder(db as never, v.po).then((x) => x.supplier_name, () => null));
       return { attempts, body: { ...attempts, read } };

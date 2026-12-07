@@ -28,7 +28,13 @@ describe("production compose", () => {
     expect(app).not.toMatch(/stg[.-]|staging\/kek|SERVICE_PASSWORD_|\bpostgres:5432/);
     expect(app.match(/DEPLOY_ENV: (\w+)/g)).toEqual(Array(3).fill("DEPLOY_ENV: production"));
     for (const url of app.match(/postgres:\/\/[^\s]+/g) ?? []) expect(url).toMatch(/@klinikmu-db:5432\/clinic_dashboard$/);
-    expect(app.match(/networks: \[default, klinikmu-production\]/g)).toHaveLength(3);
+    // HYG-AUDIT-77: app and worker both get the clinic_executor login that roles.sh provisions, never an optional value.
+    expect(app.match(/EXECUTOR_DATABASE_URL: .+/g)).toEqual(
+      Array(2).fill("EXECUTOR_DATABASE_URL: postgres://clinic_executor_login:${EXECUTOR_DB_PASSWORD:?}@klinikmu-db:5432/clinic_dashboard"),
+    );
+    expect(app).toContain("EXECUTOR_DB_PASSWORD: ${EXECUTOR_DB_PASSWORD:?}");
+    expect(app.match(/networks: \[default, klinikmu-production\]/g)).toHaveLength(2); // migrate, worker
+    expect(app.match(/networks: \[default, klinikmu-production, klinikmu-edge\]/g)).toHaveLength(1); // app (edge, HYG-AUDIT-79)
     expect(app.match(/\/data\/klinikmu\/production\/kek:\/run\/secrets\/kek:ro/g)).toHaveLength(2);
   });
 

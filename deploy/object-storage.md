@@ -44,8 +44,19 @@ exports/tenants/<tenant-uuid>/<export-uuid>/g<generation>/<path>      tenant exp
   versioning on, a DELETE only adds a delete marker: add a lifecycle rule that expires noncurrent versions after 1 day **scoped to
   the `exports/` prefix only** (export objects live under `exports/tenants/<tenant>/…`). Never apply it bucket-wide: clinical media
   under `tenants/<tenant>/clinical-media/` must stay recoverable from versions (RME kept ≥ 25 years, Permenkes 24/2022 Pasal 39).
-- Known gap (`// lazy:` in the code): an object uploaded by a media upload whose transaction then rolled back stays in the bucket
-  unreferenced (encrypted, unreachable through the app) until a GC is built.
+- Orphaned media objects (HYG-AUDIT-78, migration 0183): an object uploaded by a media upload whose transaction then rolled back
+  has no row. The worker's orphan GC (`src/workers/object-gc.ts`, every maintenance tick) lists `tenants/` (ListObjectsV2, at most
+  5 pages of 1000 keys and 500 deletes per run, 20 s budget) and deletes a `tenants/<tenant>/clinical-media/` or
+  `.../public-media/` object only when it is older than 24 h by `LastModified`, its tenant exists in this database, and no
+  row of that tenant names its sha256 (checked while the worker holds the object's upload lock, so an upload in flight is never
+  collected). It never touches `exports/`. Any failure (listing, the reference check, a delete) ends the run, deletes nothing more,
+  logs counts and one code, and backs off 30 minutes; it never fails the maintenance job. It uses the `ListBucket` permission
+  the key already needs (table above). One bucket per
+  environment stays mandatory: the GC keeps objects of tenants it does not know, but a shared bucket is still a misconfiguration.
+  With versioning on, a GC delete leaves a noncurrent version (no lifecycle rule outside `exports/`), so a wrong delete is
+  recoverable; without confirmed versioning it is not. After a database restore (or in a restore drill against a real bucket) the
+  objects uploaded after the restore point have no row and would be collected: the worker's key must lose `DeleteObject` first
+  (RELEASE.md, last-resort restore).
 
 ## Which provider holds what
 

@@ -27,7 +27,7 @@ const why = (p: Promise<unknown>) => p.then(() => "ok", (e: Error & { code?: str
 const RING: KekRing = { current: 1, keys: new Map([[1, Buffer.alloc(32, 7)]]) };
 function memoryStore(): ObjectStore & { m: Map<string, Buffer> } {
   const m = new Map<string, Buffer>();
-  return { m, async put(k, b) { m.set(k, b); }, async get(k) { return m.get(k) ?? null; }, async head(k) { return m.has(k) ? { size: m.get(k)!.length } : null; }, async delete(k) { m.delete(k); } };
+  return { m, async put(k, b) { m.set(k, b); }, async get(k) { return m.get(k) ?? null; }, async head(k) { return m.has(k) ? { size: m.get(k)!.length } : null; }, async delete(k) { m.delete(k); }, async list() { return { objects: [], next: null }; } };
 }
 
 let h: Harness;

@@ -2,7 +2,7 @@
 // DEL-2 auto-discovered `job` surface (`src/workers/**`).
 // Runs ONLY internal database jobs on an unbound least-privilege `clinic_app` pool (TEN-2):
 // - Fast loop (default 15 s): domain-event outbox (ledger posting) + queued PR-52 tenant exports.
-// - Maintenance loop (default 5 min): PR-52 24h export expiry/purge, PR-67 abandoned booking PII purge,
+// - Maintenance loop (default 5 min): PR-52 24h export expiry/purge, HYG-AUDIT-78 orphan-object GC, PR-67 abandoned booking PII purge,
 //   and internal queue-only CRM reminder / automation scans (zero live provider calls); and, on a separate
 //   clinic_executor pool (EXECUTOR_DATABASE_URL; skipped when unset), the PR-56 lifecycle executor that applies
 //   approved suspension / reactivation / exit requests (HYG-AUDIT-4).
@@ -27,6 +27,7 @@ import { runInstalmentReminderScan } from "../modules/packages/schedules/scan";
 import { runDueScan } from "../modules/safety/safety";
 import { runLifecycleExecutor } from "../modules/vendor/lifecycle/lifecycle";
 import { runExportExpireBatch, runExportWorkerOnce } from "./export";
+import { runObjectGc } from "./object-gc";
 import { runOutboxBatch } from "./outbox";
 import { runPublicBookingPurge } from "./public-booking-purge";
 
@@ -178,6 +179,8 @@ export async function runWorkerCycle(
     state.forceAll === true || state.lastMaintenanceAt === 0 || nowMs - state.lastMaintenanceAt >= cfg.maintenanceIntervalMs;
   if (runMaintenance) {
     await safeJob(cfg.workerId, "maintenance", "export.expire", errors, () => runExportExpireBatch(pool, { limit: 50 }));
+    // HYG-AUDIT-78: bounded orphan-object GC (no-op without OBJECT_STORE_*); it logs and backs off on failure and never throws.
+    await safeJob(cfg.workerId, "maintenance", "objects.gc", errors, () => runObjectGc(pool));
     await safeJob(cfg.workerId, "maintenance", "public_booking.purge", errors, () =>
       runPublicBookingPurge(pool, { graceMinutes: cfg.bookingPurgeGraceMinutes }),
     );
@@ -338,8 +341,9 @@ async function main(): Promise<void> {
   // Fail fast if KEK_FILE is configured with broken custody/permissions (ARCH-7) or OBJECT_STORE_* is partial (HYG-AUDIT-53).
   assertWorkerStartup();
   const pool = await openAppPool({ connectionString: url, max: 4 });
-  // HYG-AUDIT-4: the lifecycle executor runs on a clinic_executor login (configuration, ARCH-9), checked before first use. Without
-  // EXECUTOR_DATABASE_URL the job is skipped (logged once); a misconfigured login is fatal, as a wrong APP_DATABASE_URL is.
+  // HYG-AUDIT-4: the lifecycle executor runs on a clinic_executor login (configuration, ARCH-9), checked before first use. Staging and
+  // production compose always pass it (roles.sh creates the login, HYG-AUDIT-77); without EXECUTOR_DATABASE_URL (local runs) the job
+  // is skipped (logged once); a misconfigured login is fatal, as a wrong APP_DATABASE_URL is.
   let executor: pg.Pool | null = null;
   const executorUrl = process.env.EXECUTOR_DATABASE_URL?.trim(); // whitespace-only counts as unset (final W4 review I1)
   if (executorUrl) {

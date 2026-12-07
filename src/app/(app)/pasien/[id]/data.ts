@@ -7,14 +7,15 @@ import { type RenderedContext, renderedContext } from "../../../../modules/org/c
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { currentText } from "../../../../modules/patients/consents/consents";
 import { loadProfile, type Profile, PROFILE_READERS } from "../../../../modules/patients/profile";
-import { loadTabs, type Tabs } from "./tabs";
+import { GUIDING_MANAGERS, guarded, loadTabs, type Tab, type Tabs } from "./tabs";
+import { type GuidingManage, guidingBcManagePlans } from "../../../../modules/commission/commission";
 
 export type Texts = Record<string, { id: string; version: number; body: string } | null>;
 export type ProfileData =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden" }
   | { kind: "not-found" }
-  | { kind: "ok"; profile: Profile; texts: Texts; branchName: string; age: number; ctx: RenderedContext; tabs: Tabs };
+  | { kind: "ok"; profile: Profile; texts: Texts; branchName: string; age: number; ctx: RenderedContext; tabs: Tabs; guiding: Tab<GuidingManage> };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const GRANTABLE = ["care_notice", "clinical_photo", "marketing_wa", "publication"] as const;
@@ -42,6 +43,9 @@ export async function loadPatientProfile(id: string): Promise<ProfileData> {
     )).rows[0];
     // The 360° tabs (HYG-AUDIT-34) after patient_get admitted the read: each from its own reader for the roles it admits.
     const tabs = await loadTabs(db, c.actingRole, profile.patient.id, c.activeBranchId ?? null);
-    return { kind: "ok" as const, profile, texts, branchName: (r?.name as string) ?? "—", age: (r?.age as number) ?? 0, ctx: renderedContext(c), tabs };
+    // BC Pendamping (HYG-AUDIT-44, 0182): the manager of the active branch reads the guiding BC of each active plan and the branch's BCs.
+    const guiding: Tab<GuidingManage> = GUIDING_MANAGERS.includes(c.actingRole)
+      ? await guarded(db, "profile_guiding", () => guidingBcManagePlans(db, profile.patient.id)) : { kind: "none" };
+    return { kind: "ok" as const, profile, texts, branchName: (r?.name as string) ?? "—", age: (r?.age as number) ?? 0, ctx: renderedContext(c), tabs, guiding };
   });
 }

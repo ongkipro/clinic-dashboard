@@ -1,13 +1,14 @@
 #!/bin/sh
 # Login roles for staging and production (deploy/production/compose.yaml), after migrations (which create the NOLOGIN group roles clinic_app, clinic_auth,
-# clinic_vendor, clinic_operator and revoke CONNECT/TEMPORARY from PUBLIC).
-# Each login is a member of exactly one group, as assertAppRole requires (src/db/rls/context.ts): no other
-# membership, no CREATE/TEMPORARY, owns nothing. Idempotent: passwords are re-set on every deploy.
+# clinic_vendor, clinic_operator, clinic_executor and revoke CONNECT/TEMPORARY from PUBLIC).
+# Each login is a member of exactly one group, as assertAppRole (src/db/rls/context.ts) and, for clinic_executor_login,
+# assertExecutorRole (src/modules/import/executor.ts) require: no other membership, no CREATE/TEMPORARY, owns nothing.
+# Idempotent: passwords are re-set on every deploy.
 # Also writes the database half of the dual environment marker (DEC-125): platform_environment = DEPLOY_ENV (staging or
 # production). It never overwrites a marker that names another environment, so a staging stack pointed at a production database fails.
 # Uses node + pg from the migrate image (no psql there). Passwords come only from the environment.
 set -eu
-: "${DATABASE_URL:?}" "${APP_DB_PASSWORD:?}" "${AUTH_DB_PASSWORD:?}" "${VENDOR_DB_PASSWORD:?}" "${OPERATOR_DB_PASSWORD:?}" "${DEPLOY_ENV:?}"
+: "${DATABASE_URL:?}" "${APP_DB_PASSWORD:?}" "${AUTH_DB_PASSWORD:?}" "${VENDOR_DB_PASSWORD:?}" "${OPERATOR_DB_PASSWORD:?}" "${EXECUTOR_DB_PASSWORD:?}" "${DEPLOY_ENV:?}"
 cd /app/migrate
 node --input-type=module -e '
 import pg from "pg";
@@ -18,6 +19,8 @@ const logins = [
   ["clinic_auth_login", "clinic_auth", env.AUTH_DB_PASSWORD],
   ["clinic_vendor_login", "clinic_vendor", env.VENDOR_DB_PASSWORD],
   ["clinic_operator_login", "clinic_operator", env.OPERATOR_DB_PASSWORD],
+  // PR-56 lifecycle executor (worker) and Impor Pasien stage/apply (app): EXECUTOR_DATABASE_URL (HYG-AUDIT-77).
+  ["clinic_executor_login", "clinic_executor", env.EXECUTOR_DB_PASSWORD],
 ];
 const c = new pg.Client({ connectionString: env.DATABASE_URL });
 await c.connect();

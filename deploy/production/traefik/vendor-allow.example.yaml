@@ -1,0 +1,11 @@
+# Template, never deployed as is. The vendor host's edge allowlist (defence in depth before the console's own allowlist, DEC-042 /
+# DEC-141). Host-only configuration: write it to /data/coolify/proxy/dynamic/klinikmu-vendor-allow.yaml (Servers > Proxy > Dynamic
+# Configurations, name "klinikmu-vendor-allow") with the vendor office and owner addresses, one CIDR per line. Traefik reloads it
+# without a restart. Until it exists, vendor.klinikmu.com answers 404 (fail closed; recovery: README.md "Edge"). Check it with
+# check-dynamic.sh before saving: invalid YAML in that directory takes every KlinikMu host down at the next proxy start.
+http:
+  middlewares:
+    vendor-allow:
+      ipAllowList:
+        sourceRange:
+          - 203.0.113.7/32 # documentation address (RFC 5737): replace with the vendor office

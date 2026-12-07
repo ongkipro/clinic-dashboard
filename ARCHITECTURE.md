@@ -14,6 +14,7 @@ This file describes only what the code does today. Target design & full specific
 | Database | PostgreSQL 16 (Compose locally, CI service, Biznet Gio Jakarta staging) | Local, CI, and Biznet Gio Jakarta synthetic staging (`running:healthy`, `0000`–`0173`, wave 18 deploy `4d47c493`) |
 | Authentication | Better Auth (email + password, TOTP) on two surfaces | Local, CI, and live staging HTTPS (`stg-app.klinikmu.com` & `stg-vendor.klinikmu.com`) |
 | Deployment target | Docker image → Coolify v4 on Biznet Gio Jakarta + Cloudflare (`OD-I10`/`OD-I9`, `DEC-134`) | Synthetic staging live (`klinikmu-indo`, `app` + `worker` + `postgres` + `migrate` healthy); production not deployed (`RELEASE.md` `DRAFT`) |
+| Production edge | Coolify's Traefik: routers as `app` labels (no Coolify Domains), middlewares and TLS options in `deploy/production/traefik/klinikmu-edge.yaml`; `klinikmu.id` Cloudflare ranges + per-hostname AOP mTLS, app./vendor. rate limits, vendor allowlist from a host-only file, no answer for unknown hosts (`HYG-AUDIT-79`) | Drilled against Traefik v3.8.0 (`edge-drill.sh`); not on a host yet (TSK-083) |
 | UI Primitive Layer | Hybrid shadcn/ui Admin (`DEC-136`, `594b2f95`; adds `cmdk` 1.1.1 and `recharts` 3.8.0) with the **shadcn/ui × Apple System** form primitives (`DEC-135`, no further dependency) | 165/165 `(app)` dropdowns + 69 temporal pickers (incl. 24h GMT+7 time dropdowns) + 117 locked `FormInput` controls verified via Vitest & Chromium; `/vendor` strict CSP + `(public)/[slug]/booking` HTML-first preserved |
 
 ## System map
@@ -312,9 +313,10 @@ flowchart LR
     OUTBOX["runOutboxBatch<br/>consumer ledger.posting"]
     EXPB["runExportWorkerOnce<br/>build tenant export"]
     EXPX["runExportExpireBatch<br/>purge + bounded object delete<br/>100 objects, 10 s, back-off 10 min"]
+    OGC["runObjectGc<br/>orphan media objects older than 24 h<br/>5 pages, 500 deletes, 20 s, back-off 30 min"]
     BPURGE["runPublicBookingPurge"]
     CRM["runReminderScan, runAutomationScan<br/>queue only"]
-    LIFE["runLifecycleExecutor<br/>clinic_executor, if EXECUTOR_DATABASE_URL"]
+    LIFE["runLifecycleExecutor<br/>clinic_executor_login (EXECUTOR_DATABASE_URL)"]
     SCANS["credentials, logbook, package expiry,<br/>instalments, follow-ups"]
   end
   subgraph Unscheduled["Built, no scheduler yet"]
@@ -346,6 +348,7 @@ flowchart LR
   FAST --> OUTBOX
   FAST --> EXPB
   MAINT --> EXPX
+  MAINT --> OGC
   MAINT --> BPURGE
   MAINT --> CRM
   MAINT --> LIFE
@@ -357,6 +360,7 @@ flowchart LR
   EXPB --> OBJ
   EXPX --> TEXP
   EXPX -->|"delete exports/ keys"| OBJ
+  OGC -->|"list tenants/, delete orphans"| OBJ
   BPURGE --> TBOOK
   LIFE --> TLIFE
   CRM --> TCRM
@@ -394,8 +398,8 @@ The worker runs internal database jobs only. `runOutboundDispatch`, `runSatuseha
 Built (DEL-4, `f4b27f82`; DEC-134): one worker container from the same image (`deploy/staging/compose.yaml` service `worker`,
 `node /app/migrate/worker/workers/runner.js`, compiled by `tsconfig.worker.json`) runs as `clinic_app_login` on an unbound pool and writes a
 heartbeat file for its healthcheck. Fast loop (default 15 s): `runOutboxBatch` (ledger posting) and queued tenant exports (`runExportWorkerOnce`).
-Maintenance loop (default 5 min): export expiry (`runExportExpireBatch`), booking PII purge (`runPublicBookingPurge`), `runReminderScan`,
-`runAutomationScan`, and `runLifecycleExecutor` (vendor lifecycle consume) on a separate `clinic_executor` pool when `EXECUTOR_DATABASE_URL` is set (HYG-AUDIT-4). Daily loop (default 1 h, idempotent per business day): `runCredentialAlerts`, `runDueScan` (logbook), `runPackageExpiryScan`,
+Maintenance loop (default 5 min): export expiry (`runExportExpireBatch`), the orphan-object GC (`runObjectGc`, `src/workers/object-gc.ts`, HYG-AUDIT-78, migration 0183: lists `tenants/` with ListObjectsV2, deletes clinical-media / public-media objects older than 24 h that `object_gc_unreferenced` reports unreferenced, while holding their upload locks; no-op without `OBJECT_STORE_*`; never fails the tick), booking PII purge (`runPublicBookingPurge`), `runReminderScan`,
+`runAutomationScan`, and `runLifecycleExecutor` (vendor lifecycle consume) on a separate `clinic_executor` pool from `EXECUTOR_DATABASE_URL` (HYG-AUDIT-4; skipped when unset; staging and production compose pass `clinic_executor_login`, which `roles.sh` creates, HYG-AUDIT-77). Daily loop (default 1 h, idempotent per business day): `runCredentialAlerts`, `runDueScan` (logbook), `runPackageExpiryScan`,
 `runInstalmentReminderScan`, `runFollowupScan`. After every daemon cycle (not in `WORKER_ONCE`) the worker also writes `ops_worker_beat` (HYG-AUDIT-66, DEC-187, migration 0180; `beatDatabase`), so the app's `/api/health/worker` and the vendor Kesehatan page see it; a failed beat is logged and the loop continues. Not scheduled by any process today: the other `clinic_executor` jobs (support expiry,
 server-fee billing), `runDigest`, `runOutboundDispatch`, `runSatusehatSync`, `releaseLate` (PR-8) and `import_purge_expired`. Every
 external provider sits behind a port with a mock adapter; no live WhatsApp, payment, SATUSEHAT, AutoLaris or email call exists.
@@ -408,7 +412,7 @@ external provider sits behind a port with a mock adapter; no live WhatsApp, paym
 | `clinic_auth` | Better Auth (both surfaces) | auth tables only (`auth_*`) |
 | `clinic_vendor` | vendor console | EXECUTE on the session-token functions pinned in `tests/vendor/team.test.ts`; no table privilege |
 | `clinic_operator` | support-session reads (NOLOGIN group; its logins are members of nothing else) | `support_session_bind` and SELECT through one `<table>_operator_read` policy per readable table, only inside a READ COMMITTED transaction bound with a console-issued ticket for that transaction (T-025, DEC-038) |
-| `clinic_executor` | lifecycle / request workers, support expiry sweep, server-fee billing jobs (T-103) | `vendor_request_consume`, `vendor_request_consume_refused`, `tenant_lifecycle_apply_request`, `tenant_lifecycle_lock`, `support_session_expire`, `vendor_billing_issue`, `_recover`, `_advice_due`, `_advice_record`, `_apply_fee_change`, `_apply_waiver`, `_reminders`, `_bayar_finish` (13 functions, from the migration grants) |
+| `clinic_executor` | lifecycle / request workers, support expiry sweep, server-fee billing jobs (T-103), Impor Pasien stage/apply (app, DEC-133); deployed login `clinic_executor_login` (`roles.sh`, HYG-AUDIT-77), checked by `assertExecutorRole` | `vendor_request_consume`, `vendor_request_consume_refused`, `vendor_lifecycle_due`, `tenant_lifecycle_apply_request`, `tenant_lifecycle_lock`, `support_session_expire`, `vendor_billing_issue`, `_recover`, `_advice_due`, `_advice_record`, `_apply_fee_change`, `_apply_waiver`, `_reminders`, `_bayar_finish`, `import_stage`, `import_active_catalog_services`, `import_staged_rows_for_apply`, `import_apply`, `import_purge_expired` (19 functions, from the migration grants) |
 | owner (migration role) | `pnpm db:migrate`, `pnpm vendor:bootstrap` | everything; never used by the running app |
 
 ### Modules (`src/modules`)
@@ -578,7 +582,7 @@ PostgreSQL 16.15, 182 migrations (`drizzle/0000_uuid_v7.sql`–`0181_account_rec
 ## Operations
 
 - Local: `docker compose up -d postgres`, `DB_LOCAL=1 pnpm db:migrate`. The local container runs with `fsync=off` and related flags (HYG-017): its data is disposable; CI and staging/production keep the PostgreSQL defaults.
-- Staging (Biznet Gio Jakarta via Coolify v4 + Cloudflare, `OD-I10`/`OD-I9`, `DEC-134`): `deploy/staging/compose.yaml` runs `postgres`, `migrate`, `app` (`GET /api/health`, `/api/health/db`, `/api/health/worker`, `/api/health/backup`; `HEALTH_PROBE_TOKEN`, `OPS_*` and `ALERT_*` pass through from Coolify, unset = details off, defaults, alerts off), and compiled single-image background `worker` (`src/workers/runner.ts`: export build/purge, booking PII purge, outbox ledger posting, internal scans; external providers disabled). Synthetic demo seeded via double-guarded `scripts/demo/{seed,reset}.ts` (`HYG-DEMO-1`, `d5909ba4`; the scripts are not in the image, they run from a repository checkout that can reach the staging database). Not in the staging stack yet: the pgBackRest in the database image (`deploy/staging/README.md`).
+- Staging (Biznet Gio Jakarta via Coolify v4 + Cloudflare, `OD-I10`/`OD-I9`, `DEC-134`): `deploy/staging/compose.yaml` runs `postgres`, `migrate` (migrations, then `deploy/staging/roles.sh`: five login roles `clinic_{app,auth,vendor,operator,executor}_login`, each a member of its one group only), `app` (`GET /api/health`, `/api/health/db`, `/api/health/worker`, `/api/health/backup`; `HEALTH_PROBE_TOKEN`, `OPS_*` and `ALERT_*` pass through from Coolify, unset = details off, defaults, alerts off), and compiled single-image background `worker` (`src/workers/runner.ts`: export build/purge, booking PII purge, outbox ledger posting, internal scans; external providers disabled). Synthetic demo seeded via double-guarded `scripts/demo/{seed,reset}.ts` (`HYG-DEMO-1`, `d5909ba4`; the scripts are not in the image, they run from a repository checkout that can reach the staging database). Not in the staging stack yet: the pgBackRest in the database image (`deploy/staging/README.md`).
 - Production (defined, not deployed; HYG-AUDIT-76, DEC-213): two Coolify resources on the external network `klinikmu-production`. `deploy/production/database.compose.yaml` runs PostgreSQL from the `ops/pgbackrest` image (no published port, alias `klinikmu-db`, repo1 local volume, repo2 off-server from a conf.d host file readable only by uid 999); `deploy/production/compose.yaml` runs `migrate` (writes `platform_environment = production` through `deploy/staging/roles.sh`, which refuses another environment's marker), `app` and `worker`, so the application-only rollback never stops the database. `ops/pgbackrest/backup.sh` (Coolify scheduled tasks: weekly full + daily diff to repo2, weekly local full to repo1) records repo2 backups with `ops_record_backup`. Runbook `deploy/production/README.md`.
 - CI (`.github/workflows/ci.yml`): typecheck, lint, migrate, tests on PostgreSQL 16, build, audit, docs:check, image build + migration from the image, digest record.
 - Nightly browser CI (`.github/workflows/ui-nightly.yml`, wave 21, DEC-194): 19:00 UTC (02:00 WIB) and `workflow_dispatch` (optional `specs`), `contents: read`, PostgreSQL 16.15 service with `--init`, job timeout 330 min, `playwright-core` 1.64.1 installed into `$RUNNER_TEMP` (not a project dependency), `pnpm run build`, then `scripts/ui-nightly.sh` (`pnpm ui:nightly`) runs every spec with a `// Seed:` header through `scripts/ui-run.sh`, each under `UI_SPEC_TIMEOUT` (default 1200 s), writes `nightly-summary.tsv` and fails if any run failed; evidence uploaded as `ui-nightly-evidence` (14 days). Not a required check.

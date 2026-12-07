@@ -7,7 +7,7 @@
 // (phone, address, guardian phone) is masked for the ◐ identity roles (DEC-138 (7)).
 // Foto & Dokumen (HYG-AUDIT-43): the photos by angle across visits with Bandingkan, documents as download links (_media/panel.tsx).
 // Ubah Data (patient_update, revisioned) sits under Ringkasan for its editors; Salinan Rekam Medis is its own section for the
-// copy roles (HYG-AUDIT-22, 17:235).
+// copy roles (HYG-AUDIT-22, 17:235). BC Pendamping (HYG-AUDIT-44) is its own section for the manager of the active branch.
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -22,9 +22,11 @@ import { WRITERS as BOOKERS } from "../../jadwal/data";
 import { INBOX_READERS } from "../../pesan/data";
 import { MediaPanel } from "../../pemeriksaan/_media/panel";
 import { loadPatientProfile } from "./data";
-import { CorrectNik, EditPatient, GrantConsent, RecordCopy, WithdrawConsent } from "./forms";
+import { CorrectNik, EditPatient, GrantConsent, GuidingReplace, RecordCopy, WithdrawConsent } from "./forms";
 import { CHANNEL, EDUCATION, IDENTITY, MARITAL, NO_NUMBER, PURPOSE, RELATION, RELIGION, SEX } from "./labels";
 import { contactView, MONEY_READERS, type Tab, type Tabs } from "./tabs";
+import type { GuidingManage } from "../../../../modules/commission/commission";
+import type { RenderedContext } from "../../../../modules/org/context/context";
 
 export const metadata: Metadata = { title: "Profil Pasien — Clinic Dashboard" };
 const muted = "m-0 text-sm text-muted-foreground";
@@ -188,6 +190,19 @@ function Invoices({ tab }: { tab: Tabs["invoices"] }) {
   );
 }
 
+// BC Pendamping (HYG-AUDIT-44): the manager of the active branch sees the guiding BC of each active plan here and may ask to replace it.
+function Guiding({ tab, ctx, patient }: { tab: Tab<GuidingManage>; ctx: RenderedContext; patient: string }) {
+  return (
+    <TabBody tab={tab} none="" unavailable={NO_BRANCH}>
+      {(d) => d.plans.length === 0 ? <p className={muted}>Tidak ada rencana aktif pasien ini di cabang aktif.</p> : (
+        <ul aria-label="BC Pendamping per rencana" className={list}>
+          {d.plans.map((x) => <li key={x.plan_id} className={row}><GuidingReplace ctx={ctx} patient={patient} plan={x} bcs={d.bcs} /></li>)}
+        </ul>
+      )}
+    </TabBody>
+  );
+}
+
 function Conversations({ tab }: { tab: Tabs["conversations"] }) {
   return (
     <TabBody tab={tab} none="" unavailable={NO_BRANCH}>
@@ -328,6 +343,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         // Tagihan (07 "Cashier & receipts": owner, manager, FO/cashier, finance) and Komunikasi (07 "WhatsApp inbox") only for their readers.
         ...(MONEY_READERS.includes(role) ? [{ id: "tagihan", label: "Tagihan", content: <Invoices tab={d.tabs.invoices} /> }] : []),
         ...(d.tabs.conversations.kind !== "none" ? [{ id: "komunikasi", label: "Komunikasi", content: <Conversations tab={d.tabs.conversations} /> }] : []),
+        ...(d.guiding.kind !== "none" ? [{ id: "bc-pendamping", label: "BC Pendamping", content: <Guiding tab={d.guiding} ctx={d.ctx} patient={p.id} /> }] : []),
         ...(RECORD_COPIERS.includes(role) ? [{ id: "salinan", label: "Salinan Rekam Medis", content: <RecordCopy ctx={d.ctx} patient={p.id} /> }] : []),
       ]}
     />

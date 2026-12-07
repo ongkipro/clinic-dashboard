@@ -49,8 +49,8 @@ export function objectMediaStore(os: ObjectStore, ring: KekRing): MediaStore {
     // Register first, inside the caller's transaction: media_object_put authorises the uploader (actor lock, role, capability) and
     // names the key from the actor's tenant, so a refused uploader never writes to the bucket. Then upload (content-addressed: a
     // retry or a second upload of the same bytes overwrites the same key); a failed upload rolls the registration back.
-    // lazy: an object whose transaction rolls back after the upload (e.g. media_add refuses) stays in the bucket unreferenced
-    // (encrypted); upgrade = a GC that lists tenants/<t>/clinical-media/ and deletes keys with no clinical_media_blobs row.
+    // An object whose transaction rolls back after the upload (e.g. media_add refuses) stays unreferenced until the orphan GC
+    // (src/workers/object-gc.ts, 0183) deletes it after 24 h; media_object_put's shared upload lock keeps the GC off an upload in flight.
     async put(db, o) {
       const key = (await db.query(`select media_object_put($1, $2, $3) as k`, [o.sha256, o.contentType, o.bytes.length])).rows[0].k as string;
       if (!MEDIA_KEY.test(key) || !key.endsWith(`/${o.sha256}`)) throw new CommandError("ERR_FORBIDDEN");

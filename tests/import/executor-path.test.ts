@@ -96,6 +96,13 @@ describe("import executor path (C-28)", () => {
   it("refuses a clinic_app pool as the executor and accepts a clinic_executor pool", async () => {
     await expect(assertExecutorRole(app)).rejects.toThrow(/ERR_FORBIDDEN/);
     await expect(assertExecutorRole(exec)).resolves.toBeUndefined();
+    // HYG-AUDIT-77: a login that is also a member of another group is refused (membership of clinic_executor alone is not enough).
+    const both = testPool({ connectionString: h.urlAs(await h.createLoginRole("", ["clinic_executor", APP_GROUP_ROLE])), max: 1 });
+    try {
+      await expect(assertExecutorRole(both)).rejects.toThrow(/ERR_FORBIDDEN.*member of unexpected role clinic_app/);
+    } finally {
+      await both.end();
+    }
   });
 
   it("stage → approve → apply once; a non-owner actor and a cross-tenant apply are refused", async () => {

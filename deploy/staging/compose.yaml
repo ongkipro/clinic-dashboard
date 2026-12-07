@@ -29,7 +29,7 @@ services:
     shm_size: 256mb
     restart: unless-stopped
 
-  # One-shot: migrations (owner role) then the four login roles the app connects with (deploy/staging/roles.sh).
+  # One-shot: migrations (owner role) then the five login roles the app connects with (deploy/staging/roles.sh).
   # The two scripts are baked into this image at build time (Coolify turns relative bind mounts into empty
   # directories): the app image plus deploy/staging/*.sh, through a named build context.
   migrate:
@@ -54,6 +54,7 @@ services:
       AUTH_DB_PASSWORD: ${SERVICE_PASSWORD_AUTHDB}
       VENDOR_DB_PASSWORD: ${SERVICE_PASSWORD_VENDORDB}
       OPERATOR_DB_PASSWORD: ${SERVICE_PASSWORD_OPERATORDB}
+      EXECUTOR_DB_PASSWORD: ${SERVICE_PASSWORD_EXECUTORDB}
       DEPLOY_ENV: staging
     depends_on:
       postgres:
@@ -83,6 +84,8 @@ services:
       APP_DATABASE_URL: postgres://clinic_app_login:${SERVICE_PASSWORD_APPDB}@postgres:5432/clinic_dashboard
       AUTH_DATABASE_URL: postgres://clinic_auth_login:${SERVICE_PASSWORD_AUTHDB}@postgres:5432/clinic_dashboard
       VENDOR_DATABASE_URL: postgres://clinic_vendor_login:${SERVICE_PASSWORD_VENDORDB}@postgres:5432/clinic_dashboard
+      # Impor Pasien stage/apply (DEC-133, HYG-AUDIT-77): the clinic_executor-only login roles.sh creates.
+      EXECUTOR_DATABASE_URL: postgres://clinic_executor_login:${SERVICE_PASSWORD_EXECUTORDB}@postgres:5432/clinic_dashboard
       KEK_FILE: /run/secrets/kek
       BETTER_AUTH_SECRET: ${SERVICE_BASE64_64_AUTH}
       AFTERCARE_OTP_SECRET: ${SERVICE_BASE64_64_AFTERCARE}
@@ -166,9 +169,9 @@ services:
       NODE_ENV: production
       DEPLOY_ENV: staging
       APP_DATABASE_URL: postgres://clinic_app_login:${SERVICE_PASSWORD_APPDB}@postgres:5432/clinic_dashboard
-      # PR-56 lifecycle executor (HYG-AUDIT-4, DEC-144): a login that is a member of clinic_executor only, set in Coolify.
-      # Unset or empty: the job is skipped (worker_lifecycle_executor_disabled); a login of any other role is fatal.
-      EXECUTOR_DATABASE_URL: ${EXECUTOR_DATABASE_URL:-}
+      # PR-56 lifecycle executor (HYG-AUDIT-4, DEC-144): the clinic_executor-only login roles.sh creates (HYG-AUDIT-77).
+      # A login of any other role is fatal.
+      EXECUTOR_DATABASE_URL: postgres://clinic_executor_login:${SERVICE_PASSWORD_EXECUTORDB}@postgres:5432/clinic_dashboard
       KEK_FILE: /run/secrets/kek
       WORKER_HEARTBEAT_FILE: /tmp/clinic-worker-heartbeat.json
       # S3-compatible object store (HYG-AUDIT-53, deploy/object-storage.md): all six or none. Unset = media and exports stay in

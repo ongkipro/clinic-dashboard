@@ -5,6 +5,7 @@
 // re-checked inside SQL (_import_executor_owner, real_patient_gate_assert); bindResidencyContext passes the deploy env.
 import { createHash } from "node:crypto";
 import type pg from "pg";
+import { assertAppRole, EXECUTOR_GROUP_ROLE, UnsafeDatabaseRoleError } from "../../db/rls/context";
 import { applyApprovedImportBatch, type ApplyBatchResult, stageValidatedImportBatch, type StagedBatchResult } from "./db";
 import type { ImportBatchInput } from "./parser";
 
@@ -22,13 +23,17 @@ export function importHmacKey(tenantId: string, env: Partial<Record<string, stri
   return createHash("sha256").update(`import-hmac-v1|${secret}|${tenantId}`, "utf8").digest();
 }
 
-// Refuses a pool whose login is not a clinic_executor member, or is a superuser / BYPASSRLS role.
+// Refuses a pool whose login is not a clinic_executor-only login: the same startup rules as every other pool (assertAppRole:
+// exactly itself and the group reachable, no superuser/BYPASSRLS, owns nothing, cannot create, no direct grants), with
+// clinic_executor as the group (HYG-AUDIT-77: a login that is also a member of clinic_app or any other role is refused).
 export async function assertExecutorRole(db: Pick<pg.Pool, "query">): Promise<void> {
-  const { rows } = await db.query<{ ok: boolean }>(
-    `select pg_has_role(current_user, 'clinic_executor', 'member')
-            and not exists (select 1 from pg_roles where rolname = current_user and (rolsuper or rolbypassrls)) as ok`,
-  );
-  if (!rows[0]?.ok) throw new Error("ERR_FORBIDDEN: executor pool is not a clinic_executor login");
+  try {
+    // One statement, so a pool's query runs it on a single connection as that login.
+    await assertAppRole(db as unknown as pg.ClientBase, EXECUTOR_GROUP_ROLE);
+  } catch (e) {
+    if (e instanceof UnsafeDatabaseRoleError) throw new Error(`ERR_FORBIDDEN: executor pool is not a clinic_executor login (${e.message})`);
+    throw e;
+  }
 }
 
 async function inTx<T>(pool: pg.Pool, fn: (db: pg.PoolClient) => Promise<T>): Promise<T> {

@@ -36,6 +36,7 @@ function memoryStore() {
       if (failDelete.has(k)) throw new ObjectStoreError("delete", 403);
       objects.delete(k);
     },
+    async list() { return { objects: [], next: null }; }, // the orphan GC has its own suite (object-gc.test.ts)
   };
   return { os, objects, failDelete, deletes };
 }

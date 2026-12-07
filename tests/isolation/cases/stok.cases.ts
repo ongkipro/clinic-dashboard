@@ -12,6 +12,7 @@ import {
   batchWatch, cancelCount, disposalView, disposeBatch, getCount, getItem, holdBatch, itemOptions, listCounts, listItems, openVial, receiveStock, recordCount, saveItem, setLevel,
   startCount, stockCard, stockContext, submitCount,
 } from "../../../src/modules/inventory/stock";
+import { setItemClass } from "../../../src/modules/inventory/materials/materials";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { addSpecialItem, retireSpecialItem } from "../../../src/modules/pharmacy/pharmacy";
 import { defineCases, type IsolationEnv } from "../case";
@@ -171,6 +172,8 @@ export default defineCases(
       // count recorded, submitted (above the threshold: pending) and cancelled before a new one starts on the batch.
       const attempts = {
         save: await outcome(asMine(env, "pharmacist", (db) => saveItem(db as never, k(), v.item, { unit: "U", vialSize: "100", openedUseHours: 24, storage: "dingin", highValue: true, active: true }))),
+        // HYG-AUDIT-80 (wave 30 audit nit 4): Kelas Bahan on B's stock item
+        setClass: await outcome(asMine(env, "pharmacist", (db) => setItemClass(db as never, k(), v.item, "standard"))),
         create: await outcome(asMine(env, "purchasing", (db) => saveItem(db as never, k(), null, { catalogItemId: v.spare, unit: "pcs", storage: "ruang", highValue: false, active: true }))),
         receive: await outcome(asMine(env, "pharmacist", (db) => receiveStock(db as never, k(), null, { itemId: v.item, batchNo: "LINTAS-1", expiry: exp, quantity: "1", reason: "stok_awal" }))),
         receiveVictimBranch: await outcome(asMine(env, "purchasing", (db) => receiveStock(db as never, k(), env.victim.branchId, { itemId: v.item, batchNo: "LINTAS-2", expiry: exp, quantity: "1", reason: "stok_awal" }))),

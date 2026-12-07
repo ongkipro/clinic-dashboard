@@ -1053,6 +1053,9 @@ describe("functions (TEN-16)", () => {
     "account_recovery_cancel(uuid)", // W21 IAM-15 (0181): Batalkan tautan pemulihan — Owner only, own tenant
     "account_recovery_lookup(text)", // W21 IAM-15 (0181): recovery link page, outside a tenant context, open unexpired grant by hash only
     "account_recovery_use(text,uuid)", // W21 IAM-15 (0181): recovery link use, outside a tenant context, every rule re-checked after staff_access
+    "guiding_bc_manage_plans(uuid)", // HYG-AUDIT-44 (0182): Profil Pasien BC Pendamping — approval_actor, manager of the active branch, no amounts
+    "guiding_bc_replace(text,uuid,uuid,text)", // HYG-AUDIT-44 (0182): Ganti BC Pendamping — manager only, delegates to guiding_bc_assign (attribution_correction approval)
+    "object_gc_unreferenced(text[])", // HYG-AUDIT-78 (0183): orphan-object GC — unbound worker only, returns a subset of the given media keys
   ];
 
   it("the app executes no SECURITY DEFINER function outside the allow-list", async () => {

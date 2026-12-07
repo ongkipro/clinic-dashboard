@@ -4,12 +4,12 @@
 # Deploying it is an owner decision: RELEASE.md, production-gate and every owner gate first; real patient data needs ARCH-10.
 #
 # Coolify: Docker Compose build pack, base directory "/", compose file "/deploy/production/compose.yaml", auto-deploy off.
-# Domains (service "app", port 3000): https://app.klinikmu.com:3000, https://vendor.klinikmu.com:3000, https://klinikmu.id:3000.
+# Domains: none in Coolify. app.klinikmu.com, vendor.klinikmu.com and klinikmu.id are Traefik labels on "app" (edge rules, README.md "Edge").
 # Variables and host preparation: deploy/production/README.md. `${NAME:?}` = required: Coolify and compose refuse to start without it.
 #
 # Order: migrate (migrations, login roles, platform_environment = production; exits 0) -> app and worker.
 services:
-  # One-shot: migrations (owner role) then the four login roles and the environment marker (deploy/staging/roles.sh, shared with
+  # One-shot: migrations (owner role) then the five login roles and the environment marker (deploy/staging/roles.sh, shared with
   # staging; it accepts DEPLOY_ENV staging or production and never overwrites another environment's marker). The scripts are baked
   # into this image at build time (Coolify turns relative bind mounts into empty directories), through a named build context.
   migrate:
@@ -34,6 +34,7 @@ services:
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?}
       VENDOR_DB_PASSWORD: ${VENDOR_DB_PASSWORD:?}
       OPERATOR_DB_PASSWORD: ${OPERATOR_DB_PASSWORD:?}
+      EXECUTOR_DB_PASSWORD: ${EXECUTOR_DB_PASSWORD:?}
       DEPLOY_ENV: production
     restart: "no"
     # Coolify: do not count this one-shot service in the application's health.
@@ -63,6 +64,8 @@ services:
       APP_DATABASE_URL: postgres://clinic_app_login:${APP_DB_PASSWORD:?}@klinikmu-db:5432/clinic_dashboard
       AUTH_DATABASE_URL: postgres://clinic_auth_login:${AUTH_DB_PASSWORD:?}@klinikmu-db:5432/clinic_dashboard
       VENDOR_DATABASE_URL: postgres://clinic_vendor_login:${VENDOR_DB_PASSWORD:?}@klinikmu-db:5432/clinic_dashboard
+      # Impor Pasien stage/apply (DEC-133, HYG-AUDIT-77): the clinic_executor-only login roles.sh creates.
+      EXECUTOR_DATABASE_URL: postgres://clinic_executor_login:${EXECUTOR_DB_PASSWORD:?}@klinikmu-db:5432/clinic_dashboard
       KEK_FILE: /run/secrets/kek
       BETTER_AUTH_SECRET: ${SERVICE_BASE64_64_AUTH}
       AFTERCARE_OTP_SECRET: ${SERVICE_BASE64_64_AFTERCARE}
@@ -113,7 +116,46 @@ services:
     # Never a Coolify variable. Created once on the host: see README.md.
     volumes:
       - /data/klinikmu/production/kek:/run/secrets/kek:ro
-    networks: [default, klinikmu-production]
+    # Edge routers (ARCH-3, HYG-AUDIT-79): defined here, not as Coolify Domains (leave Domains empty). A generated router would
+    # match the same hosts without these middlewares (fail open if a middleware went missing) and would clash with the booking
+    # host's mTLS option (Traefik then drops to the default TLS option). Middlewares and TLS options: traefik/klinikmu-edge.yaml and
+    # the host-only vendor-allow file, both in /data/coolify/proxy/dynamic. Traefik forwards to the app's address on `klinikmu-edge`
+    # (traefik.docker.network; Coolify also joins the proxy to this resource's own <uuid> network, which is not used for routing).
+    # klinikmu.id has no certresolver: it is served the Cloudflare Origin CA certificate the dynamic file loads (README.md "Edge").
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=klinikmu-edge
+      - traefik.http.services.klinikmu-app.loadbalancer.server.port=3000
+      - traefik.http.routers.klinikmu-app.rule=Host(`app.klinikmu.com`)
+      - traefik.http.routers.klinikmu-app.entrypoints=https
+      - traefik.http.routers.klinikmu-app.tls.certresolver=letsencrypt
+      - traefik.http.routers.klinikmu-app.priority=1000
+      - traefik.http.routers.klinikmu-app.middlewares=app-ratelimit@file
+      - traefik.http.routers.klinikmu-app.service=klinikmu-app
+      - traefik.http.routers.klinikmu-app-http.rule=Host(`app.klinikmu.com`)
+      - traefik.http.routers.klinikmu-app-http.entrypoints=http
+      - traefik.http.routers.klinikmu-app-http.priority=1000
+      - traefik.http.routers.klinikmu-app-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.klinikmu-app-http.service=klinikmu-app
+      - traefik.http.routers.klinikmu-vendor.rule=Host(`vendor.klinikmu.com`)
+      - traefik.http.routers.klinikmu-vendor.entrypoints=https
+      - traefik.http.routers.klinikmu-vendor.tls.certresolver=letsencrypt
+      - traefik.http.routers.klinikmu-vendor.priority=1000
+      - traefik.http.routers.klinikmu-vendor.middlewares=vendor-allow@file,vendor-ratelimit@file
+      - traefik.http.routers.klinikmu-vendor.service=klinikmu-app
+      - traefik.http.routers.klinikmu-vendor-http.rule=Host(`vendor.klinikmu.com`)
+      - traefik.http.routers.klinikmu-vendor-http.entrypoints=http
+      - traefik.http.routers.klinikmu-vendor-http.priority=1000
+      - traefik.http.routers.klinikmu-vendor-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.klinikmu-vendor-http.service=klinikmu-app
+      - traefik.http.routers.klinikmu-booking.rule=Host(`klinikmu.id`)
+      - traefik.http.routers.klinikmu-booking.entrypoints=https
+      - traefik.http.routers.klinikmu-booking.tls=true
+      - traefik.http.routers.klinikmu-booking.tls.options=booking-aop@file
+      - traefik.http.routers.klinikmu-booking.priority=1000
+      - traefik.http.routers.klinikmu-booking.middlewares=cloudflare-only@file,booking-ratelimit@file
+      - traefik.http.routers.klinikmu-booking.service=klinikmu-app
+    networks: [default, klinikmu-production, klinikmu-edge]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -147,9 +189,9 @@ services:
       NODE_ENV: production
       DEPLOY_ENV: production
       APP_DATABASE_URL: postgres://clinic_app_login:${APP_DB_PASSWORD:?}@klinikmu-db:5432/clinic_dashboard
-      # PR-56 lifecycle executor (HYG-AUDIT-4, DEC-144): a login that is a member of clinic_executor only, set in Coolify.
-      # Unset or empty: the job is skipped (worker_lifecycle_executor_disabled); a login of any other role is fatal.
-      EXECUTOR_DATABASE_URL: ${EXECUTOR_DATABASE_URL:-}
+      # PR-56 lifecycle executor (HYG-AUDIT-4, DEC-144): the clinic_executor-only login roles.sh creates (HYG-AUDIT-77).
+      # A login of any other role is fatal.
+      EXECUTOR_DATABASE_URL: postgres://clinic_executor_login:${EXECUTOR_DB_PASSWORD:?}@klinikmu-db:5432/clinic_dashboard
       KEK_FILE: /run/secrets/kek
       WORKER_HEARTBEAT_FILE: /tmp/clinic-worker-heartbeat.json
       # S3-compatible object store (HYG-AUDIT-53, deploy/object-storage.md): all six or none. Unset = media and exports stay in
@@ -182,4 +224,7 @@ services:
 networks:
   # The database resource's network (deploy/production/database.compose.yaml), created once on the host.
   klinikmu-production:
+    external: true
+  # Proxy-to-app only (coolify-proxy and `app`; never the database), created once and added to the proxy (README.md "Edge").
+  klinikmu-edge:
     external: true

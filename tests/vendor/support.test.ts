@@ -642,6 +642,16 @@ describe("scope rules (TEN-14)", () => {
     await setEnds(e.id, `activated_at = activated_at - interval '31 minutes', ends_at = ends_at - interval '31 minutes'`);
     expect(await extendSession(consoleDb, as(supTok), e.id, "Terlambat diperpanjang", 30)).toMatchObject({ ok: false, reason: "not_active" });
   });
+
+  it("only the opener ends a session: another operator is refused (logged) and the session stays active (HYG-AUDIT-80)", async () => {
+    const a = await clinic();
+    const s = await open(supTok, a, ["public.branches"], 30);
+    expect(await endSession(consoleDb, as(sup2Tok), s.id)).toMatchObject({ ok: false, code: "ERR_NOT_FOUND", reason: "not_open" });
+    expect(await lastAction()).toMatchObject({ action: "support_end", outcome: "denied", reason_code: "not_open", tenant_id: a.tenantId });
+    expect((await h.admin.query(`select state, end_reason from support_sessions where id = $1`, [s.id])).rows[0]).toEqual({ state: "active", end_reason: null });
+    expect(await read(supTok, s.id, "branches")).toBeGreaterThan(0); // still usable by its opener
+    expect(await endSession(consoleDb, as(supTok), s.id)).toMatchObject({ ok: true }); // positive control
+  });
 });
 
 describe("roles, step-up, owner, privileges", () => {

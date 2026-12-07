@@ -7,7 +7,7 @@ import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import type { PatientEdit } from "../../../../modules/patients/patients";
-import { type ConsentState, correctNikAction, type EditState, grantAction, updateAction, withdrawAction } from "./actions";
+import { type ConsentState, correctNikAction, type EditState, grantAction, replaceGuidingAction, updateAction, withdrawAction } from "./actions";
 import { ConfirmSubmit } from "../../kasir/confirm";
 import type { Texts } from "./data";
 import { CHANNEL, EDUCATION, MARITAL, PURPOSE, RELIGION, SEX } from "./labels";
@@ -320,5 +320,70 @@ export function RecordCopy({ ctx, patient }: { ctx: RenderedContext; patient: st
       <Notice s={s} />
       <div><Button type="submit" variant="secondary" disabled={busy} aria-disabled={busy}>{busy ? "Membuat Salinan…" : "Buat Salinan (PDF)"}</Button></div>
     </form>
+  );
+}
+
+// Ganti BC Pendamping (HYG-AUDIT-44, 0182): for the manager of the active branch, per active plan of the patient: the guiding BC, a
+// pending replacement, and (when one is active and none waits) the form: the new BC from the branch's BCs and a required reason, asked
+// once more before it is sent. It waits for the attribution_correction approval (owner or another manager). The key rotates after a
+// known answer and is kept after an unknown one (a resend replays).
+export function GuidingReplace({ ctx, patient, plan, bcs }: {
+  ctx: RenderedContext; patient: string; bcs: { id: string; name: string }[];
+  plan: { plan_id: string; title: string; active: { id: string; name: string } | null; pending: { name: string } | null };
+}) {
+  const [s, act, pending] = useActionState<EditState, FormData>(replaceGuidingAction, {});
+  const [open, setOpen] = useState(false);
+  const [key, setKey] = useState(() => crypto.randomUUID());
+  const [seen, setSeen] = useState(0);
+  if ((s.n ?? 0) !== seen) {
+    setSeen(s.n ?? 0);
+    if (!s.keep) setKey(crypto.randomUUID());
+    if (s.ok) setOpen(false);
+  }
+  const choices = bcs.filter((b) => b.id !== plan.active?.id);
+  return (
+    <div className="grid min-w-0 gap-2">
+      <span className="font-semibold [overflow-wrap:anywhere]">{plan.title}</span>
+      <p className="m-0 text-sm [overflow-wrap:anywhere]">
+        {plan.active ? `BC Pendamping: ${plan.active.name}` : "Belum ada BC Pendamping. BC menetapkannya dari Pendampingan."}
+      </p>
+      {plan.pending && <p className="m-0 text-sm [overflow-wrap:anywhere]"><strong>Menunggu persetujuan:</strong> {`penggantian ke ${plan.pending.name}`}</p>}
+      {plan.active && !plan.pending && choices.length === 0 && <p className={hintCls}>Tidak ada BC lain di cabang ini.</p>}
+      {plan.active && !plan.pending && choices.length > 0 && (open ? (
+        <form action={act} key={`g${s.n ?? 0}`} aria-label={`Ganti BC Pendamping ${plan.title}`} className="grid min-w-0 gap-3 rounded-[var(--radius-field)] border border-[var(--separator)] p-3">
+          <ContextFields ctx={ctx} />
+          <input type="hidden" name="key" value={key} />
+          <input type="hidden" name="patient" value={patient} />
+          <input type="hidden" name="plan" value={plan.plan_id} />
+          <p className={hintCls}>Penggantian berlaku setelah disetujui pemilik atau manajer lain di Persetujuan. Komisi BC Pendamping mengikuti BC yang aktif.</p>
+          <Field label="BC pengganti">
+            {(id) => (
+              <FormSelect id={id} name="staff" defaultValue={s.values?.staff ?? choices[0].id}>
+                {choices.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </FormSelect>
+            )}
+          </Field>
+          <Field label="Alasan">{(id) => <input id={id} className={input} name="reason" aria-required="true" defaultValue={s.values?.reason ?? ""} maxLength={500} placeholder="Contoh: pasien meminta didampingi BC lain" />}</Field>
+          <Notice s={s} />
+          <div className="flex flex-wrap gap-2">
+            <ConfirmSubmit
+              label="Ajukan Penggantian"
+              variant="secondary"
+              pending={pending}
+              ask={(f) => {
+                const to = choices.find((b) => b.id === f.get("staff"))?.name;
+                // No reason (or no BC): post at once so the refusal shows instead of a question that can only end in it.
+                if (!to || String(f.get("reason") ?? "").trim().length < 3) return null;
+                return `Ganti BC Pendamping ${plan.title} dari ${plan.active!.name} ke ${to}? Diajukan ke Persetujuan dengan nama Anda dan alasannya.`;
+              }}
+            />
+            <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Batal</Button>
+          </div>
+        </form>
+      ) : (
+        <div><Button type="button" variant="secondary" aria-expanded={false} onClick={() => setOpen(true)}>Ganti BC Pendamping</Button></div>
+      ))}
+      {!open && <Notice s={s} />}
+    </div>
   );
 }

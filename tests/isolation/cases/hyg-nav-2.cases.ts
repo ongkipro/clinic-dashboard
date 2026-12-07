@@ -10,7 +10,7 @@ import { setKekRingForTests } from "../../../src/lib/keys/runtime";
 import { journal } from "../../../src/modules/accounting/ledger/ledger";
 import { commercialCatalog, publish } from "../../../src/modules/catalog/catalog";
 import { listBatches, openBatch } from "../../../src/modules/commission/commission";
-import { createDepot, getDepot, listDepots, transferBetweenDepots } from "../../../src/modules/inventory/depots/depots";
+import { createDepot, getDepot, listDepots, transferBetweenDepots, updateDepot } from "../../../src/modules/inventory/depots/depots";
 import { batchWatch, receiveStock, saveItem, holdBatch, stockContext } from "../../../src/modules/inventory/stock";
 import { setServices } from "../../../src/modules/org/branches/branches";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
@@ -233,6 +233,8 @@ export default defineCases(
       const v = await victim(env);
       const create = await outcome(mine(env, "purchasing", (db) => createDepot(db, k(), { branchId: env.victim.branchId, name: `Depot Lintas ${k().slice(0, 4)}`, kind: "gudang" })));
       const move = await outcome(mine(env, "pharmacist", (db) => transferBetweenDepots(db, k(), { fromDepotId: v.depot2, toDepotId: v.depot, lines: [{ batchId: v.batch, quantity: "1" }] })));
-      return { attempts: { create, move }, body: { create, move, depot: create === "done" ? v.depot : null } };
+      // HYG-AUDIT-80 (wave 30 audit nit 4): Ubah Depot on B's depot, name kept so B's seed stays as the other cases expect
+      const update = await outcome(mine(env, "pharmacist", (db) => updateDepot(db, k(), v.depot, { name: v.depotName, active: true })));
+      return { attempts: { create, move, update }, body: { create, move, update, depot: create === "done" ? v.depot : null } };
     } },
 );

@@ -38,7 +38,8 @@ export function checkPublicImage(bytes: Buffer): { contentType: "image/jpeg" | "
 // Stores the image and points the site's hero photo or logo at it (inside the caller's tenant transaction). With an object store the
 // database registers first (role, site row, audit) and names the key from the actor's tenant; then the object is uploaded. A failed
 // upload rolls the registration back. Same bytes again = the same row and key (content-addressed), so a retry is harmless.
-// lazy: an upload whose transaction then rolls back leaves an unreferenced encrypted object; upgrade = the GC noted in 0168 / store.ts.
+// An upload whose transaction then rolls back leaves an unreferenced encrypted object; the orphan GC (src/workers/object-gc.ts, 0183)
+// deletes it after 24 h (site_media_put holds the shared upload lock until commit).
 export async function putSiteMedia(db: pg.ClientBase, kind: PublicMediaKind, bytes: Buffer, objects: ConfiguredObjects | null = configuredObjects()): Promise<{ ref: string }> {
   const { contentType } = checkPublicImage(bytes);
   const sha = sha256(bytes);

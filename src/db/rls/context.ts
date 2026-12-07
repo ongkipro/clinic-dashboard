@@ -12,7 +12,14 @@ export const VENDOR_GROUP_ROLE = "clinic_vendor";
 // Support-session reads (T-025, TEN-17): SELECT through operator policies only, after binding a
 // session with support_session_bind on the same connection and transaction.
 export const OPERATOR_GROUP_ROLE = "clinic_operator";
-export type GroupRole = typeof APP_GROUP_ROLE | typeof AUTH_GROUP_ROLE | typeof VENDOR_GROUP_ROLE | typeof OPERATOR_GROUP_ROLE;
+// Impor Data Awal and the PR-56 lifecycle executor (C-28, DEC-133, DEC-144): EXECUTE on the import/lifecycle definers only.
+export const EXECUTOR_GROUP_ROLE = "clinic_executor";
+export type GroupRole =
+  | typeof APP_GROUP_ROLE
+  | typeof AUTH_GROUP_ROLE
+  | typeof VENDOR_GROUP_ROLE
+  | typeof OPERATOR_GROUP_ROLE
+  | typeof EXECUTOR_GROUP_ROLE;
 
 export class UnsafeDatabaseRoleError extends Error {}
 

@@ -16,6 +16,7 @@ kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). T
 - Audit waves 1–6 are on `main` `cb1fb518` (PR #1 merged by fast-forward 2026-12-03; PR CI `46998263462` and `main` CI
   `47002311251` green; migrations `0144`–`0161`), with the matching spec / task / DR-3 SOP edits on `clinic-dashboard-docs` `main`
   `29e99d2`. The `audit-fixes` hashes named below are the pre-port commits.
+- Wave 30 (`HYG-AUDIT-77`–`80` and `HYG-AUDIT-44`, R3, run `RUN-20261207T052456Z-418a21ea`, migrations `0182`–`0183`, `DEC-214`–`DEC-218`, six parallel lanes): the executor login is provisioned by the deploy (lifecycle executor and Impor Pasien work on staging), the manager replaces a guiding BC through the approval, orphaned bucket objects are collected safely, the production edge rules are code drilled on a real Traefik, and an expand-only migration guard protects the rollback promise (the audit found no blocker).
 - Wave 29 (`HYG-AUDIT-76`, R3, run `RUN-20261207T032936Z-d898db47`, no migration, `DEC-213`): the production deploy definition (`deploy/production/`: database and application as separate Coolify resources) and the scheduled backup job (`ops/pgbackrest/backup.sh`, recorded for `/api/health/backup`), drilled locally end to end; the drill fixed two latent backup failures (pgBackRest `pg1-user`, a duplicate option in the repo2 template). Deployed to staging (`15c31a4e`, the new migrate step only; the production definition is not deployed: it needs the host, TSK-083, and the bucket, owner gates 1 and 2).
 - Wave 28 (`HYG-AUDIT-75`, R3, run `RUN-20261206T083511Z-a4be7d16`, no migration, `DEC-212`): the production rollback (RELEASE.md owner gate 9) is scripted over the Coolify API and drilled on staging (roll back, roll forward, stop); production must run PostgreSQL as a separate Coolify resource. Gate 9 stays open until the script runs on the production host. Deployed to staging (`772b8716`), `main` CI green.
 - Wave 27 (`HYG-AUDIT-74`, R2, run `RUN-20261206T020301Z-077d2c04`, no migration): browser specs no longer wait for the app root after sign-in (its streamed redirect overtook the next `goto` in the `situs` nightly run); six specs fixed and a guard test enforces the rule. Deployed to staging (`b5b34ad3`), `main` CI green; `ui-nightly` `47600349110` on it green.
@@ -47,7 +48,7 @@ kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). T
   hospitals) and `HYG-AUDIT-41` (manager on commission batches).
 - Staging: synthetic data only (`MIG-2`), live on Biznet Gio Jakarta (`klinikmu-indo`, Coolify v4 + Cloudflare, `DEC-134`
   `OD-I10` / `OD-I9`). Deployed 2026-12-03: `cb1fb518` (Coolify deployment `ni5ajjvykohuzr2cv9rebkdn`, healthy; smoke in
-  `BUILD-LOG.md`). `EXECUTOR_DATABASE_URL` is still empty on staging, so the lifecycle executor and import stage/apply skip.
+  `BUILD-LOG.md`). (2026-12-03 note: `EXECUTOR_DATABASE_URL` was empty on staging; since wave 30, HYG-AUDIT-77, the deploy provisions it.)
 - Production: nothing deployed; no real patient data. `RELEASE.md` `Status: DRAFT`, `Release-ID: UNSET`.
 - Branch `audit-fixes` (local, not pushed): `HYG-AUDIT-1` (`cafc2a62`, R1 fix wave) and `HYG-AUDIT-2` (R3 wave, owner
   decisions `DEC-138`): clinical signing with TOTP step-up, versioned correction, letter signing, structured no-allergy (`DEC-139`);
@@ -90,8 +91,8 @@ Earlier next items (2026-12-03, kept as written; waves 7–19 closed or moved mo
    material cancel, doctor editing patient data, Salinan roles (`DEC-147`), owner access to the Operasional / Stok / Marketing reports,
    WhatsApp OTP sender, Google review link and review replies, Admin Pusat role removal by request. Earlier: accountant A-02 for
    `DEC-143`; still open `HYG-AUDIT-9` Foto, `-10` public media, `-14` legal republish, `-21` `StockAdjusted` GL rule.
-3. Owner: instruct push and staging deploy of `audit-port` (replaces `audit-fixes`; push the docs-repo `audit-port` branch with it) (staging needs `EXECUTOR_DATABASE_URL` for the worker and the app, a
-   `clinic_executor` login that `roles.sh` does not create yet, `IMPORT_HMAC_SECRET`, optional `TURNSTILE_SITE_KEY` /
+3. Owner: instruct push and staging deploy of `audit-port` (replaces `audit-fixes`; push the docs-repo `audit-port` branch with it) (staging needed `EXECUTOR_DATABASE_URL` for the worker and the app, a
+   `clinic_executor` login that `roles.sh` now creates (wave 30), `IMPORT_HMAC_SECRET`, optional `TURNSTILE_SITE_KEY` /
    `TURNSTILE_SECRET_KEY`; see `deploy/staging/README.md`).
 4. Production stays gated by `RELEASE.md`, `production-gate` and the server hardening checklist (TSK-083).
 

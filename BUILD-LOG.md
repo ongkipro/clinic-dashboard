@@ -1916,3 +1916,26 @@ commit's diff and message; review verdicts are quoted from the commit message or
   check before migrations passed, four single-group logins, `platform_environment = staging`). Smoke: stg-app health / db / worker /
   masuk / undangan / masuk/pulihkan 200, stg-vendor `/vendor/masuk` 200 and `/` 308, booking host `/masuk` and `/api/health` 404.
   `clinic-dashboard-docs` `main` `83aac39`. Production definition not deployed (owner gates 1 and 2). Synthetic data only.
+
+## 2026-12-07 — wave 30: parallel lanes (executor login, guiding BC replacement, object GC, production edge, audit guards)
+
+- Branch `audit-w30`, run `RUN-20261207T052456Z-418a21ea` (R3); six lanes in their own worktrees from `origin/main` `fa14f603`,
+  integrated by patch: `w30-a-executor`, `w30-b-guidingbc`, `w30-c-objgc`, `w30-d-edge`, `w30-e-audit` (read-only), `w30-f-guards`.
+  Migrations `0182_guiding_bc_replace`, `0183_object_gc`. `DEC-214`–`DEC-218`.
+- HYG-AUDIT-77: the `clinic_executor` login was never provisioned (the lifecycle executor and Impor Pasien stage/apply were dead on
+  staging); `roles.sh` creates it and compose passes `EXECUTOR_DATABASE_URL` to app and worker; `assertExecutorRole` is now the strict
+  one-group check (a login also in `clinic_app` was accepted before). Scratch-DB drill green.
+- HYG-AUDIT-44: the manager replaces a guiding BC from Profil Pasien › BC Pendamping through the existing approval (0182).
+- HYG-AUDIT-78: orphan-object GC (ListObjectsV2, 0183 reference check under a per-object upload lock, worker job with caps and
+  back-off). Review fixes: row-security guard, reference check before locking and again under the lock, locks held 10 s after an
+  abandoned delete; RELEASE.md: the worker's key loses `DeleteObject` before it runs on a restored database.
+- HYG-AUDIT-79: production edge rules as code, `edge-drill.sh` on a real Traefik v3.8.0 (45 checks): Cloudflare ranges + per-hostname
+  AOP and an Origin CA certificate on `klinikmu.id`, rate limits, vendor allowlist file, unknown host 404, strict TLS options; found
+  that invalid YAML in the dynamic directory takes every host down at the next proxy start (`check-dynamic.sh` before every edit).
+  `X-Powered-By` off.
+- Audit (lane E): isolation coverage, expand-only migrations, dependencies; no blocker. HYG-AUDIT-80 fixes: expand-only guard
+  (`tests/db/expand-only.test.ts`; 0169/0172 allowed before Release 1), cross-tenant gate cases, vendor support-end test, lockfile
+  refresh (`pnpm audit --prod` 0; all advisories 6 → 1 dev-only).
+- Independent reviews: REVIEW-W30 (two reviewers; GC + executor: no blocker, four should-fixes fixed; guiding BC: approve, nits fixed;
+  edge: approve with three should-fixes, fixed and re-drilled). Stale TASKS states recorded for HYG-AUDIT-29 and HYG-AUDIT-45.
+- Checks: recorded in the run.

@@ -18,6 +18,7 @@ import { ExportRuleError, unzipStore } from "../../src/modules/export/export";
 import { dbExportStore, exportObjectKey, objectExportStore } from "../../src/modules/export/store";
 import { hydrateSnapshotMedia, releaseTenantExport, requestTenantExport, type TenantSnapshot } from "../../src/modules/export/tenant.export";
 import { runExportWorkerOnce } from "../../src/workers/export";
+import { OBJECT_GC_MIN_AGE_MS, resetObjectGcForTests, runObjectGc } from "../../src/workers/object-gc";
 import { type P, png, type T, world, type World } from "../clinical/media-world";
 import { stepUpForTests } from "../support/step-up";
 import { startMinio } from "./minio";
@@ -238,5 +239,39 @@ describe.skipIf(!process.env.RUN_S3)("S3-compatible object store (local MinIO)",
   it("the app role cannot register an object without an uploader context, nor put an export object from a bound connection", async () => {
     await expect(withTenantContext(w.app, await w.context(OWN), (db) => db.query(`select media_object_put($1, 'image/png', 10)`, ["a".repeat(64)]))).rejects.toThrow(/ERR_FORBIDDEN/);
     await expect(withTenantContext(w.app, await w.context(OWN), (db) => db.query(`select export_put_object(gen_random_uuid(), 1, 'csv/x.csv', 'csv', $1, 1)`, ["a".repeat(64)]))).rejects.toThrow(/unbound/);
+  });
+
+  // HYG-AUDIT-78 (0183). Last in this suite: it collects the orphans the cases above left. MinIO stamps LastModified now, so the GC's
+  // clock is moved 2 days ahead instead of the objects back (the 24 h floor is in the job). Page size 2 exercises real continuation tokens.
+  it("orphan GC: real ListObjectsV2 paging; deletes an unreferenced media object, keeps referenced media and every exports/ object", async () => {
+    const all = async (prefix: string) => {
+      const keys: string[] = [];
+      let token: string | null = null;
+      do {
+        const p = await os.list(prefix, { token, maxKeys: 2 });
+        keys.push(...p.objects.map((o) => o.key));
+        token = p.next;
+      } while (token);
+      return keys;
+    };
+    const orphan = mediaObjectKey(A.tenantId, sha(randomBytes(64)));
+    await os.put(orphan, sealObject(ring, orphan, Buffer.from("yatim")));
+    const referenced = (await w.h.admin.query<{ k: string }>(
+      `select 'tenants/' || tenant_id || '/clinical-media/' || sha256 as k from clinical_media_blobs where content is null and tenant_id = any($1::uuid[])`,
+      [[A.tenantId, B.tenantId, C.tenantId]])).rows.map((r) => r.k);
+    expect(referenced.length).toBeGreaterThan(0);
+    const exportsBefore = await all("exports/");
+    expect((await all("tenants/")).includes(orphan)).toBe(true);
+    resetObjectGcForTests();
+    const r = await runObjectGc(w.app, { objects: { os, ring }, bounds: { pageSize: 2, maxPages: 500, now: () => Date.now() + 2 * OBJECT_GC_MIN_AGE_MS } });
+    expect(r.code).toBeNull();
+    expect(r.deleted).toBeGreaterThanOrEqual(1);
+    const after = await all("tenants/");
+    expect(after.includes(orphan)).toBe(false);
+    for (const k of referenced) expect(after.includes(k), "a referenced object is kept").toBe(true);
+    expect(await all("exports/")).toEqual(exportsBefore);
+    // Without the clock shift nothing is old enough: a second run deletes nothing.
+    resetObjectGcForTests();
+    expect(await runObjectGc(w.app, { objects: { os, ring }, bounds: { pageSize: 2 } })).toMatchObject({ deleted: 0, code: null });
   });
 });

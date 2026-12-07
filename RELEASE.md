@@ -58,7 +58,14 @@ Default — application-only (every release), scripted in `scripts/release-rollb
    commit must be one of Coolify's rollback images; the script then requires that image to be Coolify's current one, the application
    `running:healthy` without a break for 180 s (Coolify's status lags a deployment by about a minute) and `/api/health` +
    `/api/health/db` 200). Migrations stay expand-only/forward-compatible so the previous image runs on the current
-   schema (the previous image's `migrate` finds nothing to apply).
+   schema (the previous image's `migrate` finds nothing to apply). `tests/db/expand-only.test.ts` (in `pnpm test`) enforces it
+   for every migration after its `ROLLBACK_BASE_MIGRATION`, with deliberate exceptions in `tests/db/expand-only.allow.json`;
+   at each production release set that constant to the last migration the release ships and delete the allow-list entries
+   the test then reports as stale (before Release 1 it pins `0143`).
+   Object store (operator note): an image from before `0168_object_store` reads photo and export bytes from the database
+   row only, so once `OBJECT_STORE_*` is configured, media and exports written to the bucket come back empty to such an
+   image. Never roll back past `0168` after the release that turns the object store on (every production image already
+   contains `0168`; this bites staging rollbacks to older images).
    Production layout requirement (staging drill, 2026-12-06): Coolify's stop acts on the whole application, and on staging PostgreSQL
    is a service of the same compose application, so `stop` stopped the database too (data kept in its volume). Production runs
    PostgreSQL (with pgBackRest in its image) as a separate Coolify resource, so `stop` leaves the database running for step 2
@@ -77,6 +84,11 @@ Last resort — database point-in-time restore (owner decision required, in writ
   `pgbackrest --stanza=$PGBACKREST_STANZA --type=time --target="<pre-release timestamp, Asia/Jakarta>" restore`. The pre-release backup
   label is `Backup-Proof`.
 - Release 1: restore to the empty pre-release state only if no real records exist; otherwise keep the database (step 1–2 above).
+- Object store on (`OBJECT_STORE_*` set): a restored database has no row for objects uploaded after the restore point, so the
+  worker's orphan GC (`src/workers/object-gc.ts`) would delete them 24 h later, and they are the only copy of the discarded
+  records. Before the worker starts on a restored database, take `DeleteObject` away from its bucket key (the GC stops on the
+  first 403 and backs off) and keep it so until the owner decides about those objects. A restore drill pointed at a real bucket
+  uses a key without `DeleteObject`. A GC delete is recoverable only where provider versioning is confirmed (owner gate 2).
 - Exercised only by `ops/pgbackrest/restore-drill.sh` on throwaway containers; it must never point at a real repository.
 
 ## Migrations in this release
@@ -119,7 +131,11 @@ Wave 21 (audit-w21) migration and the application-only rollback (no new owner ga
 
 ## Owner gates (OPEN — the release stays DRAFT until each is closed with evidence)
 
-1. **TSK-083 server hardening** of the production host, including the Cloudflare-IP origin lock (`STATUS.md`).
+1. **TSK-083 server hardening** of the production host, including the Cloudflare-IP origin lock (`STATUS.md`). Engineering side of
+   the edge done (`HYG-AUDIT-79`): per-host Traefik routers as labels plus `deploy/production/traefik/klinikmu-edge.yaml`
+   (Cloudflare ranges and per-hostname Authenticated Origin Pulls on `klinikmu.id`, rate limits, vendor allowlist from a host-only
+   file, no answer for unknown hosts or the bare IP), drilled against Traefik v3.8.0 (`edge-drill.sh`); open until the host steps in
+   `deploy/production/README.md` "Edge" run and the external checks there pass against the production host.
 2. **Object storage and backups**: Biznet Gio production bucket, second-region copy and a restore drill against it (DEC-153,
    DEC-158, `deploy/object-storage.md`); the first production pgBackRest full backup supplies `Backup-Proof`. Engineering side done
    (`HYG-AUDIT-76`): the database resource, the repo2 conf.d file and the scheduled `backup.sh` job, drilled locally against an

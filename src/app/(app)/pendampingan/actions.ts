@@ -131,8 +131,8 @@ export async function confirmAction(p: IntakeState, f: FormData): Promise<Intake
 
 // BC Pendamping (HYG-AUDIT-42; K17/K19 commission, guiding_bc_assign): the acting BC becomes the guiding BC of an active care plan that has
 // none (applies at once). Replacing another BC opens an attribution_correction approval whose requesters are FO/cashier, manager and
-// finance (0022), not the BC, so the card offers no replacement (owner question in the W8 report). Keyed by the form; a known refusal
-// rotates the key, an unknown outcome keeps it so a retry replays the stored answer (nAfter).
+// finance (0022), not the BC, so the card offers no replacement: the BC asks the manager, who replaces it from Profil Pasien (HYG-AUDIT-44).
+// Keyed by the form; a known refusal rotates the key, an unknown outcome keeps it so a retry replays the stored answer (nAfter).
 const GUIDING_REASON: Record<string, string> = {
   reason: "Rencana ini sudah punya BC Pendamping lain. Muat ulang halaman.",
   plan_closed: "Rencana sudah ditutup. Muat ulang halaman.",

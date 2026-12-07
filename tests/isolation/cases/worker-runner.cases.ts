@@ -14,6 +14,8 @@ import type pg from "pg";
 import { withTenantContext } from "../../../src/db/rls/context";
 import { emit } from "../../../src/modules/events/events";
 import { decideVendorRequest, requestVendorAction } from "../../../src/modules/vendor/staff/staff";
+import { ledgerPostingConsumer } from "../../../src/modules/accounting/ledger/posting";
+import { runOutboxBatch } from "../../../src/workers/outbox";
 import { parseWorkerConfig, runWorkerCycle } from "../../../src/workers/runner";
 import { testPool } from "../../rls/harness";
 import { defineCases, type IsolationEnv } from "../case";
@@ -166,6 +168,15 @@ export default defineCases({
       };
     }
 
+    // The outbox is oldest-first and capped at 500 per cycle: drain what earlier cases left on the shared database first, so
+    // B's event is reached by the one cycle under test however many events the other cases emit (HYG-AUDIT-80).
+    // lazy: bounded at 50 batches (25 000 events); raise it if the isolation suite ever emits more.
+    let drainFailed = 0;
+    for (let i = 0; i < 50; i++) {
+      const r = await runOutboxBatch(env.app, [ledgerPostingConsumer], { worker: "iso-runner-drain", limit: 500 });
+      drainFailed += r.reduce((n, x) => n + x.failed, 0); // a failed consumer stays a failure, as it was inside the cycle
+      if (r.every((x) => x.done + x.failed + x.skipped === 0)) break;
+    }
     const summary = await runWorkerCycle(env.app, cfg, {
       tick: 0,
       lastMaintenanceAt: 0,
@@ -185,7 +196,7 @@ export default defineCases({
           [env.victim.tenantId, eventId],
         )
       ).rows[0]?.ok === true;
-    const ok = summary.fastOk && summary.errors.length === 0 && consumed;
+    const ok = summary.fastOk && summary.errors.length === 0 && drainFailed === 0 && consumed;
     return {
       attempts: { cycle: ok ? "done" : "ERR_NOT_RUN", lifecycle: applied ? "done" : "ERR_NOT_RUN" },
       body: { fastOk: summary.fastOk, consumed, processed: ok ? id : null, errors: summary.errors.map((e) => `${e.job}:${e.code}`), lifecycle: life },

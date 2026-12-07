@@ -26,6 +26,8 @@ export const RX_READERS = ["pharmacist", "doctor", "facility_head", "records_off
 export const MONEY_READERS = ["owner", "manager", "fo_cashier", "finance"];
 export const INVOICE_HISTORY = ["owner", "finance"];
 export const INBOX = ["owner", "central_cs", "manager", "fo_cashier", "bc"];
+// Ganti BC Pendamping (HYG-AUDIT-44): the manager only (guiding_bc_manage_plans / guiding_bc_replace decide again).
+export const GUIDING_MANAGERS = ["manager"];
 // ◐ "Patient identity" in 07: contact data masked (DEC-138 (7)).
 export const CONTACT_MASKED = ["admin_pusat", "central_cs", "bc", "nurse", "therapist", "pharmacist", "finance"];
 // How many records / prescriptions open their content on the profile (each is one audited read).
@@ -64,7 +66,7 @@ export type Tabs = {
 
 const iso = (d: unknown) => new Date(d as string).toISOString();
 // A definer read under its own savepoint: a CommandError (refusal, suspended tenant, no active branch) becomes "unavailable".
-async function guarded<T>(db: pg.ClientBase, name: string, fn: () => Promise<T>): Promise<Tab<T>> {
+export async function guarded<T>(db: pg.ClientBase, name: string, fn: () => Promise<T>): Promise<Tab<T>> {
   await db.query(`savepoint ${name}`);
   try {
     const data = await fn();

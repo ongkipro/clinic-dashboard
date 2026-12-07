@@ -94,6 +94,17 @@ export type GuidingBc = { name: string; mine: boolean };
 export type GuidingPlan = { plan_id: string; title: string; active: GuidingBc | null; pending: GuidingBc | null };
 export const guidingBcPlans = (db: pg.ClientBase, visitId: string) =>
   call(async () => (await db.query(`select guiding_bc_plans($1) as r`, [visitId])).rows[0].r as GuidingPlan[]);
+// HYG-AUDIT-44 (0182): the manager of the active branch replaces a plan's guiding BC with a required reason; it waits for the
+// attribution_correction approval (owner or another manager). The reader lists the patient's active plans at the branch and its BCs.
+export type ManagedGuidingPlan = { plan_id: string; title: string; active: { id: string; name: string } | null; pending: { name: string } | null };
+export type GuidingManage = { plans: ManagedGuidingPlan[]; bcs: { id: string; name: string }[] };
+export const guidingBcManagePlans = (db: pg.ClientBase, patientId: string) =>
+  call(async () => (await db.query(`select guiding_bc_manage_plans($1) as r`, [patientId])).rows[0].r as GuidingManage);
+export async function replaceGuidingBc(db: pg.ClientBase, key: string, carePlanId: string, staffId: string, reason: string) {
+  const out = await command<{ assignment_id: string; state: string }>(db, "guiding_bc_replace", key, { care_plan_id: carePlanId, staff_id: staffId, reason },
+    `select guiding_bc_replace($1, $2, $3, $4) as r`, [key, carePlanId, staffId, reason]);
+  return { assignmentId: out.result.assignment_id, state: out.result.state, replayed: out.replayed };
+}
 
 // Rekap Komisi & Batch: open the batch of a month (YYYY-MM; the window follows SET-44), submit it for the owner's approval (the items
 // and per-recipient lines with carry-forward are fixed at submit), mark it paid; the owner decides an exited member's staff receivable.

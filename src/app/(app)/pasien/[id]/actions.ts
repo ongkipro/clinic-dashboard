@@ -1,5 +1,6 @@
 "use server";
-// Profil Pasien actions (UX-29, PR-49, T-040): Catat Persetujuan, Tarik Persetujuan and Ubah Data (HYG-AUDIT-22). Each refuses a
+// Profil Pasien actions (UX-29, PR-49, T-040): Catat Persetujuan, Tarik Persetujuan, Ubah Data (HYG-AUDIT-22) and Ganti BC Pendamping
+// (HYG-AUDIT-44). Each refuses a
 // form rendered in another context first (HYG-009 B2-1); the database decides authority (the six
 // recorders), the shown text and the rules (care notice not withdrawable). Every write carries the
 // form's per-mount idempotency key.
@@ -13,6 +14,7 @@ import { type ConsentChannel, type GrantablePurpose, grantConsent } from "../../
 import { correctIdentity, PATIENT_EDIT_KINDS, type PatientEdit, type PatientEditKind, updatePatient } from "../../../../modules/patients/patients";
 import { withdrawFromProfile } from "../../../../modules/patients/profile";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
+import { replaceGuidingBc } from "../../../../modules/commission/commission";
 
 export type ConsentState = { error?: string; ok?: string; values?: Record<string, string>; n?: number };
 
@@ -200,4 +202,52 @@ export async function correctNikAction(prev: EditState, f: FormData): Promise<Ed
   }
   revalidatePath(`/pasien/${patient}`);
   return done(prev, { ok: completed ? `NIK pasien dicatat: ${masked}.` : `NIK dikoreksi menjadi ${masked}.` });
+}
+
+// ── Ganti BC Pendamping (HYG-AUDIT-44, migration 0182) ──────────────────────────────────────────────────
+// The manager of the active branch asks to replace a plan's guiding BC with a required reason; guiding_bc_replace refuses every other
+// role and opens the attribution_correction approval (decided in Persetujuan by the owner or another manager). The key rotates after a
+// known answer and is kept after an unknown one, so a resend replays.
+const GUIDING_COPY: Record<string, string> = {
+  ERR_FORBIDDEN: "Hanya manajer cabang ini yang dapat mengajukan penggantian BC Pendamping.",
+  ERR_NOT_FOUND: "Rencana tidak ditemukan di cabang ini. Muat ulang halaman.",
+  ERR_TENANT_SUSPENDED: "Klinik sedang tidak menerima perubahan ini.",
+  ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
+  ERR_VERSION_CONFLICT: "Rencana sudah berubah. Muat ulang halaman.",
+  ERR_INVALID_INPUT: "Periksa kembali isian.",
+  reason: "Tulis alasan penggantian (3–500 karakter).",
+  same_bc: "BC yang dipilih sudah menjadi BC Pendamping rencana ini.",
+  not_a_bc: "Pilih staf yang berperan BC.",
+  pending: "Penggantian lain untuk rencana ini masih menunggu persetujuan.",
+  no_active: "Rencana ini belum punya BC Pendamping. BC menetapkannya dari Pendampingan.",
+  plan_closed: "Rencana sudah ditutup. Muat ulang halaman.",
+};
+const guidingMessage = (e: unknown) => {
+  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof CommandError) return GUIDING_COPY[(e as { reason?: string }).reason ?? ""] ?? GUIDING_COPY[e.code] ?? GUIDING_COPY.ERR_FORBIDDEN;
+  console.error("profil-pasien: guiding bc replace failed", { error: e instanceof Error ? e.name : "unknown" });
+  return "Pengajuan belum pasti tersimpan. Kirim ulang untuk memastikan, atau muat ulang untuk melihat keadaannya.";
+};
+export async function replaceGuidingAction(prev: EditState, f: FormData): Promise<EditState> {
+  const values = { staff: str(f, "staff"), reason: str(f, "reason") };
+  const key = str(f, "key");
+  const patient = str(f, "patient");
+  const plan = str(f, "plan");
+  if (!UUID.test(key) || !UUID.test(patient) || !UUID.test(plan)) return done(prev, { error: GUIDING_COPY.ERR_VERSION_CONFLICT, values });
+  if (!UUID.test(values.staff)) return done(prev, { error: GUIDING_COPY.not_a_bc, values });
+  if (values.reason.length < 3 || values.reason.length > 500) return done(prev, { error: GUIDING_COPY.reason, values });
+  const rc = await requestContext();
+  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "blocked") return done(prev, { error: GUIDING_COPY.ERR_FORBIDDEN, values });
+  if (staleContext(f, rc.active.context)) return done(prev, { error: STALE_CONTEXT, values });
+  try {
+    await withTenantContext(await appPool(), rc.active.context, (db) => replaceGuidingBc(db, key, plan, values.staff, values.reason));
+  } catch (e) {
+    if (!(e instanceof CommandError || e instanceof GoLiveBlockedError)) return done(prev, { error: guidingMessage(e), values, keep: true });
+    // A known refusal may mean the plan changed meanwhile (another replacement pending): re-render to show the current state.
+    revalidatePath(`/pasien/${patient}`);
+    return done(prev, { error: guidingMessage(e), values });
+  }
+  revalidatePath(`/pasien/${patient}`);
+  return done(prev, { ok: "Penggantian BC Pendamping diajukan. Menunggu persetujuan di Persetujuan." });
 }
