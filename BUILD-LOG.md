@@ -1974,3 +1974,12 @@ commit's diff and message; review verdicts are quoted from the commit message or
   production origin key: README step 2 keeps a new `klinikmu.id`-only certificate and requires removing the staging certificate file
   before app./vendor. get DNS. Checks recorded in run `RUN-20261207T103836Z-1063f8f2`.
 - Open (owner): Biznet provider firewall, Coolify 2FA, Zero Trust, snapshots, OS password rotation, KEK escrow, the bucket.
+
+## 2026-12-08 — staging deploy of wave 31 (`dc450353`)
+
+- PR #32 CI `47805294696` green; fast-forwarded to `main` `dc450353`; `main` CI `47958369620` green. Ledger run
+  `RUN-20261207T103836Z-1063f8f2` PASS (boundary R3, review approved). Coolify deployment `7pdh3i57iv1mhzddq8yls9de` finished
+  01:03 UTC (no migration, no application change). For a few seconds after the switch the health routes answered 404 while the new
+  containers registered; then stg-app health / db / worker / backup, `/masuk`, `/masuk/pulihkan` 200, stg-vendor `/vendor/masuk` 200
+  and `/` 308, booking host `/masuk` and `/api/health` 404; no `X-Powered-By`. The proxy keeps `--core.strictTLSOptions=true` and
+  `klinikmu-edge` through the deploy. `clinic-dashboard-docs` `main` `f82f973`. Synthetic data only.
