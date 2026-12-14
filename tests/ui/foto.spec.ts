@@ -204,6 +204,8 @@ try {
   // No consent: the refusal and no file input.
   await b.goto(`${BASE}/pendampingan/${seed.visits.none}`);
   await b.getByRole("heading", { name: "Dewi Tanpa Izin", level: 1 }).waitFor();
+  // The heading renders before the streamed Foto panel (HYG-AUDIT-82): wait for the panel's refusal text.
+  await b.getByText("Pasien belum memberi persetujuan foto klinis").waitFor();
   flow.push(["bc: without the clinical_photo consent, the refusal and no camera input",
     (await main(b)).includes("Pasien belum memberi persetujuan foto klinis") && (await b.locator("main input[type=file]").count()) === 0]);
   await b.screenshot({ path: `${OUT}/tanpa-persetujuan-1440.png`, fullPage: true });
@@ -225,6 +227,8 @@ try {
   flow.push(["doctor: Ambil Foto on this open visit", (await d.getByRole("form", { name: "Ambil foto klinis" }).count()) === 1]);
   await layouts(d, `/pemeriksaan/${seed.visits.consent}`, "pemeriksaan-foto");
   await layouts(d, `/pasien/${seed.patients.consent}`, "profil-foto");
+  // layouts() ends on a fresh goto that waits only for the h1; the photo panel streams after it (HYG-AUDIT-82).
+  await d.locator("main img[src^='/pasien/foto/']").nth(1).waitFor({ state: "attached" });
   flow.push(["profile: Foto & Dokumen lists the photos", (await main(d)).includes("Foto & Dokumen") && (await d.locator("main img[src^='/pasien/foto/']").count()) >= 2]);
   await dCtx.close();
 } catch (e) {

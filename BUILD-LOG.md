@@ -1983,3 +1983,17 @@ commit's diff and message; review verdicts are quoted from the commit message or
   containers registered; then stg-app health / db / worker / backup, `/masuk`, `/masuk/pulihkan` 200, stg-vendor `/vendor/masuk` 200
   and `/` 308, booking host `/masuk` and `/api/health` 404; no `X-Powered-By`. The proxy keeps `--core.strictTLSOptions=true` and
   `klinikmu-edge` through the deploy. `clinic-dashboard-docs` `main` `f82f973`. Synthetic data only.
+
+## 2026-12-14 — wave 32: nightly browser run waits for the streamed Foto panel (`HYG-AUDIT-82`)
+
+- The scheduled `ui-nightly` on `c3228f68` failed on 2026-12-09 (`48225035093`) with one false flow in `pendampingan`
+  ("step 1 in progress, the Foto panel") and passed on the same commit on 2026-12-08 and 2026-12-10. Cause: `MediaPanel`
+  streams in its own `<Suspense>`; the spec read `main` after the intake form appeared, sometimes while the panel still showed
+  "Memuat foto". `foto` had the same race twice: on the no-consent page (heading first, panel later) and on the profile photo
+  list (`layouts()` ends on a fresh `goto` that waits only for the h1; it failed once in this task's own runs).
+- Fix: `pendampingan` and the `foto` no-consent page wait for the panel's empty or refusal text, as `pemeriksaan` already did;
+  the `foto` profile step waits for the second photo thumbnail. Test-only change.
+- Evidence: fresh build, `pnpm ui:run` three times each for `pendampingan` and `foto`, then five more `foto` runs after the
+  profile fix: all verdict PASS; lint and typecheck green; independent review.
+- The nightly runs of 2026-12-11, -12 and -13 never started: GitHub Actions refuses jobs ("recent account payments have failed
+  or your spending limit needs to be increased"). Owner action: fix the billing; no PR CI or nightly runs until then.

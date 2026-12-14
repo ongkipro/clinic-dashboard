@@ -139,6 +139,8 @@ try {
   flow.push(["flow: before the start, history shows and Mulai Pendampingan is offered", (await main(b)).includes("Amoksisilin")]);
   await b.getByRole("form", { name: "Mulai pendampingan Rina Kembali" }).getByRole("button", { name: "Mulai Pendampingan" }).click();
   await b.getByRole("form", { name: "Intake pasien" }).waitFor();
+  // The Foto panel streams in its own Suspense boundary: wait for it, not just the form (nightly 48225035093, HYG-AUDIT-82).
+  await b.getByText(/Belum ada foto klinis|persetujuan foto klinis/).first().waitFor();
   const page = await main(b);
   flow.push(["flow: four steps, step 1 in progress, the Foto panel (HYG-AUDIT-43)", page.includes("1. Intake & Foto") && page.includes("4. Konfirmasi") && (page.includes("Belum ada foto klinis") || page.includes("persetujuan foto klinis"))]);
   flow.push(["flow: history shows the prior allergy and skincare (CLIN-001)", page.includes("Amoksisilin") && page.includes("Sabun wajah X")]);
