@@ -97,8 +97,8 @@ const invoice = (lines: string[], number = `INV-${++n}`, supplier = SUP, extra: 
 describe("scenario PR-90: supplier payable", () => {
   it("a goods receipt of Rp5,000,000 with an invoice due in 30 days; finance pays Rp2,000,000 → Rp3,000,000 outstanding", async () => {
     const r = await received(SUP, "100", 50_000); // 100 × 50,000 = GRNI 5,000,000
-    const { invoiceId } = await invoice([r], "FAK-5JT", SUP, { invoiceDate: "2026-11-12" });
-    expect(await inv(invoiceId)).toMatchObject({ total: 5_000_000, outstanding: 5_000_000, state: "open", date: "2026-11-12", due: "2026-12-12" }); // supplier terms 30 days
+    const { invoiceId } = await invoice([r], "FAK-5JT", SUP, { invoiceDate: day(0) }); // today, not a fixed date: the overdue check below compares with now (HYG-AUDIT-83)
+    expect(await inv(invoiceId)).toMatchObject({ total: 5_000_000, outstanding: 5_000_000, state: "open", date: day(0), due: day(30) }); // supplier terms 30 days
     await as(FIN, (db) => recordPayment(db, key(), A.b1, { supplierId: SUP, amount: 2_000_000, method: "bank_transfer", paidOn: day(0), allocations: [{ invoiceId }] }));
     expect(await inv(invoiceId)).toMatchObject({ paid: 2_000_000, outstanding: 3_000_000, state: "open" });
     const ov = await as(FIN, (db) => payableOverview(db, A.b1));

@@ -1984,7 +1984,7 @@ commit's diff and message; review verdicts are quoted from the commit message or
   and `/` 308, booking host `/masuk` and `/api/health` 404; no `X-Powered-By`. The proxy keeps `--core.strictTLSOptions=true` and
   `klinikmu-edge` through the deploy. `clinic-dashboard-docs` `main` `f82f973`. Synthetic data only.
 
-## 2026-12-14 — wave 32: nightly browser run waits for the streamed Foto panel (`HYG-AUDIT-82`)
+## 2026-12-14 — wave 32: nightly browser run waits for the streamed Foto panel (`HYG-AUDIT-82`); PR-90 test date (`HYG-AUDIT-83`)
 
 - The scheduled `ui-nightly` on `c3228f68` failed on 2026-12-09 (`48225035093`) with one false flow in `pendampingan`
   ("step 1 in progress, the Foto panel") and passed on the same commit on 2026-12-08 and 2026-12-10. Cause: `MediaPanel`
@@ -1995,5 +1995,10 @@ commit's diff and message; review verdicts are quoted from the commit message or
   the `foto` profile step waits for the second photo thumbnail. Test-only change.
 - Evidence: fresh build, `pnpm ui:run` three times each for `pendampingan` and `foto`, then five more `foto` runs after the
   profile fix: all verdict PASS; lint and typecheck green; independent review.
-- The nightly runs of 2026-12-11, -12 and -13 never started: GitHub Actions refuses jobs ("recent account payments have failed
-  or your spending limit needs to be increased"). Owner action: fix the billing; no PR CI or nightly runs until then.
+- The nightly runs of 2026-12-11, -12 and -13 never started: GitHub Actions refused jobs ("recent account payments have failed
+  or your spending limit needs to be increased"). The owner made the repository public on 2026-12-14 (history scanned first: no
+  secrets-env value, private key or token, no host IP or owner email); jobs run again.
+- `HYG-AUDIT-83` (R1): PR #34 CI `49255765698` failed PR-90 in `tests/purchasing/payables.test.ts`: the invoice was dated
+  2026-11-12 (due 2026-12-12, terms 30 days) and the test expects `overdue: false` against now, so it broke on 2026-12-13. The
+  invoice is now dated today (WIB) and the due date expected 30 days later. Other fixed dates in tests were checked: the importer
+  never compares them with today, and credential status tests pass a fixed `now`.
