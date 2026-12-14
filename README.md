@@ -26,7 +26,7 @@ Multi-tenant SaaS for Indonesian beauty and aesthetic clinics. One platform runs
 
 ## Quickstart
 
-Requires Node.js 26.13.0 (pinned in `package.json` `devEngines`; pnpm refuses other versions), pnpm 12.15.0, Python 3 and Docker. Node 26 ships without corepack: install pnpm with `npm install -g pnpm@12.15.0` under that Node (with mise: `mise exec node@26.13.0 -- <command>`).
+Requires Node.js 26.13.0 (pinned in `package.json` `devEngines`; pnpm refuses other versions), pnpm 12.15.0, Python 3 and Docker. Node 26 ships without corepack, so pnpm comes separately: install it with `npm install -g pnpm@12.15.0` under that Node, or with mise run each command as `mise exec node@26.13.0 pnpm@12.15.0 -- <command>` (installs both on first use; `mise prune` may remove them again, and the next `mise exec` reinstalls them). The repository has no `mise.toml` on purpose: a project Node pin takes global npm CLIs installed under another Node off `PATH` inside the repository. `tests/platform/toolchain-pin.test.ts` keeps `package.json`, the `Dockerfile` and the restore drill on the same versions.
 
 ```bash
 pnpm install --frozen-lockfile
