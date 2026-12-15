@@ -13,6 +13,13 @@ heavy-run --lock clinic-dashboard-env -- pnpm ui:run tests/ui/kasir.spec.ts [--b
 
 `scripts/ui-run.sh` per run:
 
+0. drops every caller variable that points the app at an outside service (`OBJECT_STORE_*`, `WHATSAPP_*`, `ALERT_WEBHOOK_*`,
+   `TURNSTILE_*`; HYG-AUDIT-99) before the build, the seed, the server and the spec start, so a developer shell holding a store,
+   provider or webhook configuration never points a run (or the action sweep's clicks) at it, and the caller's database URLs
+   (`DATABASE_URL`, `APP_`, `AUTH_`, `VENDOR_`, `EXECUTOR_DATABASE_URL`: the run brings its own); an explicit `VAR=value` argument
+   still passes, for a deliberate run such as the booking spec's G-07 Turnstile test key. `tests/platform/ui-run-env.test.ts`
+   classifies every environment name `src` reads and fails on a new one until it is classified, and on any nightly run that
+   passes an outside-service name;
 1. builds the standalone server when `--build` is passed or `.next/standalone/server.js` is missing, and copies
    `.next/static` and `public/` into it;
 2. generates a private KEK file and the HMAC/auth secrets in a `mktemp -d` directory (removed at exit);
@@ -21,7 +28,9 @@ heavy-run --lock clinic-dashboard-env -- pnpm ui:run tests/ui/kasir.spec.ts [--b
    (tagihan-server `PHASE=B` leaves the fee bearer undecided);
 4. takes over that database's harness lifetime lock on the admin database (the seed waits in `_hold-handshake.ts` until the
    runner's request is queued, so the lock passes over without a gap) and a parallel `pnpm test` never sweeps it;
-5. serves the build on a free port (app `localhost`, booking `booking.localhost`, vendor `vendor.localhost`);
+5. serves the build on a free port (app `localhost`, booking `booking.localhost`, vendor `vendor.localhost`), started from an
+   allow-list (`env -i`): `PATH`, `LANG`, `LC_ALL`, `TZ`, `TMPDIR`, the harness's own variables and the run's `VAR=value`
+   arguments; nothing else of the caller's environment (a database URL, `PG*`, a provider key) reaches it;
 6. runs the spec with `RUN_UI=1`, `BASE_URL`, `BOOKING_BASE`, `VENDOR_URL`, `SEED`, the seed's `specEnv` and any
    `VAR=value` arguments, and prints the layout and flow summary from `report.json`;
 7. stops the server (TERM, then KILL after 5 s) and drops the database and its harness roles under the shared DDL lock;

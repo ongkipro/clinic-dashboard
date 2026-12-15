@@ -14,6 +14,10 @@
 # 3. .next/standalone (built by --build or an earlier `pnpm run build`) serves on a free port with app, booking and
 #    vendor hosts; 4. the spec runs as `node <spec> $OUT` with RUN_UI=1, the URLs, SEED and the seed's specEnv;
 # 5. the server stops, the database and its harness roles are dropped. Extra VAR=value args go to the seed, server and spec.
+# Outside services (HYG-AUDIT-99): the caller's OBJECT_STORE_*, WHATSAPP_*, ALERT_WEBHOOK_* and TURNSTILE_* variables are dropped
+# before anything starts, so the seed, the server and the spec reach only the mock adapters, and so are its database URLs (the run
+# brings its own); the server starts from an allow-list (env -i). An explicit VAR=value argument still passes (a deliberate run,
+# e.g. the booking spec's G-07 test site key).
 # Needs: TEST_DATABASE_URL (a loopback superuser URL, as for `pnpm test`), PLAYWRIGHT_CORE (a playwright-core
 # package directory with a Chromium for it). Evidence: $UI_RUN_OUT (default coverage/ui-runs)/<name>-<epoch>/.
 set -euo pipefail
@@ -31,6 +35,11 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -f "$SPEC" ] || { echo "no spec: $SPEC"; exit 2; }
+# Every variable that points the app at an outside service (tests/platform/ui-run-env.test.ts lists those src reads).
+OUTSIDE_ENV='^(OBJECT_STORE_|WHATSAPP_|ALERT_WEBHOOK_|TURNSTILE_)'
+for v in $(compgen -e); do if [[ $v =~ $OUTSIDE_ENV ]]; then unset "$v"; fi; done
+# The run brings its own databases (seed.json): a caller's database URL could name a shared database for a seed's app code.
+unset DATABASE_URL APP_DATABASE_URL AUTH_DATABASE_URL VENDOR_DATABASE_URL EXECUTOR_DATABASE_URL
 [ -n "$SEED" ] || SEED=$(sed -n 's#^// Seed: \(tests/ui/seeds/[a-z0-9-]*\.seed\.ts\).*#\1#p' "$SPEC" | head -1)
 [ -n "$SEED" ] && [ -f "$SEED" ] || { echo "no seed for $SPEC (add a '// Seed: tests/ui/seeds/<x>.seed.ts' header line or pass --seed)"; exit 2; }
 : "${PLAYWRIGHT_CORE:?set PLAYWRIGHT_CORE to a playwright-core package directory}"
@@ -145,7 +154,12 @@ grep -q held "$OUT/hold.log" || { echo "could not hold the lifetime lock of $DB"
 AUTH=$(j authUrl); APPDB=$(j appUrl); VDB=$(j vendorUrl); XDB=$(j executorUrl)
 DBENV=(); [ -n "$VDB" ] && DBENV+=(VENDOR_DATABASE_URL="$VDB"); [ -n "$XDB" ] && DBENV+=(EXECUTOR_DATABASE_URL="$XDB")
 mapfile -t SPECENV < <(node -e 'for (const [k, v] of Object.entries(require(process.argv[1]).specEnv ?? {})) console.log(`${k}=${v}`)' "$OUT/seed.json")
-( cd .next/standalone && exec env -u DATABASE_URL -u VENDOR_DATABASE_URL -u EXECUTOR_DATABASE_URL -u TEST_DATABASE_URL NODE_ENV=production PORT="$PORT" \
+# The server starts from an allow-list: these system variables, the harness's own and the run's VAR=value arguments. Nothing
+# else of the caller's environment (a database URL, PG*, a provider key) reaches it.
+SYS=(PATH="$PATH"); for v in LANG LC_ALL TZ TMPDIR; do if [ -n "${!v:-}" ]; then SYS+=("$v=${!v}"); fi; done
+( cd .next/standalone && exec env -i "${SYS[@]}" NODE_ENV=production PORT="$PORT" HOSTNAME="$HOSTNAME" NEXT_TELEMETRY_DISABLED=1 \
+    ALLOW_INSECURE_APP_URL=1 TRUSTED_IP_HEADER="$TRUSTED_IP_HEADER" KEK_FILE="$KEK_FILE" AFTERCARE_OTP_SECRET="$AFTERCARE_OTP_SECRET" \
+    IMPORT_HMAC_SECRET="$IMPORT_HMAC_SECRET" PIXEL_CONSENT_SECRET="$PIXEL_CONSENT_SECRET" PUBLIC_BOOKING_HMAC_SECRET="$PUBLIC_BOOKING_HMAC_SECRET" \
     APP_HOST="localhost:$PORT" BOOKING_HOST="booking.localhost:$PORT" VENDOR_HOST="vendor.localhost:$PORT" APP_URL="$BASE" VENDOR_URL="$VBASE" \
     DEPLOY_ENV=local AUTH_DATABASE_URL="$AUTH" APP_DATABASE_URL="$APPDB" BETTER_AUTH_SECRET="$SECRET" "${DBENV[@]}" "${EXTRA[@]}" \
     node server.js > "$OUT/server.log" 2>&1 ) &
