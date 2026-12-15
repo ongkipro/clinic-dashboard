@@ -2051,3 +2051,28 @@ migration and no decision row.
 - Open follow-ups: `HYG-AUDIT-90` (R3, Tanda Tangani after a save in another tab), `-96` (R3, the pre-database key rotation and
   "Tidak ada yang berubah" boundaries in komisi, pembelian, stok, apotek and pendampingan), `-98` (R2, a Tailwind source rule),
   `-99` (R2, `ui-run.sh` passes the caller's environment to the server).
+
+## 2026-12-15 — wave 34: Tailwind's sources and the browser run's environment (`HYG-AUDIT-98`, `-99`)
+
+Two follow-ups of wave 33 on `audit-w34`, each with its own ledger run, its required checks on its final code and an independent
+review; no migration and no decision row. Wave 33 is on `main` `cdc0aaf2` (PR #35; PR CI `49471319084` and `main` CI
+`49473836459` green).
+
+- `HYG-AUDIT-98` (R2, ledger effective R3, `RUN-20261215T053704Z-c35859ab`): Tailwind had no source, so it scanned every file
+  outside `.gitignore` (tests, scripts and Markdown included) and a class-like word there shipped as CSS. `src/styles/tokens.css`
+  imports Tailwind with `source("../")` (src only) plus one `@source` for `tests/ui/nfr4-regressions.test.ts`, whose rendered
+  mode (`RUN_UI=1`) styles its fixture with this build. The review found that without that source the fixture renders black on
+  white and still passes every contrast check; the test now asserts the pill's own `#005BBF` first and fails without it. The built
+  CSS lost 8 selectors that only tests or docs named (2130 to 2122: `.animate-pulse`, `.backdrop-filter`, `.grayscale`, `.invert`,
+  `.m-1`, `.ordinal`, `.resize` and the `pulse` keyframes) and gained none.
+- `HYG-AUDIT-99` (R2, `RUN-20261215T055158Z-69104c8b`): `scripts/ui-run.sh` passed the caller's environment to the seed, the
+  server and the spec, so a shell holding an object-store, WhatsApp, alert-webhook or Turnstile configuration would point a
+  browser run (and the action sweep's clicks) at the real service. The runner now drops `OBJECT_STORE_*`, `WHATSAPP_*`,
+  `ALERT_WEBHOOK_*`, `TURNSTILE_*` and the caller's database URLs before anything starts, and serves the build from an `env -i`
+  allow-list; an explicit `VAR=value` still passes. `tests/platform/ui-run-env.test.ts` classifies every environment name `src`
+  reads, following `process.env` one step through aliases, parameter defaults and plain callees (the earlier scan missed the
+  `const e = process.env` reads in `src/app/vendor/_lib/server.ts`), and fails on an unclassified name, a use it cannot follow,
+  a drop out of order, or an outside name on the server's allow-list or in any nightly run. A `/proc` check during a run with
+  fake outside variables exported found the server holding its 22 allow-listed names only, and no caller value in the seed, the
+  server or the spec.
+- Open follow-ups: `HYG-AUDIT-90` (R3, after wave 41's migration) and `-96` (R3).
