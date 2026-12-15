@@ -29,14 +29,17 @@ heavy-run --lock clinic-dashboard-env -- pnpm ui:run tests/ui/kasir.spec.ts [--b
 
 Evidence lands in `coverage/ui-runs/<spec>-<epoch>/` (git-ignored; set `UI_RUN_OUT` to change it).
 
-The verdict (HYG-AUDIT-70) is the judge at the end of `ui-run.sh`, the one source of truth for `pnpm ui:run`, `pnpm ui:nightly`
+The verdict (HYG-AUDIT-70) is the judge at the end of `ui-run.sh` (`scripts/ui-judge.mjs`, unit test `tests/platform/ui-judge.test.ts`), the one source of truth for `pnpm ui:run`, `pnpm ui:nightly`
 and the nightly workflow. A run FAILS (non-zero) when any of these holds, and its last line says which
 (`verdict FAIL: error, 2 false flow(s)` or `verdict PASS`):
 
 - the spec process exits non-zero, or writes no `report.json`;
 - `report.error` is set (a spec that caught its own exception still exits 0, so the exit status alone is not enough);
 - any flow is `false` (a flow records an expectation met, so a check whose right answer is "absent" is written as
-  `menu hides Keuangan: true`, never as a raw `false` fact; other values such as URLs, counts and labels are recorded on purpose);
+  `menu hides Keuangan: true`, never as a raw `false` fact; other values such as URLs, counts and labels are recorded on purpose),
+  or is an object or array with a member that is `false` (one level: a failure detail or a `[check, detail]` pair recorded in
+  place of `false`, HYG-AUDIT-92; measurement objects such as public-pixels' `{hits, cookiePath}` and lists of text pass), or is
+  not a `[name, value]` pair;
 - any layout entry is bad: `overflowX`, `under`, `touch.under`, `unnamed` or `squeezed` non-empty (`wide` is an intentional
   scroll). `layout-bad` lists each entry with `why`;
 - `report.console` is not an array (`console not recorded`) or is non-empty (HYG-AUDIT-73). Each spec records `console` errors

@@ -159,28 +159,8 @@ env NODE_ENV=production RUN_UI=1 BOOKING_OTP_DB_URL="$(node -e 'const u = new UR
   node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/ui/support/ts-ext-hook.mjs --experimental-strip-types "$SPEC" "$OUT" > "$OUT/spec.log" 2>&1
 RC=$?
 set -e
-# The judge (HYG-AUDIT-60, HYG-AUDIT-70): the one verdict of a run. A layout entry is bad on overflowX, `under`, `touch.under`,
-# unnamed or squeezed; `wide` is an intentional scroll. A flow is bad when its value is `false`; other values (URLs, counts,
-# labels) are recorded on purpose. The run FAILS (exit 1) when the spec exits non-zero, writes no report.json, records an
-# error (a spec that caught its own exception and still exited 0), any false flow, any bad layout, or a console error (`report.console`
-# must be an array, empty; HYG-AUDIT-73); the last line says why.
-node -e '
-const fs = require("fs"); const [out, rc] = process.argv.slice(1); const p = out + "/report.json";
-if (!fs.existsSync(p)) { console.log("spec exit", rc, "NO report.json (" + out + "/spec.log)"); console.log("verdict FAIL: no report.json"); process.exit(1); }
-const r = JSON.parse(fs.readFileSync(p, "utf8")); const lay = r.layout ?? {}; const flow = Array.isArray(r.flow) ? r.flow : [];
-const n = (s) => (Array.isArray(s) ? s.length : s ? 1 : 0);
-const why = (v) => ["overflowX", "under", "unnamed", "squeezed"].filter((f) => n(v[f])).concat(n(v.touch?.under) ? ["touch"] : []);
-const bad = Object.keys(lay).filter((k) => { const v = lay[k]; return v && typeof v === "object" && why(v).length > 0; });
-const ff = flow.filter((e) => !Array.isArray(e) || e[1] === false); // a malformed entry counts as a false flow
-console.log(`spec exit ${rc} | flows ${flow.length} layouts ${Object.keys(lay).length} | error ${JSON.stringify(r.error ?? null)} | console ${JSON.stringify(r.console ?? null)}`);
-console.log("layout-bad", JSON.stringify(Object.fromEntries(bad.map((k) => { const v = lay[k];
-  return [k, { why: why(v), under: v.under, touch: v.touch?.under, unnamedBy: v.unnamed ? v.unnamedBy : undefined, squeezed: n(v.squeezed) ? v.squeezed : undefined, overflowX: v.overflowX || undefined }]; }))));
-console.log("flow-false", JSON.stringify(ff));
-const con = r.console; // the spec own filtered list (errors only; expected 401/403/404 prefetches excluded there)
-const conBad = !Array.isArray(con) ? "console not recorded" : con.length ? `${con.length} console error(s)` : "";
-const fail = [rc !== "0" && `spec exit ${rc}`, r.error && "error", ff.length && `${ff.length} false flow(s)`, bad.length && `${bad.length} bad layout(s)`, conBad].filter(Boolean);
-console.log(fail.length ? `verdict FAIL: ${fail.join(", ")}` : "verdict PASS");
-process.exit(fail.length ? 1 : 0);
-' "$OUT" "$RC" || { [ "$RC" != 0 ] || RC=1; }
+# The judge (HYG-AUDIT-60, HYG-AUDIT-70, HYG-AUDIT-92): the one verdict of a run, its rules in scripts/ui-judge.mjs (unit test:
+# tests/platform/ui-judge.test.ts). It exits 1 on any failure; the spec's own exit code is kept when that is already non-zero.
+node scripts/ui-judge.mjs "$OUT" "$RC" || { [ "$RC" != 0 ] || RC=1; }
 echo "evidence: $OUT"
 exit "$RC"
