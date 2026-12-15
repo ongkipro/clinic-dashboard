@@ -4,6 +4,9 @@
 // pauses and resumes, asks for Bahan Tambahan, opens Selesai Tindakan (four outcomes), records completion with a
 // gel deviation; then stops the second visit's facial for the patient and its filler as a clinic stop (the
 // front-office blocker shows); the blocked visit shows its blockers. A doctor (TOTP) reads the room. No console error.
+// HYG-AUDIT-96: the patient stop chosen on the second visit's facial survives the form reset after a material deviation refused
+// before the database (an invalid gel quantity): the finish records the patient stop. Without the fix the radios fall back to
+// their mount value: none on a first open (the resend is refused for a missing outcome), Selesai after a Batal and reopen.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/ruang.spec.ts out-dir
 // Seed: tests/ui/seeds/ruang.seed.ts — run: pnpm ui:run tests/ui/ruang.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
@@ -40,6 +43,7 @@ type Locator = {
   first(): Locator; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: { exact?: boolean }): Locator;
   waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
   check(): Promise<void>; getAttribute(n: string): Promise<string | null>; selectOption(v: string | object): Promise<unknown>; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator;
+  isChecked(): Promise<boolean>;
 };
 type Page = {
   goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp): Promise<void>; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
@@ -196,8 +200,26 @@ try {
   const fin2 = nur2.p.getByRole("form", { name: "Selesai tindakan" });
   await fin2.getByLabel(/Dihentikan — pilihan pasien/).check();
   await fin2.getByLabel("Alasan penghentian").fill("Pasien memilih berhenti");
+  // HYG-AUDIT-96 (form reset): an invalid gel quantity is refused before the database, so the form keeps n (not remounted) and React
+  // resets it in place: the stop must survive, or the resend goes out without it (no outcome on this first open). The reason
+  // and the quantity have no default value, so the reset empties them and they are typed again.
+  await fin2.getByRole("button", { name: "Ada penyimpangan bahan" }).click();
+  const gel = fin2.getByLabel(/Gel Pendingin \(dikeluarkan/);
+  await gel.fill("1,2,3");
   await fin2.getByRole("button", { name: "Simpan Hasil" }).click();
+  await fin2.getByRole("alert").filter({ hasText: "Jumlah bahan tidak valid." }).waitFor();
+  const stopKept = await fin2.getByLabel(/Dihentikan — pilihan pasien/).isChecked() && !(await fin2.getByLabel(/Selesai sesuai rencana/).isChecked());
+  await fin2.getByLabel("Alasan penghentian").fill("Pasien memilih berhenti");
+  await gel.fill("4");
+  await fin2.getByRole("button", { name: "Simpan Hasil" }).click();
+  // a recorded finish unmounts the form with its status line (the entry is finished); a refusal keeps it: wait for it to go,
+  // then read the VisitTrack (the outcome badge and the stored reason; no option label is left on the page)
+  await fin2.waitFor({ state: "detached" });
   await nur2.p.getByText("Dihentikan — pilihan pasien", { exact: true }).first().waitFor();
+  const stopped = await main(nur2.p);
+  flow.push(["HYG-AUDIT-96: the patient stop survives the refused material deviation; the finish records Dihentikan — pilihan pasien", {
+    stopKept, recordedStop: /Dihentikan — pilihan pasien/.test(stopped) && /Pasien memilih berhenti/.test(stopped) && !/Selesai sesuai rencana/.test(stopped),
+  }]);
   const filler = nur2.p.getByRole("form", { name: "Sebelum mulai Filler Bibir" });
   const nurOptions = await filler.getByLabel("Pelaksana").innerText();
   flow.push(["patient stop recorded (counted); the filler offers no nurse as performer (delegation)", /Dihentikan — pilihan pasien/.test(await main(nur2.p)) && !/Ners Dita/.test(nurOptions)]);

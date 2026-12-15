@@ -19,6 +19,7 @@ import { FormSegmented } from "../../../../components/ui/form-segmented";
 import { FormDatePicker } from "../../../../components/ui/form-date";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { FormInput } from "../../../../components/ui/form-input";
+import { RefusalAlert } from "../../../../components/ui/refusal-alert";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -28,7 +29,7 @@ const box = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-bord
 function Notice({ s }: { s: PaketState }) {
   return (
     <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
+      <RefusalAlert state={s} />
       {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
     </>
   );
@@ -81,7 +82,7 @@ export function CancelForm({ ctx, pkg }: { ctx: RenderedContext; pkg: string }) 
   const [s, act, pending] = useActionState<PaketState, FormData>(cancelAction, {});
   const [open, setOpen] = useState(false);
   const id = useId();
-  if (!open && !s.error) return <Button type="button" variant="plain" className="justify-self-start text-[var(--danger)]" onClick={() => setOpen(true)}>Batalkan Paket</Button>;
+  if (!open && !s.error && !pending) return <Button type="button" variant="plain" className="justify-self-start text-[var(--danger)]" onClick={() => setOpen(true)}>Batalkan Paket</Button>;
   return (
     <form action={act} key={`c${s.n ?? 0}`} aria-label="Batalkan paket" className="grid min-w-0 gap-2 border-t border-[var(--separator)] pt-3">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="package" value={pkg} />
@@ -169,7 +170,7 @@ export function AddBeneficiaryForm({ ctx, pkg }: { ctx: RenderedContext; pkg: st
             <FormInput id={`${id}-q`} name="q" defaultValue={fs.q ?? ""} placeholder="Nama atau No. RM" className="min-w-0 flex-[1_1_14rem]" />
             <Button type="submit" variant="secondary" aria-disabled={finding}>Cari</Button>
           </div>
-          {fs.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{fs.error}</p>}
+          <RefusalAlert state={fs} />
           {fs.hits && (fs.hits.length === 0 ? <p role="status" className={hint}>Tidak ada pasien yang cocok.</p> : (
             <ul aria-label="Pasien yang cocok" className="m-0 grid min-w-0 list-none gap-1 p-0">
               {fs.hits.map((h) => (
@@ -205,7 +206,7 @@ export function RemoveBeneficiaryForm({ ctx, beneficiary, name }: { ctx: Rendere
   const [s, act, pending] = useActionState<PaketState, FormData>(removeBeneficiaryAction, {});
   const [open, setOpen] = useState(false);
   const id = useId();
-  if (!open && !s.error) return <Button type="button" variant="plain" className="text-[var(--danger)]" aria-label={`Hapus penerima ${name}`} onClick={() => setOpen(true)}>Hapus</Button>;
+  if (!open && !s.error && !pending) return <Button type="button" variant="plain" className="text-[var(--danger)]" aria-label={`Hapus penerima ${name}`} onClick={() => setOpen(true)}>Hapus</Button>;
   return (
     <form action={act} key={`x${s.n ?? 0}`} aria-label={`Hapus penerima ${name}`} className="grid w-full min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="beneficiary" value={beneficiary} />
@@ -249,7 +250,8 @@ export function ScheduleBlock({ ctx, target, data, prominent = true }: { ctx: Re
       ) : <p className={hint}>Belum ada jadwal pengingat.</p>}
       {active && data.can_set && <CancelScheduleForm ctx={ctx} schedule={active.id} />}
       {!active && data.schedules[0]?.cancel_reason && <p className={hint}>{`Jadwal terakhir ${SCHEDULE_CANCEL[data.schedules[0].cancel_reason] ?? "berakhir"}.`}</p>}
-      {data.can_set && data.open > 0 && (!open ? (
+      {/* a save running or an error showing keeps the form and its key: Batal then leaves it mounted (HYG-AUDIT-96) */}
+      {data.can_set && data.open > 0 && (!open && !pending && !s.error ? (
         <Button type="button" variant="secondary" className="justify-self-start" onClick={() => setOpen(true)}>{active ? "Ganti Jadwal" : "Buat Jadwal Pengingat"}</Button>
       ) : (
         <form action={act} key={`s${s.n ?? 0}`} aria-label="Jadwal pengingat" className="grid min-w-0 gap-2 border-t border-[var(--separator)] pt-3">
@@ -292,7 +294,7 @@ export function SubstitutionForm({ ctx, session, label, value, current, services
   const [pick, setPick] = useState(options[0]?.id ?? "");
   const id = useId();
   if (options.length === 0) return null;
-  if (!open && !s.error && !s.ok) return <Button type="button" variant="plain" aria-label={`Tukar sesi ${label}`} onClick={() => setOpen(true)}>Tukar Sesi</Button>;
+  if (!open && !s.error && !s.ok && !pending) return <Button type="button" variant="plain" aria-label={`Tukar sesi ${label}`} onClick={() => setOpen(true)}>Tukar Sesi</Button>;
   if (s.ok) return <Notice s={s} />;
   const price = options.find((x) => x.id === pick)?.price ?? 0;
   const diff = price - value;

@@ -12,6 +12,7 @@ import { DIM, rp } from "./labels";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { FormDatePicker, FormMonthPicker } from "../../../../components/ui/form-date";
 import { FormInput } from "../../../../components/ui/form-input";
+import { RefusalAlert } from "../../../../components/ui/refusal-alert";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -28,7 +29,7 @@ export function VatFactForm({ ctx, kind, period, today }: { ctx: RenderedContext
   const [amount, setAmount] = useState(v.amount ?? "");
   const id = useId();
   const label = kind === "input" ? "Catat PPN Masukan" : "Catat Setoran PPN";
-  if (!open && !s.error) {
+  if (!open && !s.error && !pending) {
     return (
       <div className="grid min-w-0 content-start gap-1">
         {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
@@ -60,7 +61,7 @@ export function VatFactForm({ ctx, kind, period, today }: { ctx: RenderedContext
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-x`}>Alasan koreksi</label>
             <textarea id={`${id}-x`} name="reason" rows={2} minLength={10} maxLength={500} defaultValue={v.reason ?? ""} placeholder="Tulis alasan koreksi (minimal 10 karakter)" required className={`${input} py-2`} /></div>
         )}
-        {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
+        <RefusalAlert state={s} />
         {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
         <Button type="submit" aria-disabled={pending} className="justify-self-start">Simpan</Button>
       </form>
@@ -87,7 +88,7 @@ export function SettlementForm({ ctx, branches, today }: { ctx: RenderedContext;
     setSeen(s);
     if (s.ok) { setOpen(false); setGross(""); setReceived(""); }
   }
-  if (!open && !s.error) {
+  if (!open && !s.error && !pending) {
     return (
       <div className="grid min-w-0 content-start gap-1">
         {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
@@ -134,7 +135,7 @@ export function SettlementForm({ ctx, branches, today }: { ctx: RenderedContext;
             <FormInput id={`${id}-n`} lock="rupiah" name="received" value={received} onChange={(e) => setReceived(e.target.value)} placeholder="Contoh: 993000" required aria-describedby={`${id}-fee`} />
             <p id={`${id}-fee`} aria-live="polite" className={hint}>{digits(gross) > 0 && digits(received) > 0 ? (fee >= 0 ? `Biaya MDR: ${rp(fee)}` : "Masuk rekening melebihi jumlah dicairkan.") : "Biaya MDR = dicairkan − masuk rekening."}</p></div>
         </div>
-        {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
+        <RefusalAlert state={s} />
         <ConfirmSubmit label="Simpan Setoran" variant="default" pending={pending} ask={ask} />
       </form>
     </section>

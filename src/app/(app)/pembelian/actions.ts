@@ -1,8 +1,8 @@
 "use server";
 // Pembelian actions (UX-52; T-066 / T-067): Pemasok, PO (simpan, kirim, batal), Terima Barang, Retur, Transfer
 // (kirim, terima, batal), Faktur, Bayar, Nota Kredit (catat, terapkan). Each refuses a form rendered in another
-// context first (HYG-009 B2-1), carries the form's idempotency key (rotated after every answer: n), and lets the
-// database decide authority and validity.
+// context first (HYG-009 B2-1), carries the form's idempotency key (rotated after a database answer, kept after an unknown
+// outcome or a refusal before the database call: n), and lets the database decide authority and validity.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
@@ -71,6 +71,9 @@ const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k
 const dec = (s: string) => qtyField(s);
 const money = (s: string) => s.replace(/[.\s]/g, "");
 const next = (p: BuyFormState, s: BuyFormState): BuyFormState => ({ ...s, n: (p.n ?? 0) + 1 });
+// HYG-AUDIT-96 (the HYG-AUDIT-95 rule): a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep
+// after an unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
+const stay = (p: BuyFormState, s: BuyFormState): BuyFormState => ({ ...s, n: p.n ?? 0 });
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) {
@@ -86,8 +89,8 @@ async function run<R>(p: BuyFormState, f: FormData, ok: string, fn: (db: Db, key
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
-  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  if (rc.kind === "blocked") return stay(p, { error: COPY.ERR_FORBIDDEN });
+  if (staleContext(f, rc.active.context)) return stay(p, { error: STALE_CONTEXT });
   let r: R;
   try {
     r = await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
@@ -106,8 +109,8 @@ export async function supplierAction(p: BuyFormState, f: FormData): Promise<BuyF
   const id = str(f, "supplier");
   const name = str(f, "name");
   const terms = str(f, "terms");
-  if (name.length < 2) return next(p, { error: "Tulis nama pemasok." });
-  if (terms && !/^\d{1,3}$/.test(terms)) return next(p, { error: "Syarat bayar dalam hari (0–180)." });
+  if (name.length < 2) return stay(p, { error: "Tulis nama pemasok." });
+  if (terms && !/^\d{1,3}$/.test(terms)) return stay(p, { error: "Syarat bayar dalam hari (0–180)." });
   return run(p, f, id ? "Pemasok disimpan." : "Pemasok ditambahkan.", (db, key) => saveSupplier(db, key, UUID.test(id) ? id : null, {
     name, npwp: str(f, "npwp") || null, contactName: str(f, "contact") || null, phone: str(f, "phone") || null, email: str(f, "email") || null,
     address: str(f, "address") || null, paymentTermsDays: terms ? Number(terms) : 30, active: UUID.test(id) ? f.get("active") === "on" : true, // an unchecked box is absent from the form (review 2665ab81 P1-2)
@@ -132,10 +135,10 @@ export async function poSaveAction(p: BuyFormState, f: FormData): Promise<BuyFor
   const po = str(f, "po");
   const supplier = str(f, "supplier");
   const lines = poLines(f);
-  if (!UUID.test(supplier)) return next(p, { error: "Pilih pemasok." });
-  if (!lines || lines.length === 0) return next(p, { error: `Isi item, jumlah, dan harga satuan. ${QTY_HINT}` });
+  if (!UUID.test(supplier)) return stay(p, { error: "Pilih pemasok." });
+  if (!lines || lines.length === 0) return stay(p, { error: `Isi item, jumlah, dan harga satuan. ${QTY_HINT}` });
   const expected = str(f, "expected");
-  if (expected && !DATE.test(expected)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (expected && !DATE.test(expected)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   return run(p, f, po ? "PO disimpan." : "PO dibuat sebagai draf.", (db, key) => savePurchaseOrder(db, key, UUID.test(po) ? po : null, {
     supplierId: supplier, branchId: branchOf(f), expectedDate: expected || null, note: str(f, "note") || null, lines,
   }), (r) => r.poId);
@@ -143,11 +146,11 @@ export async function poSaveAction(p: BuyFormState, f: FormData): Promise<BuyFor
 export async function poTransitionAction(p: BuyFormState, f: FormData): Promise<BuyFormState> {
   const po = str(f, "po");
   const action = str(f, "action");
-  if (!UUID.test(po)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(po)) return stay(p, { error: COPY.ERR_NOT_FOUND });
   if (action === "send") return run(p, f, "PO dikirim ke pemasok.", (db, key) => sendPurchaseOrder(db, key, po));
-  if (action !== "cancel") return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (action !== "cancel") return stay(p, { error: COPY.ERR_INVALID_INPUT });
   const reason = str(f, "reason");
-  if (reason.length < 3) return next(p, { error: "Tulis alasan pembatalan (minimal 3 huruf)." });
+  if (reason.length < 3) return stay(p, { error: "Tulis alasan pembatalan (minimal 3 huruf)." });
   return run(p, f, "PO dibatalkan.", (db, key) => cancelPurchaseOrder(db, key, po, reason));
 }
 
@@ -156,21 +159,21 @@ export async function poTransitionAction(p: BuyFormState, f: FormData): Promise<
 export async function receiveAction(p: BuyFormState, f: FormData): Promise<BuyFormState> {
   const supplier = str(f, "supplier");
   const po = str(f, "po");
-  if (!UUID.test(supplier)) return next(p, { error: "Pilih pemasok." });
+  if (!UUID.test(supplier)) return stay(p, { error: "Pilih pemasok." });
   const lines: ReceiptLine[] = [];
   for (let i = 0; i < 20; i++) {
     const item = str(f, `item:${i}`);
     const q = dec(str(f, `qty:${i}`));
     if (!item || !q) continue;
     const expiry = str(f, `expiry:${i}`);
-    if (!expiry) return next(p, { error: REASON.expiry_missing });
+    if (!expiry) return stay(p, { error: REASON.expiry_missing });
     const cost = money(str(f, `cost:${i}`));
-    if (!QTY.test(q) || Number(q) <= 0) return next(p, { error: `Jumlah diterima baris ${i + 1} harus lebih dari 0. ${QTY_HINT}` });
-    if (!UUID.test(item) || !DATE.test(expiry) || !str(f, `batch:${i}`) || (cost && !MONEY.test(cost))) return next(p, { error: COPY.ERR_INVALID_INPUT });
-    if (!cost && !UUID.test(po)) return next(p, { error: "Isi harga satuan (penerimaan tanpa PO)." });
+    if (!QTY.test(q) || Number(q) <= 0) return stay(p, { error: `Jumlah diterima baris ${i + 1} harus lebih dari 0. ${QTY_HINT}` });
+    if (!UUID.test(item) || !DATE.test(expiry) || !str(f, `batch:${i}`) || (cost && !MONEY.test(cost))) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+    if (!cost && !UUID.test(po)) return stay(p, { error: "Isi harga satuan (penerimaan tanpa PO)." });
     lines.push({ itemId: item, batchNo: str(f, `batch:${i}`), expiry, quantity: q, unitCost: cost ? Number(cost) : null });
   }
-  if (lines.length === 0) return next(p, { error: "Isi setidaknya satu baris yang diterima." });
+  if (lines.length === 0) return stay(p, { error: "Isi setidaknya satu baris yang diterima." });
   return run(p, f, "Barang diterima ke gudang.", (db, key) => receiveGoods(db, key, branchOf(f), {
     supplierId: supplier, poId: UUID.test(po) ? po : null, deliveryNote: str(f, "note") || null, lines,
   }), (r) => r.receiptId);
@@ -183,10 +186,10 @@ export async function returnAction(p: BuyFormState, f: FormData): Promise<BuyFor
   const q = dec(str(f, "qty"));
   const reason = str(f, "reason") as ReturnReason;
   const note = str(f, "note");
-  if (!UUID.test(supplier) || !UUID.test(batch)) return next(p, { error: "Pilih pemasok dan batch." });
-  if (!QTY.test(q) || Number(q) <= 0) return next(p, { error: `Tulis jumlah retur. ${QTY_HINT}` });
-  if (!(reason in RETURN_REASON)) return next(p, { error: "Pilih alasan retur." });
-  if (note.length < 3) return next(p, { error: "Tulis catatan retur (minimal 3 huruf)." });
+  if (!UUID.test(supplier) || !UUID.test(batch)) return stay(p, { error: "Pilih pemasok dan batch." });
+  if (!QTY.test(q) || Number(q) <= 0) return stay(p, { error: `Tulis jumlah retur. ${QTY_HINT}` });
+  if (!(reason in RETURN_REASON)) return stay(p, { error: "Pilih alasan retur." });
+  if (note.length < 3) return stay(p, { error: "Tulis catatan retur (minimal 3 huruf)." });
   return run(p, f, "Retur dicatat; nota kredit ditunggu dari pemasok.", (db, key) => returnToSupplier(db, key, branchOf(f), {
     supplierId: supplier, batchId: batch, quantity: q, reason, note, depotId: UUID.test(str(f, "depot")) ? str(f, "depot") : null,
   }), (r) => r.returnId);
@@ -198,17 +201,17 @@ export async function transferSendAction(p: BuyFormState, f: FormData): Promise<
   const to = str(f, "to");
   const batch = str(f, "batch");
   const q = dec(str(f, "qty"));
-  if (!UUID.test(from) || !UUID.test(to) || !UUID.test(batch)) return next(p, { error: "Pilih depot asal, cabang tujuan, dan batch." });
-  if (!QTY.test(q) || Number(q) <= 0) return next(p, { error: `Tulis jumlah. ${QTY_HINT}` });
+  if (!UUID.test(from) || !UUID.test(to) || !UUID.test(batch)) return stay(p, { error: "Pilih depot asal, cabang tujuan, dan batch." });
+  if (!QTY.test(q) || Number(q) <= 0) return stay(p, { error: `Tulis jumlah. ${QTY_HINT}` });
   return run(p, f, "Transfer dikirim.", (db, key) => sendToBranch(db, key, { fromDepotId: from, toBranchId: to, lines: [{ batchId: batch, quantity: q }] }), (r) => r.transferId);
 }
 export async function transferActAction(p: BuyFormState, f: FormData): Promise<BuyFormState> {
   const t = str(f, "transfer");
   const action = str(f, "action");
-  if (!UUID.test(t)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(t)) return stay(p, { error: COPY.ERR_NOT_FOUND });
   if (action === "receive") return run(p, f, "Transfer diterima.", (db, key) => receiveTransfer(db, key, t, UUID.test(str(f, "depot")) ? str(f, "depot") : null));
   if (action === "cancel") return run(p, f, "Transfer dibatalkan; stok kembali ke depot asal.", (db, key) => cancelTransfer(db, key, t));
-  return next(p, { error: COPY.ERR_INVALID_INPUT });
+  return stay(p, { error: COPY.ERR_INVALID_INPUT });
 }
 
 // ── Utang ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -218,10 +221,10 @@ export async function invoiceAction(p: BuyFormState, f: FormData): Promise<BuyFo
   const date = str(f, "date");
   const due = str(f, "due");
   const receipts = f.getAll("receipt").map(String).filter((x) => UUID.test(x));
-  if (!UUID.test(supplier)) return next(p, { error: "Pilih pemasok." });
-  if (!number) return next(p, { error: "Tulis nomor faktur." });
-  if (!DATE.test(date) || (due && !DATE.test(due))) return next(p, { error: "Tulis tanggal faktur." });
-  if (receipts.length === 0) return next(p, { error: "Pilih penerimaan yang difakturkan." });
+  if (!UUID.test(supplier)) return stay(p, { error: "Pilih pemasok." });
+  if (!number) return stay(p, { error: "Tulis nomor faktur." });
+  if (!DATE.test(date) || (due && !DATE.test(due))) return stay(p, { error: "Tulis tanggal faktur." });
+  if (receipts.length === 0) return stay(p, { error: "Pilih penerimaan yang difakturkan." });
   return run(p, f, "Faktur dicatat.", (db, key) => recordInvoice(db, key, branchOf(f), {
     supplierId: supplier, number, invoiceDate: date, dueDate: due || null, lines: receipts.map((receiptId) => ({ receiptId })),
   }), (r) => r.invoiceId);
@@ -232,10 +235,10 @@ export async function payAction(p: BuyFormState, f: FormData): Promise<BuyFormSt
   const method = str(f, "method") as PaymentMethod;
   const paidOn = str(f, "date");
   const invoice = str(f, "invoice");
-  if (!UUID.test(supplier)) return next(p, { error: "Pilih pemasok." });
-  if (!MONEY.test(amount) || Number(amount) <= 0) return next(p, { error: "Tulis jumlah pembayaran." });
-  if (method !== "cash" && method !== "bank_transfer") return next(p, { error: "Pilih cara bayar." });
-  if (!DATE.test(paidOn)) return next(p, { error: "Tulis tanggal bayar." });
+  if (!UUID.test(supplier)) return stay(p, { error: "Pilih pemasok." });
+  if (!MONEY.test(amount) || Number(amount) <= 0) return stay(p, { error: "Tulis jumlah pembayaran." });
+  if (method !== "cash" && method !== "bank_transfer") return stay(p, { error: "Pilih cara bayar." });
+  if (!DATE.test(paidOn)) return stay(p, { error: "Tulis tanggal bayar." });
   return run(p, f, "Pembayaran dicatat.", (db, key) => recordPayment(db, key, branchOf(f), {
     supplierId: supplier, amount: Number(amount), method, paidOn, reference: str(f, "reference") || null,
     allocations: UUID.test(invoice) ? [{ invoiceId: invoice }] : undefined,
@@ -247,15 +250,15 @@ export async function creditNoteAction(p: BuyFormState, f: FormData): Promise<Bu
   const number = str(f, "number");
   const amount = money(str(f, "amount"));
   const date = str(f, "date");
-  if (!UUID.test(supplier) || !UUID.test(ret)) return next(p, { error: "Pilih retur yang dibalas nota kredit." });
-  if (!number || !MONEY.test(amount) || Number(amount) <= 0 || !DATE.test(date)) return next(p, { error: "Isi nomor, jumlah, dan tanggal nota kredit." });
+  if (!UUID.test(supplier) || !UUID.test(ret)) return stay(p, { error: "Pilih retur yang dibalas nota kredit." });
+  if (!number || !MONEY.test(amount) || Number(amount) <= 0 || !DATE.test(date)) return stay(p, { error: "Isi nomor, jumlah, dan tanggal nota kredit." });
   return run(p, f, "Nota kredit dicatat.", (db, key) => recordCreditNote(db, key, branchOf(f), { supplierId: supplier, number, amount: Number(amount), issuedOn: date, returnId: ret }),
     (r) => r.creditNoteId);
 }
 export async function applyCreditAction(p: BuyFormState, f: FormData): Promise<BuyFormState> {
   const note = str(f, "credit");
   const invoice = str(f, "invoice");
-  if (!UUID.test(note) || !UUID.test(invoice)) return next(p, { error: "Pilih faktur." });
+  if (!UUID.test(note) || !UUID.test(invoice)) return stay(p, { error: "Pilih faktur." });
   return run(p, f, "Nota kredit diterapkan.", (db, key) => applyCredit(db, key, note, invoice));
 }
 
@@ -267,8 +270,8 @@ export async function reverseAction(p: BuyFormState, f: FormData): Promise<BuyFo
   const kind = str(f, "kind");
   const id = str(f, "id");
   const reason = str(f, "reason");
-  if (!(kind in REVERSED) || !UUID.test(id)) return next(p, { error: COPY.ERR_INVALID_INPUT });
-  if (reason.length < 3 || reason.length > 300) return next(p, { error: REASON.reversal });
+  if (!(kind in REVERSED) || !UUID.test(id)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  if (reason.length < 3 || reason.length > 300) return stay(p, { error: REASON.reversal });
   return run(p, f, REVERSED[kind], (db, key) => reversePayable(db, key, kind as "invoice" | "payment" | "credit_note", id, reason));
 }
 
@@ -277,8 +280,8 @@ export async function reverseAction(p: BuyFormState, f: FormData): Promise<BuyFo
 export async function allocateAction(p: BuyFormState, f: FormData): Promise<BuyFormState> {
   const payment = str(f, "payment");
   const invoice = str(f, "invoice");
-  if (!UUID.test(payment)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (invoice && !UUID.test(invoice)) return next(p, { error: REASON.allocations });
+  if (!UUID.test(payment)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (invoice && !UUID.test(invoice)) return stay(p, { error: REASON.allocations });
   return run(p, f, "Pembayaran dialokasikan ke faktur.", (db, key) => allocatePayment(db, key, payment, invoice ? [{ invoiceId: invoice }] : null));
 }
 
@@ -287,7 +290,7 @@ export async function allocateAction(p: BuyFormState, f: FormData): Promise<BuyF
 export async function writeOffAction(p: BuyFormState, f: FormData): Promise<BuyFormState> {
   const ret = str(f, "return");
   const reason = str(f, "reason");
-  if (!UUID.test(ret)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (reason.length < 3 || reason.length > 300) return next(p, { error: "Tulis alasan (3–300 karakter)." });
+  if (!UUID.test(ret)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (reason.length < 3 || reason.length > 300) return stay(p, { error: "Tulis alasan (3–300 karakter)." });
   return run(p, f, "Harapan nota kredit dihapus.", (db, key) => writeOffExpectation(db, key, ret, reason));
 }

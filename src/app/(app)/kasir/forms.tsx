@@ -18,6 +18,7 @@ import { FormCombobox } from "../../../components/ui/form-select";
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
+import { RefusalAlert } from "../../../components/ui/refusal-alert";
 import { ConfirmSubmit } from "./confirm";
 
 const input = FIELD_INPUT;
@@ -29,7 +30,7 @@ const digits = (s: string) => Number(s.replace(/\D/g, "") || "0");
 function Notice({ s }: { s: KasirFormState }) {
   return (
     <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
+      <RefusalAlert state={s} />
       {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
     </>
   );
@@ -66,7 +67,7 @@ function CounterPatient({ ctx, picked, onPick }: { ctx: RenderedContext; picked:
           <Button type="submit" variant="secondary" aria-disabled={pending}>Cari</Button>
         </div>
         <p id={`${id}-h`} className={hint}>Kosongkan untuk penjualan tanpa pasien (tidak bisa dibayar dengan saldo atau direfund).</p>
-        {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
+        <RefusalAlert state={s} />
       </form>
       {s.hits && (s.hits.length === 0 ? <p role="status" className={hint}>Tidak ada pasien yang cocok.</p> : (
         <ul aria-label="Pasien yang cocok" className="m-0 grid min-w-0 list-none gap-1 p-0">
@@ -301,7 +302,7 @@ export function VoidForm({ ctx, invoice, ownerOnly }: { ctx: RenderedContext; in
   const [open, setOpen] = useState(false);
   const id = useId();
   if (s.ok) return <Notice s={s} />;
-  if (!open) return <Button type="button" variant="destructive" className="justify-self-start" onClick={() => setOpen(true)}>Ajukan Void</Button>;
+  if (!open && !s.error && !pending) return <Button type="button" variant="destructive" className="justify-self-start" onClick={() => setOpen(true)}>Ajukan Void</Button>;
   return (
     <form action={act} key={`v${s.n ?? 0}`} aria-label="Ajukan void" className="grid w-full max-w-2xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="invoice" value={invoice} />
@@ -395,7 +396,7 @@ export function ReleaseAdditionForm({ ctx, plan, name, collectors }: { ctx: Rend
   const [open, setOpen] = useState(false);
   const id = useId();
   if (s.ok) return <Notice s={s} />;
-  if (!open) return <Button type="button" variant="secondary" className="justify-self-start" onClick={() => setOpen(true)}>Izinkan Mulai Sebelum Bayar</Button>;
+  if (!open && !s.error && !pending) return <Button type="button" variant="secondary" className="justify-self-start" onClick={() => setOpen(true)}>Izinkan Mulai Sebelum Bayar</Button>;
   return (
     <form action={act} key={`a${s.n ?? 0}`} aria-label={`Izinkan mulai ${name}`} className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="plan" value={plan} />
@@ -512,7 +513,7 @@ export function DepositRefundForm({ ctx, deposit, amount }: { ctx: RenderedConte
   const [method, setMethod] = useState<"cash" | "edc" | "transfer">("cash");
   const id = useId();
   if (s.ok) return <Notice s={s} />;
-  if (!open) return <Button type="button" variant="plain" className="justify-self-start" onClick={() => setOpen(true)}>Refund DP (klinik)</Button>;
+  if (!open && !s.error && !pending) return <Button type="button" variant="plain" className="justify-self-start" onClick={() => setOpen(true)}>Refund DP (klinik)</Button>;
   return (
     <form action={act} key={`r${s.n ?? 0}`} aria-label="Refund DP karena klinik" className="grid w-full min-w-0 gap-2 border-t border-[var(--separator)] pt-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="deposit" value={deposit} />

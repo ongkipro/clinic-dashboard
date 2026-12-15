@@ -13,6 +13,7 @@ import { cancelAction, cancelRequestAction, handOverAction, issueRequestAction, 
 import { CHECK_LABEL, depotLabel } from "./labels";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
+import { RefusalAlert } from "../../../components/ui/refusal-alert";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground";
@@ -20,7 +21,7 @@ const hint = "m-0 text-xs text-muted-foreground";
 function Notice({ s }: { s: PharmacyFormState }) {
   return (
     <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
+      <RefusalAlert state={s} />
       {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
     </>
   );
@@ -37,7 +38,8 @@ export function MapForm({ ctx, version, row, material, items }: { ctx: RenderedC
   const [open, setOpen] = useState(false);
   const id = useId();
   if (s.ok) return <Notice s={s} />;
-  if (!open) return <Button type="button" variant="plain" onClick={() => setOpen(true)}>{`Petakan ${material}…`}</Button>;
+  // a save running or an error showing keeps the form and its key: Batal then leaves it mounted (HYG-AUDIT-96)
+  if (!open && !pending && !s.error) return <Button type="button" variant="plain" onClick={() => setOpen(true)}>{`Petakan ${material}…`}</Button>;
   return (
     <form action={act} key={`m${s.n ?? 0}`} aria-label={`Petakan ${material}`} className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="version" value={version} /><input type="hidden" name="row" value={row} />
@@ -124,6 +126,8 @@ export function LabelForm({ ctx, dispensing, external, printed }: { ctx: Rendere
 // Serahkan (CD-19): the seven checks; an unchecked one needs the exception note. One prominent action.
 export function HandOverForm({ ctx, dispensing, blocked }: { ctx: RenderedContext; dispensing: string; blocked: boolean }) {
   const [s, act, pending] = useActionState<PharmacyFormState, FormData>(handOverAction, {});
+  // defaultChecked, not checked (HYG-AUDIT-96): React resets a form after every action, and a refusal now keeps it mounted;
+  // React keeps defaultChecked in step with the state, so that reset restores the choice instead of the mount-time one.
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const id = useId();
   if (s.ok) return <Notice s={s} />;
@@ -135,7 +139,7 @@ export function HandOverForm({ ctx, dispensing, blocked }: { ctx: RenderedContex
         <legend className="mb-1 text-sm font-semibold text-foreground">Tujuh cek apoteker</legend>
         {CHECKS.map((c) => (
           <label key={c} className="flex min-h-[var(--target)] min-w-0 items-center gap-3">
-            <input type="checkbox" name={`c:${c}`} checked={!!checked[c]} onChange={(e) => setChecked({ ...checked, [c]: e.target.checked })} className="size-5 shrink-0" />
+            <input type="checkbox" name={`c:${c}`} defaultChecked={!!checked[c]} onChange={(e) => setChecked({ ...checked, [c]: e.target.checked })} className="size-5 shrink-0" />
             <span className="min-w-0 [overflow-wrap:anywhere]">{CHECK_LABEL[c]}</span>
           </label>
         ))}
@@ -158,7 +162,8 @@ export function CancelForm({ ctx, dispensing }: { ctx: RenderedContext; dispensi
   const [open, setOpen] = useState(false);
   const id = useId();
   if (s.ok) return <Notice s={s} />;
-  if (!open) return <Button type="button" variant="ghost" onClick={() => setOpen(true)} className="px-0 text-destructive print:hidden">Batalkan Penyerahan…</Button>;
+  // a save running or an error showing keeps the form and its key: Tutup then leaves it mounted (HYG-AUDIT-96)
+  if (!open && !pending && !s.error) return <Button type="button" variant="ghost" onClick={() => setOpen(true)} className="px-0 text-destructive print:hidden">Batalkan Penyerahan…</Button>;
   return (
     <form action={act} key={`c${s.n ?? 0}`} aria-label="Batalkan penyerahan" className="grid min-w-0 gap-2 print:hidden">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="dispensing" value={dispensing} />

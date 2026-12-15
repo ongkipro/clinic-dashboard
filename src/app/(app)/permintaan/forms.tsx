@@ -13,6 +13,7 @@ import { formatDose, KIND_LABEL, roleLabel, UNIT_LABEL, when } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
+import { RefusalAlert } from "../../../components/ui/refusal-alert";
 import { ConfirmSubmit } from "../kasir/confirm";
 
 const input = FIELD_INPUT;
@@ -23,7 +24,7 @@ const hint = "m-0 text-xs text-muted-foreground";
 function Notice({ s, consent = false }: { s: RequestFormState; consent?: boolean }) {
   return (
     <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
+      <RefusalAlert state={s} className="m-0 text-[var(--danger)]" />
       {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
       {consent && s.consentOpened && <Link href={`/persetujuan-tindakan/${s.consentOpened}`} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Buka Persetujuan Tindakan</Link>}
     </>
@@ -88,6 +89,8 @@ export function NewRequestForm({ ctx, plans, catalog, preset, canDose }: {
 }) {
   const [s, act, pending] = useActionState<RequestFormState, FormData>(createRequestAction, {});
   const [pick, setPick] = useState(preset ?? plans[0]?.plan_id ?? "");
+  // defaultChecked, not checked (HYG-AUDIT-96): React resets a form after every action, and a refusal now keeps it mounted;
+  // React keeps defaultChecked in step with the state, so that reset restores the choice instead of the mount-time one.
   const [kind, setKind] = useState<"addition" | "plan_change" | "substitution">("addition");
   const [target, setTarget] = useState("");
   const id = useId();
@@ -107,7 +110,7 @@ export function NewRequestForm({ ctx, plans, catalog, preset, canDose }: {
         <legend className="mb-1 font-semibold">Jenis</legend>
         {(Object.keys(KIND_LABEL) as (keyof typeof KIND_LABEL)[]).map((k) => (
           <label key={k} className="flex min-h-[var(--target)] items-center gap-3">
-            <input type="radio" name="kind" value={k} checked={kind === k} onChange={() => setKind(k as typeof kind)} className="size-5 shrink-0" />
+            <input type="radio" name="kind" value={k} defaultChecked={kind === k} onChange={() => setKind(k as typeof kind)} className="size-5 shrink-0" />
             {KIND_LABEL[k]}
           </label>
         ))}

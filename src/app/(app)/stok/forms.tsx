@@ -16,6 +16,7 @@ import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormInput } from "../../../components/ui/form-input";
+import { RefusalAlert } from "../../../components/ui/refusal-alert";
 import { ConfirmSubmit } from "../kasir/confirm";
 import { formatQtyId } from "../../../modules/import/sheet";
 
@@ -26,7 +27,7 @@ const field = "grid min-w-0 content-start gap-1";
 function Notice({ s }: { s: StockFormState }) {
   return (
     <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
+      <RefusalAlert state={s} className="m-0 text-[var(--danger)]" />
       {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
     </>
   );
@@ -403,7 +404,7 @@ export function SpecialForm({ ctx, catalog, name, listed }: { ctx: RenderedConte
           <input id={`${id}-r`} name="reason" required minLength={3} maxLength={300} placeholder="Contoh: golongan psikotropika" className={input} />
           <p className={hint}>Obat khusus (narkotika/psikotropika) tidak dapat diresepkan, diserahkan, atau dipakai sebagai bahan ruang tindakan. Tanda yang keliru dapat dicabut apoteker dengan alasan.</p>
         </div>
-        <Notice s={{ error: s.error }} />{/* a success from the other state is not replayed */}
+        <RefusalAlert state={s} className="m-0 text-[var(--danger)]" />{/* a success from the other state is not replayed */}
         {confirm ? (
           <>
             <p className="m-0 [overflow-wrap:anywhere]">{`Tandai ${name} sebagai obat khusus? Item langsung tidak dapat diresepkan, diserahkan, atau dipakai di ruang tindakan.`}</p>
@@ -435,7 +436,7 @@ export function RetireSpecialForm({ ctx, catalog, name, listed }: { ctx: Rendere
           <input id={`${id}-r`} name="reason" required minLength={3} maxLength={300} placeholder="Contoh: salah tandai, bukan golongan psikotropika" className={input} />
           <p className={hint}>Riwayat tanda (siapa, kapan, alasan) tetap tersimpan. Item dapat ditandai lagi bila perlu.</p>
         </div>
-        <Notice s={{ error: s.error }} />{/* a success from the other state is not replayed */}
+        <RefusalAlert state={s} className="m-0 text-[var(--danger)]" />{/* a success from the other state is not replayed */}
         <ConfirmSubmit label="Cabut Tanda Khusus" pending={pending}
           ask={(f) => `Cabut tanda obat khusus ${name} dengan alasan "${String(f.get("reason") ?? "").trim()}"? Item kembali dapat diresepkan, diserahkan, dan dipakai di ruang tindakan.`} />
       </form>

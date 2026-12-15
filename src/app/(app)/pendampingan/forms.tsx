@@ -13,6 +13,7 @@ import type { GuidingPlan } from "../../../modules/commission/commission";
 import { CHIP_LABEL, CHIP_ORDER, FACT_LABEL, FACT_ORDER } from "./labels";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
+import { RefusalAlert } from "../../../components/ui/refusal-alert";
 import { ConfirmSubmit } from "../kasir/confirm";
 import { formatQtyId, parseQtyId } from "../../../modules/import/sheet";
 
@@ -22,7 +23,7 @@ const hintCls = "m-0 text-xs text-muted-foreground";
 function Notice({ s }: { s: IntakeState }) {
   return (
     <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
+      <RefusalAlert state={s} className="m-0 text-[var(--danger)]" />
       {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
     </>
   );

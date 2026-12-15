@@ -17,11 +17,12 @@ const ROOT = join(import.meta.dirname, "../..");
 // The harness defines the helpers. The M1/M2 exit flow tests are committed milestone evidence,
 // kept byte-identical; they attach their own listeners (asserted below). The public-booking browser spec runs under plain
 // `node --experimental-strip-types`, which cannot load the harness (extensionless imports), so it opens one short client with its
-// own listener (HYG-AUDIT-48, asserted below); so do the stok spec's lapsed-vial fixture (HYG-AUDIT-47) and the site and
-// Ajukan Demo specs (HYG-AUDIT-102).
+// own listener (HYG-AUDIT-48, asserted below); so do the stok spec's lapsed-vial fixture (HYG-AUDIT-47), the site and
+// Ajukan Demo specs (HYG-AUDIT-102) and the piutang spec's refund read-back (HYG-AUDIT-96).
 const EXEMPT = new Set([
   "tests/rls/harness.ts", "tests/milestones/m1/m1-flow.test.ts", "tests/milestones/m2/m2-flow.test.ts",
   "tests/ui/public-booking.spec.ts", "tests/ui/stok.spec.ts", "tests/ui/site.spec.ts", "tests/ui/pengajuan-demo.spec.ts",
+  "tests/ui/piutang.spec.ts",
 ]);
 
 // Raw constructions in one source text: `new X.Pool|Client(` where X is bound to the pg module, and
@@ -138,7 +139,7 @@ describe("HYG-015 structure: no raw pg pool or client in tests", () => {
     expect(m2).toContain('app.on("error", () => {});');
     // Every raw client in an exempt browser spec has a listener on its variable's name (matched by name within the file, not by
     // scope), so a second client added without one still fails here.
-    for (const spec of ["public-booking", "stok", "site", "pengajuan-demo"].map((s) => `tests/ui/${s}.spec.ts`)) {
+    for (const spec of ["public-booking", "stok", "site", "pengajuan-demo", "piutang"].map((s) => `tests/ui/${s}.spec.ts`)) {
       const text = readFileSync(join(ROOT, spec), "utf8");
       expect(rawConstructions(text, spec).length, spec).toBeGreaterThan(0);
       expect(unlistenedClients(text, spec), spec).toEqual([]);

@@ -11,6 +11,7 @@ import { FormSelect, FormCombobox } from "../../../../components/ui/form-select"
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { FormDatePicker } from "../../../../components/ui/form-date";
 import { FormInput } from "../../../../components/ui/form-input";
+import { RefusalAlert } from "../../../../components/ui/refusal-alert";
 import { ConfirmSubmit } from "../../kasir/confirm";
 
 const input = FIELD_INPUT;
@@ -20,7 +21,7 @@ const grid2 = "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-3 min-[700
 function Notice({ s }: { s: BiayaState }) {
   return (
     <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
+      <RefusalAlert state={s} />
       {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
     </>
   );
@@ -62,6 +63,8 @@ export function RecordForm({ ctx, branches, fixedBranch, categories, suppliers, 
 }) {
   const [s, act, pending] = useActionState<BiayaState, FormData>(recordAction, {});
   const v = s.values ?? {};
+  // defaultChecked, not checked (HYG-AUDIT-96): React resets a form after every action, and a refusal now keeps it mounted;
+  // React keeps defaultChecked in step with the state, so that reset restores the choice instead of the mount-time one.
   const [funding, setFunding] = useState(v.funding ?? "petty_cash");
   const id = useId();
   const needsReceipt = funding === "petty_cash" || funding === "cash";
@@ -89,7 +92,7 @@ export function RecordForm({ ctx, branches, fixedBranch, categories, suppliers, 
           <legend className="mb-1">Sumber dana</legend>
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1 min-[520px]:grid-cols-2 items-start">
             {Object.entries(FUNDING).map(([k, l]) => (
-              <label key={k} className="flex min-h-[44px] items-center gap-2"><input type="radio" name="funding" value={k} checked={funding === k} onChange={() => setFunding(k)} />{l}</label>
+              <label key={k} className="flex min-h-[44px] items-center gap-2"><input type="radio" name="funding" value={k} defaultChecked={funding === k} onChange={() => setFunding(k)} />{l}</label>
             ))}
           </div>
           {funding === "unpaid" && <p className={hint}>Biaya ini dicatat sebagai utang ke pemasok dan dibayar dari Pembelian › Utang.</p>}

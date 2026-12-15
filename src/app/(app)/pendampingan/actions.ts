@@ -1,7 +1,8 @@
 "use server";
 // Pendampingan actions (UX-7, PR-9, CLIN-001–003; T-051): Mulai Pendampingan (open the intake), Simpan Draf,
 // Kirim ke Dokter, and Konfirmasi & Kirim ke Kasir (C-01). Each refuses a form rendered in another context first (HYG-009 B2-1), carries the form's
-// idempotency key (rotated after every answer: n), and lets the database decide authority. A refused score,
+// idempotency key (rotated after every answer: n; BC Pendamping keeps it after an unknown outcome or a refusal before the database
+// call, below), and lets the database decide authority. A refused score,
 // diagnosis or signing field comes back as a value (audited, nothing written), shown in words.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -30,6 +31,9 @@ const COPY: Record<string, string> = {
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: IntakeState, s: IntakeState): IntakeState => ({ ...s, n: (p.n ?? 0) + 1 });
+// HYG-AUDIT-96 (the HYG-AUDIT-95 rule, BC Pendamping only): a refusal before the database call keeps n, so the form keeps its key (unused,
+// or the one to keep after an unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
+const stay = (p: IntakeState, s: IntakeState): IntakeState => ({ ...s, n: p.n ?? 0 });
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) return COPY[e.code] ?? COPY.ERR_FORBIDDEN;
@@ -143,11 +147,12 @@ export async function guidingAction(p: IntakeState, f: FormData): Promise<Intake
   const key = str(f, "key");
   const visit = str(f, "visit");
   const plan = str(f, "plan");
-  if (!UUID.test(key) || !UUID.test(visit) || !UUID.test(plan)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!UUID.test(visit) || !UUID.test(plan)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
-  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  if (rc.kind === "blocked") return stay(p, { error: COPY.ERR_FORBIDDEN });
+  if (staleContext(f, rc.active.context)) return stay(p, { error: STALE_CONTEXT });
   const me = rc.active.context.staffId;
   try {
     await withTenantContext(await appPool(), rc.active.context, (db) => assignGuidingBc(db, key, plan, me));

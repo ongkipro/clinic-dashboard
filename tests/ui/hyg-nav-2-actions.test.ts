@@ -39,8 +39,9 @@ describe("Gudang & Depot actions — PH / PU only, before any command (review r1
       const b = ["manager", "fo_cashier"].includes(role) ? "b1" : "";
       io.ctx = ctx(role, b || undefined);
       io.sql = [];
-      expect(await createDepotAction({}, form({ ...create, ...rendered(role, b) })), role).toEqual({ error: "Peran Anda tidak dapat mengubah depot.", n: 1 });
-      expect(await moveAction({}, form({ ...move, ...rendered(role, b) })), role).toEqual({ error: "Peran Anda tidak dapat mengubah depot.", n: 1 });
+      // a refusal before the database call keeps n, so the form keeps its key (HYG-AUDIT-96, the HYG-AUDIT-95 rule)
+      expect(await createDepotAction({}, form({ ...create, ...rendered(role, b) })), role).toEqual({ error: "Peran Anda tidak dapat mengubah depot.", n: 0 });
+      expect(await moveAction({}, form({ ...move, ...rendered(role, b) })), role).toEqual({ error: "Peran Anda tidak dapat mengubah depot.", n: 0 });
       expect(io.sql, role).toEqual([]);
     }
   });

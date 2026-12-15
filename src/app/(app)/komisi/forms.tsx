@@ -16,6 +16,7 @@ import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormDatePicker, FormMonthPicker } from "../../../components/ui/form-date";
 import { FormInput } from "../../../components/ui/form-input";
+import { RefusalAlert } from "../../../components/ui/refusal-alert";
 import { ConfirmSubmit } from "../kasir/confirm";
 
 const input = FIELD_INPUT;
@@ -26,7 +27,7 @@ type Opt = { id: string; name: string };
 function Notice({ s }: { s: KomisiState }) {
   return (
     <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
+      <RefusalAlert state={s} />
       {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
     </>
   );
@@ -35,12 +36,14 @@ function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
 }
-function Sheet({ label, button, buttonLabel, prominent, open: initial, children }: {
-  label: string; button?: string; buttonLabel?: string; prominent?: boolean; open?: boolean; children: React.ReactNode;
+// `keep`: a save is running or an error shows, so Tutup leaves the form mounted (HYG-AUDIT-96, as Catat Biaya in HYG-AUDIT-95): reopening
+// would draw a fresh idempotency key, and after an unknown outcome a second press could post again.
+function Sheet({ label, button, buttonLabel, prominent, open: initial, keep, children }: {
+  label: string; button?: string; buttonLabel?: string; prominent?: boolean; open?: boolean; keep?: boolean; children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(!!initial);
   // button: a shorter visible text than the sheet title (the full name stays in the accessible name, buttonLabel).
-  if (!open) return <Button type="button" variant={prominent ? "default" : "secondary"} aria-label={buttonLabel} onClick={() => setOpen(true)} className="justify-self-start">{button ?? label}</Button>;
+  if (!open && !keep) return <Button type="button" variant={prominent ? "default" : "secondary"} aria-label={buttonLabel} onClick={() => setOpen(true)} className="justify-self-start">{button ?? label}</Button>;
   return (
     <section aria-label={label} className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
@@ -67,7 +70,7 @@ export function OpenBatchForm({ ctx, period, max }: { ctx: RenderedContext; peri
   const id = useId();
   // "Buat Batch": the command creates the month's batch (openBatch → a new batch id); "Buka" elsewhere means "open/view".
   return (
-    <Sheet label="Buat Batch" prominent open={!!s.error}>
+    <Sheet label="Buat Batch" prominent open={!!s.error} keep={pending || !!s.error}>
       <form action={act} key={`o${s.n ?? 0}`} aria-label="Buat batch komisi" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key />
         <F id={`${id}-p`} label="Bulan" help="Batch berisi komisi sampai tanggal tutup bulan itu (Pengaturan › Komisi). Batch yang sudah ada untuk bulan itu dibuka kembali.">
@@ -133,14 +136,16 @@ export function ReceivableForm({ ctx, id: rid, staff, amount }: { ctx: RenderedC
 
 // ── Aturan Komisi ──
 function ValueFields({ v, id }: { v: Record<string, string>; id: string }) {
+  // defaultChecked, not checked (HYG-AUDIT-96): React resets a form after every action, and a refusal now keeps it mounted;
+  // React keeps defaultChecked in step with the state, so that reset restores the choice instead of the mount-time one.
   const [kind, setKind] = useState(v.kind ?? "percent");
   return (
     <>
       <fieldset className="grid min-w-0 gap-1 border-0 p-0">
         <legend className="mb-1">Bentuk nilai</legend>
         <div className="flex min-w-0 flex-wrap gap-4">
-          <label className="flex min-h-[44px] items-center gap-2"><input type="radio" name="kind" value="percent" checked={kind === "percent"} onChange={() => setKind("percent")} />Persen dari dasar (tanpa PPN)</label>
-          <label className="flex min-h-[44px] items-center gap-2"><input type="radio" name="kind" value="fixed" checked={kind === "fixed"} onChange={() => setKind("fixed")} />Nominal per tindakan</label>
+          <label className="flex min-h-[44px] items-center gap-2"><input type="radio" name="kind" value="percent" defaultChecked={kind === "percent"} onChange={() => setKind("percent")} />Persen dari dasar (tanpa PPN)</label>
+          <label className="flex min-h-[44px] items-center gap-2"><input type="radio" name="kind" value="fixed" defaultChecked={kind === "fixed"} onChange={() => setKind("fixed")} />Nominal per tindakan</label>
         </div>
       </fieldset>
       <div className={grid2}>
@@ -161,7 +166,7 @@ export function CreateRuleForm({ ctx, staff, items, open }: { ctx: RenderedConte
   // A rule scopes one item or one category (never both: the SQL check); choosing an item disables the category.
   const [item, setItem] = useState(v.item ?? "");
   return (
-    <Sheet label="Siapkan Aturan" prominent open={open || !!s.error}>
+    <Sheet label="Siapkan Aturan" prominent open={open || !!s.error} keep={pending || !!s.error}>
       <form action={act} key={`c${s.n ?? 0}`} aria-label="Siapkan aturan komisi" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key />
         <div className={grid2}>
@@ -210,7 +215,7 @@ export function NewVersionForm({ ctx, rule, name }: { ctx: RenderedContext; rule
   const [s, act, pending] = useActionState<KomisiState, FormData>(newVersionAction, {});
   const id = useId();
   return (
-    <Sheet label={`Versi Baru · ${name}`} button="Versi Baru" buttonLabel={`Versi baru ${name}`} open={!!s.error}>
+    <Sheet label={`Versi Baru · ${name}`} button="Versi Baru" buttonLabel={`Versi baru ${name}`} open={!!s.error} keep={pending || !!s.error}>
       <form action={act} key={`v${s.n ?? 0}`} aria-label={`Versi baru ${name}`} className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key /><input type="hidden" name="rule" value={rule} />
         <ValueFields v={s.values ?? {}} id={id} />

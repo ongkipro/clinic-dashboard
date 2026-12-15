@@ -4,7 +4,8 @@
 // row and prepares the materials (issued into the room depot); prepares the serum and the external-use cream; on
 // Serahkan the cream's handover is refused until the etiket biru is printed, then needs an exception note for an
 // unchecked check; the recorded handover shows; Tandai Keluhan Klinis opens the complaint report. The front office has
-// no access. No console error.
+// no access. No console error. HYG-AUDIT-96: the six checks ticked before the checks_incomplete refusal stay ticked through the
+// form reset that follows it, and the recorded handover shows exactly those six ✓ and the unticked one ✗.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/apotek.spec.ts out-dir
 // Seed: tests/ui/seeds/apotek.seed.ts — run: pnpm ui:run tests/ui/apotek.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
@@ -41,6 +42,7 @@ type Locator = {
   first(): Locator; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: { exact?: boolean }): Locator;
   waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
   check(): Promise<void>; getAttribute(n: string): Promise<string | null>; selectOption(v: string | object): Promise<unknown>; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator;
+  isChecked(): Promise<boolean>; allInnerTexts(): Promise<string[]>;
 };
 type Page = {
   goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp): Promise<void>; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
@@ -175,16 +177,30 @@ try {
   await ph.p.reload();
   await ph.p.getByRole("heading", { name: "Bunga Citra", level: 1 }).waitFor();
   const hand2 = ph.p.getByRole("form", { name: "Serahkan" });
-  for (const l of ["Identitas pasien dan penulis resep", "Keabsahan resep", "Dosis, rute, dan frekuensi", "Alergi dan interaksi", "Etiket", "Konseling"])
-    await hand2.getByLabel(l).check();
+  const ticked = ["Identitas pasien dan penulis resep", "Keabsahan resep", "Dosis, rute, dan frekuensi", "Alergi dan interaksi", "Etiket", "Konseling"];
+  for (const l of ticked) await hand2.getByLabel(l).check();
   await hand2.getByRole("button", { name: "Serahkan" }).click();
   await ph.p.getByRole("alert").filter({ hasText: "catatan pengecualian" }).first().waitFor();
+  // HYG-AUDIT-96: checks_incomplete is refused before the database, so the form keeps n (not remounted) and React resets it in place;
+  // the six ticks must survive that reset on screen, or the resend records them unticked.
+  const onScreen: boolean[] = [];
+  for (const l of ticked) onScreen.push(await hand2.getByLabel(l).isChecked());
+  const clarificationOff = !(await hand2.getByLabel("Hasil klarifikasi").isChecked());
   await hand2.getByLabel("Catatan pengecualian").fill("Dokter tidak dapat dihubungi; dosis standar sesuai label");
   await hand2.getByRole("button", { name: "Serahkan" }).click();
   // the handover replaces the form with the recorded handover (wait for the new view, not the form's status)
   await ph.p.getByRole("region", { name: "Penyerahan tercatat" }).waitFor();
   const rec = await main(ph.p);
   flow.push(["seven checks recorded with the exception note and the batch", /✗ Hasil klarifikasi/.test(rec) && /Pengecualian: Dokter tidak dapat dihubungi/.test(rec) && /Batch: CRM-1/.test(rec)]);
+  // The record lists the seven checks in CHECK_LABEL order: each one ticked before the refusal ✓, the unticked one ✗.
+  const recorded = (await ph.p.getByRole("region", { name: "Penyerahan tercatat" }).getByRole("listitem").allInnerTexts()).map((x: string) => x.trim());
+  const expected = ["Identitas pasien dan penulis resep", "Keabsahan resep", "Dosis, rute, dan frekuensi", "Alergi dan interaksi", "Hasil klarifikasi", "Etiket", "Konseling"]
+    .map((l) => `${ticked.includes(l) ? "✓" : "✗"} ${l}`);
+  report.handoverChecks = recorded;
+  flow.push(["HYG-AUDIT-96: the six checks ticked before the checks_incomplete refusal stay ticked after it and are recorded ✓; Hasil klarifikasi ✗", {
+    ticksKeptOnScreen: onScreen.length === 6 && onScreen.every(Boolean) && clarificationOff,
+    recordedPerCheck: JSON.stringify(recorded) === JSON.stringify(expected),
+  }]);
   await measure(ph.p, "tercatat-1440", "tercatat-1440");
   await ph.p.setViewportSize({ width: 390, height: 900 });
   await measure(ph.p, "tercatat-390", "tercatat-390");

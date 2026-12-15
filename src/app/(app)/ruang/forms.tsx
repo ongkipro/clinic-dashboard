@@ -13,6 +13,7 @@ import { CLINICAL_CONTROL, OUTCOME_LABEL, OUTCOME_NOTE, STAGE_LABEL } from "./la
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT_CLINICAL } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
+import { RefusalAlert } from "../../../components/ui/refusal-alert";
 import { formatQtyId } from "../../../modules/import/sheet";
 
 const input = FIELD_INPUT_CLINICAL;
@@ -22,12 +23,10 @@ const row = "flex min-h-[52px] min-w-0 items-center gap-3";
 function Notice({ s }: { s: RoomFormState }) {
   return (
     <>
-      {s.error && (
-        <div role="alert" className="grid min-w-0 gap-1 text-[var(--danger)]">
-          <p className="m-0">{s.error}</p>
-          {s.blockers && s.blockers.length > 0 && <ul className="m-0 grid gap-1 pl-5">{s.blockers.map((b) => <li key={b}>{b}</li>)}</ul>}
-        </div>
-      )}
+      <RefusalAlert state={s} className="grid min-w-0 gap-1 text-[var(--danger)]">
+        <p className="m-0">{s.error}</p>
+        {s.blockers && s.blockers.length > 0 && <ul className="m-0 grid gap-1 pl-5">{s.blockers.map((b) => <li key={b}>{b}</li>)}</ul>}
+      </RefusalAlert>
       {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
     </>
   );
@@ -61,6 +60,8 @@ export function StartForm({ ctx, visit, item, performers, supervisors, assistant
   supervisors: Person[]; assistants: Person[]; rooms: Choice[]; requests: Choice[]; blockers: string[]; me: string;
 }) {
   const [s, act, pending] = useActionState<RoomFormState, FormData>(startAction, {});
+  // defaultChecked, not checked (HYG-AUDIT-96): React resets a form after every action, and a refusal now keeps it mounted;
+  // React keeps defaultChecked in step with the state, so that reset restores the choice instead of the mount-time one.
   const [identity, setIdentity] = useState(false);
   const [performer, setPerformer] = useState(performers.some((p) => p.staff_id === me) ? me : "");
   const id = useId();
@@ -73,7 +74,7 @@ export function StartForm({ ctx, visit, item, performers, supervisors, assistant
         <li className={row}>
           {/* The label wraps the checkbox and fills the 52 px row, so the whole row is the hit area (DEC-168). */}
           <label className={`${row} flex-1 [overflow-wrap:anywhere]`}>
-            <input type="checkbox" name="identity" checked={identity} onChange={(e) => setIdentity(e.target.checked)} className="size-5 shrink-0 accent-primary" />
+            <input type="checkbox" name="identity" defaultChecked={identity} onChange={(e) => setIdentity(e.target.checked)} className="size-5 shrink-0 accent-primary" />
             <span className="min-w-0">Identitas pasien sudah dicocokkan (nama dan tanggal lahir)</span>
           </label>
         </li>
@@ -158,11 +159,13 @@ type Line = { request: string; item: string; name: string; unit: string; issued:
 export function FinishForm({ ctx, execution, lines }: { ctx: RenderedContext; execution: string; lines: Line[] }) {
   const [s, act, pending] = useActionState<RoomFormState, FormData>(finishAction, {});
   const [open, setOpen] = useState(false);
+  // defaultChecked, not checked (HYG-AUDIT-96): React resets a form after every action, and a refusal now keeps it mounted;
+  // React keeps defaultChecked in step with the state, so that reset restores the choice instead of the mount-time one.
   const [outcome, setOutcome] = useState<Outcome | "">("");
   const [deviate, setDeviate] = useState(false);
   const id = useId();
   if (s.ok) return <Notice s={s} />;
-  if (!open) return <Button type="button" size="lg" onClick={() => setOpen(true)} className={CLINICAL_CONTROL}>Selesai Tindakan</Button>;
+  if (!open && !s.error && !pending) return <Button type="button" size="lg" onClick={() => setOpen(true)} className={CLINICAL_CONTROL}>Selesai Tindakan</Button>;
   return (
     <form action={act} key={`f${s.n ?? 0}`} aria-label="Selesai tindakan" className="grid w-full max-w-2xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="execution" value={execution} />
@@ -170,7 +173,7 @@ export function FinishForm({ ctx, execution, lines }: { ctx: RenderedContext; ex
         <legend className="mb-1 text-sm font-semibold text-foreground">Hasil tindakan</legend>
         {(Object.keys(OUTCOME_LABEL) as Outcome[]).map((o) => (
           <label key={o} className={`grid min-h-[64px] min-w-0 cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 rounded-lg border px-4 py-2.5 transition-colors ${outcome === o ? "border-primary bg-accent/60" : "border-border bg-background hover:bg-muted/40"}`}>
-            <input type="radio" name="outcome" value={o} checked={outcome === o} onChange={() => setOutcome(o)} className="row-span-2 size-5 accent-primary" />
+            <input type="radio" name="outcome" value={o} defaultChecked={outcome === o} onChange={() => setOutcome(o)} className="row-span-2 size-5 accent-primary" />
             <span className="text-sm font-semibold text-foreground">{OUTCOME_LABEL[o]}</span>
             <span className={hint}>{OUTCOME_NOTE[o]}</span>
           </label>
@@ -209,7 +212,7 @@ export function ExtraMaterialForm({ ctx, visit, item, depots, stock }: { ctx: Re
   const [s, act, pending] = useActionState<RoomFormState, FormData>(extraMaterialAction, {});
   const [open, setOpen] = useState(false);
   const id = useId();
-  if (!open) return (<><Notice s={s} /><Button type="button" variant="plain" onClick={() => setOpen(true)} className={CLINICAL_CONTROL}>Bahan Tambahan</Button></>);
+  if (!open && !s.error && !pending) return (<><Notice s={s} /><Button type="button" variant="plain" onClick={() => setOpen(true)} className={CLINICAL_CONTROL}>Bahan Tambahan</Button></>);
   return (
     <form action={act} key={`x${s.n ?? 0}`} aria-label="Bahan tambahan" className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} /><input type="hidden" name="item" value={item} />

@@ -8,6 +8,7 @@ import { useActionState, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import { FormSelect } from "../../../components/ui/form-select";
+import { RefusalAlert } from "../../../components/ui/refusal-alert";
 import { FIELD_HINT, FIELD_LABEL, FIELD_TEXTAREA, SECTION_H2, SURFACE_CARD } from "../../../components/ui/form-styles";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { ConfirmSubmit } from "../kasir/confirm";
@@ -110,9 +111,7 @@ export function SheetImportView({ kind, ctx, template, templateName, columns, dr
           </Button>
         </form>
 
-        {dry.error && !clean && (
-          <p role="alert" className="m-0 rounded-lg border border-destructive/25 bg-danger-soft px-4 py-3 text-sm font-medium text-destructive">{dry.error}</p>
-        )}
+        {!clean && <RefusalAlert state={dry} className="m-0 rounded-lg border border-destructive/25 bg-danger-soft px-4 py-3 text-sm font-medium text-destructive" />}
         {issues && issues.length > 0 && (
           <div className="overflow-x-auto rounded-lg border border-border">
             <table className="w-full border-collapse text-left text-sm">
@@ -172,7 +171,9 @@ export function SheetImportView({ kind, ctx, template, templateName, columns, dr
           {nothing ? (
             <p className="m-0 text-sm text-muted-foreground">Tidak ada perubahan: semua item dan harga di berkas sudah sama dengan katalog.</p>
           ) : (
-            <form key={`${ap.n ?? 0}`} action={apAction} className="grid min-w-0 gap-4">
+            // onReset stops React's reset after the action (HYG-AUDIT-96, as the dry run form): Impor Stok Awal's refusal keeps
+            // this form mounted, and the reset would clear the synthetic declaration on screen while its state stays set.
+            <form key={`${ap.n ?? 0}`} action={apAction} onReset={(e) => e.preventDefault()} className="grid min-w-0 gap-4">
               <ContextFields ctx={ctx} />
               <input type="hidden" name="key" value={key} />
               <input type="hidden" name="sheet" value={sheet} />
@@ -196,11 +197,10 @@ export function SheetImportView({ kind, ctx, template, templateName, columns, dr
         </section>
       )}
 
-      {(ap.error || ap.ok) && (
-        <p role={ap.error ? "alert" : "status"}
-          className={`m-0 rounded-lg border px-4 py-3 text-sm font-medium ${ap.error ? "border-destructive/25 bg-danger-soft text-destructive" : "border-success/25 bg-success-soft text-success"}`}>
-          {ap.error || ap.ok}
-        </p>
+      {/* HYG-AUDIT-96: an apply refusal before the database call keeps n, so an identical one is announced again per answer. */}
+      <RefusalAlert state={ap} className="m-0 rounded-lg border border-destructive/25 bg-danger-soft px-4 py-3 text-sm font-medium text-destructive" />
+      {!ap.error && ap.ok && (
+        <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-4 py-3 text-sm font-medium text-success">{ap.ok}</p>
       )}
     </div>
   );

@@ -2,13 +2,13 @@
 // Stok actions (UX-11, PR-17; T-060): Simpan Item, Terima Stok, Tahan / Tarik / Lepas batch, Buka Vial, Atur
 // Min/Target, Hitung Stok (mulai, catat, ajukan, batalkan). Each refuses a form rendered in another context first
 // (HYG-009 B2-1), carries the form's idempotency key (rotated after a known answer: n; kept after an unknown outcome so a
-// retry replays), and lets the database decide authority and validity.
+// retry replays, and after a refusal before the database call), and lets the database decide authority and validity.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import {
-  cancelCount, disposeBatch, disposeVial, holdBatch, recordCount, saveItem, setLevel, startCount, StockError, submitCount, type BatchState,
+  cancelCount, disposeBatch, disposeVial, holdBatch, recordCount, saveItem, setLevel, startCount, submitCount, type BatchState,
   type ReceiveReason, type Storage,
 } from "../../../modules/inventory/stock";
 import { receiveFromSupplier } from "../../../modules/purchasing/suppliers/suppliers";
@@ -87,6 +87,9 @@ const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k
 // refuses (an empty field stays empty for the optional vial size).
 const dec = (s: string) => qtyField(s);
 const next = (p: StockFormState, s: StockFormState): StockFormState => ({ ...s, n: (p.n ?? 0) + 1 });
+// HYG-AUDIT-96 (the HYG-AUDIT-95 rule): a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep
+// after an unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
+const stay = (p: StockFormState, s: StockFormState): StockFormState => ({ ...s, n: p.n ?? 0 });
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
@@ -94,13 +97,17 @@ const message = (e: unknown) => {
   return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
 };
 type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
-async function run<R>(p: StockFormState, f: FormData, ok: string, fn: (db: Db, key: string) => Promise<R>, extra?: (r: R) => Partial<StockFormState>): Promise<StockFormState> {
+// refused: a field refusal reported after the key and rendered-context checks (a stale form is still reported as stale) and before the
+// database call, so it keeps n like any refusal before the database (HYG-AUDIT-96; thrown inside fn it was a known answer and rotated).
+async function run<R>(p: StockFormState, f: FormData, ok: string, fn: (db: Db, key: string) => Promise<R>, extra?: (r: R) => Partial<StockFormState>,
+  refused?: string): Promise<StockFormState> {
   const key = str(f, "key");
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
-  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  if (rc.kind === "blocked") return stay(p, { error: COPY.ERR_FORBIDDEN });
+  if (staleContext(f, rc.active.context)) return stay(p, { error: STALE_CONTEXT });
+  if (refused) return stay(p, { error: refused });
   let r: R;
   try {
     r = await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
@@ -124,12 +131,12 @@ export async function saveItemAction(p: StockFormState, f: FormData): Promise<St
   const vial = dec(str(f, "vial_size"));
   const hours = str(f, "opened_use_hours");
   const storage = str(f, "storage") as Storage;
-  if (item && !UUID.test(item)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (!item && !UUID.test(cat)) return next(p, { error: "Pilih item katalog." });
-  if (!/^[a-zA-Z][a-zA-Z0-9.]{0,11}$/.test(unit)) return next(p, { error: "Tulis satuan pakai (mis. ml, U, pcs)." });
+  if (item && !UUID.test(item)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (!item && !UUID.test(cat)) return stay(p, { error: "Pilih item katalog." });
+  if (!/^[a-zA-Z][a-zA-Z0-9.]{0,11}$/.test(unit)) return stay(p, { error: "Tulis satuan pakai (mis. ml, U, pcs)." });
   if ((vial === "") !== (hours === "") || (vial && !QTY.test(vial)) || (hours && !/^\d{1,4}$/.test(hours)))
-    return next(p, { error: `Untuk vial isi ukuran vial dan batas pakai (jam) bersama; kosongkan keduanya untuk item lain. ${QTY_HINT}` });
-  if (!["ruang", "sejuk", "dingin"].includes(storage)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+    return stay(p, { error: `Untuk vial isi ukuran vial dan batas pakai (jam) bersama; kosongkan keduanya untuk item lain. ${QTY_HINT}` });
+  if (!["ruang", "sejuk", "dingin"].includes(storage)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   return run(p, f, item ? "Item disimpan." : "Item ditambahkan ke Master Item.", (db, key) =>
     saveItem(db, key, item || null, {
       catalogItemId: item ? undefined : cat, unit, vialSize: vial || null, openedUseHours: hours ? Number(hours) : null, storage,
@@ -146,11 +153,11 @@ async function receive(p: StockFormState, f: FormData): Promise<StockFormState> 
   const expiry = str(f, "expiry");
   const quantity = dec(str(f, "quantity"));
   const reason = str(f, "reason") as ReceiveReason;
-  if (!UUID.test(item)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (!DATE.test(expiry)) return next(p, { error: REASON["a batch without expiry cannot be received"] });
-  if (!/^[A-Za-z0-9][A-Za-z0-9./-]{0,39}$/.test(batchNo)) return next(p, { error: "Tulis nomor batch (huruf, angka, titik, garis miring atau tanda hubung)." });
-  if (!QTY.test(quantity) || Number(quantity) <= 0) return next(p, { error: `Jumlah harus lebih dari 0. ${QTY_HINT}` });
-  if (reason !== "stok_awal" && reason !== "penerimaan") return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!UUID.test(item)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (!DATE.test(expiry)) return stay(p, { error: REASON["a batch without expiry cannot be received"] });
+  if (!/^[A-Za-z0-9][A-Za-z0-9./-]{0,39}$/.test(batchNo)) return stay(p, { error: "Tulis nomor batch (huruf, angka, titik, garis miring atau tanda hubung)." });
+  if (!QTY.test(quantity) || Number(quantity) <= 0) return stay(p, { error: `Jumlah harus lebih dari 0. ${QTY_HINT}` });
+  if (reason !== "stok_awal" && reason !== "penerimaan") return stay(p, { error: COPY.ERR_INVALID_INPUT });
   // Review L4: integer rupiah through the shared money parser (parseWhole, settings/spec.ts): plain digits or id-ID
   // thousands ("12.500", "1.250.000"), an optional "Rp" prefix; a decimal ("12.50", "1,5") is refused, never shifted.
   const cost = parseWhole(str(f, "unit_cost").replace(/^Rp\s*/i, ""), true);
@@ -158,31 +165,27 @@ async function receive(p: StockFormState, f: FormData): Promise<StockFormState> 
   // HYG-AUDIT-46 (11: an uncosted receipt posts nothing; 0147 forces a second approval on uncosted disposals): Stok awal carries its
   // unit cost too (stock_receive_costed, Dr inventory / Cr opening_balance_equity, 0150), so opening stock is valued.
   if (reason === "stok_awal") {
-    return run(p, f, "Stok awal diterima dengan nilainya.", (db, key) => {
-      if (!costOk) throw new StockError("ERR_INVALID_INPUT", "unit_cost_required");
-      return receiveCosted(db, key, branchOf(f), { itemId: item, batchNo, expiry, quantity, reason, unitCost: cost as number });
-    });
+    return run(p, f, "Stok awal diterima dengan nilainya.", (db, key) =>
+      receiveCosted(db, key, branchOf(f), { itemId: item, batchNo, expiry, quantity, reason, unitCost: cost as number }), undefined, costOk ? undefined : REASON.unit_cost_required);
   }
   // DEC-145 (4) (BILL-34, 11 posting table: goods receipt → GRNI, always): a Penerimaan is a direct supplier receipt
-  // (supplier_receive: the supplier, its unit cost, Dr inventory / Cr GRNI that the supplier invoice clears). Refused inside
+  // (supplier_receive: the supplier, its unit cost, Dr inventory / Cr GRNI that the supplier invoice clears). Refused by
   // run(), after the key and rendered-context checks, so a stale form is still reported as stale.
   const supplier = str(f, "supplier");
   const note = str(f, "note");
-  return run(p, f, "Stok diterima.", async (db, key) => {
-    if (!UUID.test(supplier)) throw new StockError("ERR_INVALID_INPUT", "supplier_required");
-    if (!costOk) throw new StockError("ERR_INVALID_INPUT", "unit_cost_required");
-    return receiveFromSupplier(db, key, branchOf(f), { supplierId: supplier, itemId: item, batchNo, expiry, quantity, unitCost: cost as number, reason, deliveryNote: note || null });
-  });
+  return run(p, f, "Stok diterima.", (db, key) =>
+    receiveFromSupplier(db, key, branchOf(f), { supplierId: supplier, itemId: item, batchNo, expiry, quantity, unitCost: cost as number, reason, deliveryNote: note || null }),
+    undefined, !UUID.test(supplier) ? REASON.supplier_required : costOk ? undefined : REASON.unit_cost_required);
 }
 
 export async function holdAction(p: StockFormState, f: FormData): Promise<StockFormState> {
   const batch = str(f, "batch");
   const state = str(f, "state") as BatchState;
   const reason = str(f, "reason");
-  if (!UUID.test(batch)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (!["quarantined", "temperature_excursion", "recalled", "active"].includes(state)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!UUID.test(batch)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (!["quarantined", "temperature_excursion", "recalled", "active"].includes(state)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   // T-065 (PR-18): every hold and release carries the pharmacist's reason (kept in the batch's hold history).
-  if (reason.length < 3) return next(p, { error: "Tulis alasan (minimal 3 huruf)." });
+  if (reason.length < 3) return stay(p, { error: "Tulis alasan (minimal 3 huruf)." });
   const ok = state === "active" ? "Batch dilepas; dapat dipakai lagi." : state === "recalled" ? "Batch ditarik."
     : state === "temperature_excursion" ? "Batch ditahan: suhu menyimpang." : "Batch dikarantina.";
   return run(p, f, ok, (db, key) => holdBatch(db, key, batch, state, reason));
@@ -193,8 +196,8 @@ export async function holdAction(p: StockFormState, f: FormData): Promise<StockF
 export async function openVialAction(p: StockFormState, f: FormData): Promise<StockFormState> {
   const batch = str(f, "batch");
   const depot = str(f, "depot");
-  if (!UUID.test(batch)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (!UUID.test(depot)) return next(p, { error: "Pilih depot tempat vial dibuka." });
+  if (!UUID.test(batch)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(depot)) return stay(p, { error: "Pilih depot tempat vial dibuka." });
   return run(p, f, "Vial dibuka; batas pakai mulai berjalan.", (db, key) => openVialIn(db, key, batch, depot));
 }
 
@@ -204,9 +207,9 @@ export async function disposeVialAction(p: StockFormState, f: FormData): Promise
   const vial = str(f, "vial");
   const witness = str(f, "witness");
   const reason = str(f, "reason");
-  if (!UUID.test(vial)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (!UUID.test(witness)) return next(p, { error: "Pilih saksi." });
-  if (reason.length < 3 || reason.length > 500) return next(p, { error: "Tulis alasan membuang sisa vial (3–500 huruf)." });
+  if (!UUID.test(vial)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(witness)) return stay(p, { error: "Pilih saksi." });
+  if (reason.length < 3 || reason.length > 500) return stay(p, { error: "Tulis alasan membuang sisa vial (3–500 huruf)." });
   return run(p, f, "", (db, key) => disposeVial(db, key, { vialId: vial, witnessId: witness, reason }), (r) => ({
     ok: r.state === "posted" ? "Sisa vial dibuang; stok depot dikurangi."
       : r.level === "owner" ? "Diajukan; sisa vial dibuang setelah Owner menyetujui di Persetujuan."
@@ -221,15 +224,15 @@ async function level(p: StockFormState, f: FormData): Promise<StockFormState> {
   const item = str(f, "item");
   const min = dec(str(f, "min"));
   const target = dec(str(f, "target"));
-  if (!UUID.test(item)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (!QTY.test(min) || !QTY.test(target) || Number(target) < Number(min)) return next(p, { error: `Isi minimum dan target; target harus sama atau lebih dari minimum. ${QTY_HINT}` });
+  if (!UUID.test(item)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (!QTY.test(min) || !QTY.test(target) || Number(target) < Number(min)) return stay(p, { error: `Isi minimum dan target; target harus sama atau lebih dari minimum. ${QTY_HINT}` });
   return run(p, f, "Batas stok disimpan.", (db, key) => setLevel(db, key, branchOf(f), item, min, target));
 }
 
 export async function startCountAction(p: StockFormState, f: FormData): Promise<StockFormState> {
   const items = f.getAll("items").filter((x): x is string => typeof x === "string" && UUID.test(x));
   const depot = str(f, "depot");
-  if (depot && !UUID.test(depot)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (depot && !UUID.test(depot)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   const blind = f.get("blind") === "on";
   const r = await run(p, f, "Hitungan dimulai.", (db, key) => (depot ? startDepotCount(db, key, blind, items, depot) : startCount(db, key, blind, items)), (x) => ({ id: x.countId }));
   if (r.id) redirect(`/stok/opname/${r.id}`);
@@ -240,16 +243,16 @@ export async function recordCountAction(p: StockFormState, f: FormData): Promise
   const count = str(f, "count");
   const line = str(f, "line");
   const counted = dec(str(f, "counted"));
-  if (!UUID.test(count) || !UUID.test(line)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (!QTY.test(counted)) return next(p, { error: `Isi jumlah terhitung (0 atau lebih). ${QTY_HINT}` });
+  if (!UUID.test(count) || !UUID.test(line)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (!QTY.test(counted)) return stay(p, { error: `Isi jumlah terhitung (0 atau lebih). ${QTY_HINT}` });
   return run(p, f, "Tercatat.", (db, key) => recordCount(db, key, count, line, counted));
 }
 
 export async function submitCountAction(p: StockFormState, f: FormData): Promise<StockFormState> {
   const count = str(f, "count");
   const reason = str(f, "reason");
-  if (!UUID.test(count)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (reason.length < 3) return next(p, { error: "Tulis keterangan hitungan (minimal 3 huruf)." });
+  if (!UUID.test(count)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (reason.length < 3) return stay(p, { error: "Tulis keterangan hitungan (minimal 3 huruf)." });
   return run(p, f, "", (db, key) => submitCount(db, key, count, reason), (r) => ({
     ok: r.state === "applied" ? "Selisih dalam batas; penyesuaian stok diterapkan." : "Selisih melewati batas; menunggu persetujuan di Persetujuan.",
   }));
@@ -257,7 +260,7 @@ export async function submitCountAction(p: StockFormState, f: FormData): Promise
 
 export async function cancelCountAction(p: StockFormState, f: FormData): Promise<StockFormState> {
   const count = str(f, "count");
-  if (!UUID.test(count)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(count)) return stay(p, { error: COPY.ERR_NOT_FOUND });
   return run(p, f, "Hitungan dibatalkan.", (db, key) => cancelCount(db, key, count));
 }
 
@@ -266,8 +269,8 @@ export async function cancelCountAction(p: StockFormState, f: FormData): Promise
 export async function setClassAction(p: StockFormState, f: FormData): Promise<StockFormState> {
   const item = str(f, "item");
   const cls = str(f, "class") as MaterialClass;
-  if (!UUID.test(item)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (!["bulk", "standard", "precise"].includes(cls)) return next(p, { error: "Pilih kelas bahan." });
+  if (!UUID.test(item)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (!["bulk", "standard", "precise"].includes(cls)) return stay(p, { error: "Pilih kelas bahan." });
   return run(p, f, "Kelas bahan disimpan; berlaku untuk permintaan bahan berikutnya.", (db, key) => setItemClass(db, key, item, cls));
 }
 
@@ -277,10 +280,10 @@ export async function disposeAction(p: StockFormState, f: FormData): Promise<Sto
   const witness = str(f, "witness");
   const quantity = dec(str(f, "quantity"));
   const reason = str(f, "reason");
-  if (!UUID.test(batch)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (!QTY.test(quantity) || Number(quantity) <= 0) return next(p, { error: `Jumlah harus lebih dari 0. ${QTY_HINT}` });
-  if (!UUID.test(witness)) return next(p, { error: "Pilih saksi." });
-  if (reason.length < 3 || reason.length > 500) return next(p, { error: "Tulis keterangan pemusnahan (3–500 huruf)." });
+  if (!UUID.test(batch)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (!QTY.test(quantity) || Number(quantity) <= 0) return stay(p, { error: `Jumlah harus lebih dari 0. ${QTY_HINT}` });
+  if (!UUID.test(witness)) return stay(p, { error: "Pilih saksi." });
+  if (reason.length < 3 || reason.length > 500) return stay(p, { error: "Tulis keterangan pemusnahan (3–500 huruf)." });
   return run(p, f, "", (db, key) => disposeBatch(db, key, { batchId: batch, quantity, witnessId: witness, reason }), (r) => ({
     ok: r.state === "posted" ? "Pemusnahan dicatat; stok batch dikurangi." : r.level === "owner" ? "Menunggu persetujuan Owner di Persetujuan." : "Menunggu persetujuan kedua di Persetujuan.",
   }));
@@ -292,8 +295,8 @@ export async function disposeAction(p: StockFormState, f: FormData): Promise<Sto
 export async function specialAction(p: StockFormState, f: FormData): Promise<StockFormState> {
   const catalog = str(f, "catalog");
   const reason = str(f, "reason");
-  if (!UUID.test(catalog)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (reason.length < 3 || reason.length > 300) return next(p, { error: "Tulis alasan (3–300 huruf)." });
+  if (!UUID.test(catalog)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (reason.length < 3 || reason.length > 300) return stay(p, { error: "Tulis alasan (3–300 huruf)." });
   return run(p, f, "Item ditandai sebagai obat khusus; tidak dapat diresepkan atau diserahkan.", (db, key) => addSpecialItem(db, key, catalog, reason));
 }
 
@@ -302,7 +305,7 @@ export async function specialAction(p: StockFormState, f: FormData): Promise<Sto
 export async function retireSpecialAction(p: StockFormState, f: FormData): Promise<StockFormState> {
   const catalog = str(f, "catalog");
   const reason = str(f, "reason");
-  if (!UUID.test(catalog)) return next(p, { error: REASON["not listed"] }); // same copy as the database refusal (review nit)
-  if (reason.length < 3 || reason.length > 300) return next(p, { error: "Tulis alasan (3–300 huruf)." });
+  if (!UUID.test(catalog)) return stay(p, { error: REASON["not listed"] }); // same copy as the database refusal (review nit)
+  if (reason.length < 3 || reason.length > 300) return stay(p, { error: "Tulis alasan (3–300 huruf)." });
   return run(p, f, "Tanda obat khusus dicabut; item kembali dapat diresepkan, diserahkan, dan dipakai di ruang tindakan.", (db, key) => retireSpecialItem(db, key, catalog, reason));
 }

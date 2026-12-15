@@ -3,7 +3,10 @@
 // carries staff and amounts only; the owner approves the batch in Persetujuan (finance cannot) and finance marks it paid; the owner puts a
 // draft rule version in force; finance prepares a rule (validation first) and runs the simulator (read-only); the manager reads the rules
 // without forms and has no Rekap; a BC sees only their own commission in Komisi Saya (no patient names); the auditor reads without forms;
-// admin pusat has no access. No console error.
+// admin pusat has no access. No console error. HYG-AUDIT-96: the rule form refused with an identical answer twice more stays mounted with
+// its key and inserts its alert again for each answer (a MutationObserver count and the node), never for typing or another re-render;
+// its layout with the refusal showing at 390/820/1180/1440 and 200 % text. The form reset after such a refusal keeps a non-default
+// Bentuk nilai: Nominal per tindakan with a zero amount refused, then saved as a fixed amount (Rp75.000), not a percent.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/komisi.spec.ts out-dir
 // Seed: tests/ui/seeds/komisi.seed.ts — run: pnpm ui:run tests/ui/komisi.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
@@ -44,12 +47,14 @@ type Locator = {
   first(): Locator; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: { exact?: boolean }): Locator;
   waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
   selectOption(v: string | object): Promise<unknown>; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator;
+  isChecked(): Promise<boolean>;
 };
 type Page = {
   goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp): Promise<void>; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
   getByLabel(t: string, o?: { exact?: boolean }): Locator; getByRole(r: string, o?: object): Locator; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator; locator(s: string): Locator;
   evaluate<T>(f: () => T): Promise<T>; evaluate<T, A>(f: (a: A) => T, a: A): Promise<T>; url(): string; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>;
   addStyleTag(o: { content: string }): Promise<unknown>; reload(): Promise<unknown>; on(e: "console", f: (m: { type(): string; text(): string }) => void): void;
+  waitForFunction<A>(f: (a: A) => unknown, a: A, o?: { timeout?: number }): Promise<unknown>;
 };
 async function signIn(page: Page, email: string, totpRole: boolean) {
   await page.goto(`${BASE}/masuk`);
@@ -195,6 +200,74 @@ try {
   await cf.getByLabel("Persen", { exact: true }).fill("0,001");
   await cf.getByRole("button", { name: "Simpan Draf" }).click();
   await fin.p.getByRole("alert").filter({ hasText: "Isi persen 0,01–100" }).first().waitFor();
+  // HYG-AUDIT-96: a refusal before the database call keeps n, so the refused form is not remounted (same form, same key). A screen
+  // reader announces an inserted role="alert", not an unchanged one: an identical refusal pressed again must insert its alert again,
+  // and typing, a re-render or a viewport change with the same answer must not. A MutationObserver on the form counts the insertions.
+  const ruleForm = 'form[aria-label="Siapkan aturan komisi"]';
+  await fin.p.evaluate((sel: string) => {
+    const f = document.querySelector(sel)!;
+    const probe = { form: f, key: (f.querySelector('input[name="key"]') as HTMLInputElement).value, alert: f.querySelector('[role="alert"]'), inserted: 0 };
+    (window as unknown as { hyg96: typeof probe }).hyg96 = probe;
+    new MutationObserver((ms) => {
+      for (const m of ms) for (const n of m.addedNodes) if (n instanceof Element && (n.matches('[role="alert"]') || n.querySelector('[role="alert"]'))) probe.inserted++;
+    }).observe(f, { childList: true, subtree: true });
+  }, ruleForm);
+  // the insertions so far, and whether the alert, the form and its key are the ones seen at the last look (the alert seen is updated)
+  const look = () => fin.p.evaluate((sel: string) => {
+    const probe = (window as unknown as { hyg96: { form: Element; key: string; alert: Element | null; inserted: number } }).hyg96;
+    const f = document.querySelector(sel);
+    const a = f?.querySelector('[role="alert"]') ?? null;
+    const sameNode = a !== null && a === probe.alert;
+    probe.alert = a;
+    return { inserted: probe.inserted, sameNode, sameForm: f === probe.form, sameKey: (f?.querySelector('input[name="key"]') as HTMLInputElement | null)?.value === probe.key,
+      text: a?.textContent ?? "" };
+  }, ruleForm);
+  const pressSame = async () => {
+    const before = (await look()).inserted;
+    await fin.p.locator(ruleForm).getByRole("button", { name: "Simpan Draf" }).click();
+    const grew = await fin.p.waitForFunction((b: number) => (window as unknown as { hyg96: { inserted: number } }).hyg96.inserted > b, before, { timeout: 15_000 })
+      .then(() => true, () => false);
+    await fin.p.waitForTimeout(400); // a second insertion for the same answer (none expected) would land here
+    const after = await look();
+    return { insertedOnce: grew && after.inserted === before + 1, newNode: !after.sameNode, sameForm: after.sameForm, sameKey: after.sameKey,
+      sameRefusal: /^Isi persen 0,01–100/.test(after.text) };
+  };
+  flow.push(["HYG-AUDIT-96: the identical refusal pressed a second time inserts its alert again (a new node) in the same form with the same key",
+    await pressSame()]);
+  flow.push(["HYG-AUDIT-96: and a third time", await pressSame()]);
+  const quiet = async (act: () => Promise<void>) => {
+    const before = (await look()).inserted;
+    await act();
+    await fin.p.waitForTimeout(400);
+    const after = await look();
+    return after.inserted === before && after.sameNode;
+  };
+  const typing = await quiet(async () => {
+    await fin.p.locator(ruleForm).getByLabel("Nama aturan").fill("Closing khusus Ayu (uji)");
+    await fin.p.locator(ruleForm).getByLabel("Nama aturan").fill("Closing khusus Ayu");
+  });
+  // the item picker is state of the form's own component: picking re-renders it (and the alert's parent) with the same answer
+  const rerender = await quiet(async () => {
+    await pickOption(fin.p.locator(ruleForm).getByLabel("Khusus item (opsional)"), { index: 1 });
+    await pickOption(fin.p.locator(ruleForm).getByLabel("Khusus item (opsional)"), { label: "Semua item" });
+  });
+  // The refused form at every width and at 200 % text, in place (navigating would drop the answer). The switch is an attribute, not a
+  // class: Tailwind reads class-like words in this file as utilities (a zoom utility would ship).
+  const viewports = await quiet(async () => {
+    await fin.p.addStyleTag({ content: "html[data-text200] { font-size: 200% !important; }" });
+    for (const w of [390, 820, 1180, 1440]) {
+      for (const zoom of [1, 2]) {
+        await fin.p.setViewportSize({ width: w, height: 900 });
+        await fin.p.evaluate(zoom === 2 ? () => document.documentElement.setAttribute("data-text200", "") : () => document.documentElement.removeAttribute("data-text200"));
+        await fin.p.waitForTimeout(150);
+        const shoot = (zoom === 1 && (w === 390 || w === 1440)) || (zoom === 2 && w === 390);
+        await measure(fin.p, `rule-refused-${w}${zoom === 2 ? "@200%" : ""}`, shoot ? `rule-refused-${w}${zoom === 2 ? "-200" : ""}` : undefined);
+      }
+    }
+    await fin.p.evaluate(() => document.documentElement.removeAttribute("data-text200"));
+    await fin.p.setViewportSize({ width: 1440, height: 900 });
+  });
+  flow.push(["HYG-AUDIT-96: typing, a re-render of the form and the layout pass keep the alert node (nothing announced again)", { typing, rerender, viewports }]);
   const cf2 = fin.p.getByRole("form", { name: "Siapkan aturan komisi" });
   await cf2.getByLabel("Persen", { exact: true }).fill("7,5");
   await cf2.getByRole("button", { name: "Simpan Draf" }).click();
@@ -204,6 +277,25 @@ try {
   const a2 = await main(fin.p);
   flow.push(["finance prepares a rule (a bad percent refused first): Closing khusus Ayu 7,5 % as a draft waiting for the owner",
     /Closing khusus Ayu[\s\S]*BC Closing/.test(a2) && /Khusus Ayu BC/.test(a2) && /Versi 1 · 7,5% [\s\S]*Draf/.test(a2) && /Menunggu Owner memberlakukan/.test(a2)]);
+  // HYG-AUDIT-96 (form reset): Nominal per tindakan with a zero amount, refused before the database, so the form keeps n (not
+  // remounted) and React resets it in place: the Bentuk nilai must survive, or the resend saves a percent rule (the mount-time one).
+  await fin.p.getByRole("button", { name: "Siapkan Aturan" }).click();
+  const nf = fin.p.getByRole("form", { name: "Siapkan aturan komisi" });
+  await nf.getByLabel("Nama aturan").fill("Closing nominal uji");
+  await nf.getByLabel("Nominal per tindakan").check();
+  await nf.getByLabel("Nominal (Rp)").fill("0");
+  await nf.getByRole("button", { name: "Simpan Draf" }).click();
+  await nf.getByRole("alert").filter({ hasText: "Isi nominal rupiah." }).waitFor();
+  const fixedKept = await nf.getByLabel("Nominal per tindakan").isChecked() && !(await nf.getByLabel(/Persen dari dasar/).isChecked());
+  await nf.getByLabel("Nominal (Rp)").fill("75.000");
+  await nf.getByRole("button", { name: "Simpan Draf" }).click();
+  await fin.p.getByRole("status").filter({ hasText: "Draf aturan disimpan" }).first().waitFor();
+  await fin.p.reload();
+  await fin.p.getByRole("list", { name: "Aturan komisi" }).waitFor();
+  const nominal = await fin.p.getByRole("list", { name: "Aturan komisi" }).getByRole("listitem").filter({ hasText: "Closing nominal uji" }).first().innerText();
+  flow.push(["HYG-AUDIT-96: Nominal per tindakan survives the refused zero amount; the rule is saved as a fixed Rp75.000 draft (not a percent)", {
+    fixedKept, savedFixed: /Versi 1 · Rp75\.000/.test(nominal) && !/Versi 1 · [0-9,]+%/.test(nominal) && /Draf/.test(nominal),
+  }]);
   await fin.p.getByRole("button", { name: "Simulasi" }).click();
   const sf = fin.p.getByRole("form", { name: "Simulasi komisi" });
   await sf.getByLabel("Harga (Rp)").fill("2.000.000");

@@ -1,7 +1,8 @@
 // HYG-AUDIT-61: in-repo seed for tests/ui/piutang.spec.ts (pnpm ui:run; not part of pnpm test).
 // T-078 browser check seed (synthetic; run by scripts/ui-run.sh): a clinic, two branches; FO, a second FO,
 // manager, owner, auditor, admin pusat, pharmacist, facility head; paid tagihan to refund; a cash refund pending; an open
-// receivable; a visit with a delivered unpaid remainder. Writes $UI_OUT/seed.json.
+// receivable; a visit with a delivered unpaid remainder; a paid counter serum handed over (HYG-AUDIT-96: a delivered line, so
+// Ajukan Refund offers "Barang kembali utuh"). Writes $UI_OUT/seed.json.
 import { writeFileSync } from "node:fs";
 import pg from "pg";
 import { it } from "vitest";
@@ -12,7 +13,8 @@ import { publish } from "../../../src/modules/catalog/catalog";
 import { assignBranch, assignRole, createMembership, resolveContext, roleSource } from "../../../src/modules/org/identity";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../../src/modules/cashier/kasir/kasir";
 import { requestRefund } from "../../../src/modules/cashier/receivables/receivables";
-import { saveItem } from "../../../src/modules/inventory/stock";
+import { receiveStock, saveItem } from "../../../src/modules/inventory/stock";
+import { CHECKS, type Check, handOver, prepareDispensing } from "../../../src/modules/pharmacy/pharmacy";
 import { createHarness, testPool } from "../../rls/harness";
 
 it("seeds the T-078 browser check", { timeout: 300_000 }, async () => {
@@ -106,8 +108,17 @@ it("seeds the T-078 browser check", { timeout: 300_000 }, async () => {
                          prepared_at, prepared_by, prepare_key, depot_id, handed_at, handed_by, hand_key, checks)
     values ($1, $2, null, $3, $4, $5, 1, 'handed', now(), $6, $7, $8, now(), $6, $9, '{}'::jsonb)`, [t, b1, nina, nline, si, people.ph.staffId, `pk-${k()}`, depot, `hk-${k()}`]);
   await h.admin.query(`alter table dispensings enable always trigger dispensings_guard`);
+  // HYG-AUDIT-96: Lina's paid counter serum, prepared from opening stock and handed over through the pharmacy module (a delivered line
+  // with its batch line), so her refund can return the unit: Tunai + "Barang kembali utuh" survive a refusal before the database.
+  const lina = await pat("Lina Marlina", "RM-0000000078005");
+  await as("ph", (db) => receiveStock(db, k(), null, { itemId: si, batchNo: "SRM-1", expiry: new Date(Date.now() + 200 * 86_400_000).toISOString().slice(0, 10), quantity: "5", reason: "stok_awal" }));
+  const invReturn = await paidVisit(lina, serum, 1, 333_000, true);
+  const linaDispensing = (await h.admin.query(`select d.id from dispensings d join invoice_lines l on l.tenant_id = d.tenant_id and l.id = d.invoice_line_id
+    where l.invoice_id = $1`, [invReturn])).rows[0].id as string;
+  await as("ph", (db) => prepareDispensing(db, k(), linaDispensing));
+  await as("ph", (db) => handOver(db, k(), linaDispensing, { checks: Object.fromEntries(CHECKS.map((c) => [c, true])) as Record<Check, boolean> }));
   await ownerPool.end();
-  writeFileSync(`${out}/seed.json`, JSON.stringify({ password, people, tenantId: t, branches: { b1, b2 }, dewi, ayu, sari, invFacial, invSerum, cashRefund: cash.refund_id, cashApproval: cash.approval_id, rcv, rcv2, nina, authUrl, appUrl, db: h.dbName }));
+  writeFileSync(`${out}/seed.json`, JSON.stringify({ password, people, tenantId: t, branches: { b1, b2 }, dewi, ayu, sari, invFacial, invSerum, cashRefund: cash.refund_id, cashApproval: cash.approval_id, rcv, rcv2, nina, invReturn, authUrl, appUrl, db: h.dbName }));
   await pool.end();
   await appPool.end();
 });

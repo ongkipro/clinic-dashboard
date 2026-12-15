@@ -1,7 +1,8 @@
 "use server";
 // Gudang & Depot actions (PR-89, T-061; HYG-NAV-2): Tambah Depot and Pindah Antar Depot (pharmacist, purchasing; the database decides
 // authority, branch and availability under a row lock). Each refuses a form rendered in another context first (HYG-009 B2-1); every write
-// carries the form's per-mount idempotency key. Inter-branch transfers stay in Pembelian ▸ Transfer.
+// carries the form's per-mount idempotency key (a new mount after a database answer; kept after an unknown outcome or a refusal before
+// the database call). Inter-branch transfers stay in Pembelian ▸ Transfer.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
@@ -35,13 +36,16 @@ const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k
 
 async function run(prev: DepotState, f: FormData, ok: string, work: (db: Parameters<Parameters<typeof withTenantContext>[2]>[0], key: string) => Promise<unknown>): Promise<DepotState> {
   const n = (prev.n ?? 0) + 1;
+  // HYG-AUDIT-96 (the HYG-AUDIT-95 rule): a refusal before the database call keeps n, so the form keeps its key (unused, or the one to
+  // keep after an unknown outcome); a malformed key still rotates (only a remount draws a valid one).
+  const kept = prev.n ?? 0;
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return { error: COPY.ERR_FORBIDDEN, n };
-  if (staleContext(f, rc.active.context)) return { error: STALE_CONTEXT, n };
+  if (rc.kind === "blocked") return { error: COPY.ERR_FORBIDDEN, n: kept };
+  if (staleContext(f, rc.active.context)) return { error: STALE_CONTEXT, n: kept };
   // this surface is PH / PU only (19 §2.9, nav); the database also admits admin_pusat for depot_create, so the page boundary is enforced
   // here before any command (review r1 P1)
-  if (!DEPOT_WRITERS.includes(rc.active.context.actingRole)) return { error: COPY.ERR_FORBIDDEN, n };
+  if (!DEPOT_WRITERS.includes(rc.active.context.actingRole)) return { error: COPY.ERR_FORBIDDEN, n: kept };
   const key = str(f, "key");
   if (!UUID.test(key)) return { error: COPY.ERR_VERSION_CONFLICT, n };
   try {
@@ -62,7 +66,7 @@ export async function createDepotAction(prev: DepotState, f: FormData): Promise<
   const name = str(f, "name");
   const kind = str(f, "kind") as DepotKind;
   const branch = str(f, "branch");
-  if (name.length < 2 || name.length > 60 || !["gudang", "ruang", "apotek"].includes(kind)) return { error: "Isi nama depot (2–60 huruf) dan pilih jenisnya.", n: (prev.n ?? 0) + 1 };
+  if (name.length < 2 || name.length > 60 || !["gudang", "ruang", "apotek"].includes(kind)) return { error: "Isi nama depot (2–60 huruf) dan pilih jenisnya.", n: prev.n ?? 0 };
   return run(prev, f, "Depot ditambahkan.", (db, key) => createDepot(db, key, { branchId: UUID.test(branch) ? branch : null, name, kind }));
 }
 
@@ -70,7 +74,7 @@ export async function moveAction(prev: DepotState, f: FormData): Promise<DepotSt
   // Round 3: the shared Indonesian quantity rule ("." thousands, "," decimal; 3 decimals here as before), then the depot check.
   const i = { from: str(f, "from"), to: str(f, "to"), batch: str(f, "batch"), quantity: qtyField(str(f, "quantity"), 3) };
   const chk = checkMove(i, null);
-  if (!chk.ok || !UUID.test(i.from) || !UUID.test(i.to) || !UUID.test(i.batch)) return { error: chk.ok ? COPY.ERR_INVALID_INPUT : chk.error, n: (prev.n ?? 0) + 1 };
+  if (!chk.ok || !UUID.test(i.from) || !UUID.test(i.to) || !UUID.test(i.batch)) return { error: chk.ok ? COPY.ERR_INVALID_INPUT : chk.error, n: prev.n ?? 0 };
   return run(prev, f, "Stok dipindahkan antar depot.", (db, key) => transferBetweenDepots(db, key, { fromDepotId: i.from, toDepotId: i.to, lines: [{ batchId: i.batch, quantity: i.quantity }] }));
 }
 
@@ -80,7 +84,7 @@ export async function updateDepotAction(prev: DepotState, f: FormData): Promise<
   const depot = str(f, "depot");
   const name = str(f, "name");
   const room = str(f, "room");
-  if (!UUID.test(depot) || name.length < 2 || name.length > 60 || (room && !UUID.test(room))) return { error: "Isi nama depot (2–60 huruf).", n: (prev.n ?? 0) + 1 };
+  if (!UUID.test(depot) || name.length < 2 || name.length > 60 || (room && !UUID.test(room))) return { error: "Isi nama depot (2–60 huruf).", n: prev.n ?? 0 };
   const active = f.get("active") === "on"; // an unchecked box is absent from the form
   return run(prev, f, "Depot disimpan.", (db, key) => updateDepot(db, key, depot, { name, roomId: room || null, active }));
 }

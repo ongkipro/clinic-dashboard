@@ -3,7 +3,8 @@
 // receipt (a missing receipt refused first) and an unpaid expense (one payable, visible in Pembelian › Utang); reverses the unpaid one
 // (its payable with it); a paid one cannot be reversed; the manager records at the active branch and reads only it; the receipt preview
 // renders; the auditor reads without forms; admin pusat has no access; a clinic without categories shows the blocked state and its
-// owner adds the first category. No console error.
+// owner adds the first category. No console error. HYG-AUDIT-96: Bank chosen as Sumber dana survives the form reset after a zero
+// amount is refused before the database: the expense is recorded from Bank, not Kas Kecil.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/biaya.spec.ts out-dir
 // Seed: tests/ui/seeds/biaya.seed.ts — run: pnpm ui:run tests/ui/biaya.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
@@ -44,6 +45,7 @@ type Locator = {
   first(): Locator; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: { exact?: boolean }): Locator; uncheck(): Promise<void>; inputValue(): Promise<string>; setInputFiles(f: { name: string; mimeType: string; buffer: Buffer }): Promise<void>;
   waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
   check(): Promise<void>; getAttribute(n: string): Promise<string | null>; selectOption(v: string | object): Promise<unknown>; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator;
+  isChecked(): Promise<boolean>;
 };
 type Page = {
   goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp): Promise<void>; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
@@ -261,6 +263,27 @@ try {
   await fin.p.getByRole("heading", { name: "Utang pemasok" }).waitFor();
   const d4 = await main(fin.p);
   flow.push(["a paid expense cannot be reversed: Utang lunas and the reason, no form", /Utang lunas/.test(d4) && /tidak dapat dibatalkan/.test(d4) && (await fin.p.getByRole("form", { name: "Batalkan biaya" }).count()) === 0]);
+
+  // HYG-AUDIT-96 (form reset): Bank chosen, a zero amount refused before the database, so the form keeps n (not remounted) and React
+  // resets it in place: the funding must survive, or the resend records the expense from Kas Kecil (the mount-time choice).
+  await fin.p.goto(`${BASE}${L}`);
+  f = await openSheet(fin.p);
+  await pickOption(f.getByLabel("Cabang"), seed.branches.b1);
+  await pickOption(f.getByLabel("Kategori"), seed.categories.transport);
+  await f.getByLabel("Bank").check();
+  await f.getByLabel("Jumlah (Rp)").fill("0");
+  await f.getByLabel("Keterangan").fill("Biaya administrasi transfer bank");
+  await f.getByRole("button", { name: "Simpan Biaya" }).click();
+  await f.getByRole("alert").filter({ hasText: "Isi jumlah biaya." }).waitFor();
+  const bankKept = await f.getByLabel("Bank").isChecked() && !(await f.getByLabel("Kas Kecil").isChecked());
+  await f.getByLabel("Jumlah (Rp)").fill("6500");
+  await f.getByRole("button", { name: "Simpan Biaya" }).click();
+  await fin.p.waitForURL(/\/keuangan\/biaya\/[0-9a-f-]{36}\?tanggal=.*&baru=1/);
+  await fin.p.getByRole("heading", { level: 1 }).waitFor();
+  const d5 = await main(fin.p);
+  flow.push(["HYG-AUDIT-96: Bank survives the refused zero amount; the expense is recorded from Bank (not Kas Kecil)", {
+    bankKept, recordedFromBank: /Biaya dicatat/.test(d5) && /Sumber dana\s+Bank/.test(d5) && !/Kas Kecil/.test(d5) && /Biaya administrasi transfer bank/.test(d5),
+  }]);
   await fin.c.close();
 
   // Manager: the active branch only; records there (no branch picker).

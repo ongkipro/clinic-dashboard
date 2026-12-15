@@ -4,7 +4,8 @@
 // Persetujuan Tindakan", which shows Perlu persetujuan ulang; a second doctor declines Rina's substitution with a
 // reason; the doctor sees his own request blocked (Anda pengaju); the BC sees only its own requests without doses;
 // FO gets the permission state (the FO alert itself is proven in tests/clinical/requests.test.ts: the notification
-// page is not built yet). No console error.
+// page is not built yet). No console error. HYG-AUDIT-96: Ubah Rencana chosen for Rina survives the form reset after a zero
+// quantity is refused before the database: the request is sent as Ubah Rencana (× 2), not as a Tindakan Tambahan.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/permintaan.spec.ts out-dir
 // Seed: tests/ui/seeds/permintaan.seed.ts — run: pnpm ui:run tests/ui/permintaan.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
@@ -199,6 +200,32 @@ try {
   const ft = await main(fo.p);
   flow.push(["FO: permission state, no request content", !ft.includes("Sari Tambah") && !ft.includes("Lipatan")]);
   await fo.c.close();
+
+  // HYG-AUDIT-96 (form reset): the nurse picks Ubah Rencana for Rina's toxin with a zero quantity. It is refused before the database,
+  // so the form keeps n (not remounted) and React resets it in place: the kind must survive, or the resend goes out as a Tindakan
+  // Tambahan of the same item (the mount-time kind). The reason has no default value, so the reset empties it and it is typed again.
+  const nur3 = await open("nur", false, "203.0.113.236");
+  await nur3.p.goto(`${BASE}/permintaan/baru?visit=${seed.visits.rina}`);
+  await nur3.p.getByRole("heading", { name: "Usul Permintaan", level: 1 }).waitFor();
+  const uf = nur3.p.getByRole("form", { name: "Usul permintaan klinis" });
+  await uf.getByLabel("Ubah Rencana").check();
+  await pickOption(uf.getByLabel("Item rencana"), { label: "Tahap 1 · Toksin Botulinum × 1" });
+  await uf.getByLabel("Jumlah").fill("0");
+  await uf.getByLabel("Alasan").fill("Respon pasien baik, tambah satu sesi");
+  await uf.getByRole("button", { name: "Kirim Permintaan" }).click();
+  await uf.getByRole("alert").filter({ hasText: "Tahap 1–20 dan jumlah 1–1000." }).waitFor();
+  const kindKept = await uf.getByLabel("Ubah Rencana").isChecked() && !(await uf.getByLabel("Tindakan Tambahan").isChecked());
+  await uf.getByLabel("Jumlah").fill("2");
+  await uf.getByLabel("Alasan").fill("Respon pasien baik, tambah satu sesi");
+  await uf.getByRole("button", { name: "Kirim Permintaan" }).click();
+  await nur3.p.getByText("Permintaan dikirim ke dokter.").waitFor();
+  await nur3.p.getByRole("link", { name: "Lihat permintaan" }).click();
+  await nur3.p.getByRole("heading", { name: "Rina Tunggu", level: 1 }).waitFor();
+  const sent = await main(nur3.p);
+  flow.push(["HYG-AUDIT-96: Ubah Rencana survives the refused zero quantity; the request is sent as Ubah Rencana × 2, not a Tindakan Tambahan", {
+    kindKept, sentAsPlanChange: /· Ubah Rencana/.test(sent) && !/· Tindakan Tambahan/.test(sent) && /Menjadi\s+Tahap 1 · Toksin Botulinum × 2/.test(sent) && !/Item tambahan/.test(sent),
+  }]);
+  await nur3.c.close();
 } catch (e) {
   report.error = String(e).slice(0, 2500);
   if (current) await (current as Page).screenshot({ path: `${OUT}/failure.png`, fullPage: true }).catch(() => undefined);

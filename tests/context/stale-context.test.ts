@@ -227,7 +227,7 @@ const ACTIONS: [string, (f: FormData) => Promise<{ error?: string }>, () => Reco
   ["lead campaignAction", (f) => lead.campaignAction({}, f), () => ({ key: U(355), name: "Kampanye Uji", code: "uji", channel: "ads" })],
   ["simulasi enableAction", (f) => simulasi.enableAction({}, f), () => ({})],
   ["simulasi simulateAction", (f) => simulasi.simulateAction({}, f), () => ({ charge: U(308), action: "paid" })],
-  ["stok receiveAction", (f) => stok.receiveAction({}, f), () => ({ key: U(151), item: U(152), batch_no: "B-1", expiry: "2030-01-01", quantity: "1", reason: "penerimaan" })],
+  ["stok receiveAction", (f) => stok.receiveAction({}, f), () => ({ key: U(151), item: U(152), supplier: U(163), batch_no: "B-1", expiry: "2030-01-01", quantity: "1", unit_cost: "1000", reason: "penerimaan" })], // HYG-AUDIT-96: supplier and unit cost are refused before the database
   ["stok holdAction", (f) => stok.holdAction({}, f), () => ({ key: U(153), batch: U(154), state: "quarantined", reason: "Uji konteks" })],
   ["stok openVialAction", (f) => stok.openVialAction({}, f), () => ({ key: U(155), batch: U(154), depot: U(160) })],
   ["stok disposeVialAction", (f) => stok.disposeVialAction({}, f), () => ({ key: U(158), vial: U(160), witness: U(159), reason: "Uji konteks" })], // HYG-AUDIT-45

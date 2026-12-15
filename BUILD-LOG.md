@@ -2522,3 +2522,42 @@ review; no migration and no decision row. Wave 33 is on `main` `cdc0aaf2` (PR #3
   typecheck, lint, docs, `codemap --check`, these test files with `tests/rls/rls.test.ts` and `tests/db/expand-only.test.ts`
   (`targeted`), and the unit suite. `codemap --changed 4a568ef2` named seven entries to re-read (cashier, finance, tax,
   import, `drizzle`, `tests/rls`, `tests/milestones`); none needed a change.
+
+## 2026-12-15 — wave 35: the HYG-AUDIT-95 key rule in five more areas, and React's form reset (`HYG-AUDIT-96`, R3)
+
+- `HYG-AUDIT-96` (`RUN-20261215T063338Z-e32df38d`): in komisi, pembelian (14 actions), stok (with Gudang & Depot and Impor Stok
+  Awal), apotek and BC Pendamping a refusal before the database call keeps `n` and a malformed key rotates (49 new rows in
+  `tests/cashier/unknown-outcome-key.test.ts`). Terima Stok's supplier and unit-cost refusals were a `StockError` thrown in the
+  transaction, which rotated the key; `run` now takes them as a `refused` argument before the transaction. Their boundaries and
+  `(app)/error.tsx` (over `/ekspor`, `/pengguna-akses`, `/situs/promo`) carry the lost-answer copy.
+- `src/components/ui/refusal-alert.tsx`: with `n` kept the form no longer remounts, so an identical refusal pressed twice kept one
+  alert node and a screen reader said nothing the second time. `RefusalAlert` keys the alert on the answer's state object
+  (adjusted while rendering, no ref, no effect): every answer inserts it again, a re-render with the same state keeps it. 20 sites
+  in 15 forms and the Impor apply and dry-run alerts; the komisi spec counts one new node per identical refusal and none on
+  typing, a picker change or a layout pass.
+- Close while saving: Tutup or Batal unmounted a keyed form during a save, so an unknown outcome came back to a fresh key. Sheets
+  and panels now stay while a save runs or an error shows (`!s.error && !pending`, or the Sheet's `keep`): Jurnal Manual, PPN,
+  Setoran, the pembelian and komisi Sheets, apotek, depot and paket-saldo panels, kasir Ajukan Void, Izinkan Mulai Sebelum Bayar
+  and Refund DP, ruang Selesai Tindakan and Bahan Tambahan (a second click would have created a second material request).
+- The R3 review (round 1, REQUEST CHANGES) found the reset: React 19 requests a form reset before every action and calls
+  `form.reset()` when the answer commits (`react-dom-client`), and with `checked` it writes `defaultChecked` only at mount. A form
+  that survives the action shows a controlled checkbox or radio at its mount value and sends that. Observed (the piutang flow run
+  red without the fix): piutang's refund chosen as Tunai went to the patient balance and lost Barang kembali utuh. Read from the
+  code, by the same path: Serahkan would record 0 of 7 handover checks after a `checks_incomplete` refusal with 6 ticked (from
+  this wave), Catat Biaya's fund source would fall back to Kas Kecil, Selesai Tindakan's stop outcome to its mount value (none on
+  a first open, so the resend would be refused; Selesai after a Batal and reopen), permintaan's kind to Tindakan Tambahan (on `main` since wave 33's `HYG-AUDIT-95`); komisi's value kind
+  and the Impor synthetic declaration likewise. Fixed with `defaultChecked` (React keeps it in step with the state) and, on the
+  Impor apply form (as its dry run form), `onReset` preventDefault. `tests/ui/form-reset-checked.test.ts` lists every
+  `<input checked>` in `src` (AST) with the reason it is safe or `HYG-AUDIT-103` (18 entries: 4 safe, 14 for `HYG-AUDIT-103`, seven
+  of them latent because their actions move `n` on every answer), so a new one fails until classified.
+- Browser flows (change the choice, be refused before the database, fix the field, submit, assert what is stored): apotek (6 ✓
+  and ✗ Hasil klarifikasi on the handover record), piutang (`destination=cash`, requested, 1 unit returned; red with `checked`
+  restored, `piutang-1797327010`), biaya (Sumber dana Bank), ruang (Dihentikan — pilihan pasien), komisi (Versi 1 · Rp75.000),
+  permintaan (Ubah Rencana × 2). Seeds: piutang gains a paid, handed-over serum line; ruang a gel request for visit b.
+- `tests/context/stale-context.test.ts`: the stok receive control carries a supplier and a unit cost, which are now refused before
+  the database.
+- The whole unit suite then failed on HYG-015 (`tests/rls/pg-listener.test.ts`): the piutang flow reads the refund back with its
+  own `pg.Client` (with its error listener, as the stok and public-booking specs). The spec joins the exempt list and its listener
+  is asserted (scope expansion, R2). Every wave's final chain runs the whole `pnpm test` (the wave 41 lesson) and caught it.
+- Open follow-ups: `HYG-AUDIT-103` (R3, the other controlled inputs), `-90` (R3, migration `0186`), `-97` and `-100` (R3); the
+  BTN-15 bucket takes Tutup/Batal while an error shows (closing is safe after a refusal before the database).

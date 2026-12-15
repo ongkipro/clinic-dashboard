@@ -11,6 +11,7 @@ import { signed } from "./labels";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { FormInput } from "../../../../components/ui/form-input";
+import { RefusalAlert } from "../../../../components/ui/refusal-alert";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -18,7 +19,7 @@ const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 function Notice({ s }: { s: ShiftState }) {
   return (
     <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
+      <RefusalAlert state={s} />
       {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
     </>
   );

@@ -16,6 +16,7 @@ import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormInput } from "../../../components/ui/form-input";
+import { RefusalAlert } from "../../../components/ui/refusal-alert";
 import { formatQtyId } from "../../../modules/import/sheet";
 
 const input = FIELD_INPUT;
@@ -26,7 +27,7 @@ const grid2 = "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-3 min-[700
 function Notice({ s }: { s: BuyFormState }) {
   return (
     <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
+      <RefusalAlert state={s} />
       {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
     </>
   );
@@ -35,9 +36,11 @@ function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
 }
-function Sheet({ label, prominent, children }: { label: string; prominent?: boolean; children: React.ReactNode }) {
+// `keep`: a save is running or an error shows, so Tutup leaves the form mounted (HYG-AUDIT-96, as Catat Biaya in HYG-AUDIT-95): reopening
+// would draw a fresh idempotency key, and after an unknown outcome a second press could post again (a second supplier payment).
+function Sheet({ label, prominent, keep, children }: { label: string; prominent?: boolean; keep?: boolean; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
-  if (!open) return <Button type="button" variant={prominent ? "default" : "secondary"} onClick={() => setOpen(true)} className="justify-self-start">{label}</Button>;
+  if (!open && !keep) return <Button type="button" variant={prominent ? "default" : "secondary"} onClick={() => setOpen(true)} className="justify-self-start">{label}</Button>;
   return (
     <section aria-label={label} className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       <div className="flex min-w-0 items-center justify-between gap-2">
@@ -66,7 +69,7 @@ export function SupplierForm({ ctx, s0 }: { ctx: RenderedContext; s0?: { id: str
   const [s, act, pending] = useActionState<BuyFormState, FormData>(supplierAction, {});
   const id = useId();
   return (
-    <Sheet label={s0 ? `Ubah ${s0.name}` : "Tambah Pemasok"} prominent={!s0}>
+    <Sheet label={s0 ? `Ubah ${s0.name}` : "Tambah Pemasok"} prominent={!s0} keep={pending || !!s.error}>
       <form action={act} key={`s${s.n ?? 0}`} aria-label={s0 ? `Ubah pemasok ${s0.name}` : "Tambah pemasok"} className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key />{s0 && <input type="hidden" name="supplier" value={s0.id} />}
         <div className={grid2}>
@@ -97,7 +100,7 @@ export function PoForm({ ctx, branch, suppliers, items, money }: { ctx: Rendered
   const [rows, setRows] = useState(1);
   const id = useId();
   return (
-    <Sheet label="Buat PO" prominent>
+    <Sheet label="Buat PO" prominent keep={pending || !!s.error}>
       <form action={act} key={`p${s.n ?? 0}`} aria-label="Buat PO" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key /><BranchField branch={branch} />
         <div className={grid2}>
@@ -159,7 +162,7 @@ export function ReceiveForm({ ctx, branch, supplier, suppliers, po, lines, items
   const id = useId();
   const rows = lines ?? [{ item_id: "", name: "", unit: "", open: 0 }];
   return (
-    <Sheet label="Terima Barang" prominent>
+    <Sheet label="Terima Barang" prominent keep={pending || !!s.error}>
       <form action={act} key={`r${s.n ?? 0}`} aria-label="Terima barang" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key /><BranchField branch={branch} />
         {po && <input type="hidden" name="po" value={po} />}
@@ -206,7 +209,7 @@ export function ReturnForm({ ctx, branch, suppliers, batches }: { ctx: RenderedC
   const [sup, setSup] = useState("");
   const id = useId();
   return (
-    <Sheet label="Retur ke Pemasok" prominent>
+    <Sheet label="Retur ke Pemasok" prominent keep={pending || !!s.error}>
       <form action={act} key={`x${s.n ?? 0}`} aria-label="Retur ke pemasok" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key /><BranchField branch={branch} />
         <div className={grid2}>
@@ -252,7 +255,7 @@ export function TransferForm({ ctx, depots, branches, batches, fromBranch }: { c
   const [from, setFrom] = useState(depots[0]?.id ?? "");
   const id = useId();
   return (
-    <Sheet label={`Kirim dari ${fromBranch}`} prominent>
+    <Sheet label={`Kirim dari ${fromBranch}`} prominent keep={pending || !!s.error}>
       <form action={act} key={`k${s.n ?? 0}`} aria-label="Kirim transfer" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key />
         <div className={grid2}>
@@ -313,7 +316,7 @@ export function InvoiceForm({ ctx, branch, suppliers, uninvoiced, today }: { ctx
   const id = useId();
   const mine = uninvoiced.filter((u) => u.supplier_id === sup);
   return (
-    <Sheet label="Catat Faktur" prominent>
+    <Sheet label="Catat Faktur" prominent keep={pending || !!s.error}>
       <form action={act} key={`f${s.n ?? 0}`} aria-label="Catat faktur" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key /><BranchField branch={branch} />
         <div className={grid2}>
@@ -348,7 +351,7 @@ export function PayForm({ ctx, branch, invoice, supplier, outstanding, today }: 
   const [s, act, pending] = useActionState<BuyFormState, FormData>(payAction, {});
   const id = useId();
   return (
-    <Sheet label="Bayar">
+    <Sheet label="Bayar" keep={pending || !!s.error}>
       <form action={act} key={`b${s.n ?? 0}`} aria-label="Bayar faktur" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key /><BranchField branch={branch} />
         <input type="hidden" name="invoice" value={invoice} /><input type="hidden" name="supplier" value={supplier} />
@@ -379,7 +382,7 @@ export function CreditNoteForm({ ctx, branch, ret, supplier, amount, today }: { 
   const [s, act, pending] = useActionState<BuyFormState, FormData>(creditNoteAction, {});
   const id = useId();
   return (
-    <Sheet label="Catat Nota Kredit">
+    <Sheet label="Catat Nota Kredit" keep={pending || !!s.error}>
       <form action={act} key={`c${s.n ?? 0}`} aria-label="Catat nota kredit" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key /><BranchField branch={branch} />
         <input type="hidden" name="return" value={ret} /><input type="hidden" name="supplier" value={supplier} />
@@ -419,7 +422,7 @@ export function ReverseForm({ ctx, kind, id, label, amount, effect }: {
   const [open, setOpen] = useState(false);
   const fid = useId();
   if (s.ok) return <Notice s={s} />;
-  if (!open && !s.error) return <Button type="button" variant="plain" className="justify-self-start text-[var(--danger)]" aria-label={`Batalkan ${label}`} onClick={() => setOpen(true)}>Batalkan…</Button>;
+  if (!open && !s.error && !pending) return <Button type="button" variant="plain" className="justify-self-start text-[var(--danger)]" aria-label={`Batalkan ${label}`} onClick={() => setOpen(true)}>Batalkan…</Button>;
   return (
     <form action={act} key={`v${s.n ?? 0}`} aria-label={`Batalkan ${label}`} className="grid min-w-0 gap-2 border-t border-[var(--separator)] pt-3">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="kind" value={kind} /><input type="hidden" name="id" value={id} />
@@ -461,7 +464,7 @@ export function WriteOffForm({ ctx, ret, label, amount }: { ctx: RenderedContext
   const [open, setOpen] = useState(false);
   const fid = useId();
   if (s.ok) return <Notice s={s} />;
-  if (!open && !s.error) return <Button type="button" variant="plain" className="justify-self-start text-[var(--danger)]" onClick={() => setOpen(true)}>Hapus Harapan Kredit…</Button>;
+  if (!open && !s.error && !pending) return <Button type="button" variant="plain" className="justify-self-start text-[var(--danger)]" onClick={() => setOpen(true)}>Hapus Harapan Kredit…</Button>;
   return (
     <form action={act} key={`w${s.n ?? 0}`} aria-label={`Hapus harapan kredit ${label}`} className="grid min-w-0 gap-2 border-t border-[var(--separator)] pt-3">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="return" value={ret} />

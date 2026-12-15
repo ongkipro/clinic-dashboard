@@ -5,7 +5,8 @@ import { stepUpForTests } from "../../support/step-up";
 // doctor (credentialed; TOTP), a second doctor (credentialed), a facility head (verifier), a pharmacist, an owner and
 // FO. A facial service (doctor/nurse perform), a filler (nurse only assists) and a gel material in a treatment room
 // with its ruang depot. Visits today: (a) ready (signed exam, consent) with an issued gel request; (b) ready for the
-// stops; (c) unsigned exam (blocked). Writes $UI_OUT/seed.json.
+// stops, its facial with an issued gel request too (HYG-AUDIT-96: the patient stop is sent through a material deviation refusal);
+// (c) unsigned exam (blocked). Writes $UI_OUT/seed.json.
 import { writeFileSync } from "node:fs";
 import pg from "pg";
 import { it } from "vitest";
@@ -109,6 +110,9 @@ it("seeds the T-064 browser check", { timeout: 300_000 }, async () => {
   const req = (await as("nur", (db) => requestMaterials(db, k(), { visitId: a.v, roomDepotId: depot, planItemId: a.items[0], lines: [{ itemId: gel, quantity: "10" }] }))).requestId;
   await as("ph", (db) => issueMaterials(db, k(), req, { fromDepotId: gudang }));
   const b = await visit("Bunga Citra", [facial, filler], true);
+  // HYG-AUDIT-96: 5 ml of gel issued for b's facial, so its Selesai Tindakan has a material line (Ada penyimpangan bahan).
+  const reqB = (await as("nur", (db) => requestMaterials(db, k(), { visitId: b.v, roomDepotId: depot, planItemId: b.items[0], lines: [{ itemId: gel, quantity: "5" }] }))).requestId;
+  await as("ph", (db) => issueMaterials(db, k(), reqB, { fromDepotId: gudang }));
   const c = await visit("Citra Dewi", [facial], false);
   await ownerPool.end();
   writeFileSync(`${out}/seed.json`, JSON.stringify({ password, people, tenantId: t, branches: { b1 }, visits: { a: a.v, b: b.v, c: c.v }, request: req, authUrl, appUrl, db: h.dbName }));

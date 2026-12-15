@@ -12,6 +12,7 @@ import {
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
+import { RefusalAlert } from "../../../components/ui/refusal-alert";
 import { rp, thousands } from "../kasir/labels";
 import { ConfirmSubmit } from "../kasir/confirm";
 
@@ -22,7 +23,7 @@ const field = "grid min-w-0 content-start gap-1";
 function Notice({ s }: { s: PiutangState }) {
   return (
     <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
+      <RefusalAlert state={s} />
       {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
     </>
   );
@@ -40,6 +41,8 @@ export function RefundForm({ ctx, lines, cashApprover, owner }: { ctx: RenderedC
   const [s, act, pending] = useActionState<PiutangState, FormData>(refundAction, {});
   const open = lines.filter((l) => !l.blocked);
   const [line, setLine] = useState(open[0]?.id ?? "");
+  // defaultChecked, not checked (HYG-AUDIT-96): React resets a form after every action, and a refusal now keeps it mounted;
+  // React keeps defaultChecked in step with the state, so that reset restores the choice instead of the mount-time one.
   const [dest, setDest] = useState<"balance" | "cash">("balance");
   const [ret, setRet] = useState(false);
   const id = useId();
@@ -58,10 +61,10 @@ export function RefundForm({ ctx, lines, cashApprover, owner }: { ctx: RenderedC
       </label>
       <fieldset className="grid min-w-0 gap-2 border-0 p-0">
         <legend className="mb-1">Tujuan</legend>
-        <label className="flex min-h-[44px] items-center gap-2"><input type="radio" name="destination" value="balance" checked={dest === "balance"} onChange={() => setDest("balance")} />Saldo pasien</label>
+        <label className="flex min-h-[44px] items-center gap-2"><input type="radio" name="destination" value="balance" defaultChecked={dest === "balance"} onChange={() => setDest("balance")} />Saldo pasien</label>
         {owner
           ? <p className={hint}>Owner merefund ke saldo pasien; refund tunai diajukan FO/kasir atau keuangan.</p>
-          : <label className="flex min-h-[44px] items-center gap-2"><input type="radio" name="destination" value="cash" checked={dest === "cash"} onChange={() => setDest("cash")} />Tunai</label>}
+          : <label className="flex min-h-[44px] items-center gap-2"><input type="radio" name="destination" value="cash" defaultChecked={dest === "cash"} onChange={() => setDest("cash")} />Tunai</label>}
         {dest === "cash" && <p className={hint}>{`Refund tunai perlu persetujuan ${cashApprover}.`}</p>}
       </fieldset>
       <label htmlFor={`${id}-r`} className={field}><span>Alasan</span>
@@ -69,7 +72,7 @@ export function RefundForm({ ctx, lines, cashApprover, owner }: { ctx: RenderedC
       </label>
       {sel?.delivered && (
         <div className="grid min-w-0 gap-2">
-          <label className="flex min-h-[44px] items-center gap-2"><input type="checkbox" name="returned" checked={ret} onChange={(e) => setRet(e.target.checked)} />Barang kembali utuh dan layak jual</label>
+          <label className="flex min-h-[44px] items-center gap-2"><input type="checkbox" name="returned" defaultChecked={ret} onChange={(e) => setRet(e.target.checked)} />Barang kembali utuh dan layak jual</label>
           {ret && <label htmlFor={`${id}-q`} className={field}><span>Jumlah barang kembali</span><FormInput id={`${id}-q`} lock="digits" name="qty" defaultValue="1" placeholder="1" /></label>}
         </div>
       )}

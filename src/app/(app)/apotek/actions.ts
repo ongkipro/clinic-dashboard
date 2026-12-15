@@ -2,7 +2,7 @@
 // Siapkan & Serahkan actions (UX-10, PR-18; T-065): Petakan Resep, Siapkan Bahan (+ Keluarkan), Siapkan Produk,
 // Serahkan (seven checks), Cetak Etiket, Batalkan, and Keluarkan / Batalkan an open material request. Each refuses a form
 // rendered in another context first (HYG-009 B2-1), carries the form's idempotency key (rotated after a known answer: n;
-// kept after an unknown outcome so a retry replays) and lets the database decide authority.
+// kept after an unknown outcome so a retry replays, and after a refusal before the database call) and lets the database decide authority.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
@@ -47,6 +47,9 @@ const REASON: Record<string, string> = {
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: PharmacyFormState, s: PharmacyFormState): PharmacyFormState => ({ ...s, n: (p.n ?? 0) + 1 });
+// HYG-AUDIT-96 (the HYG-AUDIT-95 rule): a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep
+// after an unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
+const stay = (p: PharmacyFormState, s: PharmacyFormState): PharmacyFormState => ({ ...s, n: p.n ?? 0 });
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
@@ -59,8 +62,8 @@ async function run(p: PharmacyFormState, f: FormData, ok: string, fn: (db: Db, k
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
-  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  if (rc.kind === "blocked") return stay(p, { error: COPY.ERR_FORBIDDEN });
+  if (staleContext(f, rc.active.context)) return stay(p, { error: STALE_CONTEXT });
   try {
     await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
   } catch (e) {
@@ -78,9 +81,9 @@ export async function mapAction(p: PharmacyFormState, f: FormData): Promise<Phar
   const row = Number(str(f, "row"));
   const item = str(f, "item");
   const qty = qtyField(str(f, "qty")); // round 4: one quantity rule ("." thousands, "," decimal)
-  if (!UUID.test(version) || !Number.isInteger(row) || row < 0 || row > 49) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (!UUID.test(item)) return next(p, { error: "Pilih item stok." });
-  if (!QTY.test(qty) || Number(qty) <= 0) return next(p, { error: `Tulis jumlah per tindakan. ${QTY_HINT}` });
+  if (!UUID.test(version) || !Number.isInteger(row) || row < 0 || row > 49) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(item)) return stay(p, { error: "Pilih item stok." });
+  if (!QTY.test(qty) || Number(qty) <= 0) return stay(p, { error: `Tulis jumlah per tindakan. ${QTY_HINT}` });
   return run(p, f, "Baris resep dipetakan.", (db, key) => mapRecipe(db, key, version, row, { stockItemId: item, quantity: qty }));
 }
 
@@ -88,8 +91,8 @@ export async function mapAction(p: PharmacyFormState, f: FormData): Promise<Phar
 export async function prepareMaterialsAction(p: PharmacyFormState, f: FormData): Promise<PharmacyFormState> {
   const item = str(f, "item");
   const from = str(f, "from");
-  if (!UUID.test(item)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (!UUID.test(from)) return next(p, { error: "Pilih depot asal bahan." });
+  if (!UUID.test(item)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(from)) return stay(p, { error: "Pilih depot asal bahan." });
   return run(p, f, "Bahan disiapkan dan dikeluarkan ke depot ruang.", async (db, key) => {
     const { requestId } = await prepareMaterials(db, key, item);
     // the issue's key derives from the form's key so a retried submit replays both steps
@@ -101,33 +104,33 @@ export async function prepareMaterialsAction(p: PharmacyFormState, f: FormData):
 export async function prepareAction(p: PharmacyFormState, f: FormData): Promise<PharmacyFormState> {
   const id = str(f, "dispensing");
   const depot = str(f, "depot");
-  if (!UUID.test(id)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(id)) return stay(p, { error: COPY.ERR_NOT_FOUND });
   return run(p, f, "Disiapkan; menunggu diserahkan.", (db, key) => prepareDispensing(db, key, id, UUID.test(depot) ? depot : null));
 }
 
 // Cetak Etiket: records the print (the browser prints the label view).
 export async function labelAction(p: PharmacyFormState, f: FormData): Promise<PharmacyFormState> {
   const id = str(f, "dispensing");
-  if (!UUID.test(id)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(id)) return stay(p, { error: COPY.ERR_NOT_FOUND });
   return run(p, f, "Etiket dicetak.", (db, key) => printLabel(db, key, id));
 }
 
 // Serahkan: the seven checks (checkboxes c:<check>), an exception note covering unchecked ones.
 export async function handOverAction(p: PharmacyFormState, f: FormData): Promise<PharmacyFormState> {
   const id = str(f, "dispensing");
-  if (!UUID.test(id)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(id)) return stay(p, { error: COPY.ERR_NOT_FOUND });
   const checks = Object.fromEntries(CHECKS.map((c) => [c, str(f, `c:${c}`) === "on"])) as Record<Check, boolean>;
   const note = str(f, "note");
   const missing = CHECKS.some((c) => !checks[c]);
-  if (missing && note.length < 3) return next(p, { error: REASON.checks_incomplete });
+  if (missing && note.length < 3) return stay(p, { error: REASON.checks_incomplete });
   return run(p, f, "Diserahkan kepada pasien.", (db, key) => handOver(db, key, id, { checks, exceptionNote: missing ? note : null }));
 }
 
 export async function cancelAction(p: PharmacyFormState, f: FormData): Promise<PharmacyFormState> {
   const id = str(f, "dispensing");
   const reason = str(f, "reason");
-  if (!UUID.test(id)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (reason.length < 3) return next(p, { error: "Tulis alasan pembatalan (minimal 3 huruf)." });
+  if (!UUID.test(id)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (reason.length < 3) return stay(p, { error: "Tulis alasan pembatalan (minimal 3 huruf)." });
   return run(p, f, "Penyerahan dibatalkan.", (db, key) => cancelDispensing(db, key, id, reason));
 }
 
@@ -136,14 +139,14 @@ export async function cancelAction(p: PharmacyFormState, f: FormData): Promise<P
 export async function issueRequestAction(p: PharmacyFormState, f: FormData): Promise<PharmacyFormState> {
   const request = str(f, "request");
   const from = str(f, "from");
-  if (!UUID.test(request)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (!UUID.test(from)) return next(p, { error: "Pilih depot asal bahan." });
+  if (!UUID.test(request)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(from)) return stay(p, { error: "Pilih depot asal bahan." });
   return run(p, f, "Bahan dikeluarkan ke depot ruang.", (db, key) => issueMaterials(db, key, request, { fromDepotId: from }));
 }
 
 // Batalkan permintaan bahan (HYG-AUDIT-22): an open request not issued yet; nothing moved, nothing to reverse.
 export async function cancelRequestAction(p: PharmacyFormState, f: FormData): Promise<PharmacyFormState> {
   const request = str(f, "request");
-  if (!UUID.test(request)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(request)) return stay(p, { error: COPY.ERR_NOT_FOUND });
   return run(p, f, "Permintaan bahan dibatalkan.", (db, key) => cancelRequest(db, key, request));
 }

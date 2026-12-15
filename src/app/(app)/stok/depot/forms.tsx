@@ -10,6 +10,7 @@ import { KIND_LABEL } from "./model";
 import { FormSelect, FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { FormInput } from "../../../../components/ui/form-input";
+import { RefusalAlert } from "../../../../components/ui/refusal-alert";
 
 const input = FIELD_INPUT;
 function Key() {
@@ -19,7 +20,7 @@ function Key() {
 function Notice({ s }: { s: DepotState }) {
   return (
     <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
+      <RefusalAlert state={s} />
       {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
     </>
   );
@@ -79,7 +80,8 @@ export function EditDepot({ ctx, depot, rooms }: {
   const [s, act, pending] = useActionState<DepotState, FormData>(updateDepotAction, {});
   const [open, setOpen] = useState(false);
   const ids = { n: useId(), r: useId() };
-  if (!open) return <Button type="button" variant="plain" className="justify-self-start" aria-label={`Ubah ${depot.name}`} onClick={() => setOpen(true)}>Ubah</Button>;
+  // a save running or an error showing keeps the form and its key: Tutup then leaves it mounted (HYG-AUDIT-96)
+  if (!open && !pending && !s.error) return <Button type="button" variant="plain" className="justify-self-start" aria-label={`Ubah ${depot.name}`} onClick={() => setOpen(true)}>Ubah</Button>;
   return (
     <form action={act} key={`e${s.n ?? 0}`} aria-label={`Ubah depot ${depot.name}`} className="grid min-w-0 gap-2 border-t border-[var(--separator)] pt-3">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="depot" value={depot.id} />

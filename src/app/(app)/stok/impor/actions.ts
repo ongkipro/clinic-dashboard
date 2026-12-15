@@ -2,7 +2,8 @@
 // Stok › Impor Stok Awal actions (GAP-07, HYG-AUDIT-63; PR-17, PR-46, DEC-143 (1), DEC-161). The stock receivers: pharmacist (its
 // active branch) and purchasing (a branch of its tenant); the database decides role and branch (stock_actor). Each refuses a form
 // rendered in another context first (HYG-009 B2-1). The dry run writes nothing; the apply carries the form's idempotency key
-// (rotated after a known answer: n; kept after an unknown outcome so a resend replays, kasir/retry.ts).
+// (rotated after a known answer: n; kept after an unknown outcome so a resend replays, kasir/retry.ts, and after a refusal before
+// the database call).
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
@@ -63,17 +64,20 @@ export async function applyStockAction(prev: SheetApplyState, f: FormData): Prom
   const n = (prev.n ?? 0) + 1;
   const key = str(f, "key");
   if (!UUID.test(key)) return { error: "Formulir kedaluwarsa. Muat ulang halaman.", n };
+  // HYG-AUDIT-96 (the HYG-AUDIT-95 rule): a refusal before the database call keeps n, so the apply keeps its key (unused, or the one
+  // to keep after an unknown outcome); a malformed key still rotates. An edit of the file or branch draws a new key anyway (sheet-view).
+  const kept = prev.n ?? 0;
   const x = await context(f);
-  if ("error" in x) return { error: x.error, n };
+  if ("error" in x) return { error: x.error, n: kept };
   // MIG-2: outside production only a file declared synthetic is imported.
   if (envOf(process.env.DEPLOY_ENV) !== "production" && f.get("synthetic") !== "on") {
-    return { error: "Di lingkungan ini hanya data contoh (sintetis) yang boleh diimpor. Centang pernyataan data sintetis.", n };
+    return { error: "Di lingkungan ini hanya data contoh (sintetis) yang boleh diimpor. Centang pernyataan data sintetis.", n: kept };
   }
   const read = readStockSheet(str(f, "sheet"));
-  if (!read.ok) return { issues: read.issues, error: "Berkas berubah dan tidak lolos pemeriksaan. Jalankan uji coba lagi.", n };
+  if (!read.ok) return { issues: read.issues, error: "Berkas berubah dan tidak lolos pemeriksaan. Jalankan uji coba lagi.", n: kept };
   // Review m6: the rows, new items and value the person confirmed after the dry run; the apply refuses a plan that differs.
   const expect = expectation(str(f, "expect"));
-  if (!expect) return { error: "Jalankan uji coba lagi sebelum menerapkan.", n };
+  if (!expect) return { error: "Jalankan uji coba lagi sebelum menerapkan.", n: kept };
   try {
     const r = await withTenantContext(await appPool(), x.c, (db) => applyStockImport(db, key, x.branch, read.rows, expect));
     revalidatePath("/stok", "layout");

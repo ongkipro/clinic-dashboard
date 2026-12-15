@@ -3,7 +3,9 @@
 // refunds a paid facial to the balance (paid at once); converts a visit's delivered unpaid remainder; collects part of a
 // receivable in cash with change; asks for a write-off; the owner approves the cash refund and the write-off, and writes off a
 // remainder (a short reason refused); the FO pays the approved cash refund; admin pusat has no access; the auditor reads
-// masked with no actions. No console error.
+// masked with no actions. No console error. HYG-AUDIT-96: Tunai and "Barang kembali utuh" chosen on Lina's handed serum survive the
+// form reset after an empty reason is refused before the database: the resend is a cash refund waiting for approval with the unit
+// recorded as returned (read from the throwaway database), not a refund to the balance.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/piutang.spec.ts out-dir
 // Seed: tests/ui/seeds/piutang.seed.ts — run: pnpm ui:run tests/ui/piutang.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
@@ -21,7 +23,7 @@ async function run() {
 const { chromium } = await import(`${process.env.PLAYWRIGHT_CORE}/index.mjs`);
 const BASE = process.env.BASE_URL!;
 const OUT = process.argv[2];
-const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { password: string; people: Record<string, { email: string; staffId: string }>; branches: Record<string, string>; dewi: string; ayu: string; sari: string; nina: string; invFacial: string; invSerum: string; cashRefund: string; cashApproval: string; rcv: string; rcv2: string };
+const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { password: string; people: Record<string, { email: string; staffId: string }>; branches: Record<string, string>; dewi: string; ayu: string; sari: string; nina: string; invFacial: string; invSerum: string; cashRefund: string; cashApproval: string; rcv: string; rcv2: string; invReturn: string };
 mkdirSync(OUT, { recursive: true });
 const report: Record<string, unknown> = { layout: {}, flow: [], console: [] };
 const flow = report.flow as [string, unknown][];
@@ -39,6 +41,7 @@ type Locator = {
   first(): Locator; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: { exact?: boolean }): Locator; uncheck(): Promise<void>;
   waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; press(k: string): Promise<void>; inputValue(): Promise<string>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
   check(): Promise<void>; getAttribute(n: string): Promise<string | null>; selectOption(v: string | object): Promise<unknown>; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator;
+  isChecked(): Promise<boolean>;
 };
 type Page = {
   url(): string; goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp): Promise<void>; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
@@ -176,6 +179,48 @@ try {
   await fo.p.getByRole("heading", { name: "Refund Rp600.000", level: 1 }).waitFor();
   const rd = await main(fo.p);
   flow.push(["the balance refund is Dibayar at once (Ke saldo pasien)", /Dibayar/.test(rd) && /Ke saldo pasien/.test(rd) && /Alasan: Pasien batal perawatan/.test(rd)]);
+
+  // HYG-AUDIT-96 (form reset): Tunai and "Barang kembali utuh" on Lina's handed serum, sent without a reason. The empty reason is
+  // refused before the database, so the form keeps n (not remounted) and React resets it in place: both choices must survive, or the
+  // resend refunds to the balance (irreversible) without the returned unit.
+  await fo.p.goto(`${BASE}/piutang/refund/baru?tagihan=${seed.invReturn}`);
+  const rr = fo.p.getByRole("form", { name: "Ajukan refund" });
+  await rr.waitFor();
+  await rr.getByLabel("Tunai").check();
+  await rr.getByLabel(/Barang kembali utuh/).check();
+  await rr.getByRole("button", { name: "Ajukan Refund Tunai" }).click();
+  await rr.getByRole("alert").filter({ hasText: "Tulis alasan (3–500 karakter)." }).waitFor();
+  const kept = {
+    tunai: await rr.getByLabel("Tunai").isChecked(),
+    notSaldo: !(await rr.getByLabel("Saldo pasien").isChecked()),
+    returned: await rr.getByLabel(/Barang kembali utuh/).isChecked(),
+    cashButton: (await rr.getByRole("button", { name: "Ajukan Refund Tunai" }).count()) === 1,
+  };
+  await rr.getByLabel("Alasan").fill("Kemasan rusak, pasien mengembalikan serum");
+  await rr.getByRole("button", { name: "Ajukan Refund Tunai" }).click();
+  await fo.p.waitForURL(/\/piutang\/refund\/[0-9a-f-]{36}$/);
+  await fo.p.getByRole("heading", { name: "Refund Rp333.000", level: 1 }).waitFor();
+  const lr = await main(fo.p);
+  const linaRefund = new URL(fo.p.url()).pathname.split("/").pop()!;
+  // The returned unit has no screen (refund_request records it for the stock return at payment): read the row itself.
+  let stored: Record<string, unknown> | null = null;
+  if (process.env.BOOKING_OTP_DB_URL) {
+    const pg = (await import("pg")).default;
+    const db = new pg.Client({ connectionString: process.env.BOOKING_OTP_DB_URL });
+    db.on("error", () => {});
+    await db.connect();
+    try {
+      stored = (await db.query(`select destination, state, delivered, returned_quantity from refunds where id = $1`, [linaRefund])).rows[0] ?? null;
+    } finally {
+      await db.end();
+    }
+  }
+  report.linaRefund = { kept, stored };
+  flow.push(["HYG-AUDIT-96: Tunai and Barang kembali utuh survive the refused empty reason; the resend is a cash refund waiting for approval with 1 unit returned", {
+    ...kept,
+    cashPath: /Tunai · diajukan/.test(lr) && !/Ke saldo pasien/.test(lr) && /Refund tunai perlu persetujuan/.test(lr) && /Alasan: Kemasan rusak/.test(lr),
+    storedCashReturned: stored?.destination === "cash" && stored?.state === "requested" && stored?.delivered === true && stored?.returned_quantity === 1,
+  }]);
 
   // Siap Dijadikan Piutang: Nina's visit converts.
   await fo.p.goto(`${BASE}/piutang?lihat=siap`);
