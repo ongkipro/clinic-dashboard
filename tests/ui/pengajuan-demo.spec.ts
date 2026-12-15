@@ -138,8 +138,10 @@ async function run() {
     await page.setViewportSize({ width: 1440, height: 900 });
   }
 
+  // pg directly, with its own error listener (HYG-015): this plain-node runner cannot load tests/rls/harness.
   const { default: pg } = await import("pg");
   const db = new pg.Client({ connectionString: process.env.BOOKING_OTP_DB_URL });
+  db.on("error", () => {});
   await db.connect();
   const browser = await chromium.launch();
   let current: Page | null = null;

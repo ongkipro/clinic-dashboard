@@ -264,8 +264,10 @@ async function run() {
     flow.push(["no_cookie_set", cookies === 0]);
 
     // 3. Profil Vendor filled (synthetic values in this throwaway database): footer and JSON-LD show them; PSE and NPWP never.
+    // pg directly, with its own error listener (HYG-015): this plain-node runner cannot load tests/rls/harness.
     const { default: pg } = await import("pg");
     const db = new pg.Client({ connectionString: process.env.BOOKING_OTP_DB_URL });
+    db.on("error", () => {});
     await db.connect();
     try {
       await db.query(

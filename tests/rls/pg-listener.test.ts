@@ -17,12 +17,16 @@ const ROOT = join(import.meta.dirname, "../..");
 // The harness defines the helpers. The M1/M2 exit flow tests are committed milestone evidence,
 // kept byte-identical; they attach their own listeners (asserted below). The public-booking browser spec runs under plain
 // `node --experimental-strip-types`, which cannot load the harness (extensionless imports), so it opens one short client with its
-// own listener (HYG-AUDIT-48, asserted below); so does the stok spec's lapsed-vial fixture (HYG-AUDIT-47).
-const EXEMPT = new Set(["tests/rls/harness.ts", "tests/milestones/m1/m1-flow.test.ts", "tests/milestones/m2/m2-flow.test.ts", "tests/ui/public-booking.spec.ts", "tests/ui/stok.spec.ts"]);
+// own listener (HYG-AUDIT-48, asserted below); so do the stok spec's lapsed-vial fixture (HYG-AUDIT-47) and the site and
+// Ajukan Demo specs (HYG-AUDIT-102).
+const EXEMPT = new Set([
+  "tests/rls/harness.ts", "tests/milestones/m1/m1-flow.test.ts", "tests/milestones/m2/m2-flow.test.ts",
+  "tests/ui/public-booking.spec.ts", "tests/ui/stok.spec.ts", "tests/ui/site.spec.ts", "tests/ui/pengajuan-demo.spec.ts",
+]);
 
 // Raw constructions in one source text: `new X.Pool|Client(` where X is bound to the pg module, and
-// `new Pool|Client(` where the name is imported or destructured from "pg" or "pg-pool".
-function rawConstructions(text: string, file = "scan.ts"): string[] {
+// `new Pool|Client(` where the name is imported or destructured from "pg" or "pg-pool"; each with the variable it is assigned to.
+function scan(text: string, file: string) {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const diagnostics = (sf as unknown as { parseDiagnostics: ts.Diagnostic[] }).parseDiagnostics;
   if (diagnostics.length) throw new Error(`scan ${file}: ${ts.flattenDiagnosticMessageText(diagnostics[0].messageText, " ")}`);
@@ -66,19 +70,38 @@ function rawConstructions(text: string, file = "scan.ts"): string[] {
     node.forEachChild(collect);
   };
   collect(sf);
-  const found: string[] = [];
+  const found: { at: string; name?: string }[] = [];
   const visit = (node: ts.Node) => {
     if (ts.isNewExpression(node)) {
       const e = node.expression;
       const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+      const name = ts.isVariableDeclaration(node.parent) && ts.isIdentifier(node.parent.name) ? node.parent.name.text : undefined;
       if (ts.isPropertyAccessExpression(e) && (e.name.text === "Pool" || e.name.text === "Client") && ts.isIdentifier(e.expression) && modules.has(e.expression.text))
-        found.push(`${file}:${line} new ${e.expression.text}.${e.name.text}`);
-      else if (ts.isIdentifier(e) && ctors.has(e.text)) found.push(`${file}:${line} new ${e.text}`);
+        found.push({ at: `${file}:${line} new ${e.expression.text}.${e.name.text}`, name });
+      else if (ts.isIdentifier(e) && ctors.has(e.text)) found.push({ at: `${file}:${line} new ${e.text}`, name });
     }
     node.forEachChild(visit);
   };
   visit(sf);
-  return found;
+  return { sf, found };
+}
+
+const rawConstructions = (text: string, file = "scan.ts") => scan(text, file).found.map((c) => c.at);
+
+// The raw constructions no `NAME.on("error", …)` call covers, NAME being the variable the construction is assigned to (an
+// unassigned construction carries none). The AST again: a commented or quoted listener, or one on another object, never counts.
+function unlistenedClients(text: string, file = "scan.ts"): string[] {
+  const { sf, found } = scan(text, file);
+  const listened = new Set<string>();
+  const visit = (node: ts.Node) => {
+    const a = ts.isCallExpression(node) ? node.arguments[0] : undefined;
+    if (a && ts.isStringLiteral(a) && a.text === "error" && ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+      && node.expression.name.text === "on" && ts.isIdentifier(node.expression.expression))
+      listened.add(node.expression.expression.text);
+    node.forEachChild(visit);
+  };
+  visit(sf);
+  return found.filter((c) => !c.name || !listened.has(c.name)).map((c) => c.at);
 }
 
 describe("HYG-015 structure: no raw pg pool or client in tests", () => {
@@ -108,13 +131,28 @@ describe("HYG-015 structure: no raw pg pool or client in tests", () => {
     expect(clean.map((t) => rawConstructions(t))).toEqual([[], [], []]);
   });
 
-  it("the exempt milestone flow tests still attach their own listeners", () => {
+  it("the exempt milestone flow tests and browser specs still attach their own listeners", () => {
     expect(readFileSync(join(ROOT, "tests/milestones/m1/m1-flow.test.ts"), "utf8")).toContain('owner.on("error", () => {});');
     const m2 = readFileSync(join(ROOT, "tests/milestones/m2/m2-flow.test.ts"), "utf8");
     expect(m2).toContain('owner.on("error", () => {});');
     expect(m2).toContain('app.on("error", () => {});');
-    expect(readFileSync(join(ROOT, "tests/ui/public-booking.spec.ts"), "utf8")).toContain('db.on("error", () => {});');
-    expect(readFileSync(join(ROOT, "tests/ui/stok.spec.ts"), "utf8")).toContain('db.on("error", () => {});');
+    // Every raw client in an exempt browser spec has a listener on its variable's name (matched by name within the file, not by
+    // scope), so a second client added without one still fails here.
+    for (const spec of ["public-booking", "stok", "site", "pengajuan-demo"].map((s) => `tests/ui/${s}.spec.ts`)) {
+      const text = readFileSync(join(ROOT, spec), "utf8");
+      expect(rawConstructions(text, spec).length, spec).toBeGreaterThan(0);
+      expect(unlistenedClients(text, spec), spec).toEqual([]);
+    }
+    // Positive control: a commented or quoted listener, a listener on another object, and an unassigned client are unlistened.
+    const client = 'const { default: pg } = await import("pg");\nconst db = new pg.Client({});\n';
+    const planted = [
+      client + 'db.on("error", () => {});',
+      client + '// db.on("error", () => {});',
+      client + "const s = 'db.on(\"error\", () => {})';",
+      client + 'const req = get(); req.on("error", () => {});',
+      'const { default: pg } = await import("pg");\nawait new pg.Client({}).connect();',
+    ];
+    expect(planted.map((t) => unlistenedClients(t).length)).toEqual([0, 1, 1, 1, 1]);
   });
 });
 
