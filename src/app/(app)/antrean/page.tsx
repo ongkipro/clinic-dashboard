@@ -52,7 +52,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
         {t.roomName && <span className={muted}>{t.roomName}{t.calledAt ? ` · ${time(t.calledAt, tz)} ${zone}` : ""}</span>}
       </div>
       <span className="min-w-0 [overflow-wrap:anywhere]"><strong>{t.patientName}</strong> <span className={muted}>· {t.patientMrn} · {t.kind === "walk_in" ? "tanpa janji" : "dengan janji"}</span></span>
-      <TicketActions ctx={p.ctx} ticket={t.id} label={`${t.number} ${t.patientName}`} rooms={p.board.rooms} state={t.state} />
+      <TicketActions ctx={p.ctx} ticket={t.id} label={`${t.number} ${t.patientName}`} rooms={p.board.rooms} room={t.roomId} state={t.state} />
     </li>
   );
   const groups: [string, string, Ticket[]][] = [["menunggu", "Menunggu", by("waiting")], ["dipanggil", "Dipanggil", by("called")], ["dilewati", "Dilewati", by("skipped")]];

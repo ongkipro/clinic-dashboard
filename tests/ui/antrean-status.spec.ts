@@ -153,6 +153,13 @@ try {
   flow.push(["she moves under Dipanggil (2) with Ruang Tindakan 2 and the call time in WIB", calledText.includes(seed.sari.name) && /Ruang Tindakan 2 · \d{2}[.:]\d{2} WIB/.test(calledText)]);
   flow.push(["no Menunggu section is left", (await section("menunggu").count()) === 0]);
   flow.push(["her action becomes Panggil Ulang", (await p.locator(`main form[aria-label='Panggil ${sariNumber} ${seed.sari.name}']`).getByRole("button", { name: "Panggil Ulang" }).count()) === 1]);
+  // HYG-AUDIT-88 (UIA-03): Panggil Ulang starts on the room she was called to, not on the first room (Ruang Periksa 1). The trigger
+  // shows the picked room's name only after hydration (Radix fills SelectValue from the item text on the client), so wait for it.
+  const recallRoom = p.locator(`main form[aria-label='Panggil ${sariNumber} ${seed.sari.name}']`).getByRole("combobox");
+  await recallRoom.filter({ hasText: "Ruang Tindakan 2" }).waitFor({ timeout: 10_000 }).catch(() => {});
+  const recallShown = (await recallRoom.innerText()).trim();
+  flow.push(["her Panggil Ulang starts on Ruang Tindakan 2, where she was called", recallShown.includes("Ruang Tindakan 2") && !recallShown.includes("Ruang Periksa 1")]);
+  if (!recallShown.includes("Ruang Tindakan 2")) flow.push(["her Panggil Ulang room (detail)", { shown: recallShown }]);
   await layouts(p, "/antrean", "Antrean", "board-called");
 
   // 3. In treatment: Hari Ini names Tindakan as Dewi's current step.

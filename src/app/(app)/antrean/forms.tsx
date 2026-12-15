@@ -96,7 +96,8 @@ export function Announcement() {
   return <p role="status" aria-live="polite" className={text ? "m-0 font-semibold text-[var(--success)]" : "sr-only"}><span key={n}>{text}</span></p>;
 }
 
-export function TicketActions({ ctx, ticket, label, rooms, state }: { ctx: RenderedContext; ticket: string; label: string; rooms: { id: string; name: string }[]; state: string }) {
+// `room`: where the ticket was last called; Panggil Ulang starts there, not on the first room (HYG-AUDIT-88, UIA-03).
+export function TicketActions({ ctx, ticket, label, rooms, room, state }: { ctx: RenderedContext; ticket: string; label: string; rooms: { id: string; name: string }[]; room: string | null; state: string }) {
   const announce = useContext(Announce);
   const [c, call, pc] = useActionState<QueueState, FormData>(async (prev, f) => {
     const r = await callAction(prev, f);
@@ -118,7 +119,7 @@ export function TicketActions({ ctx, ticket, label, rooms, state }: { ctx: Rende
             <ContextFields ctx={ctx} /><Key /><input type="hidden" name="ticket" value={ticket} />
             <div className="grid min-w-0 content-start gap-1">
               <label htmlFor={id} className={hintCls}>Ruang</label>
-              <FormSelect id={id} name="room">{rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</FormSelect>
+              <FormSelect id={id} name="room" defaultValue={room ?? undefined}>{rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</FormSelect>
             </div>
             <Button type="submit" variant="secondary" aria-disabled={pc}>{state === "called" ? "Panggil Ulang" : "Panggil"}</Button>
           </form>
