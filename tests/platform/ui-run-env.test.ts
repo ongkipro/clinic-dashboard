@@ -32,9 +32,9 @@ const OUTSIDE = [
 const INTERNAL = [
   "AFTERCARE_OTP_SECRET", "ALERT_DEDUPE_SECONDS", "ALERT_MAX_PER_HOUR", "ALERT_SOURCE", "ALLOW_INSECURE_APP_URL", "APP_DATABASE_URL",
   "APP_HOST", "APP_RELEASE_DIGEST", "APP_URL", "AUTH_DATABASE_URL", "BETTER_AUTH_SECRET", "BOOKING_HOST", "DATABASE_URL", "DB_LOCAL",
-  "DEPLOY_ENV", "EXECUTOR_DATABASE_URL", "HEALTH_PROBE_TOKEN", "IMPORT_HMAC_SECRET", "KEK_FILE", "NEXT_RUNTIME", "NODE_ENV",
+  "DEPLOY_ENV", "EXECUTOR_DATABASE_URL", "HEALTH_PROBE_TOKEN", "HOSTNAME", "IMPORT_HMAC_SECRET", "KEK_FILE", "NEXT_RUNTIME", "NODE_ENV",
   "OPS_BACKUP_MAX_AGE_HOURS", "OPS_OUTBOX_BACKLOG_SECONDS", "OPS_WORKER_FAILING_SECONDS", "OPS_WORKER_STALE_SECONDS",
-  "PIXEL_CONSENT_SECRET", "PIXEL_TEST_STUB_ORIGIN", "PORT", "PUBLIC_BOOKING_HMAC_SECRET", "TRUSTED_IP_HEADER", "USER",
+  "PIXEL_CONSENT_SECRET", "PIXEL_TEST_STUB_ORIGIN", "PORT", "PUBLIC_BOOKING_HMAC_SECRET", "SITE_HOST", "TRUSTED_IP_HEADER", "USER",
   "VENDOR_DATABASE_URL", "VENDOR_HOST", "VENDOR_URL", "VITEST", "WORKER_BOOKING_PURGE_GRACE_MINUTES", "WORKER_DAILY_INTERVAL_MS",
   "WORKER_FAST_INTERVAL_MS", "WORKER_HEARTBEAT_FILE", "WORKER_ID", "WORKER_MAINTENANCE_INTERVAL_MS", "WORKER_MAX_EXPORTS_PER_TICK",
   "WORKER_ONCE", "WORKER_OUTBOX_LEASE_SECONDS", "WORKER_OUTBOX_LIMIT",
@@ -93,7 +93,7 @@ for (const [f, s] of text) {
 
 const script = read("scripts/ui-run.sh");
 const pattern = new RegExp(/^OUTSIDE_ENV='([^']+)'$/m.exec(script)?.[1] ?? "(?!)");
-const server = /exec env -i ([\s\S]*?)node server\.js/.exec(script)?.[1] ?? "";
+const server = /exec env -i ([\s\S]*?)node (?:--[\w=-]+ )*server\.js/.exec(script)?.[1] ?? ""; // node flags allowed
 // The system variables the server keeps: SYS=(PATH="$PATH"); for v in LANG …; do … SYS+=(…)
 const sys = /^SYS=\(([A-Z_]+)="\$[A-Z_]+"\); for v in ([A-Z_ ]+); do/m.exec(script);
 
@@ -115,7 +115,7 @@ describe("ui-run.sh keeps browser runs off outside services", () => {
     expect(drop).toBeGreaterThan(0);
     const dbs = script.indexOf("unset DATABASE_URL APP_DATABASE_URL AUTH_DATABASE_URL VENDOR_DATABASE_URL EXECUTOR_DATABASE_URL\n");
     expect(dbs, "the caller's database URLs are dropped right after").toBeGreaterThan(drop);
-    for (const later of ['pnpm run build > "$OUT/build.log"', 'pnpm exec vitest run --config tests/ui/seeds/vitest.config.ts "$SEED"', "node server.js >", '"$SPEC" "$OUT" >']) {
+    for (const later of ['pnpm run build > "$OUT/build.log"', 'pnpm exec vitest run --config tests/ui/seeds/vitest.config.ts "$SEED"', 'server.js > "$OUT/server.log"', '"$SPEC" "$OUT" >']) {
       expect(script.indexOf(later), later).toBeGreaterThan(dbs);
     }
     // The two lines themselves, run by bash: the outside names go, a harness name stays.
