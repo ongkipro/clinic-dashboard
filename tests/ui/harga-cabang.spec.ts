@@ -153,6 +153,14 @@ try {
   await pickOption(o.getByLabel("Cabang", { exact: true }), seed.makassar);
   await o.getByLabel("Kembali ke harga normal").check();
   await o.getByLabel("Berlaku mulai").fill(future);
+  // HYG-AUDIT-87 (regression): a refused submit (no reason) keeps the chosen date. PriceFields remounts per answer (key = n), so this
+  // guards the echoed value, not the reset race of a form kept mounted (the pengaturan spec covers that).
+  await o.getByLabel("Alasan").fill("");
+  await o.getByRole("button", { name: "Simpan Harga" }).click();
+  await o.getByText("Tulis alasan perubahan harga.").waitFor();
+  const keptFrom = await o.locator('form[aria-label="Atur harga cabang"] input[type=hidden][name=from]').inputValue();
+  flow.push(["HYG-AUDIT-87: a refused submit keeps the chosen Berlaku mulai date", keptFrom === future]);
+  if (keptFrom !== future) flow.push(["HYG-AUDIT-87 harga-cabang (detail)", { keptFrom, future }]);
   await o.getByLabel("Alasan").fill("Promo selesai");
   await o.getByRole("button", { name: "Simpan Harga" }).click();
   await o.getByText("Harga cabang dijadwalkan kembali ke harga normal.").waitFor();

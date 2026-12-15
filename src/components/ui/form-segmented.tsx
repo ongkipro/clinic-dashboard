@@ -47,17 +47,21 @@ export function FormSegmented({
 }: FormSegmentedProps) {
   const isControlled = value !== undefined;
   const initial = defaultValue ?? (allowEmpty ? "" : (options.find((o) => !o.disabled)?.value ?? ""));
-  const [internal, setInternal] = React.useState(initial);
+  // null follows the current defaultValue, as a native field follows its default until the user changes it; a form reset returns
+  // to null. React resets a form after every action in the commit that carries the refreshed defaults, before this component's
+  // reset listener is re-subscribed, so a reset to a captured default would show the previous stored value (HYG-AUDIT-87, the
+  // FormSelect rule of HYG-AUDIT-86).
+  const [internal, setInternal] = React.useState<string | null>(null);
   const [requiredInvalid, setRequiredInvalid] = React.useState(false);
   const rootRef = React.useRef<HTMLDivElement>(null);
 
-  const current = isControlled ? value : internal;
+  const current = isControlled ? value : (internal ?? initial);
 
   React.useEffect(() => {
     const form = rootRef.current?.closest("form");
     if (!form) return;
     const onReset = () => {
-      if (!isControlled) setInternal(initial);
+      if (!isControlled) setInternal(null);
       setRequiredInvalid(false);
     };
     const onSubmit = (e: SubmitEvent) => {
@@ -74,7 +78,7 @@ export function FormSegmented({
       form.removeEventListener("reset", onReset);
       form.removeEventListener("submit", onSubmit, true);
     };
-  }, [isControlled, initial, required, disabled, current]);
+  }, [isControlled, required, disabled, current]);
 
   const handleChange = (next: string) => {
     if (!next && !allowEmpty) return;

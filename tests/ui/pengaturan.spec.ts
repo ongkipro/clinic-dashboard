@@ -23,6 +23,7 @@ async function run() {
   // Minimal page surface used here (playwright-core is not a project dependency yet).
   type Locator = {
     first(): Locator; nth(i: number): Locator; filter(o: object): Locator; waitFor(): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; check(): Promise<void>;
+    inputValue(): Promise<string>;
     textContent(): Promise<string | null>; innerText(): Promise<string>; getAttribute(n: string): Promise<string | null>; count(): Promise<number>; isVisible(): Promise<boolean>;
     getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: object): Locator; getByText(t: string | RegExp): Locator; locator(s: string): Locator;
   };
@@ -146,6 +147,15 @@ async function run() {
     await rem.getByRole("button", { name: "Ubah" }).click();
     await rem.getByLabel("H-1 pukul").fill("08:00");
     await rem.getByLabel("Alasan").fill("Pasien pagi");
+    // HYG-AUDIT-87: a refused save (a past Berlaku mulai) keeps the typed time and date. The pickers follow the returned values,
+    // not the defaults they captured before the answer (the stored 10:00 and an empty date).
+    await rem.getByLabel("Berlaku mulai").fill("2026-01-05");
+    await rem.getByRole("button", { name: "Simpan" }).click();
+    await rem.getByText("Tanggal berlaku tidak boleh di masa lalu.").waitFor();
+    const keptTyped = { h1: await rem.getByLabel("H-1 pukul").inputValue(), effective: await rem.locator("input[type=hidden][name=effective]").inputValue() };
+    flow.push(["HYG-AUDIT-87: a refused save keeps the typed time and the typed date", keptTyped.h1 === "08:00" && keptTyped.effective === "2026-01-05"]);
+    if (!(keptTyped.h1 === "08:00" && keptTyped.effective === "2026-01-05")) flow.push(["HYG-AUDIT-87 pengaturan (detail)", keptTyped]);
+    await rem.getByLabel("Berlaku mulai").fill("");
     await rem.getByRole("button", { name: "Simpan" }).click();
     await rem.getByText("Riwayat (1)").waitFor();
     await pa.goto(`${BASE}/pengaturan/komunikasi`);

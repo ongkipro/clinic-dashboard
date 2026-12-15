@@ -597,8 +597,12 @@ export function FormDatePicker({
 
   const isControlled = value !== undefined;
   const initialIso = parseIsoDate(defaultValue) ? defaultValue! : "";
-  const [internalIso, setInternalIso] = React.useState<string>(initialIso);
-  const resolvedIso = isControlled ? (parseIsoDate(value) ? value : value === "" ? "" : value) : internalIso;
+  // null follows the current defaultValue, as a native field follows its default until the user changes it; a form reset returns
+  // to null. React resets a form after every action in the commit that carries the refreshed defaults, before this component's
+  // reset listener is re-subscribed, so a reset to a captured default would show the previous stored value (HYG-AUDIT-87, the
+  // FormSelect rule of HYG-AUDIT-86).
+  const [internalIso, setInternalIso] = React.useState<string | null>(null);
+  const resolvedIso = isControlled ? (parseIsoDate(value) ? value : value === "" ? "" : value) : (internalIso ?? initialIso);
 
   const [draftText, setDraftText] = React.useState<string | null>(null);
   const displayText = draftText !== null ? draftText : formatDateId(resolvedIso);
@@ -628,7 +632,7 @@ export function FormDatePicker({
     const form = inputRef.current?.closest("form");
     if (!form) return;
     const onReset = () => {
-      if (!isControlled) setInternalIso(initialIso);
+      if (!isControlled) setInternalIso(null);
       setDraftText(null);
       setRequiredInvalid(false);
     };
@@ -646,7 +650,7 @@ export function FormDatePicker({
       form.removeEventListener("reset", onReset);
       form.removeEventListener("submit", onSubmit, true);
     };
-  }, [isControlled, initialIso, required, disabled, resolvedIso]);
+  }, [isControlled, required, disabled, resolvedIso]);
 
   const openPicker = React.useCallback(
     (nextOpen: boolean) => {
@@ -2019,8 +2023,12 @@ export function FormTimePicker({
   const parseOpts = React.useMemo(() => ({ allowMidnightEnd }), [allowMidnightEnd]);
   const isControlled = value !== undefined;
   const initialVal = parseIsoTime(defaultValue, parseOpts) ? defaultValue!.trim().slice(0, 5) : "";
-  const [internalVal, setInternalVal] = React.useState(initialVal);
-  const resolvedVal = isControlled ? value : internalVal;
+  // null follows the current defaultValue, as a native field follows its default until the user changes it; a form reset returns
+  // to null. React resets a form after every action in the commit that carries the refreshed defaults, before this component's
+  // reset listener is re-subscribed, so a reset to a captured default would show the previous stored value (HYG-AUDIT-87, the
+  // FormSelect rule of HYG-AUDIT-86).
+  const [internalVal, setInternalVal] = React.useState<string | null>(null);
+  const resolvedVal = isControlled ? value : (internalVal ?? initialVal);
 
   const [draftText, setDraftText] = React.useState<string | null>(null);
   const displayText = draftText !== null ? draftText : resolvedVal;
@@ -2039,12 +2047,12 @@ export function FormTimePicker({
     const form = inputRef.current?.closest("form");
     if (!form) return;
     const onReset = () => {
-      if (!isControlled) setInternalVal(initialVal);
+      if (!isControlled) setInternalVal(null);
       setDraftText(null);
     };
     form.addEventListener("reset", onReset);
     return () => form.removeEventListener("reset", onReset);
-  }, [isControlled, initialVal]);
+  }, [isControlled]);
 
   const timePanel = (
     <TimeColumnsPanel
