@@ -2233,3 +2233,18 @@ review; no migration and no decision row. Wave 33 is on `main` `cdc0aaf2` (PR #3
 
   Owner decisions open: retention of applications, a response time to promise, counsel's reading of the privacy page with
   Turnstile on.
+
+## 2026-12-15 — wave 41 on wave 34 (`HYG-AUDIT-101`)
+
+- Wave 33 is on `main` `cdc0aaf2` (PR #35; PR CI `49471319084` and `main` CI `49473836459` green), wave 34 on `094456c4` (PR #36;
+  PR CI `49477373005` and `main` CI `49480054933` green). `audit-w41` was rebased onto `094456c4`: `scripts/ui-run.sh` keeps wave
+  34's drop of outside-service variables and caller database URLs and its `env -i` server allow-list, and wave 41's
+  `HOSTNAME=localhost`, `SITE_HOST`, `node --dns-result-order=ipv4first` and `SITE_BASE`; `docs/ui-runs.md` step 5 carries both.
+- `HYG-AUDIT-101` (R2, `RUN-20261215T070010Z-4e4590ff`): wave 34's `tests/platform/ui-run-env.test.ts` failed on wave 41's reads
+  `SITE_HOST` and `HOSTNAME` and on the node flag before `server.js`. Both names are INTERNAL (a host label, the bind address the
+  harness sets); the server-start pattern accepts node flags. On the rebased runner: the `/proc` proof (the server holds its 23
+  allow-listed names, `SITE_HOST` included, and the seed, the server and the spec no caller value), the site, Ajukan Demo,
+  public booking and vendor specs, and the action sweep's four shards (32, 32, 32 and 31 pages, 1016 controls, 0 dead or
+  broken, console clean; 404, 460, 435 and 455 s after the seed's sign-in) PASS. The wave 41 runs quoted above ran on the
+  runner before the rebase.
+- Open follow-ups: `HYG-AUDIT-90` (R3, migration `0186`), `-96` (R3, wave 35), `-97` (R3) and `-100` (R3).
