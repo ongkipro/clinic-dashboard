@@ -45,7 +45,9 @@ type Page = {
   getByLabel(t: string, o?: { exact?: boolean }): Locator; getByRole(r: string, o?: object): Locator; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator; locator(s: string): Locator;
   evaluate<T>(f: () => T): Promise<T>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>; addStyleTag(o: { content: string }): Promise<unknown>; reload(): Promise<unknown>;
   on(e: "console", f: (m: { type(): string; text(): string }) => void): void;
+  route(u: (url: URL) => boolean, h: (r: Route) => Promise<void>): Promise<void>; unroute(u: (url: URL) => boolean): Promise<void>;
 };
+type Route = { request(): { method(): string; headers(): Record<string, string> }; fetch(): Promise<unknown>; abort(code?: string): Promise<void>; continue(): Promise<void> };
 async function signIn(page: Page, email: string, totpRole: boolean) {
   await page.goto(`${BASE}/masuk`);
   await page.getByLabel("Email").fill(email);
@@ -102,8 +104,16 @@ async function layouts(page: Page, path: string, name: string, prep?: () => Prom
   await page.goto(`${BASE}${path}`);
   await page.getByRole("heading", { level: 1 }).waitFor();
 }
-const onConsole = (m: { type(): string; text(): string }) =>
-  m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
+// HYG-AUDIT-95: while the Isi Saldo answer is dropped on purpose, the network failure it causes is expected (kept as flow detail);
+// any other error still fails the run.
+let lostWindow = false;
+const lostConsole: string[] = [];
+const LOST = /ERR_CONNECTION_RESET|Failed to fetch|fetch failed|NetworkError|network error|Connection closed/i;
+const onConsole = (m: { type(): string; text(): string }) => {
+  if (m.type() !== "error" || m.text().includes("caret-color") || m.text().includes("status of 404")) return;
+  if (lostWindow && LOST.test(m.text())) return void lostConsole.push(m.text().slice(0, 200));
+  (report.console as string[]).push(m.text().slice(0, 200));
+};
 
 const browser = await chromium.launch();
 let current: Page | null = null;
@@ -183,9 +193,51 @@ try {
   await fo.p.getByRole("link", { name: /Bayar Cicilan · sisa Rp1\.800\.000/ }).click();
   await fo.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor();
   flow.push(["Bayar Cicilan opens the package tagihan (Sisa Rp1.800.000; Saldo pasien shown)", /Sisa Rp1\.800\.000/.test(await main(fo.p)) && /Saldo pasien Rp350\.000/.test(await main(fo.p))]);
+  // HYG-AUDIT-95 (B): the answer to a committed Isi Saldo is lost on the way back (the request reaches the server, which commits;
+  // the response is dropped). The route's error state must not claim that nothing changed, and Coba Lagi shows one top-up.
+  await fo.p.goto(`${BASE}${page}`);
+  await fo.p.getByText("Rp350.000", { exact: true }).first().waitFor();
+  const actionPost = (u: URL) => u.pathname === page;
+  let lost = 0;
+  await fo.p.route(actionPost, async (route: Route) => {
+    if (lost > 0 || route.request().method() !== "POST" || !route.request().headers()["next-action"]) return route.continue();
+    lost++;
+    await route.fetch(); // the server commits the top-up
+    await route.abort("connectionreset");
+  });
+  lostWindow = true;
+  const tl = fo.p.getByRole("form", { name: "Isi saldo" });
+  await tl.getByLabel("Jumlah").fill("100000");
+  await tl.getByLabel("Uang diterima").fill("100000");
+  await tl.getByRole("button", { name: "Isi Saldo" }).click();
+  await fo.p.getByText(/mungkin sudah tersimpan/).first().waitFor({ timeout: 20_000 });
+  const lostText = await main(fo.p);
+  await fo.p.unroute(actionPost);
+  flow.push(["HYG-AUDIT-95: a lost Isi Saldo answer says the change may have been saved, not that nothing changed",
+    lost === 1 && /mungkin sudah tersimpan/.test(lostText) && !/Tidak ada yang berubah/.test(lostText)]);
+  // The error state at every width and at 200% text (it stays until Coba Lagi, so no navigation between the measurements). The
+  // switch is an attribute, not a class: Tailwind reads class-like words in this file as utilities (a zoom utility would ship).
+  await fo.p.addStyleTag({ content: "html[data-text200] { font-size: 200% !important; }" });
+  for (const w of [390, 820, 1180, 1440]) {
+    for (const zoom of [1, 2]) {
+      await fo.p.setViewportSize({ width: w, height: 900 });
+      await fo.p.evaluate(zoom === 2 ? () => document.documentElement.setAttribute("data-text200", "") : () => document.documentElement.removeAttribute("data-text200"));
+      await fo.p.waitForTimeout(150);
+      const shoot = (zoom === 1 && (w === 390 || w === 1440)) || (zoom === 2 && w === 390);
+      await measure(fo.p, `lost-answer-${w}${zoom === 2 ? "@200%" : ""}`, shoot ? `lost-answer-${w}${zoom === 2 ? "-200" : ""}` : undefined);
+    }
+  }
+  await fo.p.evaluate(() => document.documentElement.removeAttribute("data-text200"));
+  await fo.p.getByRole("button", { name: "Coba Lagi" }).click();
+  await fo.p.getByText("Rp450.000", { exact: true }).first().waitFor();
+  lostWindow = false; // a late report of the dropped answer still counts as expected until the page has re-fetched
+  const afterRetry = await main(fo.p);
+  flow.push(["HYG-AUDIT-95: after Coba Lagi the balance shows the one committed top-up (Rp450.000, not Rp550.000)", /Rp450\.000/.test(afterRetry) && !/Rp550\.000/.test(afterRetry)]);
+  flow.push(["HYG-AUDIT-95 lost-answer console (detail)", lostConsole.length ? lostConsole : "none"]);
   await fo.c.close();
 
-  // Manager: Batalkan Paket on the mixed package (paid in full, nothing used): Rp2.400.000 to the balance.
+  // Manager: Batalkan Paket on the mixed package (paid in full, nothing used): Rp2.400.000 to the balance, which holds
+  // Rp450.000 after the one committed HYG-AUDIT-95 top-up (Rp2.850.000; a second credit would show Rp2.950.000).
   const mgr = await open("mgr", "203.0.113.222", true);
   await mgr.p.goto(`${BASE}${page}`);
   await mgr.p.getByRole("heading", { name: /Dewi Lestari/, level: 1 }).waitFor();
@@ -198,7 +250,7 @@ try {
   await mgr.p.goto(`${BASE}${page}`);
   await mgr.p.getByRole("region", { name: "Paket selesai" }).waitFor();
   const m1 = await main(mgr.p);
-  flow.push(["the cancelled package moves to Paket selesai; the balance is Rp2.750.000", /Paket selesai[\s\S]*Paket Glow Campuran[\s\S]*Dibatalkan/.test(m1) && /Rp2\.750\.000/.test(m1)]);
+  flow.push(["the cancelled package moves to Paket selesai; the balance is Rp2.850.000", /Paket selesai[\s\S]*Paket Glow Campuran[\s\S]*Dibatalkan/.test(m1) && /Rp2\.850\.000/.test(m1)]);
   await layouts(mgr.p, page, "pasien-manajer");
   await mgr.c.close();
 
@@ -223,9 +275,9 @@ try {
   const au = await open("au", "203.0.113.224", true);
   await au.p.goto(`${BASE}${page}`);
   await au.p.getByRole("heading", { level: 1 }).waitFor();
-  await au.p.getByText("Rp2.750.000", { exact: true }).first().waitFor();
+  await au.p.getByText("Rp2.850.000", { exact: true }).first().waitFor();
   const a1 = await main(au.p);
-  flow.push(["the auditor reads amounts with the patient masked and no action", !/Dewi Lestari/.test(a1) && /\*\*\*001/.test(a1) && /Rp2\.750\.000/.test(a1)
+  flow.push(["the auditor reads amounts with the patient masked and no action", !/Dewi Lestari/.test(a1) && /\*\*\*001/.test(a1) && /Rp2\.850\.000/.test(a1)
     && (await au.p.getByRole("button", { name: /Pesan Sesi|Isi Saldo|Batalkan Paket/ }).count()) === 0]);
   await layouts(au.p, page, "pasien-auditor");
   await au.c.close();

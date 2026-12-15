@@ -33,6 +33,9 @@ const REASON: Record<string, string> = {
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const money = (s: string) => Number(s.replace(/[.\s]/g, "").replace(/^Rp/i, ""));
 const next = (p: VatState, s: VatState): VatState => ({ ...s, n: (p.n ?? 0) + 1 });
+// HYG-AUDIT-95: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an
+// unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
+const stay = (p: VatState, s: VatState): VatState => ({ ...s, n: p.n ?? 0 });
 const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$") && k !== "key")) as Record<string, string>;
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data sungguhan (persyaratan go-live belum lengkap).";
@@ -50,7 +53,7 @@ async function save(p: VatState, f: FormData, kind: "input" | "paid"): Promise<V
   const date = str(f, "date");
   const reference = str(f, "reference");
   const reason = str(f, "reason");
-  const bad = (error: string) => next(p, { error, values: keep(f) });
+  const bad = (error: string) => stay(p, { error, values: keep(f) });
   if (!PERIOD.test(period)) return bad("Pilih masa pajak.");
   if (!Number.isInteger(amount) || amount === 0 || Math.abs(amount) > 1_000_000_000_000) return bad(REASON.amount);
   if (!isCalendarDate(date)) return bad("Isi tanggal yang benar.");
@@ -58,10 +61,10 @@ async function save(p: VatState, f: FormData, kind: "input" | "paid"): Promise<V
   if (amount < 0 && (reason.length < 10 || reason.length > 500)) return bad(REASON.reason);
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
-  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  if (rc.kind === "blocked") return stay(p, { error: COPY.ERR_FORBIDDEN });
+  if (staleContext(f, rc.active.context)) return stay(p, { error: STALE_CONTEXT });
   const key = str(f, "key");
-  if (!UUID.test(key)) return bad(COPY.ERR_INVALID_INPUT);
+  if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT, values: keep(f) });
   const fact = { taxPeriod: period, amount, date, reference, reason: amount < 0 ? reason : null };
   try {
     await withTenantContext(await appPool(), rc.active.context, (db) => (kind === "input" ? recordVatInputCredit(db, key, fact) : recordVatPayment(db, key, fact)));
@@ -101,7 +104,7 @@ export async function settlementAction(p: VatState, f: FormData): Promise<VatSta
   const gross = money(str(f, "gross"));
   const received = money(str(f, "received"));
   const reference = str(f, "reference");
-  const bad = (error: string) => next(p, { error, values: keep(f) });
+  const bad = (error: string) => stay(p, { error, values: keep(f) });
   if (!UUID.test(branchId)) return bad("Pilih cabang.");
   if (!(SETTLEMENT_METHODS as readonly string[]).includes(method)) return bad("Pilih metode.");
   if (!isCalendarDate(settledOn)) return bad("Isi tanggal yang benar.");
@@ -110,10 +113,10 @@ export async function settlementAction(p: VatState, f: FormData): Promise<VatSta
   if (reference.length < 3 || reference.length > 80) return bad("Isi referensi setoran (3–80 karakter).");
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return next(p, { error: SETTLE_COPY.ERR_FORBIDDEN });
-  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  if (rc.kind === "blocked") return stay(p, { error: SETTLE_COPY.ERR_FORBIDDEN });
+  if (staleContext(f, rc.active.context)) return stay(p, { error: STALE_CONTEXT });
   const key = str(f, "key");
-  if (!UUID.test(key)) return bad(COPY.ERR_INVALID_INPUT);
+  if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT, values: keep(f) });
   try {
     await withTenantContext(await appPool(), rc.active.context, (db) => recordGatewaySettlement(db, key, { branchId, method, settledOn, gross, received, reference }));
   } catch (e) {

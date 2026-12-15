@@ -47,6 +47,9 @@ const REASON: Record<string, string> = {
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: RequestFormState, s: RequestFormState): RequestFormState => ({ ...s, n: (p.n ?? 0) + 1 });
+// HYG-AUDIT-95: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an
+// unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
+const stay = (p: RequestFormState, s: RequestFormState): RequestFormState => ({ ...s, n: p.n ?? 0 });
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
@@ -59,8 +62,8 @@ async function run<R>(p: RequestFormState, f: FormData, ok: string, fn: (db: Db,
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
-  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  if (rc.kind === "blocked") return stay(p, { error: COPY.ERR_FORBIDDEN });
+  if (staleContext(f, rc.active.context)) return stay(p, { error: STALE_CONTEXT });
   let r: R;
   try {
     r = await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
@@ -88,15 +91,15 @@ export async function createRequestAction(p: RequestFormState, f: FormData): Pro
   const doseNorm = str(f, "dose") === "" ? "" : parseQtyId(str(f, "dose"), 6, 1000) ?? "x";
   const doseText = doseNorm;
   const unit = str(f, "dose_unit");
-  if (!UUID.test(visit) || !UUID.test(plan)) return next(p, { error: "Pilih pasien dan rencana." });
-  if (!(kind in KIND_LABEL)) return next(p, { error: "Pilih jenis permintaan." });
-  if (!UUID.test(version)) return next(p, { error: "Pilih item." });
-  if (kind !== "addition" && !UUID.test(target)) return next(p, { error: "Pilih item rencana yang diubah." });
-  if (!(stage >= 1 && stage <= 20) || !(qty >= 1 && qty <= 1000)) return next(p, { error: "Tahap 1–20 dan jumlah 1–1000." });
-  if (reason.length < 3) return next(p, { error: "Tulis alasan (minimal 3 huruf)." });
+  if (!UUID.test(visit) || !UUID.test(plan)) return stay(p, { error: "Pilih pasien dan rencana." });
+  if (!(kind in KIND_LABEL)) return stay(p, { error: "Pilih jenis permintaan." });
+  if (!UUID.test(version)) return stay(p, { error: "Pilih item." });
+  if (kind !== "addition" && !UUID.test(target)) return stay(p, { error: "Pilih item rencana yang diubah." });
+  if (!(stage >= 1 && stage <= 20) || !(qty >= 1 && qty <= 1000)) return stay(p, { error: "Tahap 1–20 dan jumlah 1–1000." });
+  if (reason.length < 3) return stay(p, { error: "Tulis alasan (minimal 3 huruf)." });
   let dose: { doseMicro: number; doseUnit: DoseUnit } | null = null;
   if (doseText || unit) {
-    if (!/^[0-9]{1,4}(\.[0-9]{1,6})?$/.test(doseText) || !(unit in UNIT_LABEL)) return next(p, { error: "Tulis dosis dan satuannya (koma desimal, mis. 0,5)." });
+    if (!/^[0-9]{1,4}(\.[0-9]{1,6})?$/.test(doseText) || !(unit in UNIT_LABEL)) return stay(p, { error: "Tulis dosis dan satuannya (koma desimal, mis. 0,5)." });
     const [i, d = ""] = doseText.split(".");
     dose = { doseMicro: Number(i) * 1_000_000 + Number(d.padEnd(6, "0")), doseUnit: unit as DoseUnit };
   }
@@ -109,9 +112,9 @@ export async function decideRequestAction(p: RequestFormState, f: FormData): Pro
   const request = str(f, "request");
   const decision = str(f, "decision");
   const reason = str(f, "reason");
-  if (!UUID.test(request)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (decision !== "approve" && decision !== "decline") return next(p, { error: COPY.ERR_INVALID_INPUT });
-  if (decision === "decline" && reason.length < 3) return next(p, { error: REASON.reason });
+  if (!UUID.test(request)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (decision !== "approve" && decision !== "decline") return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  if (decision === "decline" && reason.length < 3) return stay(p, { error: REASON.reason });
   const visit = str(f, "visit");
   return run(p, f, decision === "approve" ? "Permintaan disetujui; rencana diperbarui dan kasir diberi tahu." : "Permintaan ditolak.",
     (db, key) => decideRequest(db, key, request, decision === "approve", decision === "decline" ? reason : null),
@@ -120,7 +123,7 @@ export async function decideRequestAction(p: RequestFormState, f: FormData): Pro
 
 export async function cancelRequestAction(p: RequestFormState, f: FormData): Promise<RequestFormState> {
   const request = str(f, "request");
-  if (!UUID.test(request)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(request)) return stay(p, { error: COPY.ERR_NOT_FOUND });
   return run(p, f, "Permintaan dibatalkan.", (db, key) => cancelRequest(db, key, request));
 }
 
@@ -131,9 +134,9 @@ export async function decideSubstitutionAction(p: RequestFormState, f: FormData)
   const id = str(f, "substitution");
   const decision = str(f, "decision");
   const reason = str(f, "reason");
-  if (!UUID.test(id)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (decision !== "approve" && decision !== "decline") return next(p, { error: COPY.ERR_INVALID_INPUT });
-  if (decision === "decline" && (reason.length < 3 || reason.length > 500)) return next(p, { error: "Tulis alasan penolakan (3–500 karakter)." });
+  if (!UUID.test(id)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (decision !== "approve" && decision !== "decline") return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  if (decision === "decline" && (reason.length < 3 || reason.length > 500)) return stay(p, { error: "Tulis alasan penolakan (3–500 karakter)." });
   const out = await run(p, f, decision === "approve" ? "Tukar sesi disetujui." : "Tukar sesi ditolak.",
     (db, key) => decideSubstitution(db, key, id, decision === "approve", decision === "decline" ? reason : null));
   if (out.ok) revalidatePath("/kasir", "layout");

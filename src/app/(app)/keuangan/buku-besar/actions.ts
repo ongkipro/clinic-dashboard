@@ -30,6 +30,9 @@ const REASON: Record<string, string> = {
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const money = (s: string) => (s === "" ? 0 : Number(s.replace(/[.\s]/g, "").replace(/^Rp/i, "")));
 const next = (p: FormState, s: FormState): FormState => ({ ...s, n: (p.n ?? 0) + 1 });
+// HYG-AUDIT-95: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an
+// unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
+const stay = (p: FormState, s: FormState): FormState => ({ ...s, n: p.n ?? 0 });
 const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$") && k !== "key")) as Record<string, string>;
 const message = (e: unknown) => {
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
@@ -39,13 +42,13 @@ const message = (e: unknown) => {
 async function context(f: FormData, p: FormState) {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return { error: next(p, { error: COPY.ERR_FORBIDDEN }) };
-  if (staleContext(f, rc.active.context)) return { error: next(p, { error: STALE_CONTEXT }) };
+  if (rc.kind === "blocked") return { error: stay(p, { error: COPY.ERR_FORBIDDEN }) };
+  if (staleContext(f, rc.active.context)) return { error: stay(p, { error: STALE_CONTEXT }) };
   return { c: rc.active.context };
 }
 
 export async function manualAction(p: FormState, f: FormData): Promise<FormState> {
-  const bad = (error: string) => next(p, { error, values: keep(f) });
+  const bad = (error: string) => stay(p, { error, values: keep(f) });
   const date = str(f, "date");
   const memo = str(f, "memo");
   const lines = [0, 1, 2, 3].map((i) => ({ account: str(f, `account${i}`), branchId: str(f, `branch${i}`) || null, debit: money(str(f, `debit${i}`)), credit: money(str(f, `credit${i}`)) }))
@@ -59,7 +62,7 @@ export async function manualAction(p: FormState, f: FormData): Promise<FormState
   const ctx = await context(f, p);
   if ("error" in ctx) return ctx.error!;
   const key = str(f, "key");
-  if (!UUID.test(key)) return bad(COPY.ERR_INVALID_INPUT);
+  if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT, values: keep(f) });
   try {
     await withTenantContext(await appPool(), ctx.c, (db) => postManual(db, key, { date, memo, lines }));
   } catch (e) {
@@ -72,7 +75,7 @@ export async function manualAction(p: FormState, f: FormData): Promise<FormState
 
 export async function lockAction(p: FormState, f: FormData): Promise<FormState> {
   const period = str(f, "period");
-  if (!PERIOD.test(period)) return next(p, { error: "Pilih bulan yang akan dikunci." });
+  if (!PERIOD.test(period)) return stay(p, { error: "Pilih bulan yang akan dikunci." });
   const ctx = await context(f, p);
   if ("error" in ctx) return ctx.error!;
   const key = str(f, "key");

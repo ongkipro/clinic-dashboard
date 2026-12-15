@@ -135,6 +135,9 @@ const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k
 // Whole rupiah only ("12.500", "Rp 1.250.000"); "12.50" or "1,5" is refused, never read as 1250 (DEC-145 review K1).
 const money = (s: string) => { const t = s.trim().replace(/^Rp\s*/i, ""); if (t === "") return ""; const v = parseWhole(t, true); return typeof v === "number" ? String(v) : "invalid"; };
 const next = (p: KasirFormState, s: KasirFormState): KasirFormState => ({ ...s, n: (p.n ?? 0) + 1 });
+// HYG-AUDIT-95: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an
+// unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
+const stay = (p: KasirFormState, s: KasirFormState): KasirFormState => ({ ...s, n: p.n ?? 0 });
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) {
@@ -150,8 +153,8 @@ async function run<R>(p: KasirFormState, f: FormData, fn: (db: Db, key: string) 
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
-  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  if (rc.kind === "blocked") return stay(p, { error: COPY.ERR_FORBIDDEN });
+  if (staleContext(f, rc.active.context)) return stay(p, { error: STALE_CONTEXT });
   let r: R;
   try {
     r = await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
@@ -195,17 +198,17 @@ function lines(f: FormData): KasirLine[] | string | null {
 // and issue it in one step (keys derived from the form's one key). A package sale may name its closing BC (E1-17) in the same step.
 export async function issueAction(p: KasirFormState, f: FormData): Promise<KasirFormState> {
   const ls = lines(f);
-  if (typeof ls === "string") return next(p, { error: ls });
-  if (!ls) return next(p, { error: "Pilih item dan jumlah (bilangan bulat ≥ 1)." });
+  if (typeof ls === "string") return stay(p, { error: ls });
+  if (!ls) return stay(p, { error: "Pilih item dan jumlah (bilangan bulat ≥ 1)." });
   const visit = str(f, "visit");
   const patient = str(f, "patient");
   const pkg = str(f, "sale") === "package";
   const closing = str(f, "closing_bc");
   const counter = !visit && !pkg;
-  if (visit && (!UUID.test(visit) || !UUID.test(patient))) return next(p, { error: COPY.ERR_INVALID_INPUT });
-  if (patient && !UUID.test(patient)) return next(p, { error: COPY.ERR_INVALID_INPUT });
-  if (pkg && (visit || !patient || ls.length !== 1 || ls[0].quantity !== 1)) return next(p, { error: REASON.package_invoice });
-  if (closing && (!pkg || !UUID.test(closing))) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (visit && (!UUID.test(visit) || !UUID.test(patient))) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  if (patient && !UUID.test(patient)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  if (pkg && (visit || !patient || ls.length !== 1 || ls[0].quantity !== 1)) return stay(p, { error: REASON.package_invoice });
+  if (closing && (!pkg || !UUID.test(closing))) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   return run(p, f, async (db, key) => {
     const { invoiceId } = await openKasirInvoice(db, key, { branchId: branchOf(f), patientId: patient || null, visitId: visit || null, counter });
     const r = await issueKasirInvoice(db, `${key}:i`, invoiceId, ls);
@@ -219,17 +222,17 @@ export async function issueAction(p: KasirFormState, f: FormData): Promise<Kasir
 // ── Terima: tenders arrive as m:<n>, a:<n>, t:<n> (cash tendered), d:<n>:<field> ─────────────────────────────────────
 export async function receiveAction(p: KasirFormState, f: FormData): Promise<KasirFormState> {
   const invoice = str(f, "invoice");
-  if (!UUID.test(invoice)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!UUID.test(invoice)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   const tenders: Tender[] = [];
   for (let i = 0; i < 6; i++) {
     const m = str(f, `m:${i}`) as TenderMethod;
     if (!m) continue;
     const a = money(str(f, `a:${i}`));
-    if (!(TENDER_METHODS as readonly string[]).includes(m) || !MONEY.test(a) || Number(a) < 1) return next(p, { error: "Isi jumlah setiap metode dalam rupiah." });
+    if (!(TENDER_METHODS as readonly string[]).includes(m) || !MONEY.test(a) || Number(a) < 1) return stay(p, { error: "Isi jumlah setiap metode dalam rupiah." });
     const t: Tender = { method: m, amount: Number(a) };
     if (m === "cash") {
       const c = money(str(f, `t:${i}`)) || a;
-      if (!MONEY.test(c) || Number(c) < Number(a)) return next(p, { error: "Uang diterima kurang dari jumlah tunai." });
+      if (!MONEY.test(c) || Number(c) < Number(a)) return stay(p, { error: "Uang diterima kurang dari jumlah tunai." });
       t.cashTendered = Number(c);
     }
     if (m === "edc" || m === "transfer") {
@@ -244,13 +247,13 @@ export async function receiveAction(p: KasirFormState, f: FormData): Promise<Kas
     // that the tenant never used it before).
     if (m === "qris_manual") {
       const ref = str(f, `d:${i}:reference`).replace(/\s+/g, "");
-      if (!QRIS_REF.test(ref)) return next(p, { error: REASON.qris_reference });
+      if (!QRIS_REF.test(ref)) return stay(p, { error: REASON.qris_reference });
       t.details = { reference: ref };
     }
     tenders.push(t);
   }
-  if (!tenders.length) return next(p, { error: "Pilih metode bayar." });
-  if (tenders.filter((t) => t.method === "cash").length > 1) return next(p, { error: "Tunai cukup satu baris." });
+  if (!tenders.length) return stay(p, { error: "Pilih metode bayar." });
+  if (tenders.filter((t) => t.method === "cash").length > 1) return stay(p, { error: "Tunai cukup satu baris." });
   return run(p, f, (db, key) => receivePayment(db, key, invoice, tenders), (r) => ({ ok: `Pembayaran diterima. Struk ${r.number}.`, receipt: r.receipt_id, change: r.change }));
 }
 
@@ -258,8 +261,8 @@ export async function receiveAction(p: KasirFormState, f: FormData): Promise<Kas
 export async function voidAction(p: KasirFormState, f: FormData): Promise<KasirFormState> {
   const invoice = str(f, "invoice");
   const reason = str(f, "reason");
-  if (!UUID.test(invoice)) return next(p, { error: COPY.ERR_INVALID_INPUT });
-  if (reason.length < 3) return next(p, { error: REASON.reason });
+  if (!UUID.test(invoice)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  if (reason.length < 3) return stay(p, { error: REASON.reason });
   return run(p, f, (db, key) => requestVoid(db, key, invoice, reason), () => ({ ok: "Void diajukan. Menunggu persetujuan di Persetujuan." }));
 }
 
@@ -274,18 +277,18 @@ const CHANNEL: Record<string, string> = { qris: "QRIS", va: "VA", payment_link: 
 export async function chargeAction(p: KasirFormState, f: FormData): Promise<KasirFormState> {
   const invoice = str(f, "invoice");
   const channel = str(f, "channel");
-  if (!UUID.test(invoice) || !["qris", "va", "payment_link"].includes(channel)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!UUID.test(invoice) || !["qris", "va", "payment_link"].includes(channel)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   return run(p, f, (db, key) => createCharge(db, key, invoice, { channel: channel as "qris" | "va" | "payment_link" }),
     (r) => ({ ok: r.reused ? `Tagihan ${CHANNEL[channel]} yang masih menunggu ditampilkan.` : `Tagihan ${CHANNEL[channel]} dibuat. Menunggu pembayaran.` }));
 }
 export async function pollAction(p: KasirFormState, f: FormData): Promise<KasirFormState> {
   const charge = str(f, "charge");
-  if (!UUID.test(charge)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!UUID.test(charge)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   return run(p, f, (db, key) => pollChargeOnce(db, key, charge), (r) => ({ ok: SETTLED[r.outcome] ?? SETTLED.duplicate }));
 }
 export async function cancelChargeAction(p: KasirFormState, f: FormData): Promise<KasirFormState> {
   const charge = str(f, "charge");
-  if (!UUID.test(charge)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!UUID.test(charge)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   return run(p, f, async (db, key) => { await cancelChargeOnce(db, key, charge); return null; }, () => ({ ok: "Tagihan QRIS/VA/Link dibatalkan." }));
 }
 
@@ -315,8 +318,8 @@ export async function findPatientAction(p: FindState, f: FormData): Promise<Find
 export async function releaseAdditionAction(p: KasirFormState, f: FormData): Promise<KasirFormState> {
   const plan = str(f, "plan");
   const collector = str(f, "collector");
-  if (!UUID.test(plan)) return next(p, { error: COPY.ERR_INVALID_INPUT });
-  if (!UUID.test(collector)) return next(p, { error: REASON.collector });
+  if (!UUID.test(plan)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!UUID.test(collector)) return stay(p, { error: REASON.collector });
   return run(p, f, (db, key) => releaseAddition(db, key, plan, collector), () => ({ ok: "Tindakan tambahan boleh dimulai sebelum bayar." }));
 }
 
@@ -324,15 +327,15 @@ export async function releaseAdditionAction(p: KasirFormState, f: FormData): Pro
 // (a valid free control or a kontrol_gratis complaint).
 export async function chargeConsultationAction(p: KasirFormState, f: FormData): Promise<KasirFormState> {
   const visit = str(f, "visit");
-  if (!UUID.test(visit)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!UUID.test(visit)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   return run(p, f, (db, key) => chargeConsultationFee(db, key, visit), (r) => ({ ok: `Tagihan konsultasi ${r.number} diterbitkan.`, id: r.invoice_id }));
 }
 export async function exemptConsultationAction(p: KasirFormState, f: FormData): Promise<KasirFormState> {
   const visit = str(f, "visit");
   const waiver = str(f, "waiver");
   const ref = str(f, "ref");
-  if (!UUID.test(visit) || (waiver !== "control" && waiver !== "complaint")) return next(p, { error: COPY.ERR_INVALID_INPUT });
-  if (!UUID.test(ref)) return next(p, { error: waiver === "control" ? REASON.control : "Isi nomor keluhan kontrol gratis." });
+  if (!UUID.test(visit) || (waiver !== "control" && waiver !== "complaint")) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!UUID.test(ref)) return stay(p, { error: waiver === "control" ? REASON.control : "Isi nomor keluhan kontrol gratis." });
   const x: Exemption = waiver === "control" ? { waiver, controlId: ref } : { waiver, complaintTaskId: ref };
   return run(p, f, (db, key) => exemptConsultationFee(db, key, visit, x), () => ({ ok: "Biaya konsultasi dibebaskan." }));
 }
@@ -344,12 +347,12 @@ const DEP_METHODS = ["cash", "edc", "transfer"] as const;
 export async function receiveDepositAction(p: KasirFormState, f: FormData): Promise<KasirFormState> {
   const appt = str(f, "appointment");
   const method = str(f, "method") as (typeof DEP_METHODS)[number];
-  if (!UUID.test(appt) || !DEP_METHODS.includes(method)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!UUID.test(appt) || !DEP_METHODS.includes(method)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   const amount = Number(str(f, "amount"));
   let cashTendered: number | undefined;
   if (method === "cash") {
     const t = money(str(f, "tendered")) || String(amount);
-    if (!MONEY.test(t) || !Number.isSafeInteger(amount) || Number(t) < amount) return next(p, { error: REASON.cash_tendered });
+    if (!MONEY.test(t) || !Number.isSafeInteger(amount) || Number(t) < amount) return stay(p, { error: REASON.cash_tendered });
     cashTendered = Number(t);
   }
   const details: Record<string, string> = {};
@@ -364,8 +367,8 @@ export async function refundDepositAction(p: KasirFormState, f: FormData): Promi
   const deposit = str(f, "deposit");
   const method = str(f, "method") as (typeof DEP_METHODS)[number];
   const reason = str(f, "reason");
-  if (!UUID.test(deposit) || !DEP_METHODS.includes(method)) return next(p, { error: COPY.ERR_INVALID_INPUT });
-  if (reason.length < 3 || reason.length > 500) return next(p, { error: REASON.refund });
+  if (!UUID.test(deposit) || !DEP_METHODS.includes(method)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  if (reason.length < 3 || reason.length > 500) return stay(p, { error: REASON.refund });
   const details: { bank?: string; reference?: string } = {};
   for (const k of ["bank", "reference"] as const) {
     const v = str(f, k);
@@ -382,9 +385,9 @@ export async function attributeAction(p: KasirFormState, f: FormData): Promise<K
   const closing = str(f, "closing_bc");
   const guiding = str(f, "guiding_bc");
   const reason = str(f, "reason");
-  if (!UUID.test(invoice) || (closing && !UUID.test(closing)) || (guiding && !UUID.test(guiding))) return next(p, { error: COPY.ERR_INVALID_INPUT });
-  if (!closing && !guiding) return next(p, { error: REASON.attribution });
-  if (reason && (reason.length < 3 || reason.length > 500)) return next(p, { error: "Tulis alasan koreksi (3–500 karakter)." });
+  if (!UUID.test(invoice) || (closing && !UUID.test(closing)) || (guiding && !UUID.test(guiding))) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!closing && !guiding) return stay(p, { error: REASON.attribution });
+  if (reason && (reason.length < 3 || reason.length > 500)) return stay(p, { error: "Tulis alasan koreksi (3–500 karakter)." });
   const out = await run(p, f, (db, key) => attributeSale(db, key, invoice, { closingBcId: closing || null, guidingBcId: guiding || null, reason: reason || null }),
     (r) => ({ ok: r.state === "pending_approval" ? "Koreksi atribusi diajukan. Menunggu persetujuan di Persetujuan." : "Atribusi BC disimpan." }));
   // replacing a set BC without a reason: the server's 'reason' refusal, said for this form (not the void copy)
@@ -395,6 +398,6 @@ export async function attributeAction(p: KasirFormState, f: FormData): Promise<K
 // consent, budget and the suspended-tenant hold are applied at dispatch, which sends through the mock port — DEC-082).
 export async function billAction(p: KasirFormState, f: FormData): Promise<KasirFormState> {
   const visit = str(f, "visit");
-  if (!UUID.test(visit)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!UUID.test(visit)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   return run(p, f, (db, key) => sendWhatsappBill(db, key, visit), () => ({ ok: "Tagihan masuk antrean WhatsApp. Terkirim bila pasien setuju menerima pesan." }));
 }

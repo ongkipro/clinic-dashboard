@@ -180,6 +180,12 @@ try {
   await measure(fin.p, "biaya-form-error-1440", "biaya-form-error-1440");
   flow.push(["a petty-cash expense without a receipt is refused; the sheet stays open with the description kept",
     (await fin.p.getByRole("form", { name: "Catat biaya" }).getByLabel("Keterangan").inputValue()) === "Parkir dan tol antar sampel lab"]);
+  // HYG-AUDIT-95: while an error shows, Tutup leaves the form and its idempotency key (reopening would draw a fresh one).
+  const keyOf = () => fin.p.getByRole("form", { name: "Catat biaya" }).locator("input[name=key]").inputValue();
+  const keyBefore = await keyOf();
+  await fin.p.getByRole("region", { name: "Catat Biaya" }).getByRole("button", { name: "Tutup" }).click();
+  const kept = (await fin.p.getByRole("form", { name: "Catat biaya" }).count()) === 1;
+  flow.push(["HYG-AUDIT-95: after a refusal Tutup keeps the Catat Biaya form and its idempotency key", kept && (await keyOf()) === keyBefore]);
   f = await openSheet(fin.p);
   await pickOption(f.getByLabel("Cabang"), seed.branches.b1);
   await pickOption(f.getByLabel("Kategori"), seed.categories.transport);
@@ -224,6 +230,19 @@ try {
     /Faktur SAS\/2026\/131/.test(d2) && /Utang terbuka/.test(d2) && (u1.match(/SAS\/2026\/131/g) ?? []).length === 1]);
   await fin.p.goto(unpaidUrl);
   await fin.p.getByRole("form", { name: "Batalkan biaya" }).waitFor();
+  // HYG-AUDIT-95: a refused answer (reason too short) keeps the form mounted, and the open question closes with focus on its button.
+  await fin.p.getByRole("form", { name: "Batalkan biaya" }).getByLabel("Alasan").fill("ab");
+  await fin.p.getByRole("button", { name: "Batalkan Biaya Rp430.000" }).click();
+  await fin.p.getByRole("button", { name: "Ya, Batalkan Biaya Rp430.000" }).click();
+  await fin.p.getByRole("form", { name: "Batalkan biaya" }).getByRole("alert").filter({ hasText: "Tulis alasan (3–300 karakter)." }).waitFor();
+  await fin.p.getByRole("button", { name: "Batalkan Biaya Rp430.000", exact: true }).waitFor();
+  let focused = false; // the focus moves in an effect after the question closes
+  for (let i = 0; i < 20 && !focused; i++) {
+    focused = (await fin.p.evaluate(() => document.activeElement?.textContent ?? "")) === "Batalkan Biaya Rp430.000";
+    if (!focused) await fin.p.waitForTimeout(100);
+  }
+  flow.push(["HYG-AUDIT-95: a refused Batalkan Biaya closes its question; focus is back on Batalkan Biaya",
+    (await fin.p.getByRole("button", { name: "Ya, Batalkan Biaya Rp430.000" }).count()) === 0 && focused]);
   await fin.p.getByRole("form", { name: "Batalkan biaya" }).getByLabel("Alasan").fill("Salah pemasok, dicatat ulang");
   await fin.p.getByRole("button", { name: "Batalkan Biaya Rp430.000" }).click();
   await fin.p.getByRole("button", { name: "Ya, Batalkan Biaya Rp430.000" }).click(); // HYG-AUDIT-39 confirm step

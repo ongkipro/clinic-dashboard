@@ -43,6 +43,9 @@ const REASON: Record<string, string> = {
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: RoomFormState, s: RoomFormState): RoomFormState => ({ ...s, n: (p.n ?? 0) + 1 });
+// HYG-AUDIT-95: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an
+// unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
+const stay = (p: RoomFormState, s: RoomFormState): RoomFormState => ({ ...s, n: p.n ?? 0 });
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
@@ -55,8 +58,8 @@ async function run(p: RoomFormState, f: FormData, ok: string, fn: (db: Db, key: 
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
-  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  if (rc.kind === "blocked") return stay(p, { error: COPY.ERR_FORBIDDEN });
+  if (staleContext(f, rc.active.context)) return stay(p, { error: STALE_CONTEXT });
   try {
     await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
   } catch (e) {
@@ -77,9 +80,9 @@ export async function startAction(p: RoomFormState, f: FormData): Promise<RoomFo
   const visit = str(f, "visit");
   const item = str(f, "item");
   const performer = str(f, "performer");
-  if (!UUID.test(visit) || !UUID.test(item)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (!UUID.test(performer)) return next(p, { error: "Pilih pelaksana." });
-  if (str(f, "identity") !== "on") return next(p, { error: "Konfirmasi identitas pasien terlebih dahulu." });
+  if (!UUID.test(visit) || !UUID.test(item)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(performer)) return stay(p, { error: "Pilih pelaksana." });
+  if (str(f, "identity") !== "on") return stay(p, { error: "Konfirmasi identitas pasien terlebih dahulu." });
   return run(p, f, "Tindakan dimulai.", (db, key) => startTreatment(db, key, visit, {
     planItemId: item, performerId: performer, assistantId: opt(f, "assistant"), supervisorId: opt(f, "supervisor"), roomId: opt(f, "room"),
     materialRequestId: opt(f, "request"), identityConfirmed: true,
@@ -90,11 +93,11 @@ export async function startAction(p: RoomFormState, f: FormData): Promise<RoomFo
 export async function timerAction(p: RoomFormState, f: FormData): Promise<RoomFormState> {
   const execution = str(f, "execution");
   const choice = str(f, "next");
-  if (!UUID.test(execution)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(execution)) return stay(p, { error: COPY.ERR_NOT_FOUND });
   if (choice === "pause") return run(p, f, "Tindakan dijeda.", (db, key) => pauseTreatment(db, key, execution));
   if (choice === "resume") return run(p, f, "Tindakan dilanjutkan.", (db, key) => resumeTreatment(db, key, execution));
   const stage = choice.replace(/^stage:/, "") as Stage;
-  if (!choice.startsWith("stage:") || !STAGES.includes(stage)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!choice.startsWith("stage:") || !STAGES.includes(stage)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   return run(p, f, "Tahap berpindah.", (db, key) => advanceStage(db, key, execution, stage));
 }
 
@@ -103,15 +106,15 @@ export async function finishAction(p: RoomFormState, f: FormData): Promise<RoomF
   const execution = str(f, "execution");
   const outcome = str(f, "outcome") as Outcome;
   const reason = str(f, "reason");
-  if (!UUID.test(execution)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (!(outcome in OUTCOME_LABEL)) return next(p, { error: "Pilih hasil tindakan." });
-  if (outcome !== "completed" && reason.length < 3) return next(p, { error: "Tulis alasan penghentian (minimal 3 huruf)." });
+  if (!UUID.test(execution)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (!(outcome in OUTCOME_LABEL)) return stay(p, { error: "Pilih hasil tindakan." });
+  if (outcome !== "completed" && reason.length < 3) return stay(p, { error: "Tulis alasan penghentian (minimal 3 huruf)." });
   const materials: Record<string, MaterialLine[]> = {};
   for (const [k, v] of f.entries()) {
     const m = /^m:([0-9a-f-]{36}):([0-9a-f-]{36})$/i.exec(k);
     if (!m || typeof v !== "string" || v.trim() === "") continue;
     const q = qtyField(v); // round 4: one quantity rule ("." thousands, "," decimal)
-    if (!QTY.test(q)) return next(p, { error: `Jumlah bahan tidak valid. ${QTY_HINT}` });
+    if (!QTY.test(q)) return stay(p, { error: `Jumlah bahan tidak valid. ${QTY_HINT}` });
     (materials[m[1]] ??= []).push({ itemId: m[2], quantity: q });
   }
   return run(p, f, `Tindakan dicatat: ${OUTCOME_LABEL[outcome].toLowerCase()}.`, (db, key) =>
@@ -125,9 +128,9 @@ export async function extraMaterialAction(p: RoomFormState, f: FormData): Promis
   const depot = str(f, "depot");
   const stock = str(f, "stock");
   const qty = qtyField(str(f, "qty"));
-  if (!UUID.test(visit) || !UUID.test(item)) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (!UUID.test(depot) || !UUID.test(stock)) return next(p, { error: "Pilih depot ruang dan bahan." });
-  if (!QTY.test(qty) || Number(qty) <= 0) return next(p, { error: `Tulis jumlah bahan. ${QTY_HINT}` });
+  if (!UUID.test(visit) || !UUID.test(item)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(depot) || !UUID.test(stock)) return stay(p, { error: "Pilih depot ruang dan bahan." });
+  if (!QTY.test(qty) || Number(qty) <= 0) return stay(p, { error: `Tulis jumlah bahan. ${QTY_HINT}` });
   return run(p, f, "Permintaan bahan tambahan dikirim ke apoteker.", (db, key) =>
     requestMaterials(db, key, { visitId: visit, roomDepotId: depot, planItemId: item, lines: [{ itemId: stock, quantity: qty }] }));
 }
@@ -136,6 +139,6 @@ export async function extraMaterialAction(p: RoomFormState, f: FormData): Promis
 // room roles and the pharmacist at the branch); nothing moved, so nothing is reversed. The finish then no longer waits.
 export async function cancelMaterialAction(p: RoomFormState, f: FormData): Promise<RoomFormState> {
   const request = str(f, "request");
-  if (!UUID.test(request)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(request)) return stay(p, { error: COPY.ERR_NOT_FOUND });
   return run(p, f, "Permintaan bahan dibatalkan.", (db, key) => cancelRequest(db, key, request));
 }

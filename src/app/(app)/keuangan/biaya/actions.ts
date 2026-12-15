@@ -43,6 +43,9 @@ const REASON: Record<string, string> = {
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const money = (s: string) => Number(s.replace(/[.\s]/g, "").replace(/^Rp/i, ""));
 const next = (p: BiayaState, s: BiayaState): BiayaState => ({ ...s, n: (p.n ?? 0) + 1 });
+// HYG-AUDIT-95: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an
+// unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
+const stay = (p: BiayaState, s: BiayaState): BiayaState => ({ ...s, n: p.n ?? 0 });
 const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$") && k !== "key")) as Record<string, string>;
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data sungguhan (persyaratan go-live belum lengkap).";
@@ -57,8 +60,8 @@ type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 async function run<R>(p: BiayaState, f: FormData, fn: (db: Db, key: string) => Promise<R>, done: (r: R) => BiayaState): Promise<BiayaState> {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
-  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  if (rc.kind === "blocked") return stay(p, { error: COPY.ERR_FORBIDDEN });
+  if (staleContext(f, rc.active.context)) return stay(p, { error: STALE_CONTEXT });
   const key = str(f, "key");
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT, values: keep(f) });
   let r: R;
@@ -84,7 +87,7 @@ export async function recordAction(p: BiayaState, f: FormData): Promise<BiayaSta
   const invoiceNo = str(f, "invoice_number");
   const description = str(f, "description");
   const file = f.get("receipt");
-  const bad = (error: string) => next(p, { error, values: keep(f) });
+  const bad = (error: string) => stay(p, { error, values: keep(f) });
   if (branch && !UUID.test(branch)) return bad("Pilih cabang.");
   if (!UUID.test(category)) return bad(REASON.category);
   if (!DAY.test(date)) return bad("Isi tanggal biaya.");
@@ -105,16 +108,16 @@ export async function recordAction(p: BiayaState, f: FormData): Promise<BiayaSta
 export async function reverseAction(p: BiayaState, f: FormData): Promise<BiayaState> {
   const expense = str(f, "expense");
   const reason = str(f, "reason");
-  if (!UUID.test(expense)) return next(p, { error: COPY.ERR_INVALID_INPUT });
-  if (reason.length < 3 || reason.length > 300) return next(p, { error: REASON.reason });
+  if (!UUID.test(expense)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  if (reason.length < 3 || reason.length > 300) return stay(p, { error: REASON.reason });
   return run(p, f, (db, key) => reverseExpense(db, key, expense, reason), () => ({ ok: "Biaya dibatalkan. Utangnya ikut dibatalkan bila ada." }));
 }
 export async function saveCategoryAction(p: BiayaState, f: FormData): Promise<BiayaState> {
   const id = str(f, "category");
   const name = str(f, "name");
   const active = str(f, "active");
-  if (id && !UUID.test(id)) return next(p, { error: COPY.ERR_INVALID_INPUT });
-  if (name.length < 2 || name.length > 60) return next(p, { error: "Tulis nama kategori (2–60 karakter).", values: keep(f) });
+  if (id && !UUID.test(id)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  if (name.length < 2 || name.length > 60) return stay(p, { error: "Tulis nama kategori (2–60 karakter).", values: keep(f) });
   return run(p, f, (db, key) => saveExpenseCategory(db, key, id || null, { name, active: active === "" ? undefined : active === "1" }),
     () => ({ ok: id ? "Kategori disimpan." : "Kategori ditambahkan." }));
 }

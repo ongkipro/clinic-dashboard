@@ -29,9 +29,11 @@ function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
 }
-function Sheet({ label, prominent, open: initial, children }: { label: string; prominent?: boolean; open?: boolean; children: React.ReactNode }) {
+// `keep`: a save is running or an error shows, so Tutup leaves the form mounted (HYG-AUDIT-95): reopening would draw a fresh idempotency
+// key, and after an unknown outcome a second Simpan could record the expense twice (the PPN and Jurnal Manual sheets keep it on an error).
+function Sheet({ label, prominent, open: initial, keep, children }: { label: string; prominent?: boolean; open?: boolean; keep?: boolean; children: React.ReactNode }) {
   const [open, setOpen] = useState(!!initial);
-  if (!open) return <Button type="button" variant={prominent ? "default" : "secondary"} onClick={() => setOpen(true)} className="justify-self-start">{label}</Button>;
+  if (!open && !keep) return <Button type="button" variant={prominent ? "default" : "secondary"} onClick={() => setOpen(true)} className="justify-self-start">{label}</Button>;
   return (
     <section aria-label={label} className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
@@ -64,7 +66,7 @@ export function RecordForm({ ctx, branches, fixedBranch, categories, suppliers, 
   const id = useId();
   const needsReceipt = funding === "petty_cash" || funding === "cash";
   return (
-    <Sheet label="Catat Biaya" prominent open={open || !!s.error}>
+    <Sheet label="Catat Biaya" prominent open={open || !!s.error} keep={pending || !!s.error}>
       <form action={act} key={`r${s.n ?? 0}`} aria-label="Catat biaya" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key />
         <div className={grid2}>

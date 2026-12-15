@@ -1,7 +1,8 @@
 "use client";
 // Two-step submit for an irreversible money write (HYG-AUDIT-39 W7; the VoidForm open → confirm pattern, inside an already filled form):
 // the first press only asks, naming the amount, month or destination read from the form as filled; "Ya, …" submits; Batal goes back.
-// The form's remount after an answer (key n) closes the question again.
+// The form's remount after an answer (key n) closes the question again, and so does the form's reset after an answer that keeps n
+// (HYG-AUDIT-95: a refusal before the database call keeps the key, so the form no longer remounts); focus returns to the first button.
 // - Step 1 is the form's default (submit) button whose activation is cancelled, so Enter in a field opens the question instead of
 //   posting (a form with one text field and no submit button submits on Enter: HTML implicit submission, REVIEW-W7 B1).
 // - Any typed edit while the question is open closes it, and "Ya" re-reads the form first, so it never posts values other than the ones
@@ -30,9 +31,17 @@ export function ConfirmSubmit({ label, ask, pending, variant = "destructive", na
     const form = box.current?.closest("form");
     if (!form) return;
     const close = () => setQ(null);
+    // React resets the form after every action answer, firing only `reset` (the fields return to their defaults). Focus goes back
+    // to the first button only from the question (or from nowhere): a user who moved on while it was pending keeps their place.
+    const answered = () => {
+      const a = document.activeElement;
+      back.current = !a || a === document.body || !!box.current?.contains(a);
+      setQ(null);
+    };
     form.addEventListener("input", close);
     form.addEventListener("change", close);
-    return () => { form.removeEventListener("input", close); form.removeEventListener("change", close); };
+    form.addEventListener("reset", answered);
+    return () => { form.removeEventListener("input", close); form.removeEventListener("change", close); form.removeEventListener("reset", answered); };
   }, [q]);
   if (q === null) {
     return (

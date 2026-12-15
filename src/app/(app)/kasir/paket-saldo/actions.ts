@@ -77,6 +77,9 @@ const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k
 // Whole rupiah only ("12.500", "Rp 1.250.000"); "12.50" or "1,5" is refused, never read as 1250 (DEC-145 review K1).
 const money = (s: string) => { const t = s.trim().replace(/^Rp\s*/i, ""); if (t === "") return ""; const v = parseWhole(t, true); return typeof v === "number" ? String(v) : "invalid"; };
 const next = (p: PaketState, s: PaketState): PaketState => ({ ...s, n: (p.n ?? 0) + 1 });
+// HYG-AUDIT-95: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an
+// unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
+const stay = (p: PaketState, s: PaketState): PaketState => ({ ...s, n: p.n ?? 0 });
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) {
@@ -95,8 +98,8 @@ async function run<R>(p: PaketState, f: FormData, fn: (db: Db, key: string) => P
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
-  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  if (rc.kind === "blocked") return stay(p, { error: COPY.ERR_FORBIDDEN });
+  if (staleContext(f, rc.active.context)) return stay(p, { error: STALE_CONTEXT });
   let r: R;
   try {
     r = await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
@@ -113,19 +116,19 @@ export async function reserveAction(p: PaketState, f: FormData): Promise<PaketSt
   const pkg = str(f, "package");
   const visit = str(f, "visit");
   const service = str(f, "service");
-  if (!UUID.test(pkg) || !UUID.test(visit) || (service && !UUID.test(service))) return next(p, { error: "Pilih kunjungan hari ini." });
+  if (!UUID.test(pkg) || !UUID.test(visit) || (service && !UUID.test(service))) return stay(p, { error: "Pilih kunjungan hari ini." });
   return run(p, f, (db, key) => reserveSession(db, key, pkg, visit, service || undefined), () => ({ ok: "Sesi dipesan untuk kunjungan ini." }));
 }
 export async function releaseAction(p: PaketState, f: FormData): Promise<PaketState> {
   const session = str(f, "session");
-  if (!UUID.test(session)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!UUID.test(session)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   return run(p, f, async (db, key) => { await releaseSession(db, key, session); return null; }, () => ({ ok: "Reservasi sesi dibatalkan." }));
 }
 export async function cancelAction(p: PaketState, f: FormData): Promise<PaketState> {
   const pkg = str(f, "package");
   const reason = str(f, "reason");
-  if (!UUID.test(pkg)) return next(p, { error: COPY.ERR_INVALID_INPUT });
-  if (reason.length < 3 || reason.length > 500) return next(p, { error: REASON.reason });
+  if (!UUID.test(pkg)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  if (reason.length < 3 || reason.length > 500) return stay(p, { error: REASON.reason });
   return run(p, f, (db, key) => cancelPackage(db, key, pkg, reason), (r) => ({ ok: r.to_balance > 0
     ? `Paket dibatalkan. ${rp(r.to_balance)} masuk saldo pasien.` : "Paket dibatalkan. Tidak ada nilai yang masuk saldo." }));
 }
@@ -133,10 +136,10 @@ export async function topUpAction(p: PaketState, f: FormData): Promise<PaketStat
   const patient = str(f, "patient");
   const method = str(f, "method");
   const amount = money(str(f, "amount"));
-  if (!UUID.test(patient) || !["cash", "edc", "transfer"].includes(method)) return next(p, { error: COPY.ERR_INVALID_INPUT });
-  if (!MONEY.test(amount) || Number(amount) < 1) return next(p, { error: "Isi jumlah dalam rupiah." });
+  if (!UUID.test(patient) || !["cash", "edc", "transfer"].includes(method)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!MONEY.test(amount) || Number(amount) < 1) return stay(p, { error: "Isi jumlah dalam rupiah." });
   const tendered = method === "cash" ? money(str(f, "tendered")) || amount : null;
-  if (tendered !== null && (!MONEY.test(tendered) || Number(tendered) < Number(amount))) return next(p, { error: "Uang diterima kurang dari jumlah." });
+  if (tendered !== null && (!MONEY.test(tendered) || Number(tendered) < Number(amount))) return stay(p, { error: "Uang diterima kurang dari jumlah." });
   const branch = UUID.test(str(f, "branch")) ? str(f, "branch") : null;
   return run(p, f, (db, key) => topUpBalance(db, key, patient, branch, { method: method as "cash" | "edc" | "transfer", amount: Number(amount),
     ...(tendered !== null ? { cashTendered: Number(tendered) } : {}) }),
@@ -148,15 +151,15 @@ export async function addBeneficiaryAction(p: PaketState, f: FormData): Promise<
   const pkg = str(f, "package");
   const patient = str(f, "patient");
   const reason = str(f, "reason");
-  if (!UUID.test(pkg) || !UUID.test(patient)) return next(p, { error: REASON.beneficiary });
-  if (reason.length < 3 || reason.length > 500) return next(p, { error: REASON.reason });
+  if (!UUID.test(pkg) || !UUID.test(patient)) return stay(p, { error: REASON.beneficiary });
+  if (reason.length < 3 || reason.length > 500) return stay(p, { error: REASON.reason });
   return run(p, f, (db, key) => addBeneficiary(db, key, pkg, patient, reason), () => ({ ok: "Penerima manfaat ditambahkan." }));
 }
 export async function removeBeneficiaryAction(p: PaketState, f: FormData): Promise<PaketState> {
   const beneficiary = str(f, "beneficiary");
   const reason = str(f, "reason");
-  if (!UUID.test(beneficiary)) return next(p, { error: COPY.ERR_INVALID_INPUT });
-  if (reason.length < 3 || reason.length > 500) return next(p, { error: REASON.reason });
+  if (!UUID.test(beneficiary)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  if (reason.length < 3 || reason.length > 500) return stay(p, { error: REASON.reason });
   return run(p, f, async (db, key) => { await removeBeneficiary(db, key, beneficiary, reason); return null; }, () => ({ ok: "Penerima manfaat dihapus." }));
 }
 
@@ -165,16 +168,16 @@ export async function removeBeneficiaryAction(p: PaketState, f: FormData): Promi
 export async function scheduleAction(p: PaketState, f: FormData): Promise<PaketState> {
   const pkg = str(f, "package");
   const rcv = str(f, "receivable");
-  if (pkg ? !UUID.test(pkg) || !!rcv : !UUID.test(rcv)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (pkg ? !UUID.test(pkg) || !!rcv : !UUID.test(rcv)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   const rows: { dueOn: string; amount: number }[] = [];
   for (let i = 0; i < 24; i++) {
     const due = str(f, `due:${i}`);
     const amt = money(str(f, `amt:${i}`));
     if (!due && !amt) continue;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(due) || !MONEY.test(amt) || Number(amt) < 1) return next(p, { error: REASON.schedule });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(due) || !MONEY.test(amt) || Number(amt) < 1) return stay(p, { error: REASON.schedule });
     rows.push({ dueOn: due, amount: Number(amt) });
   }
-  if (!rows.length) return next(p, { error: REASON.schedule });
+  if (!rows.length) return stay(p, { error: REASON.schedule });
   const target = pkg ? { packageId: pkg } : { receivableId: rcv };
   const done = (): PaketState => ({ ok: "Jadwal pengingat disimpan." });
   const out = await run(p, f, (db, key) => setInstalmentSchedule(db, key, target, rows), done);
@@ -184,16 +187,16 @@ export async function scheduleAction(p: PaketState, f: FormData): Promise<PaketS
 }
 export async function contentsAction(p: PaketState, f: FormData): Promise<PaketState> {
   const version = str(f, "version");
-  if (!UUID.test(version)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!UUID.test(version)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   const rows: { serviceItemId: string; count: number }[] = [];
   for (let i = 0; i < 20; i++) {
     const s = str(f, `svc:${i}`);
     if (!s) continue;
     const c = str(f, `cnt:${i}`);
-    if (!UUID.test(s) || !/^\d{1,2}$/.test(c) || Number(c) < 1 || Number(c) > 50) return next(p, { error: REASON.contents });
+    if (!UUID.test(s) || !/^\d{1,2}$/.test(c) || Number(c) < 1 || Number(c) > 50) return stay(p, { error: REASON.contents });
     rows.push({ serviceItemId: s, count: Number(c) });
   }
-  if (!rows.length) return next(p, { error: REASON.contents });
+  if (!rows.length) return stay(p, { error: REASON.contents });
   return run(p, f, async (db, key) => { await setPackageContents(db, key, version, rows); return null; }, () => ({ ok: "Isi paket disimpan." }));
 }
 
@@ -205,8 +208,8 @@ export async function substitutionAction(p: PaketState, f: FormData): Promise<Pa
   const session = str(f, "session");
   const service = str(f, "service");
   const reason = str(f, "reason");
-  if (!UUID.test(session) || !UUID.test(service)) return next(p, { error: REASON.substitution });
-  if (reason.length < 3 || reason.length > 500) return next(p, { error: REASON.reason });
+  if (!UUID.test(session) || !UUID.test(service)) return stay(p, { error: REASON.substitution });
+  if (reason.length < 3 || reason.length > 500) return stay(p, { error: REASON.reason });
   return run(p, f, (db, key) => requestSubstitution(db, key, session, service, reason),
     () => ({ ok: "Tukar sesi diajukan. Menunggu persetujuan dokter di Permintaan." }));
 }
@@ -217,7 +220,7 @@ export async function substitutionBillAction(p: PaketState, f: FormData): Promis
   const patient = str(f, "patient");
   const service = str(f, "service");
   const branch = str(f, "branch");
-  if (!UUID.test(substitution) || !UUID.test(patient) || !UUID.test(service) || (branch && !UUID.test(branch))) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!UUID.test(substitution) || !UUID.test(patient) || !UUID.test(service) || (branch && !UUID.test(branch))) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   return run(p, f, async (db, key) => {
     const { invoiceId } = await openKasirInvoice(db, key, { branchId: branch || null, patientId: patient });
     return issueKasirInvoice(db, `${key}:i`, invoiceId, [{ itemId: service, quantity: 1, substitutionId: substitution }]);
@@ -230,14 +233,14 @@ export async function substitutionBillAction(p: PaketState, f: FormData): Promis
 // second move). Confirmed in the form; keyed like every money command.
 export async function interruptedAction(p: PaketState, f: FormData): Promise<PaketState> {
   const execution = str(f, "execution");
-  if (!UUID.test(execution)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!UUID.test(execution)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   return run(p, f, (db, key) => interruptedToBalance(db, key, execution), (r) => ({ ok: `${rp(r.amount)} masuk saldo pasien.` }));
 }
 // Batalkan Jadwal (PR-96): the active reminder schedule of a package or receivable ends (cancel_reason manual); reminders stop. The payments
 // and the debt are untouched (a schedule is a reminder only). Owner, manager, FO/cashier, finance (instalment_schedule_cancel).
 export async function cancelScheduleAction(p: PaketState, f: FormData): Promise<PaketState> {
   const schedule = str(f, "schedule");
-  if (!UUID.test(schedule)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!UUID.test(schedule)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   const out = await run(p, f, async (db, key) => { await cancelInstalmentSchedule(db, key, schedule); return null; }, () => ({ ok: "Jadwal pengingat dibatalkan." }));
   if (out.ok) revalidatePath("/piutang", "layout");
   return out;

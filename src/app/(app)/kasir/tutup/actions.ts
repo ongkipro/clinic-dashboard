@@ -37,6 +37,9 @@ const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k
 // Whole rupiah only ("12.500", "Rp 1.250.000"); "12.50" or "1,5" is refused, never read as 1250 (DEC-145 review K1).
 const money = (s: string) => { const v = parseWhole(s.trim().replace(/^Rp\s*/i, ""), true); return typeof v === "number" ? v : NaN; };
 const next = (p: ShiftState, s: ShiftState): ShiftState => ({ ...s, n: (p.n ?? 0) + 1 });
+// HYG-AUDIT-95: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an
+// unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
+const stay = (p: ShiftState, s: ShiftState): ShiftState => ({ ...s, n: p.n ?? 0 });
 const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$") && k !== "key")) as Record<string, string>;
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data sungguhan (persyaratan go-live belum lengkap).";
@@ -51,8 +54,8 @@ type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 async function run<R>(p: ShiftState, f: FormData, fn: (db: Db, key: string) => Promise<R>, done: (r: R) => ShiftState): Promise<ShiftState> {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
-  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  if (rc.kind === "blocked") return stay(p, { error: COPY.ERR_FORBIDDEN });
+  if (staleContext(f, rc.active.context)) return stay(p, { error: STALE_CONTEXT });
   const key = str(f, "key");
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT, values: keep(f) });
   let r: R;
@@ -71,17 +74,17 @@ async function run<R>(p: ShiftState, f: FormData, fn: (db: Db, key: string) => P
 export async function openAction(p: ShiftState, f: FormData): Promise<ShiftState> {
   const branch = str(f, "branch");
   const float = money(str(f, "opening_float") || "0");
-  if (branch && !UUID.test(branch)) return next(p, { error: REASON["branch not found"] });
-  if (!Number.isSafeInteger(float) || float < 0 || float > 10_000_000_000) return next(p, { error: REASON.opening_float, values: keep(f) });
+  if (branch && !UUID.test(branch)) return stay(p, { error: REASON["branch not found"] });
+  if (!Number.isSafeInteger(float) || float < 0 || float > 10_000_000_000) return stay(p, { error: REASON.opening_float, values: keep(f) });
   return run(p, f, (db, key) => openShift(db, key, { branchId: branch || null, openingFloat: float }), (r) => ({ ok: "Kasir dibuka.", go: `/kasir/tutup/${r.shiftId}` }));
 }
 export async function countAction(p: ShiftState, f: FormData): Promise<ShiftState> {
   const shift = str(f, "shift");
   const counted = money(str(f, "counted_cash"));
   const reason = str(f, "reason");
-  if (!UUID.test(shift)) return next(p, { error: COPY.ERR_INVALID_INPUT });
-  if (!Number.isSafeInteger(counted) || counted < 0 || counted > 1_000_000_000_000) return next(p, { error: REASON.counted_cash, values: keep(f) });
-  if (reason && (reason.length < 3 || reason.length > 500)) return next(p, { error: REASON.reason, values: keep(f) });
+  if (!UUID.test(shift)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!Number.isSafeInteger(counted) || counted < 0 || counted > 1_000_000_000_000) return stay(p, { error: REASON.counted_cash, values: keep(f) });
+  if (reason && (reason.length < 3 || reason.length > 500)) return stay(p, { error: REASON.reason, values: keep(f) });
   // The form leaves the page once the shift waits or closes (revalidation), so the answer is a server redirect with the notice.
   return run(p, f, (db, key) => submitShiftCount(db, key, shift, { countedCash: counted, reason: reason || null }), () => ({ ok: "Hitungan dikirim.", go: `/kasir/tutup/${shift}?dikirim=1` }));
 }
