@@ -1,12 +1,13 @@
 // Host resolver (ARCH-3, ARCH-11, ARCH-12, SEC-21, API-1). Each environment has three
 // hostnames from configuration (ARCH-9): APP_HOST (staff, clinical, staff API, Meta
 // webhooks; DNS-only), BOOKING_HOST (public site, booking, OTP, payment webhooks;
-// Cloudflare-proxied) and VENDOR_HOST (vendor console). Every host serves only the path
-// prefixes listed for it; any other path, and any unknown host, is refused. Allow-lists
+// Cloudflare-proxied) and VENDOR_HOST (vendor console), plus the optional SITE_HOST
+// (KlinikMu's own site, HYG-AUDIT-93, DEC-219; unset = no site). Every host serves only the
+// path prefixes listed for it; any other path, and any unknown host, is refused. Allow-lists
 // fail closed: a new staff page is never reachable on the booking host by accident.
 
-export type HostKind = "app" | "booking" | "vendor";
-export type HostConfig = Record<HostKind, string>;
+export type HostKind = "app" | "booking" | "vendor" | "site";
+export type HostConfig = { app: string; booking: string; vendor: string; site?: string };
 
 // Framework assets every host needs. Nothing tenant-specific is served here.
 const SHARED = ["/_next/static/", "/favicon.ico"];
@@ -16,6 +17,22 @@ const SHARED = ["/_next/static/", "/favicon.ico"];
 // "/media/public/": the public site's hero photo and logo (HYG-AUDIT-10, 0173), content-addressed images only.
 const BOOKING_PREFIXES = ["/aftercare/", "/api/v1/public/", "/api/v1/webhooks/payment", "/media/public/"];
 const VENDOR_PREFIXES = ["/vendor", "/api/v1/vendor/"];
+
+// KlinikMu's own site on SITE_HOST (HYG-AUDIT-93, DEC-219): its pages and crawl files, exact paths only. The proxy
+// rewrites each to its route under SITE_ROUTE (src/app/klinikmu), which no host serves directly: the segment is a
+// reserved slug (so never a tenant's /{slug} on the booking host) and the app host refuses it, and the crawl files too
+// (a dotted name is no tenant slug, so on the app host they fell through to the /{slug} route as a 200 error page).
+export const SITE_ROUTE = "/klinikmu";
+export const SITE_PAGES = ["/", "/keamanan", "/kebijakan-privasi"] as const;
+const SITE_FILES: readonly string[] = ["/robots.txt", "/sitemap.xml"];
+const SITE_PATHS: readonly string[] = [...SITE_PAGES, ...SITE_FILES];
+
+// The internal route that renders a site path (one trailing slash allowed after a page name), or undefined.
+export function siteRoute(path: string): string | undefined {
+  const p = /^\/[^/]+\/$/.test(path) ? path.slice(0, -1) : path;
+  if (!SITE_PATHS.includes(p)) return undefined;
+  return p === "/" ? SITE_ROUTE : `${SITE_ROUTE}${p}`;
+}
 
 // Public site pages live at /{slug}/... on the booking host (17 §UX-51 route map). A slug
 // is lower-case letters, digits and hyphens; only the listed public pages follow it.
@@ -43,6 +60,7 @@ export const RESERVED_SEGMENTS = new Set([
   "ringkasan", "ruang", "satusehat", "saya", "simulasi", "situs", "staf", "stok",
   "templat", "vendor", "verifikasi", "terkunci", "aktifkan-2fa", "dev", "undangan", "layar-antrean",
   "media", // HYG-AUDIT-10: /media/public/ (booking prefix) never sits beside a tenant slug
+  "klinikmu", // HYG-AUDIT-93: the site's internal route folder (SITE_ROUTE), never a tenant slug
 ]);
 
 export function isPublicSitePath(path: string): boolean {
@@ -66,18 +84,33 @@ function matches(path: string, prefix: string): boolean {
 
 const any = (path: string, prefixes: readonly string[]) => prefixes.some((p) => matches(path, p));
 
-export type HostEnv = { APP_HOST?: string; BOOKING_HOST?: string; VENDOR_HOST?: string };
+export type HostEnv = { APP_HOST?: string; BOOKING_HOST?: string; VENDOR_HOST?: string; SITE_HOST?: string };
 
 export function hostConfigFromEnv(env: HostEnv | NodeJS.ProcessEnv): HostConfig {
-  const cfg = { app: env.APP_HOST, booking: env.BOOKING_HOST, vendor: env.VENDOR_HOST };
+  const cfg: Record<string, string | undefined> = { app: env.APP_HOST, booking: env.BOOKING_HOST, vendor: env.VENDOR_HOST };
+  // SITE_HOST is optional (DEC-219): unset or empty leaves the site off; set, it follows the same rules.
+  if (env.SITE_HOST) cfg.site = env.SITE_HOST;
   for (const [k, v] of Object.entries(cfg)) {
-    if (!v || !/^[a-z0-9.-]+(:[0-9]{1,5})?$/.test(v)) {
+    const port = v?.split(":")[1];
+    if (!v || !/^[a-z0-9.-]+(:[0-9]{1,5})?$/.test(v) || (port !== undefined && (Number(port) < 1 || Number(port) > 65535))) {
       throw new Error(`${k.toUpperCase()}_HOST must be a lower-case host[:port]`);
     }
   }
-  const values = Object.values(cfg);
-  if (new Set(values).size !== values.length) throw new Error("app, booking and vendor hosts must differ");
+  // By name: "app.x" and "app.x:443" are one host to a browser (the default port is never sent).
+  const names = Object.values(cfg).map((v) => v!.split(":")[0]);
+  if (new Set(names).size !== names.length) throw new Error("app, booking, vendor and site hosts must differ");
   return cfg as HostConfig;
+}
+
+// HYG-AUDIT-93 (DEC-219): Next renames a loopback IP to "localhost" in the URL the proxy sees but not in the server's own
+// starting URL, so with such a HOSTNAME every site rewrite leaves as an outside request the app host refuses. With SITE_HOST
+// set the startup check fails instead (src/instrumentation.ts): Next 16 keeps the process up but answers every request 500,
+// the health check included. 0.0.0.0 (production), localhost or a DNS name are fine.
+// lazy: the literal forms Next's NextURL renames (127.x.x.x, ::1); other spellings of loopback are not checked.
+export function siteHostnameError(env: { SITE_HOST?: string; HOSTNAME?: string } | NodeJS.ProcessEnv): string | undefined {
+  const h = (env.HOSTNAME ?? "").toLowerCase();
+  if (!env.SITE_HOST || !(/^127(\.\d{1,3}){3}$/.test(h) || h === "::1" || h === "[::1]")) return undefined;
+  return `HOSTNAME=${env.HOSTNAME} with SITE_HOST set: serve on 0.0.0.0 or localhost (Next renames a loopback IP, so the site would refuse every page)`;
 }
 
 export function hostKind(cfg: HostConfig, host: string | null): HostKind | undefined {
@@ -132,6 +165,10 @@ export function resolveRequest(
 }
 
 function decide(kind: HostKind, path: string): Decision {
+  // The site host takes the framework assets only: it has no icon, and /favicon.ico would fall through to the /{slug} lookup.
+  if (kind === "site") {
+    return siteRoute(path) || matches(path, "/_next/static/") ? { allow: true, host: kind } : { allow: false, reason: "not a site-host route" };
+  }
   if (any(path, SHARED)) return { allow: true, host: kind };
   switch (kind) {
     case "booking":
@@ -143,7 +180,7 @@ function decide(kind: HostKind, path: string): Decision {
         ? { allow: true, host: kind }
         : { allow: false, reason: "not a vendor-host route" };
     case "app":
-      return any(path, BOOKING_PREFIXES) || any(path, VENDOR_PREFIXES) || isPublicSitePath(path)
+      return any(path, BOOKING_PREFIXES) || any(path, VENDOR_PREFIXES) || matches(path, SITE_ROUTE) || SITE_FILES.includes(path) || isPublicSitePath(path)
         ? { allow: false, reason: "route belongs to another host" }
         : { allow: true, host: kind };
   }

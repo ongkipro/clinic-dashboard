@@ -1,11 +1,15 @@
-// T-005: host resolver unit tests (ARCH-3, SEC-21, API-1).
-import { describe, expect, it } from "vitest";
+// T-005: host resolver unit tests (ARCH-3, SEC-21, API-1); the optional site host (HYG-AUDIT-93, DEC-219).
+import { describe, expect, it, vi } from "vitest";
+import { indexable, robotsTxt, siteMeta, siteOrigin, sitemapXml } from "../../src/app/klinikmu/_site";
 import {
   canonicalPath,
   hostConfigFromEnv,
   isPublicSitePath,
   RESERVED_SEGMENTS,
   resolveRequest,
+  SITE_PAGES,
+  siteHostnameError,
+  siteRoute,
 } from "../../src/lib/hosts";
 
 const cfg = { app: "app.example.test", booking: "booking.example.test", vendor: "vendor.example.test" };
@@ -137,11 +141,121 @@ describe("host resolver", () => {
     expect(() => hostConfigFromEnv({ APP_HOST: "a.test", BOOKING_HOST: "a.test", VENDOR_HOST: "c.test" })).toThrow("must differ");
     expect(() => hostConfigFromEnv({ APP_HOST: "A.test", BOOKING_HOST: "b.test", VENDOR_HOST: "c.test" })).toThrow("lower-case");
   });
+
+  it("config: SITE_HOST is optional; when set it is well-formed and distinct (DEC-219)", () => {
+    const three = { APP_HOST: "a.test", BOOKING_HOST: "b.test", VENDOR_HOST: "c.test" };
+    // Unset or empty: no site key at all, so nothing can resolve to the site host (existing environments unchanged).
+    for (const env of [three, { ...three, SITE_HOST: "" }]) expect(Object.keys(hostConfigFromEnv(env)).sort()).toEqual(["app", "booking", "vendor"]);
+    expect(hostConfigFromEnv({ ...three, SITE_HOST: "d.test:8443" })).toEqual({ app: "a.test", booking: "b.test", vendor: "c.test", site: "d.test:8443" });
+    for (const bad of ["D.test", "d.test/x", "https://d.test", "d.test:123456", " d.test", "d.test:99999", "d.test:0", "d.test:65536"]) {
+      expect(() => hostConfigFromEnv({ ...three, SITE_HOST: bad }), bad).toThrow("SITE_HOST must be a lower-case host[:port]");
+    }
+    expect(hostConfigFromEnv({ ...three, SITE_HOST: "d.test:65535" }).site).toBe("d.test:65535");
+    // Distinct by name: a port does not make the same name another host (a browser never sends the default port).
+    for (const same of ["a.test", "b.test", "c.test", "a.test:443", "c.test:8443"]) {
+      expect(() => hostConfigFromEnv({ ...three, SITE_HOST: same }), same).toThrow("must differ");
+    }
+  });
+
+  it("startup: SITE_HOST with a loopback-IP HOSTNAME is refused; 0.0.0.0, localhost and names are fine (DEC-219)", () => {
+    for (const h of ["127.0.0.1", "127.1.2.3", "::1", "[::1]"]) {
+      expect(siteHostnameError({ SITE_HOST: "site.test", HOSTNAME: h }), h).toContain(`HOSTNAME=${h} with SITE_HOST set`);
+      expect(siteHostnameError({ HOSTNAME: h }), `${h} without SITE_HOST`).toBeUndefined();
+      expect(siteHostnameError({ SITE_HOST: "", HOSTNAME: h }), `${h} with SITE_HOST empty`).toBeUndefined();
+    }
+    for (const h of ["0.0.0.0", "localhost", "app.internal", "10.0.0.5", "", undefined]) {
+      expect(siteHostnameError({ SITE_HOST: "site.test", HOSTNAME: h }), String(h)).toBeUndefined();
+    }
+  });
+
+  it("indexing: only DEPLOY_ENV=production lets search engines in; unset or unknown stays noindex", () => {
+    expect(indexable({ DEPLOY_ENV: "production" })).toBe(true);
+    for (const env of [{}, { DEPLOY_ENV: "" }, { DEPLOY_ENV: "staging" }, { DEPLOY_ENV: "local" }, { DEPLOY_ENV: "Production" }]) {
+      expect(indexable(env), JSON.stringify(env)).toBe(false);
+    }
+  });
+});
+
+// HYG-AUDIT-93 (DEC-219): KlinikMu's own site on SITE_HOST. Exact paths only; the internal route folder /klinikmu and the
+// crawl files are served by no other host, and configuring the site leaves the other hosts' decisions exactly as they were.
+const siteCfg = { ...cfg, site: "site.example.test" };
+const onSite = (path: string) => resolveRequest(siteCfg, siteCfg.site, path).allow;
+const INTERNAL = ["/klinikmu", "/klinikmu/", "/klinikmu/keamanan", "/klinikmu/kebijakan-privasi", "/klinikmu/robots.txt",
+  "/klinikmu/sitemap.xml", "/klinikmu/x", "/KlinikMu", "/%6blinikmu", "/KLINIKMU/keamanan"];
+
+describe("site host (HYG-AUDIT-93, DEC-219)", () => {
+  it("serves only its pages, its crawl files and the shared static assets", () => {
+    for (const p of ["/", "/keamanan", "/kebijakan-privasi", "/keamanan/", "/robots.txt", "/sitemap.xml", "/_next/static/chunks/a.js"]) {
+      expect(onSite(p), p).toBe(true);
+    }
+    // No icon on the site host: /favicon.ico would otherwise fall through to the /{slug} route (two slug lookups).
+    const refused = [...INTERNAL, "/favicon.ico", "/_next/static/", "/Keamanan", "/KEBIJAKAN-PRIVASI", "/keamanan/x", "/keamanan//", "/kebijakan", "/privasi", "/ajukan-demo",
+      "/api/v1/site/pengajuan", "/index.html", "/_next/image", "/_next/data/x/keamanan.json", "/api/auth/sign-in/email",
+      ...STAFF.filter((p) => p !== "/"), ...PUBLIC, ...VENDOR];
+    for (const p of refused) expect(onSite(p), p).toBe(false);
+    expect(resolveRequest(siteCfg, "SITE.example.test", "/").allow).toBe(true); // hosts match case-insensitively
+    expect(resolveRequest(siteCfg, siteCfg.site, "/dev/galeri", false).allow).toBe(false);
+  });
+
+  it("the site's internal route and its crawl files are refused on every other host, with or without SITE_HOST", () => {
+    for (const c of [cfg, siteCfg]) {
+      for (const h of [c.app, c.booking, c.vendor]) {
+        for (const p of [...INTERNAL, "/robots.txt", "/sitemap.xml", "/Sitemap.xml"]) expect(resolveRequest(c, h, p).allow, `${h}${p}`).toBe(false);
+      }
+    }
+    // On the app host they were allowed through to the /{slug} route, which answered a 200 error page (the site spec found it).
+    expect(resolveRequest(cfg, cfg.app, "/sitemap.xml")).toEqual({ allow: false, reason: "route belongs to another host" });
+    expect(RESERVED_SEGMENTS.has("klinikmu")).toBe(true); // never a tenant /{slug} on the booking host either
+  });
+
+  it("configuring SITE_HOST changes no decision on the other hosts", () => {
+    const probes = [...STAFF, ...PUBLIC, ...VENDOR, ...INTERNAL, "/keamanan", "/kebijakan-privasi", "/robots.txt", "/sitemap.xml", "/ajukan-demo"];
+    for (const h of ["app", "booking", "vendor"] as const) {
+      for (const p of probes) {
+        expect(resolveRequest(siteCfg, siteCfg[h], p).allow, `${h}${p}`).toBe(resolveRequest(cfg, cfg[h], p).allow);
+      }
+    }
+  });
+
+  it("without SITE_HOST nothing resolves to the site host", () => {
+    expect(resolveRequest(cfg, "site.example.test", "/")).toEqual({ allow: false, reason: "unknown host" });
+    expect(resolveRequest({ ...cfg, site: undefined }, "site.example.test", "/keamanan")).toEqual({ allow: false, reason: "unknown host" });
+  });
+
+  it("siteRoute maps each site path to its route under /klinikmu and nothing else", () => {
+    expect(siteRoute("/")).toBe("/klinikmu");
+    expect(siteRoute("/keamanan")).toBe("/klinikmu/keamanan");
+    expect(siteRoute("/keamanan/")).toBe("/klinikmu/keamanan");
+    expect(siteRoute("/kebijakan-privasi")).toBe("/klinikmu/kebijakan-privasi");
+    expect(siteRoute("/robots.txt")).toBe("/klinikmu/robots.txt");
+    expect(siteRoute("/sitemap.xml")).toBe("/klinikmu/sitemap.xml");
+    for (const p of ["", "//", "/klinikmu", "/Keamanan", "/keamanan//", "/x"]) expect(siteRoute(p), p).toBeUndefined();
+  });
+
+  it("origin, metadata and crawl files come from SITE_HOST and DEPLOY_ENV only", () => {
+    expect(siteOrigin({})).toBeUndefined();
+    expect(siteOrigin({ SITE_HOST: "site.example.test" })).toBe("https://site.example.test");
+    expect(siteOrigin({ SITE_HOST: "site.localhost:3000" })).toBe("http://site.localhost:3000");
+    const prod = { SITE_HOST: "site.example.test", DEPLOY_ENV: "production" };
+    const staging = { SITE_HOST: "site.example.test", DEPLOY_ENV: "staging" };
+    expect(robotsTxt(prod)).toBe("User-agent: *\nAllow: /\n\nSitemap: https://site.example.test/sitemap.xml\n");
+    for (const env of [staging, { SITE_HOST: "site.localhost:3000", DEPLOY_ENV: "local" }, { DEPLOY_ENV: "production" }]) {
+      expect(robotsTxt(env)).toBe("User-agent: *\nDisallow: /\n");
+    }
+    const xml = sitemapXml("https://site.example.test");
+    expect([...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1])).toEqual(SITE_PAGES.map((p) => `https://site.example.test${p}`));
+    const meta = siteMeta("/keamanan", "T", "D", prod);
+    expect(meta.metadataBase?.toString()).toBe("https://site.example.test/");
+    expect(meta.alternates?.canonical).toBe("/keamanan");
+    expect(meta.robots).toBeUndefined();
+    expect(siteMeta("/", "T", "D", staging).robots).toEqual({ index: false, follow: false });
+    expect(siteMeta("/", "T", "D", {}).metadataBase).toBeUndefined();
+  });
 });
 
 describe("proxy: the bare root per host (G-23, HYG-AUDIT-2)", () => {
   it("vendor host / redirects 308 to /vendor; booking host / stays a refused 404", async () => {
-    Object.assign(process.env, { APP_HOST: "app.test", BOOKING_HOST: "booking.test", VENDOR_HOST: "vendor.test" });
+    Object.assign(process.env, { APP_HOST: "app.test", BOOKING_HOST: "booking.test", VENDOR_HOST: "vendor.test", SITE_HOST: "site.test" });
     const { proxy } = await import("../../src/proxy");
     const { NextRequest } = await import("next/server");
     const req = (host: string) => new NextRequest(new URL(`http://${host}/`), { headers: { host } });
@@ -151,5 +265,70 @@ describe("proxy: the bare root per host (G-23, HYG-AUDIT-2)", () => {
     const booking = await proxy(req("booking.test"));
     expect(booking.status).toBe(404);
     expect(booking.headers.get("location")).toBeNull();
+  });
+});
+
+describe("proxy: the site host (HYG-AUDIT-93, DEC-219)", () => {
+  const req = (host: string, path: string, init: { method?: string; headers?: Record<string, string> } = {}) =>
+    new NextRequestCtor(new URL(`http://${host}${path}`), { method: init.method ?? "GET", headers: { host, ...init.headers } });
+  let NextRequestCtor: typeof import("next/server").NextRequest;
+
+  it("rewrites each site page to its /klinikmu route with a fresh nonce CSP and no-store", async () => {
+    ({ NextRequest: NextRequestCtor } = await import("next/server"));
+    const { proxy } = await import("../../src/proxy"); // SITE_HOST=site.test from the describe above
+    const nonces = new Set<string>();
+    for (const [path, route] of [["/", "/klinikmu"], ["/keamanan", "/klinikmu/keamanan"], ["/kebijakan-privasi", "/klinikmu/kebijakan-privasi"],
+      ["/robots.txt", "/klinikmu/robots.txt"], ["/sitemap.xml", "/klinikmu/sitemap.xml"]] as const) {
+      const res = await proxy(req("site.test", path));
+      expect(res.status, path).toBe(200);
+      const target = new URL(res.headers.get("x-middleware-rewrite") ?? "");
+      // The target keeps the request's origin. Whether Next then serves it internally depends on the server's HOSTNAME,
+      // which this unit test cannot see: tests/platform/hosts.spec.ts proves it over HTTP with production's 0.0.0.0.
+      expect(target.host, path).toBe("site.test");
+      expect(target.pathname, path).toBe(route);
+      const nonce = res.headers.get("x-middleware-request-x-nonce") ?? "";
+      expect(nonce.length, path).toBeGreaterThanOrEqual(24);
+      nonces.add(nonce);
+      const csp = res.headers.get("content-security-policy") ?? "";
+      expect(csp).toContain(`script-src 'self' 'nonce-${nonce}'`);
+      expect(csp).toContain("frame-ancestors 'none'");
+      expect(res.headers.get("x-middleware-request-content-security-policy")).toBe(csp);
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+      expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(res.headers.get("strict-transport-security")).toBe("max-age=31536000");
+    }
+    expect(nonces.size).toBe(5);
+    const head = await proxy(req("site.test", "/keamanan", { method: "HEAD" }));
+    expect(new URL(head.headers.get("x-middleware-rewrite") ?? "").pathname).toBe("/klinikmu/keamanan");
+  });
+
+  it("refuses the internal route, unlisted paths, writes and Server Actions on the site host", async () => {
+    const { proxy } = await import("../../src/proxy");
+    const refusedRes = async (r: import("next/server").NextRequest) => {
+      const res = await proxy(r);
+      expect(res.status).toBe(404);
+      expect(res.headers.get("x-host-policy")).toBe("refused");
+      expect(res.headers.get("x-middleware-rewrite")).toBeNull();
+    };
+    for (const p of ["/klinikmu", "/klinikmu/keamanan", "/masuk", "/vendor", "/klinik-a", "/ajukan-demo", "/Keamanan"]) await refusedRes(req("site.test", p));
+    for (const method of ["POST", "PUT", "DELETE", "PATCH", "OPTIONS"]) await refusedRes(req("site.test", "/", { method }));
+    await refusedRes(req("site.test", "/", { headers: { "next-action": "abc" } }));
+    for (const h of ["app.test", "booking.test", "vendor.test"]) await refusedRes(req(h, "/klinikmu"));
+    const asset = await proxy(req("site.test", "/_next/static/chunks/a.js"));
+    expect(asset.status).toBe(200);
+    expect(asset.headers.get("x-middleware-rewrite")).toBeNull();
+  });
+
+  it("with SITE_HOST unset the site host is unknown and the other hosts are unchanged", async () => {
+    vi.resetModules();
+    delete process.env.SITE_HOST;
+    const { proxy } = await import("../../src/proxy");
+    const site = await proxy(req("site.test", "/"));
+    expect(site.status).toBe(404);
+    expect(site.headers.get("x-host-policy")).toBe("refused");
+    expect((await proxy(req("app.test", "/klinikmu"))).status).toBe(404);
+    expect((await proxy(req("vendor.test", "/"))).status).toBe(308);
+    expect((await proxy(req("booking.test", "/"))).status).toBe(404);
   });
 });

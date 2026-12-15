@@ -32,12 +32,12 @@ let serverStderr = "";
 async function fetchRaw(
   host: string,
   path: string,
-  init: { method?: string; headers?: Record<string, string>; body?: string } = {},
+  init: { method?: string; headers?: Record<string, string>; body?: string; port?: number } = {},
 ): Promise<{ status: number; headers: import("node:http").IncomingHttpHeaders; body: string }> {
   const { request } = await import("node:http");
   return new Promise((resolve, reject) => {
     const req = request(
-      { host: "127.0.0.1", port: PORT, path, method: init.method ?? "GET", headers: { host, ...init.headers } },
+      { host: "127.0.0.1", port: init.port ?? PORT, path, method: init.method ?? "GET", headers: { host, ...init.headers } },
       (res) => {
         let body = "";
         res.setEncoding("utf8");
@@ -308,5 +308,86 @@ describe("host isolation over HTTP (ARCH-3, SEC-21)", { timeout: 60_000 }, () =>
     const delta = serverStderr.slice(before);
     expect(delta).not.toContain("unstable value `new Date()`");
     expect(delta).not.toContain("blocking-prerender-current-time");
+  });
+});
+
+// HYG-AUDIT-93 (DEC-219): the site rewrite over HTTP with production's HOSTNAME (Dockerfile and both compose files: 0.0.0.0),
+// and the startup refusal for SITE_HOST with a loopback IP, which Next would rename so every site rewrite left the server.
+// Each case starts its own server from the same standalone copy; the suite's server above keeps 127.0.0.1 and no SITE_HOST.
+// DEPLOY_ENV is removed, so robots.txt also proves that an unset DEPLOY_ENV keeps the site out of search engines.
+describe("the site host over HTTP (HYG-AUDIT-93)", { timeout: 90_000 }, () => {
+  const SITE = "site.test";
+  async function startSite(hostname: string) {
+    const port = await freePort();
+    const env: NodeJS.ProcessEnv = {
+      ...process.env, NEXT_TELEMETRY_DISABLED: "1", NODE_ENV: "production", PORT: String(port), HOSTNAME: hostname,
+      APP_HOST: HOSTS.app, BOOKING_HOST: HOSTS.booking, VENDOR_HOST: HOSTS.vendor, SITE_HOST: SITE,
+    };
+    delete env.DEPLOY_ENV;
+    const proc = spawn(process.execPath, [join(SERVE, "server.js")], { cwd: SERVE, env, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    const keep = (b: Buffer) => void (output = (output + b.toString()).slice(-8192));
+    proc.stdout!.on("data", keep);
+    proc.stderr!.on("data", keep);
+    const exit = new Promise<number | null>((resolve) => proc.once("exit", (code) => resolve(code)));
+    const stop = async () => {
+      if (proc.exitCode === null && proc.signalCode === null) {
+        proc.kill("SIGTERM");
+        await exit;
+      }
+    };
+    return { proc, port, exit, stop, output: () => output };
+  }
+  // The first answer to the site's Beranda once the server listens (undefined if it exits first).
+  async function firstAnswer(s: Awaited<ReturnType<typeof startSite>>) {
+    let home: Awaited<ReturnType<typeof fetchRaw>> | undefined;
+    for (let i = 0; i < 300 && s.proc.exitCode === null && !home; i++) {
+      home = await fetchRaw(SITE, "/", { port: s.port }).catch(async () => {
+        await new Promise((r) => setTimeout(r, 100));
+        return undefined;
+      });
+    }
+    return home;
+  }
+
+  it("HOSTNAME=0.0.0.0: every site path renders through the internal rewrite, with the nonce CSP; /klinikmu stays refused", async () => {
+    const s = await startSite("0.0.0.0");
+    try {
+      expect((await firstAnswer(s))?.status, s.output()).toBe(200);
+      for (const path of ["/", "/keamanan", "/kebijakan-privasi", "/robots.txt", "/sitemap.xml"]) {
+        const r = await fetchRaw(SITE, path, { port: s.port });
+        expect(r.status, path).toBe(200);
+        expect(r.headers["x-host-policy"], path).toBeUndefined();
+        expect(r.headers["cache-control"], path).toBe("private, no-store");
+      }
+      const page = await fetchRaw(SITE, "/keamanan", { port: s.port });
+      const nonce = /script-src 'self' 'nonce-([A-Za-z0-9+/=]+)'/.exec(String(page.headers["content-security-policy"] ?? ""))?.[1];
+      expect(nonce, String(page.headers["content-security-policy"])).toBeTruthy();
+      expect(page.body).toContain(`nonce="${nonce}"`);
+      expect(page.body).toContain("Keamanan");
+      expect((await fetchRaw(SITE, "/robots.txt", { port: s.port })).body).toBe("User-agent: *\nDisallow: /\n");
+      for (const path of ["/klinikmu", "/klinikmu/keamanan", "/robots.txt", "/sitemap.xml"]) {
+        const r = await fetchRaw(HOSTS.app, path, { port: s.port });
+        expect([r.status, r.headers["x-host-policy"]], path).toEqual([404, "refused"]);
+      }
+      expect((await fetchRaw(SITE, "/favicon.ico", { port: s.port })).headers["x-host-policy"]).toBe("refused");
+    } finally {
+      await s.stop();
+    }
+  });
+
+  // Next 16.4 does not end the process when register() throws: it logs the error and keeps its prepare promise rejected, so
+  // every request on every host answers 500 and the health check never passes (first written expecting exit 1).
+  it("HOSTNAME=127.0.0.1 with SITE_HOST: the startup check fails, so every request answers 500, the health check included (src/instrumentation.ts)", async () => {
+    const s = await startSite("127.0.0.1");
+    try {
+      expect((await firstAnswer(s))?.status, s.output()).toBe(500);
+      for (const [host, path] of [[HOSTS.app, "/api/health"], [HOSTS.app, "/api/health/db"], [HOSTS.app, "/masuk"], [SITE, "/keamanan"]] as const) {
+        expect((await fetchRaw(host, path, { port: s.port })).status, `${host}${path}`).toBe(500);
+      }
+      expect(s.output()).toContain("HOSTNAME=127.0.0.1 with SITE_HOST set");
+    } finally {
+      await s.stop();
+    }
   });
 });

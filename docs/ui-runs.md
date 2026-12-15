@@ -28,10 +28,13 @@ heavy-run --lock clinic-dashboard-env -- pnpm ui:run tests/ui/kasir.spec.ts [--b
    (tagihan-server `PHASE=B` leaves the fee bearer undecided);
 4. takes over that database's harness lifetime lock on the admin database (the seed waits in `_hold-handshake.ts` until the
    runner's request is queued, so the lock passes over without a gap) and a parallel `pnpm test` never sweeps it;
-5. serves the build on a free port (app `localhost`, booking `booking.localhost`, vendor `vendor.localhost`), started from an
+5. serves the build on a free port (app `localhost`, booking `booking.localhost`, vendor `vendor.localhost`, KlinikMu site
+   `site.localhost` as `SITE_HOST`, HYG-AUDIT-93) with `HOSTNAME=localhost` and `node --dns-result-order=ipv4first` (so `localhost` binds `127.0.0.1` on a dual-stack runner
+   too): with a loopback IP (`127.0.0.1`) Next would send the proxy's site rewrite out as an external request, and with
+   `SITE_HOST` and such a `HOSTNAME` the startup check fails, so the server answers every request 500. The server starts from an
    allow-list (`env -i`): `PATH`, `LANG`, `LC_ALL`, `TZ`, `TMPDIR`, the harness's own variables and the run's `VAR=value`
    arguments; nothing else of the caller's environment (a database URL, `PG*`, a provider key) reaches it;
-6. runs the spec with `RUN_UI=1`, `BASE_URL`, `BOOKING_BASE`, `VENDOR_URL`, `SEED`, the seed's `specEnv` and any
+6. runs the spec with `RUN_UI=1`, `BASE_URL`, `BOOKING_BASE`, `VENDOR_URL`, `SITE_BASE`, `SEED`, the seed's `specEnv` and any
    `VAR=value` arguments, and prints the layout and flow summary from `report.json`;
 7. stops the server (TERM, then KILL after 5 s) and drops the database and its harness roles under the shared DDL lock;
    a run stopped before the seed named its database drops only `rls_*` databases whose lifetime lock is free.

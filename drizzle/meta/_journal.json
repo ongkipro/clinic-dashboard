@@ -1289,6 +1289,13 @@
       "when": 1795713622000,
       "tag": "0183_object_gc",
       "breakpoints": true
+    },
+    {
+      "idx": 184,
+      "version": "7",
+      "when": 1795713623000,
+      "tag": "0184_site_host",
+      "breakpoints": true
     }
   ]
 }

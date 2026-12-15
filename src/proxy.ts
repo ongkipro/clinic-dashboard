@@ -21,7 +21,7 @@ import {
   resolveBookingHostCsp,
 } from "./app/(public)/_pixel-policy";
 import { openAppPool } from "./db/rls/pool";
-import { type HostConfig, hostConfigFromEnv, hostKind, resolveRequest } from "./lib/hosts";
+import { type HostConfig, hostConfigFromEnv, hostKind, resolveRequest, siteRoute } from "./lib/hosts";
 import { resolvePublicSiteBySlug } from "./modules/public-site";
 
 let cachedProxyPoolUrl: string | undefined;
@@ -44,18 +44,20 @@ function proxyAppPool(url: string): Promise<pg.Pool> {
 
 // Read once per process. Outside production the three hosts default to loopback names
 // (browsers resolve *.localhost to 127.0.0.1); production must configure all three
-// (ARCH-9) and a bad configuration fails every request closed (500) until fixed.
+// (ARCH-9) and a bad configuration fails every request closed (500) until fixed. The site
+// host exists only when SITE_HOST is set, there too (DEC-219).
 let cached: HostConfig | undefined;
 function config(): HostConfig {
   if (cached) return cached;
   const env = process.env;
   if (env.NODE_ENV !== "production" && !env.APP_HOST && !env.BOOKING_HOST && !env.VENDOR_HOST) {
     const port = env.PORT ?? "3000";
-    cached = {
-      app: `localhost:${port}`,
-      booking: `booking.localhost:${port}`,
-      vendor: `vendor.localhost:${port}`,
-    };
+    cached = hostConfigFromEnv({
+      APP_HOST: `localhost:${port}`,
+      BOOKING_HOST: `booking.localhost:${port}`,
+      VENDOR_HOST: `vendor.localhost:${port}`,
+      SITE_HOST: env.SITE_HOST,
+    });
   } else {
     cached = hostConfigFromEnv(env);
   }
@@ -199,6 +201,39 @@ export async function proxy(request: NextRequest) {
     response.headers.set("vary", "Cookie");
     response.headers.set("x-content-type-options", "nosniff");
     response.headers.set("referrer-policy", "no-referrer");
+    return response;
+  }
+  if (decision.host === "site") {
+    // HYG-AUDIT-93 (DEC-219): KlinikMu's own site. Pages only: no Server Action and no write, so a form can never post to
+    // a page. Each allowed path is rewritten to its route under src/app/klinikmu (same origin, so Next serves it
+    // internally) with a fresh nonce CSP; no-store, because the nonce is per response and must never be cached.
+    // Internal only while the server's HOSTNAME is one Next does not rename (0.0.0.0, localhost): with a loopback IP
+    // such as 127.0.0.1 Next sends the rewrite out as a request to the app host, which refuses /klinikmu (DEC-219), so
+    // the startup check refuses that pair: every request answers 500 (src/lib/hosts.ts siteHostnameError).
+    const pathname = request.nextUrl.pathname;
+    if (pathname.startsWith("/_next/static/")) {
+      const response = NextResponse.next();
+      response.headers.set("x-content-type-options", "nosniff");
+      return response;
+    }
+    const route = siteRoute(pathname);
+    if (!route || request.headers.has("next-action") || (method !== "GET" && method !== "HEAD")) return refused();
+    const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(18))));
+    const csp = publicBaseCsp(nonce);
+    const forwarded = new Headers(request.headers);
+    forwarded.set("content-security-policy", csp);
+    forwarded.set("x-nonce", nonce);
+    const target = request.nextUrl.clone();
+    target.pathname = route;
+    const response = NextResponse.rewrite(target, { request: { headers: forwarded } });
+    response.headers.set("content-security-policy", csp);
+    response.headers.set("cache-control", "private, no-store");
+    response.headers.set("cdn-cache-control", "no-store");
+    response.headers.set("x-content-type-options", "nosniff");
+    response.headers.set("referrer-policy", "no-referrer");
+    // No includeSubDomains: the site may sit on the apex domain, whose other names are not this app's to pin.
+    response.headers.set("strict-transport-security", "max-age=31536000");
+    response.headers.set("permissions-policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()");
     return response;
   }
   if (decision.host === "app") {

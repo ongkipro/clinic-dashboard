@@ -2076,3 +2076,62 @@ review; no migration and no decision row. Wave 33 is on `main` `cdc0aaf2` (PR #3
   fake outside variables exported found the server holding its 22 allow-listed names only, and no caller value in the seed, the
   server or the spec.
 - Open follow-ups: `HYG-AUDIT-90` (R3, after wave 41's migration) and `-96` (R3).
+
+## 2026-12-15 — wave 41: KlinikMu site host and pages (`HYG-AUDIT-93`, R3, migration `0184_site_host`, `DEC-219`)
+
+- Owner request 2026-12-15: a KlinikMu landing page and its registration path, local only. Built from the RES2 research
+  (§3.3–§4) as evidence; registration is an application the vendor reviews, never a trial (DEC-219 (1)).
+- Host: `SITE_HOST` is optional. Unset or empty, there is no site host and every existing environment behaves as before; set,
+  it must be a lower-case host[:port] distinct from the other three. The site host serves exact paths only (`/`, `/keamanan`,
+  `/kebijakan-privasi`, `/robots.txt`, `/sitemap.xml`) plus the shared static assets, GET and HEAD only, no Server Action.
+  `src/proxy.ts` rewrites each to `src/app/klinikmu` (`siteRoute`) with a per-response nonce CSP, `private, no-store`,
+  `no-referrer`, nosniff and HSTS without `includeSubDomains`. `/klinikmu` is refused on every host: the app host refuses the
+  prefix, the booking host the reserved slug (`0184` keeps `public_site_reserved_slugs()` equal to `RESERVED_SEGMENTS`).
+- Found by the browser run: with `HOSTNAME=127.0.0.1` Next names the server `localhost` in the URL the proxy sees but keeps
+  `127.0.0.1` in its router, so the proxy's rewrite (the first in this codebase) left as an external request to the app host,
+  which refused it: every site page 404 (fail-closed). `scripts/ui-run.sh` now serves with `HOSTNAME=localhost`. Checked by
+  hand on the built server: `localhost` and a non-loopback address give `x-middleware-rewrite: /klinikmu` and 200, also with
+  `x-forwarded-proto: https`; `0.0.0.0` (Dockerfile) takes the same path in Next's code (not renamed); since the R3 review `tests/platform/hosts.spec.ts`
+  runs it bound to every interface (about 30 s, no database), and a loopback-IP `HOSTNAME` with `SITE_HOST` fails the startup check (every request 500, the health check too).
+- Pages: Beranda (hero, four problem/solution pairs, five roles, security summary, five steps, Biaya "sesuai penawaran", five
+  questions, closing CTA), `/keamanan` (seven groups, each line as the code does it), `/kebijakan-privasi` (application data
+  only, version `2026-12-15`, counsel review before production). Each claim was checked in the code; left out: hosting
+  location, Permenkes, PSE, WhatsApp, client counts, testimonials, a price, backups, data location, incident notice, training.
+  Footer and JSON-LD contact come from `vendor_identity()`; a placeholder field renders nothing; PSE number and NPWP never.
+  Below 700 px the header keeps Masuk and Ajukan Demo; the other links stay in the page and the footer.
+- SEO: titles 61/62/66 and descriptions 141/150/150 characters; `metadataBase`, canonical and og:url on `SITE_HOST`; noindex
+  and robots `Disallow: /` outside production; the sitemap lists the three pages; JSON-LD Organization and WebSite.
+- Evidence, run `RUN-20261214T235455Z-d0e5695f` (R3, not committed): typecheck and lint PASS; hosts-unit PASS (8 files, 362
+  passed, 1 skipped: `tests/platform/hosts.test.ts` with the site allow-list, refusals on every host, the proxy rewrite and an
+  unset `SITE_HOST`, plus `per-request`, `shell-syntax`, `tests/isolation`, the slug parity in `tests/public/site.test.ts`,
+  migrations and expand-only); ui-site PASS on a fresh build (`coverage/ui-runs/site-1797295645`: 95 flows, 20 layouts at
+  390/820/1180/1440 and 200 % text at 390 and 1180, no console error, no cookie; screenshots
+  `site-{beranda,keamanan,privasi}-{390,1440}.png`, the `-200pct-` set, and with Profil Vendor values
+  `site-beranda-identity-390.png` and `site-privasi-identity-1440.png`); ui-nav-sweep PASS with the `localhost` runner
+  (`coverage/ui-runs/nav-sweep-1797295974`: 1028/1028 checks, 16 roles); host-callers PASS (14 files, 239 passed, 2 skipped:
+  every test that imports `src/proxy.ts` or `src/lib/hosts.ts` or scans `src/`, including `tests/platform/hosts.spec.ts` on a
+  fresh production build); docs-check recorded after this entry. Earlier records
+  that failed: typecheck and lint (`PIPESTATUS` in the recorded `sh`), ui-site (the spec ran before its constants). Unrecorded
+  tries found the rewrite above, a 200 % overflow at 390 in Cara mulai and a store word in the privacy page; all fixed.
+- Independent R3 review, two rounds. Round 1 asked for access and audit-log claims scoped to the application (the operator
+  runs the database as its owner: RLS is not forced, and the owner can disable the audit trigger), live-only feature lines
+  (the books are a preview, no tax or journal-export claim, CSV import only for catalog and opening stock), an HTTP proof with
+  production's `HOSTNAME=0.0.0.0` and a startup refusal for `SITE_HOST` with a loopback-IP `HOSTNAME` (`src/instrumentation.ts`,
+  added by `expand-scope`), `--dns-result-order=ipv4first` for the UI harness, a `0184` guard for an existing `klinikmu` site,
+  a per-process identity cache, no `/favicon.ico` on the site host, ports 1–65535 and hosts distinct by name, indexing only with
+  `DEPLOY_ENV=production`, and wider banned-claim and sitemap checks. Round 2 found that a 60 s identity cache hid the spec's
+  Profil Vendor change from the footer: the cache lives 10 s, and the spec reloads until the filled values show.
+- The round-2 checks found two more: Next 16.4 does not end the process when `register()` throws (it logs the error and
+  keeps its prepare promise rejected, so every request answers 500 and the health check never passes; the HTTP proof first
+  expected exit 1 and now asserts the 500s), and the app host answered `/robots.txt` and `/sitemap.xml` with a 200 error page
+  (a dotted name is no tenant slug, so the paths fell through to the `/{slug}` route; the booking and vendor hosts already
+  refused them). The app host now refuses both, like `/klinikmu`.
+- Review round 4 traced the 500s through Next's source (`NextServer.prepare()` awaits the real prepare only in dev, so the
+  start-server exit is never reached; the proxy, static files and the image optimizer sit behind the same rejected promise)
+  and kept the behaviour (no `process.exit`: a restart loop gives users the same outcome). It asked for three sentences that
+  still said 404 or "refuses to start". Follow-ups in `HYG-AUDIT-97`: first segments without the tenant-slug shape and `/favicon.ico` on the app host,
+  the object-store comment, the app-down checks in `OBSERVABILITY.md`.
+- Next: the independent R3 review and the run's finish, then `HYG-AUDIT-94` (`/ajukan-demo`, the vendor Pengajuan queue).
+  Until then the "Ajukan Demo" links 404 on the site host. Owner decisions open: retention of applications, who works the
+  queue, consent text and counsel review, the price line, the site domain with DNS and an edge router, Beranda screenshots
+  from a demo tenant, the support contact in Profil Vendor.

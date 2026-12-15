@@ -1,0 +1,12 @@
+// KlinikMu site root (HYG-AUDIT-93, DEC-219): served only on SITE_HOST, where src/proxy.ts rewrites /, /keamanan and
+// /kebijakan-privasi here (src/lib/hosts.ts SITE_ROUTE; every other host refuses /klinikmu). Every page renders per request,
+// so the proxy's per-response CSP nonce reaches Next's scripts (DEC-208).
+import type { ReactNode } from "react";
+import { connection } from "next/server";
+
+export const instant = false;
+
+export default async function KlinikMuSiteLayout({ children }: { children: ReactNode }) {
+  await connection();
+  return children;
+}

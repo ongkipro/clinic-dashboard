@@ -110,12 +110,16 @@ trap 'exit 130' INT TERM
 PRIV=$(mktemp -d); chmod 700 "$PRIV"
 r() { openssl rand -base64 48 | tr -d '\n'; }
 ( umask 077; printf '1:%s\ncurrent=1\n' "$(openssl rand -base64 32)" > "$PRIV/kek" )
-export HOSTNAME=127.0.0.1 NEXT_TELEMETRY_DISABLED=1 ALLOW_INSECURE_APP_URL=1 TRUSTED_IP_HEADER=x-real-ip KEK_FILE=$PRIV/kek
+# HOSTNAME=localhost (loopback), not 127.0.0.1: Next turns a loopback IP into "localhost" in the URL the proxy sees but not in
+# its router, so a proxy rewrite (the SITE_HOST pages, HYG-AUDIT-93) would leave as an external request to the app host (with
+# SITE_HOST set the startup check fails that pair: every request answers 500). The server runs with --dns-result-order=ipv4first so "localhost" binds 127.0.0.1,
+# the address the free-port check probed, on a dual-stack runner too.
+export HOSTNAME=localhost NEXT_TELEMETRY_DISABLED=1 ALLOW_INSECURE_APP_URL=1 TRUSTED_IP_HEADER=x-real-ip KEK_FILE=$PRIV/kek
 AFTERCARE_OTP_SECRET=$(r); IMPORT_HMAC_SECRET=$(r); PIXEL_CONSENT_SECRET=$(r); PUBLIC_BOOKING_HMAC_SECRET=$(r); SECRET=$(r)
 export AFTERCARE_OTP_SECRET IMPORT_HMAC_SECRET PIXEL_CONSENT_SECRET PUBLIC_BOOKING_HMAC_SECRET
 
 PORT=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
-BASE="http://localhost:$PORT"; BOOK="http://booking.localhost:$PORT"; VBASE="http://vendor.localhost:$PORT"
+BASE="http://localhost:$PORT"; BOOK="http://booking.localhost:$PORT"; VBASE="http://vendor.localhost:$PORT"; SBASE="http://site.localhost:$PORT"
 
 
 SWEEP=1 # until the seed names its database
@@ -160,16 +164,17 @@ SYS=(PATH="$PATH"); for v in LANG LC_ALL TZ TMPDIR; do if [ -n "${!v:-}" ]; then
 ( cd .next/standalone && exec env -i "${SYS[@]}" NODE_ENV=production PORT="$PORT" HOSTNAME="$HOSTNAME" NEXT_TELEMETRY_DISABLED=1 \
     ALLOW_INSECURE_APP_URL=1 TRUSTED_IP_HEADER="$TRUSTED_IP_HEADER" KEK_FILE="$KEK_FILE" AFTERCARE_OTP_SECRET="$AFTERCARE_OTP_SECRET" \
     IMPORT_HMAC_SECRET="$IMPORT_HMAC_SECRET" PIXEL_CONSENT_SECRET="$PIXEL_CONSENT_SECRET" PUBLIC_BOOKING_HMAC_SECRET="$PUBLIC_BOOKING_HMAC_SECRET" \
-    APP_HOST="localhost:$PORT" BOOKING_HOST="booking.localhost:$PORT" VENDOR_HOST="vendor.localhost:$PORT" APP_URL="$BASE" VENDOR_URL="$VBASE" \
+    APP_HOST="localhost:$PORT" BOOKING_HOST="booking.localhost:$PORT" VENDOR_HOST="vendor.localhost:$PORT" SITE_HOST="site.localhost:$PORT" \
+    APP_URL="$BASE" VENDOR_URL="$VBASE" \
     DEPLOY_ENV=local AUTH_DATABASE_URL="$AUTH" APP_DATABASE_URL="$APPDB" BETTER_AUTH_SECRET="$SECRET" "${DBENV[@]}" "${EXTRA[@]}" \
-    node server.js > "$OUT/server.log" 2>&1 ) &
+    node --dns-result-order=ipv4first server.js > "$OUT/server.log" 2>&1 ) &
 SRV=$!
 for _ in $(seq 1 120); do curl -sf -o /dev/null "$BASE/masuk" && break; sleep 0.5; done
 curl -sf -o /dev/null "$BASE/masuk" || { echo "server did not come up ($OUT/server.log)"; tail -30 "$OUT/server.log"; exit 1; }
 
 set +e
 env NODE_ENV=production RUN_UI=1 BOOKING_OTP_DB_URL="$(node -e 'const u = new URL(process.argv[1]); u.pathname = "/" + process.argv[2]; console.log(u.toString())' "$ADMIN_URL" "$DB")" BASE_URL="$BASE" BOOKING_BASE="$BOOK" VENDOR_URL="$VBASE" \
-  SEED="$OUT/seed.json" "${SPECENV[@]}" "${EXTRA[@]}" \
+  SITE_BASE="$SBASE" SEED="$OUT/seed.json" "${SPECENV[@]}" "${EXTRA[@]}" \
   node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/ui/support/ts-ext-hook.mjs --experimental-strip-types "$SPEC" "$OUT" > "$OUT/spec.log" 2>&1
 RC=$?
 set -e
