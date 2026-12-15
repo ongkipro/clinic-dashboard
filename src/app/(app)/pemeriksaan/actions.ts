@@ -27,6 +27,18 @@ import { parseQtyId, qtyField } from "../../../modules/import/sheet";
 export type ExamState = { error?: string; ok?: string; n?: number; values?: Record<string, string> };
 const keepTyped = (r: ExamState, f: FormData, names: string[]): ExamState =>
   r.error ? { ...r, values: Object.fromEntries(names.map((k) => [k, typeof f.get(k) === "string" ? (f.get(k) as string) : ""])) } : r;
+// A refused SOAP save or correction keeps everything typed (HYG-AUDIT-86 review, BTN-09): React resets the form after every answer and
+// SoapForm defaults to these values, so the reset puts them back, and Tanda Tangani keeps waiting while they differ from what is stored.
+const SOAP_SKIP = new Set(["key", "totp_code", "icd_saved"]);
+const keepSoap = (r: ExamState, f: FormData): ExamState => {
+  if (!r.error) return r;
+  const values: Record<string, string> = {};
+  for (const [k, v] of f) {
+    if (typeof v !== "string" || SOAP_SKIP.has(k) || k.startsWith("ctx_")) continue;
+    values[k] = k === "icd" && values.icd ? `${values.icd},${v}` : v; // the repeated ICD-10 checkboxes
+  }
+  return { ...r, values };
+};
 const DOSE_HINT = "titik pemisah ribuan, koma desimal (mis. 4 atau 0,5)";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -131,6 +143,9 @@ function examPayload(f: FormData): { payload: Record<string, unknown> } | { erro
   return { payload };
 }
 export async function saveAction(p: ExamState, f: FormData): Promise<ExamState> {
+  return keepSoap(await saveSoap(p, f), f);
+}
+async function saveSoap(p: ExamState, f: FormData): Promise<ExamState> {
   const x = examPayload(f);
   if ("error" in x) return next(p, { error: x.error });
   return run(p, f, "Pemeriksaan tersimpan.", (db, key, exam) => saveExam(db, key, exam, x.payload));
@@ -190,6 +205,9 @@ export async function signAction(p: ExamState, f: FormData): Promise<ExamState> 
 // session's last step-up), minted before the tenant transaction and verified inside it (verifyStepUp: session, account,
 // deadline, live session) before record_correct runs; the module command is unchanged.
 export async function correctAction(p: ExamState, f: FormData): Promise<ExamState> {
+  return keepSoap(await correctSoap(p, f), f);
+}
+async function correctSoap(p: ExamState, f: FormData): Promise<ExamState> {
   const reason = str(f, "reason");
   if (reason.length < 3 || reason.length > 500) return next(p, { error: SIGN_COPY.reason });
   const body = examPayload(f);

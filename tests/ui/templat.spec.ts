@@ -26,6 +26,13 @@ const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { password: 
 mkdirSync(OUT, { recursive: true });
 const report: Record<string, unknown> = { layout: {}, flow: [], console: [] };
 const flow = report.flow as [string, unknown][];
+
+// A failed check records false, which the judge fails on (scripts/ui-run.sh), and its detail as a separate entry: a detail object
+// in place of false passed the judge silently (HYG-AUDIT-86 review run).
+const check = (name: string, pass: boolean, detail: Record<string, unknown>) => {
+  flow.push([name, pass]);
+  if (!pass) flow.push([`${name} (detail)`, detail]);
+};
 function totp(secret: string): string {
   const a = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   const bits = [...secret.toUpperCase()].map((c) => a.indexOf(c).toString(2).padStart(5, "0")).join("");
@@ -182,8 +189,16 @@ try {
     && (await doc.p.getByRole("form", { name: "Tanda tangani surat" }).getByLabel("Kode autentikator").count()) === 1]);
   const lb = doc.p.getByLabel("Isi surat", { exact: true });
   await lb.fill(`${await lb.inputValue()}\nIstirahat dua hari.`);
-  await doc.p.getByRole("button", { name: "Simpan Draf" }).click();
+  // HYG-AUDIT-86 (UIB-05): the letter's stored draft is what is signed, so typed text holds Tanda Tangani until it is saved; the
+  // Simpan Draf beside the sign saves the draft and releases it.
+  const lsf = doc.p.getByRole("form", { name: "Tanda tangani surat" });
+  const lsign = lsf.getByRole("button", { name: "Tanda Tangani", exact: true });
+  const held = (await lsf.getByText(/Ada perubahan yang belum disimpan/).count()) === 1 && (await lsign.getAttribute("aria-disabled")) === "true";
+  await lsf.getByRole("button", { name: "Simpan Draf" }).click();
   await doc.p.getByText("Draf tersimpan.").waitFor();
+  const released = (await lsf.getByText(/belum disimpan/).count()) === 0 && (await lsign.getAttribute("aria-disabled")) !== "true"
+    && (await lb.inputValue()).includes("Istirahat dua hari.");
+  check("HYG-AUDIT-86: a typed letter draft holds Tanda Tangani (reason named); Simpan Draf beside it saves and releases it", held && released, { held, released });
   flow.push(["draft: saved; the form keeps the result", true]);
   await layouts(doc.p, `/templat/surat/${seed.letters.draft}`, "draf");
   await doc.p.goto(`${BASE}/templat/surat/${seed.letters.signed}`);
@@ -194,6 +209,12 @@ try {
   const cb = doc.p.getByLabel("Isi surat yang dikoreksi");
   await cb.fill((await cb.inputValue()).replace("memerlukan istirahat", "memerlukan istirahat tiga hari"));
   await doc.p.getByLabel("Alasan koreksi").fill("Lama istirahat belum ditulis");
+  // HYG-AUDIT-86 review R2 (BTN-09): a refused correction (a wrong code) keeps the typed body and reason in the remounted form.
+  await doc.p.getByLabel("Kode autentikator").fill("000000");
+  await doc.p.getByRole("button", { name: "Simpan Koreksi" }).click();
+  await doc.p.getByText("Masukkan kode autentikator 6 digit yang masih berlaku.").waitFor();
+  flow.push(["HYG-AUDIT-86 review: a refused correction (wrong code) keeps the typed body and reason",
+    (await cb.inputValue()).includes("memerlukan istirahat tiga hari") && (await doc.p.getByLabel("Alasan koreksi").inputValue()) === "Lama istirahat belum ditulis"]);
   // The layout passes above take longer than the 5-minute step-up window, so the correction asks for a code.
   await doc.p.getByLabel("Kode autentikator").fill(totp(secrets[seed.people.doc.email]));
   await doc.p.getByRole("button", { name: "Simpan Koreksi" }).click();

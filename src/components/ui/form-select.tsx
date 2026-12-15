@@ -224,9 +224,13 @@ export function FormSelect({
     return items.find((o) => !o.disabled)?.value ?? "";
   }, [defaultScalar, parsed.placeholder, items]);
 
-  const [internalValue, setInternalValue] = React.useState<string>(initialUncontrolled);
+  // null follows the current defaultValue, as a native field follows its default until the user changes it; a form reset
+  // returns to null. React resets a form after every action in the commit that carries the refreshed defaults, before this
+  // component's reset listener is re-subscribed, so a reset to a captured default would show the previous stored value.
+  const [internalValue, setInternalValue] = React.useState<string | null>(null);
+  const resetEvent = React.useRef<Event | null>(null);
 
-  const rawValue = isControlled ? controlledScalar : internalValue;
+  const rawValue = isControlled ? controlledScalar : internalValue ?? initialUncontrolled;
   const hasMatch = items.some((o) => o.value === rawValue);
   const resolvedValue = React.useMemo(() => {
     if (isControlled) return rawValue;
@@ -246,8 +250,17 @@ export function FormSelect({
     const form = triggerRef.current?.closest("form");
     if (!form) return;
 
+    // Radix Select resets itself too, to the value it had at mount, through onValueChange. A controlled picker took that as a pick
+    // on every reset, and an uncontrolled one whenever Radix's listener ran after this one (an Activity reconnect, Back, re-adds it):
+    // a save then wrote the mount value back. A capture listener on the document runs before every listener on the form and keeps
+    // the reset event; a pick that arrives while it is still being dispatched (eventPhase not NONE) is that reset, not the user,
+    // whether React's form reset or a reset button fired it.
+    const doc = form.ownerDocument;
+    const onResetStart = (e: Event) => {
+      if (e.target === form) resetEvent.current = e;
+    };
     const onReset = () => {
-      if (!isControlled) setInternalValue(initialUncontrolled);
+      if (!isControlled) setInternalValue(null);
       setRequiredInvalid(false);
     };
 
@@ -260,16 +273,19 @@ export function FormSelect({
       }
     };
 
+    doc.addEventListener("reset", onResetStart, true);
     form.addEventListener("reset", onReset);
     form.addEventListener("submit", onSubmit, true);
     return () => {
+      doc.removeEventListener("reset", onResetStart, true);
       form.removeEventListener("reset", onReset);
       form.removeEventListener("submit", onSubmit, true);
     };
-  }, [isControlled, initialUncontrolled, required, disabled, resolvedValue]);
+  }, [isControlled, required, disabled, resolvedValue]);
 
   const handleSelect = React.useCallback(
     (next: string) => {
+      if (resetEvent.current && resetEvent.current.eventPhase !== Event.NONE) return; // Radix's own reset, not a pick (see the reset effect)
       if (!isControlled) setInternalValue(next);
       setRequiredInvalid(false);
       onValueChange?.(next);

@@ -34,6 +34,13 @@ const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { password: 
 mkdirSync(OUT, { recursive: true });
 const report: Record<string, unknown> = { layout: {}, flow: [], console: [] };
 const flow = report.flow as [string, unknown][];
+
+// A failed check records false, which the judge fails on (scripts/ui-run.sh), and its detail as a separate entry: a detail object
+// in place of false passed the judge silently (HYG-AUDIT-86 review run).
+const check = (name: string, pass: boolean, detail: Record<string, unknown>) => {
+  flow.push([name, pass]);
+  if (!pass) flow.push([`${name} (detail)`, detail]);
+};
 function totp(secret: string): string {
   const a = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   const bits = [...secret.toUpperCase()].map((c) => a.indexOf(c).toString(2).padStart(5, "0")).join("");
@@ -196,6 +203,13 @@ try {
   await lain.fill("l65.9");
   await soap.getByRole("button", { name: "Simpan Pemeriksaan" }).click();
   await d.getByText("Pemeriksaan tersimpan.").waitFor();
+  // Review R3: on the same page the saved picks stay after the save. A controlled picker took Radix Select's own reset (to its mount
+  // value, no template here) as a pick: the template fields vanished and the sign stayed held.
+  await d.waitForTimeout(200);
+  const afterSave = { template: await selectedValue(soap.getByLabel("Templat pemeriksaan")), fitzpatrick: await selectedValue(soap.getByLabel("Fitzpatrick")),
+    unsaved: await d.getByText(/belum disimpan/).count() };
+  check("HYG-AUDIT-86 review: after a save the template and its picks stay as saved on the page, with nothing left unsaved",
+    afterSave.template === "jerawat" && afterSave.fitzpatrick === "IV" && afterSave.unsaved === 0, afterSave);
   await d.goto(`${BASE}/pemeriksaan/${seed.visits.sari}`);
   await d.getByRole("form", { name: "Pemeriksaan SOAP" }).waitFor();
   const s2 = d.getByRole("form", { name: "Pemeriksaan SOAP" });
@@ -248,6 +262,12 @@ try {
   const plans = await d.getByRole("complementary", { name: "Rencana Perawatan" }).innerText();
   flow.push(["CLIN-012: two plans side by side with their own items and live totals", plans.includes("Program Jerawat") && plans.includes("Program Flek")
     && /Toner Lembut × 3\s*Rp\s?300\.000/.test(plans) && /Rp\s?600\.000/.test(plans)]);
+  // HYG-AUDIT-86 (UIA-02): in three panes "Langkah berikutnya" sits under the middle pane, left of the plan column.
+  const visibleById = (id: string) => `[...document.querySelectorAll('[id="${id}"]')].find((e) => e.getClientRects().length)`;
+  const placed = await d.evaluate(`(() => { const l = ${visibleById("lanjut-h")}?.closest("section"), p = ${visibleById("periksa-h")}?.closest("section"),
+    r = ${visibleById("rencana-h")}?.closest("aside"); if (!l || !p || !r) return false; const lb = l.getBoundingClientRect(), pb = p.getBoundingClientRect(),
+    rb = r.getBoundingClientRect(); return Math.abs(lb.left - pb.left) < 2 && lb.right <= rb.left && lb.top >= pb.bottom; })()`);
+  flow.push(["HYG-AUDIT-86: 1440, Langkah berikutnya under the middle pane (three panes kept)", placed === true]);
   const signForm = d.getByRole("form", { name: "Tanda tangani pemeriksaan" });
   flow.push(["Tanda Tangani asks for the authenticator code (D-01)", (await signForm.getByLabel("Kode autentikator").count()) === 1
     && (await signForm.getByRole("button", { name: "Tanda Tangani" }).count()) === 1]);
@@ -259,6 +279,10 @@ try {
   await d.getByLabel("Subjektif").fill("Gatal ringan");
   await d.getByText(/Riwayat \(2 kunjungan\)/).click();
   flow.push(["compact: the Riwayat disclosure opens and the typed text is kept", (await d.getByLabel("Subjektif").inputValue()) === "Gatal ringan" && (await main(d)).includes("Akne vulgaris ringan")]);
+  // HYG-AUDIT-86 (UIA-02): in one column the plan comes before the sign step, in the DOM and on screen (signing locks the plan).
+  const ordered = await d.evaluate(`(() => { const r = ${visibleById("rencana-h")}, l = ${visibleById("lanjut-h")}; return !!r && !!l
+    && !!(r.compareDocumentPosition(l) & Node.DOCUMENT_POSITION_FOLLOWING) && r.getBoundingClientRect().top < l.getBoundingClientRect().top; })()`);
+  flow.push(["HYG-AUDIT-86: 390, Rencana Perawatan before Langkah berikutnya", ordered === true]);
   await d.screenshot({ path: `${OUT}/riwayat-390.png`, fullPage: true });
   await d.setViewportSize({ width: 1440, height: 900 });
   // Another doctor's examination: read-only.
@@ -269,6 +293,75 @@ try {
   await d.goto(`${BASE}/pemeriksaan/${seed.visits.sari}`);
   const sf = d.getByRole("form", { name: "Tanda tangani pemeriksaan" });
   await sf.waitFor();
+  // HYG-AUDIT-86 (UIA-01): signing signs the stored draft, so typed SOAP text holds Tanda Tangani until it is saved (the reason named,
+  // aria-disabled, a keyboard submit cancelled) and leaving asks first (a beforeunload listener that cancels); the Simpan Pemeriksaan
+  // beside the sign saves the SOAP form and releases it.
+  const leavingAsks = () => d.evaluate(() => { const e = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
+  const signBtn = sf.getByRole("button", { name: "Tanda Tangani", exact: true });
+  const cleanBefore = !(await leavingAsks()) && (await sf.getByText(/belum disimpan/).count()) === 0;
+  // A picker change alone counts too (FormSelect sets a hidden input without input or change events).
+  await pickOption(d.getByRole("form", { name: "Pemeriksaan SOAP" }).getByLabel("Derajat"), "berat");
+  await d.waitForTimeout(200);
+  const heldByPicker = (await sf.getByText(/Ada perubahan yang belum disimpan/).count()) === 1;
+  await d.getByLabel("Subjektif").fill("Gatal ringan sejak seminggu");
+  const held = (await sf.getByText(/Ada perubahan yang belum disimpan/).count()) === 1 && (await signBtn.getAttribute("aria-disabled")) === "true"
+    && (await leavingAsks());
+  await signBtn.focus();
+  await d.keyboard.press("Enter");
+  await d.waitForTimeout(800);
+  const notSigned = (await d.getByRole("form", { name: "Pemeriksaan SOAP" }).count()) === 1 && (await d.getByText(/Ditandatangani · versi 1/).count()) === 0;
+  await sf.getByRole("button", { name: "Simpan Pemeriksaan" }).click();
+  await d.getByText("Pemeriksaan tersimpan.").waitFor();
+  const released = (await sf.getByText(/belum disimpan/).count()) === 0 && (await signBtn.getAttribute("aria-disabled")) !== "true" && !(await leavingAsks());
+  // The reset React applies after the save keeps the saved pick: FormSelect follows the refreshed default, not the one it captured.
+  const pickerKept = (await d.getByRole("form", { name: "Pemeriksaan SOAP" }).locator('input[type="hidden"][name="tv_derajat"]').inputValue()) === "berat";
+  check("HYG-AUDIT-86: typed SOAP holds Tanda Tangani (reason, aria-disabled, Enter cancelled, leaving asks); Simpan beside it saves and releases it",
+    cleanBefore && heldByPicker && held && notSigned && released && pickerKept, { cleanBefore, heldByPicker, held, notSigned, released, pickerKept });
+  // Review R1: a page shown again from the router cache (Back) reconnects its effects; text typed before leaving stays held.
+  await soap.getByLabel("Objektif").fill("Papul eritem pipi kanan");
+  await d.getByRole("link", { name: "Kembali ke antrean" }).click();
+  await d.waitForURL((u: URL) => u.pathname === "/pemeriksaan");
+  await d.goBack();
+  await sf.waitFor();
+  // The fields not typed since the save must show what was stored, at once and later: a page shown again with an older copy of the
+  // record would let the next save write the older values back.
+  const shownBack = async () => ({
+    subjektif: await soap.getByLabel("Subjektif").inputValue(),
+    derajat: await soap.locator('input[type="hidden"][name="tv_derajat"]').inputValue(),
+  });
+  const backAt0 = await shownBack();
+  await d.waitForTimeout(300);
+  const keptOnBack = (await soap.getByLabel("Objektif").inputValue()) === "Papul eritem pipi kanan";
+  const heldOnBack = (await sf.getByText(/Ada perubahan yang belum disimpan/).count()) === 1 && (await signBtn.getAttribute("aria-disabled")) === "true";
+  check("HYG-AUDIT-86 review: back to the sheet, the text typed before leaving is still there and still holds Tanda Tangani",
+    keptOnBack && heldOnBack, { keptOnBack, heldOnBack });
+  await d.waitForTimeout(2000);
+  const backAt2 = await shownBack();
+  check("HYG-AUDIT-86 review: back to the sheet, the fields not typed since the save show what was stored (Subjektif, Derajat berat)",
+    [backAt0, backAt2].every((b) => b.subjektif === "Gatal ringan sejak seminggu" && b.derajat === "berat"), { backAt0, backAt2 });
+  // Review R2: a refused save keeps what was typed, keeps the sign held and says why beside it; the save after it releases the sign
+  // and moves focus to the code field (review R5).
+  await soap.getByLabel("Suhu").fill("365");
+  await sf.getByRole("button", { name: "Simpan Pemeriksaan" }).click();
+  await sf.getByText("Suhu diisi dalam °C dengan satu desimal, mis. 36,5.").waitFor();
+  const onRefusal = {
+    objektif: await soap.getByLabel("Objektif").inputValue(),
+    suhu: await soap.getByLabel("Suhu").inputValue(),
+    derajat: await soap.locator('input[type="hidden"][name="tv_derajat"]').inputValue(),
+  };
+  const keptOnRefusal = onRefusal.objektif === "Papul eritem pipi kanan" && onRefusal.suhu === "365" && onRefusal.derajat === "berat";
+  const heldOnRefusal = (await signBtn.getAttribute("aria-disabled")) === "true" && (await leavingAsks());
+  await soap.getByLabel("Suhu").fill("36,5");
+  await sf.getByRole("button", { name: "Simpan Pemeriksaan" }).click();
+  await soap.getByText("Pemeriksaan tersimpan.").waitFor();
+  await d.waitForTimeout(200);
+  const releasedAgain = (await sf.getByText(/belum disimpan/).count()) === 0 && (await signBtn.getAttribute("aria-disabled")) !== "true";
+  // The save after Back keeps the stored Derajat: Radix Select's own reset to its mount value ("sedang") no longer wins (FormSelect).
+  const derajatSaved = await soap.locator('input[type="hidden"][name="tv_derajat"]').inputValue();
+  const focusOnCode = await d.evaluate(() => (document.activeElement as HTMLInputElement | null)?.name === "totp_code");
+  check("HYG-AUDIT-86 review: a refused save keeps the typed text and the hold, with the refusal beside the sign; the next save releases it and focuses the code",
+    keptOnRefusal && heldOnRefusal && releasedAgain && derajatSaved === "berat" && focusOnCode,
+    { onRefusal, heldOnRefusal, releasedAgain, derajatSaved, focusOnCode });
   await d.waitForTimeout(31_000); // a new 30-second TOTP window (the enrolment code is not accepted twice)
   await sf.getByLabel("Kode autentikator").fill(totp(docSecret));
   await sf.getByRole("button", { name: "Tanda Tangani" }).click();
@@ -277,6 +370,7 @@ try {
   await d.goto(`${BASE}/pemeriksaan/${seed.visits.sari}`);
   await d.getByText(/Ditandatangani · versi 1/).first().waitFor();
   const locked = await main(d);
+  flow.push(["HYG-AUDIT-86: the signed version holds the SOAP text saved from beside the sign", locked.includes("Gatal ringan sejak seminggu")]);
   flow.push(["D-01: signed, locked with version 1; no SOAP form; the room may start", locked.includes("Ditandatangani · versi 1")
     && (await d.getByRole("form", { name: "Pemeriksaan SOAP" }).count()) === 0 && /tindakan di Ruang Tindakan dapat dimulai/i.test(locked)]);
   await d.getByText("Koreksi rekam medis").click();
@@ -444,10 +538,21 @@ try {
     const all3 = LIA.every((a) => badges.some((b: Badge) => b.text === `Alergi: ${a} (belum diverifikasi)`));
     const inside = badges.every((b: Badge) => b.left >= 0 && b.right <= b.vw + 1 && !b.clipped);
     const none = (await bar.innerText()).includes("Tidak ada alergi tercatat");
-    flow.push([`HYG-AUDIT-15 sheet ${w}: all three allergies shown, wrapped inside the viewport, one named Verifikasi Alergi each`,
-      all3 && badges.length === 3 && inside && verify === 3 && !none ? true : { badges, verify, none }]);
+    check(`HYG-AUDIT-15 sheet ${w}: all three allergies shown, wrapped inside the viewport, one named Verifikasi Alergi each`,
+      all3 && badges.length === 3 && inside && verify === 3 && !none, { badges, verify, none });
     await measure(d, `alergi-${w}`, `alergi-${w}`);
   }
+  // HYG-AUDIT-86 (UIA-02): a visit without plan items says so before the sign, and Tanda Tangani asks once (signing locks the plan);
+  // Batal keeps the draft.
+  const lsf = d.getByRole("form", { name: "Tanda tangani pemeriksaan" });
+  const listed = (await d.getByRole("list", { name: "Sebelum menandatangani" }).innerText()).includes("Belum ada item rencana perawatan.");
+  await lsf.getByRole("button", { name: "Tanda Tangani", exact: true }).click();
+  const askedZero = await lsf.getByRole("alert").innerText().catch(() => "");
+  await lsf.getByRole("button", { name: "Batal" }).click();
+  const keptDraft = (await d.getByRole("form", { name: "Pemeriksaan SOAP" }).count()) === 1
+    && (await lsf.getByRole("button", { name: "Tanda Tangani", exact: true }).count()) === 1;
+  check("HYG-AUDIT-86: without plan items the step says so and Tanda Tangani asks once; Batal keeps the draft",
+    listed && /Belum ada item rencana perawatan[\s\S]*Tetap tanda tangani\?/.test(askedZero) && keptDraft, { listed, askedZero, keptDraft });
   await d.setViewportSize({ width: 1440, height: 900 });
   await dCtx.close();
 

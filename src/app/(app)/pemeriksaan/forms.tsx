@@ -3,7 +3,7 @@
 // idempotency keys (remounted after every answer: n). The face map: an in-house SVG per template (no third-party
 // art); a tap places the point in integer permille of the drawing; the same form has numeric X/Y fields as the
 // keyboard path, and the points are listed in a table.
-import { useActionState, useId, useState } from "react";
+import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import type { Mark, Plan, SheetFact } from "../../../modules/clinical/exam/exam";
@@ -22,6 +22,7 @@ import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
 import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
+import { useTrackUnsaved, useUnsaved, useUnsavedRefusal } from "../../../components/ui/unsaved";
 import { formatQtyId } from "../../../modules/import/sheet";
 
 const input = FIELD_INPUT;
@@ -88,12 +89,21 @@ export function VerifyFact({ ids, fact, label }: { ids: Ids; fact: SheetFact; la
 type Exam = { subjective: string | null; objective: string | null; assessment: string | null; plan_note: string | null; template_key: string | null;
   template_values: Record<string, string>; vitals: Record<string, number>; icd10_codes: string[] };
 // `correct`: the same fields over the signed record's current version, with a reason (D-03, PR-13).
+// The draft form's id (soapFormId) lets Tanda Tangani wait for its unsaved edits and offer its Simpan (HYG-AUDIT-86).
+export const soapFormId = (exam: string) => `soap-${exam}`;
 export function SoapForm({ ids, exam, correct = false }: { ids: Ids; exam: Exam; correct?: boolean }) {
   const [s, act, pending] = useActionState<ExamState, FormData>(correct ? correctAction : saveAction, {});
   const [tpl, setTpl] = useState(exam.template_key ?? "");
   const id = useId();
+  const formId = correct ? `${soapFormId(ids.exam)}-koreksi` : soapFormId(ids.exam);
+  const ref = useRef<HTMLFormElement>(null);
+  useTrackUnsaved(formId, ref, s);
+  // After a refusal the fields default to what was typed (actions.ts keepSoap), so React's reset keeps them; otherwise the stored exam.
+  const typed = s.values;
+  // A field the refused post did not carry (another template's fields) keeps its stored value.
+  const val = (k: string, stored: string) => (typed && k in typed ? typed[k] : stored);
   return (
-    <form action={act} aria-label={correct ? "Koreksi rekam medis" : "Pemeriksaan SOAP"} className="grid min-w-0 gap-4">
+    <form ref={ref} id={formId} action={act} aria-label={correct ? "Koreksi rekam medis" : "Pemeriksaan SOAP"} className="grid min-w-0 gap-4">
       <Hidden {...ids} /><Key key={`k${s.n ?? 0}`} />
       <div className="grid min-w-0 content-start gap-1.5">
         <label htmlFor={`${id}-t`} className="font-semibold">Templat pemeriksaan</label>
@@ -109,12 +119,12 @@ export function SoapForm({ ids, exam, correct = false }: { ids: Ids; exam: Exam;
             <div key={f.key} className="grid min-w-0 content-start gap-1">
               <label htmlFor={`${id}-${f.key}`}>{f.label}</label>
               {f.options ? (
-                <FormSelect id={`${id}-${f.key}`} name={`tv_${f.key}`} defaultValue={exam.template_key === tpl ? exam.template_values[f.key] ?? "" : ""}>
+                <FormSelect id={`${id}-${f.key}`} name={`tv_${f.key}`} defaultValue={val(`tv_${f.key}`, exam.template_key === tpl ? exam.template_values[f.key] ?? "" : "")}>
                   <option value="">—</option>
                   {f.options.map((o) => <option key={o} value={o}>{o.replace("_", " ")}</option>)}
                 </FormSelect>
               ) : (
-                <FormInput id={`${id}-${f.key}`} lock="digits" maxLength={3} name={`tv_${f.key}`} pattern="\d{1,3}" defaultValue={exam.template_key === tpl ? exam.template_values[f.key] ?? "" : ""} placeholder="0" />
+                <FormInput id={`${id}-${f.key}`} lock="digits" maxLength={3} name={`tv_${f.key}`} pattern="\d{1,3}" defaultValue={val(`tv_${f.key}`, exam.template_key === tpl ? exam.template_values[f.key] ?? "" : "")} placeholder="0" />
               )}
             </div>
           ))}
@@ -123,7 +133,7 @@ export function SoapForm({ ids, exam, correct = false }: { ids: Ids; exam: Exam;
       {(Object.keys(SECTION_LABEL) as (keyof typeof SECTION_LABEL)[]).map((k) => (
         <div key={k} className="grid min-w-0 content-start gap-1.5">
           <label htmlFor={`${id}-${k}`} className="font-semibold">{SECTION_LABEL[k]}</label>
-          <textarea id={`${id}-${k}`} name={k} rows={3} maxLength={4000} defaultValue={exam[k] ?? ""} placeholder={`Tulis ${SECTION_LABEL[k].toLowerCase()}`} className={`${input} py-3`} />
+          <textarea id={`${id}-${k}`} name={k} rows={3} maxLength={4000} defaultValue={val(k, exam[k] ?? "")} placeholder={`Tulis ${SECTION_LABEL[k].toLowerCase()}`} className={`${input} py-3`} />
         </div>
       ))}
       <fieldset className="m-0 grid min-w-0 gap-3 border-0 p-0 sm:grid-cols-2">
@@ -133,8 +143,8 @@ export function SoapForm({ ids, exam, correct = false }: { ids: Ids; exam: Exam;
             <label htmlFor={`${id}-${v.key}`}>{v.label} <span className={hintCls}>({v.unit})</span></label>
             {/* Temperature is typed in °C with one decimal ("36,5"); stored as tenths (suhu_c10). */}
             {v.key === "suhu_c10"
-              ? <FormInput id={`${id}-${v.key}`} lock="decimal" maxLength={4} name={`vital_${v.key}`} inputMode="decimal" defaultValue={exam.vitals[v.key] != null ? formatVital(v.key, exam.vitals[v.key]) : ""} placeholder="Contoh: 36,5" />
-              : <FormInput id={`${id}-${v.key}`} lock="digits" maxLength={4} name={`vital_${v.key}`} pattern="\d{1,4}" defaultValue={exam.vitals[v.key] ?? ""} placeholder={`Isi ${v.label.toLowerCase()}`} />}
+              ? <FormInput id={`${id}-${v.key}`} lock="decimal" maxLength={4} name={`vital_${v.key}`} inputMode="decimal" defaultValue={val(`vital_${v.key}`, exam.vitals[v.key] != null ? formatVital(v.key, exam.vitals[v.key]) : "")} placeholder="Contoh: 36,5" />
+              : <FormInput id={`${id}-${v.key}`} lock="digits" maxLength={4} name={`vital_${v.key}`} pattern="\d{1,4}" defaultValue={val(`vital_${v.key}`, exam.vitals[v.key] != null ? String(exam.vitals[v.key]) : "")} placeholder={`Isi ${v.label.toLowerCase()}`} />}
           </div>
         ))}
       </fieldset>
@@ -144,7 +154,7 @@ export function SoapForm({ ids, exam, correct = false }: { ids: Ids; exam: Exam;
         <div className="flex min-w-0 flex-wrap gap-2">
           {ICD10.map(([c, name]) => (
             <label key={c} className="inline-flex min-h-[var(--target)] max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-3 py-1.5 text-sm shadow-xs transition-colors hover:bg-muted/50 has-[:checked]:border-primary has-[:checked]:bg-accent has-[:checked]:text-accent-foreground">
-              <input type="checkbox" name="icd" value={c} defaultChecked={exam.icd10_codes.includes(c)} className="size-4 shrink-0 accent-primary" />
+              <input type="checkbox" name="icd" value={c} defaultChecked={typed ? (typed.icd ?? "").split(",").includes(c) : exam.icd10_codes.includes(c)} className="size-4 shrink-0 accent-primary" />
               <span className="min-w-0 [overflow-wrap:anywhere]"><span className="font-semibold">{c}</span> {name}</span>
             </label>
           ))}
@@ -157,14 +167,14 @@ export function SoapForm({ ids, exam, correct = false }: { ids: Ids; exam: Exam;
           <input type="hidden" name="icd_saved" value={exam.icd10_codes.join(",")} />
           <input id={`${id}-icd-lain`} name="icd_lain" maxLength={120} autoCapitalize="characters" spellCheck={false} aria-describedby={`${id}-icd-lain-hint`}
             pattern={ICD10_LIST_PATTERN} title="Kode ICD-10 dipisah koma, contoh: L65.9, Z41.1"
-            defaultValue={exam.icd10_codes.filter((c) => !ICD10.some(([k]) => k === c)).join(", ")} placeholder="Contoh: L65.9, L60.0" className={input} />
+            defaultValue={val("icd_lain", exam.icd10_codes.filter((c) => !ICD10.some(([k]) => k === c)).join(", "))} placeholder="Contoh: L65.9, L60.0" className={input} />
           <p id={`${id}-icd-lain-hint`} className={hintCls}>Pisahkan dengan koma. Nama diagnosis untuk kode di luar daftar singkat tidak ditampilkan.</p>
         </div>
       </fieldset>
       {correct && (
         <div className="grid min-w-0 content-start gap-1.5">
           <label htmlFor={`${id}-reason`} className="font-semibold">Alasan koreksi</label>
-          <textarea id={`${id}-reason`} name="reason" rows={2} required minLength={3} maxLength={500} placeholder="Tulis alasan koreksi" className={`${input} py-3`} />
+          <textarea id={`${id}-reason`} name="reason" rows={2} required minLength={3} maxLength={500} defaultValue={typed?.reason} placeholder="Tulis alasan koreksi" className={`${input} py-3`} />
         </div>
       )}
       {correct && <TotpField id={id} hint={CORRECT_TOTP_HINT} />}
@@ -190,24 +200,54 @@ export function TotpField({ id, hint }: { id: string; hint: string }) {
   );
 }
 export const CORRECT_TOTP_HINT = "Koreksi memakai kode autentikator seperti tanda tangan; boleh kosong bila Anda memverifikasi dalam 5 menit terakhir.";
-export function StepUpSign({ action, label, hint, children }: {
+// `editor`: the form whose stored text is signed (HYG-AUDIT-86). While it shows unsaved edits the sign waits (aria-disabled, the
+// submit cancelled) and names why, with that form's own Simpan button beside it (`form=` submits the editor, not this form).
+// `ask`: asked once before signing (ConfirmSubmit), e.g. a visit without plan items, since signing locks the plan.
+export function StepUpSign({ action, label, hint, children, editor, ask }: {
   action: (p: SignState, f: FormData) => Promise<SignState>; label: string; hint: string; children: React.ReactNode;
+  editor?: { form: string; save: string }; ask?: string;
 }) {
   const [s, act, pending] = useActionState<SignState, FormData>(action, {});
   const id = useId();
+  const waiting = useUnsaved(editor?.form ?? "") && !!editor;
+  const refusal = useUnsavedRefusal(editor?.form ?? "");
+  const box = useRef<HTMLFormElement>(null);
+  const held = useRef(waiting);
+  const focusInHold = useRef(false); // React fires no blur when the focused Simpan is removed with the box, so this stays set
+  // The Simpan beside the sign goes away once the edits are stored: focus that was on it would fall to the page, so it moves on to
+  // the code field. A save from the SOAP form itself (or a click that focuses nothing, as in Safari) does not move focus.
+  useEffect(() => {
+    if (held.current && !waiting && focusInHold.current && document.activeElement === document.body)
+      box.current?.querySelector<HTMLElement>('input[name="totp_code"], button[type="submit"]')?.focus();
+    if (!waiting) focusInHold.current = false;
+    held.current = waiting;
+  }, [waiting]);
   return (
-    <form action={act} key={`t${s.n ?? 0}`} aria-label={label} className="grid min-w-0 gap-2">
+    <form ref={box} action={act} key={`t${s.n ?? 0}`} aria-label={label} className="grid min-w-0 gap-2" onSubmit={(e) => { if (waiting) e.preventDefault(); }}>
       {children}<Key />
+      {waiting && editor && (
+        <div className="grid min-w-0 gap-2 rounded-lg border border-warning/30 bg-warning-soft/60 p-3"
+          onFocus={() => { focusInHold.current = true; }} onBlur={() => { focusInHold.current = false; }}>
+          <p id={`${id}-u`} className="m-0 font-medium text-foreground">Ada perubahan yang belum disimpan. Yang ditandatangani adalah isi yang tersimpan, jadi simpan dulu.</p>
+          {/* The editor's own refusal sits by its form, often off screen: it is repeated here, where the doctor is. */}
+          {refusal && <p id={`${id}-r`} className="m-0 text-sm text-destructive">{refusal}</p>}
+          <Button type="submit" form={editor.form} variant="secondary" className="justify-self-start">{editor.save}</Button>
+        </div>
+      )}
       <TotpField id={id} hint={hint} />
       <Notice s={s} />
-      <Button type="submit" size="lg" aria-disabled={pending} className="justify-self-start max-md:w-full">{pending ? "Menandatangani…" : "Tanda Tangani"}</Button>
+      {ask && !waiting
+        ? <ConfirmSubmit label="Tanda Tangani" ask={ask} pending={pending} variant="default" />
+        : <Button type="submit" size="lg" aria-disabled={pending || waiting} aria-describedby={waiting ? (refusal ? `${id}-u ${id}-r` : `${id}-u`) : undefined}
+            className="justify-self-start max-md:w-full">{pending ? "Menandatangani…" : "Tanda Tangani"}</Button>}
     </form>
   );
 }
-export function SignExam({ ids }: { ids: Ids }) {
+export function SignExam({ ids, items }: { ids: Ids; items: number }) {
   return (
-    <StepUpSign action={signAction} label="Tanda tangani pemeriksaan"
-      hint="Dari aplikasi autentikator di ponsel Anda; boleh kosong bila Anda memverifikasi dalam 5 menit terakhir. Setelah ditandatangani, pemeriksaan terkunci: koreksi dalam 2×24 jam, setelah itu hanya adendum.">
+    <StepUpSign action={signAction} label="Tanda tangani pemeriksaan" editor={{ form: soapFormId(ids.exam), save: "Simpan Pemeriksaan" }}
+      ask={items === 0 ? "Belum ada item rencana perawatan. Setelah ditandatangani, rencana tidak dapat ditambah lagi di lembar ini. Tetap tanda tangani?" : undefined}
+      hint="Dari aplikasi autentikator di ponsel Anda; boleh kosong bila Anda memverifikasi dalam 5 menit terakhir. Setelah ditandatangani, pemeriksaan dan rencana perawatan terkunci: koreksi dalam 2×24 jam, setelah itu hanya adendum.">
       <Hidden {...ids} />
     </StepUpSign>
   );

@@ -138,6 +138,9 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   // branch adds an addendum. The database decides again (record_correct refuses correction_window_closed).
   const late = d.late;
   const correctable = own && exam.state === "signed" && !!d.record && !pending && !late;
+  // Before signing (HYG-AUDIT-86): the plan items it locks and the intake facts still unverified.
+  const planItems = plans.reduce((n, p) => n + p.items.length, 0);
+  const unverified = intake?.state === "sent" ? intake.facts.filter((f) => !f.verification).length : 0;
   const addable = !!exam && d.isDoctor && exam.state === "signed" && !!d.record && late;
   const ids = exam ? { ctx: d.ctx, visit: visit.id, exam: exam.id } : null;
   const timeline = <Timeline earlier={earlier} />;
@@ -201,8 +204,8 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
       </div>
       {/* Three panes when the content column (not the viewport) leaves the sheet ≥ 480 px: 240 + 320 + 2 × 20 gap +
           480 = 1080 px; the container query's em is the body's 14 px, so 77em = 1078 px (H-23, NAV-7). */}
-      <div className="grid min-w-0 gap-5 @min-[77em]:grid-cols-[240px_minmax(0,1fr)_320px]">
-        <aside aria-labelledby="riwayat-h" className="hidden min-w-0 content-start gap-3 @min-[77em]:grid">
+      <div className="grid min-w-0 gap-5 @min-[77em]:grid-cols-[240px_minmax(0,1fr)_320px] @min-[77em]:grid-rows-[auto_1fr]">
+        <aside aria-labelledby="riwayat-h" className="hidden min-w-0 content-start gap-3 @min-[77em]:row-span-2 @min-[77em]:grid">
           <h2 id="riwayat-h" className={h2}>Riwayat</h2>
           {timeline}
         </aside>
@@ -285,26 +288,8 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
               ) : <p className={muted}>Resep tidak dapat dimuat saat ini. Muat ulang halaman.</p>}
             </section>
           )}
-          {exam && (
-            <section aria-labelledby="lanjut-h" className={card}>
-              <h2 id="lanjut-h" className="m-0 text-base font-semibold text-foreground">Langkah berikutnya</h2>
-              {letters && (
-                <Link href={`/templat/surat/baru?visit=${visit.id}`} className="inline-flex min-h-[var(--target)] items-center justify-self-start font-semibold text-[var(--tint)]">Buat Surat</Link>
-              )}
-              {kasir === null
-                ? <><p className={muted}>Centang yang diambil pasien dan sesuaikan jumlahnya, lalu kirim ke Kasir.</p><SendToKasir ctx={d.ctx} visit={visit.id} plans={plans} /></>
-                : <p className={muted}>{kasir}</p>}
-              {exam.state === "signed" ? (
-                <p className={muted}>Pemeriksaan sudah ditandatangani dan terkunci; perubahan lewat koreksi dalam 2×24 jam, setelah itu lewat adendum. Tindakan di Ruang Tindakan dapat dimulai.</p>
-              ) : signable && ids ? (
-                <SignExam ids={ids} />
-              ) : (
-                <p className={muted}>Menunggu tanda tangan dokter pemeriksa. Selama belum ditandatangani, tindakan di Ruang Tindakan belum dapat dimulai.</p>
-              )}
-            </section>
-          )}
         </div>
-        <aside aria-labelledby="rencana-h" className="grid min-w-0 content-start gap-3">
+        <aside aria-labelledby="rencana-h" className="grid min-w-0 content-start gap-3 @min-[77em]:row-span-2">
           <h2 id="rencana-h" className={h2}>Rencana Perawatan</h2>
           {plans.length === 0 && <p className={muted}>Belum ada rencana aktif.</p>}
           {plans.map((p) => {
@@ -318,6 +303,32 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
           )}
           {ids && editable && <NewPlan ids={ids} />}
         </aside>
+        {/* After the plan in the DOM (HYG-AUDIT-86, UIA-02): in one column the doctor meets the plan before the sign, which locks it;
+            in three panes the step sits under the middle pane (row 2; the side panes span both rows). */}
+        {exam && (
+          <section aria-labelledby="lanjut-h" className={`${card} self-start @min-[77em]:col-start-2`}>
+            <h2 id="lanjut-h" className="m-0 text-base font-semibold text-foreground">Langkah berikutnya</h2>
+            {letters && (
+              <Link href={`/templat/surat/baru?visit=${visit.id}`} className="inline-flex min-h-[var(--target)] items-center justify-self-start font-semibold text-[var(--tint)]">Buat Surat</Link>
+            )}
+            {kasir === null
+              ? <><p className={muted}>Centang yang diambil pasien dan sesuaikan jumlahnya, lalu kirim ke Kasir.</p><SendToKasir ctx={d.ctx} visit={visit.id} plans={plans} /></>
+              : <p className={muted}>{kasir}</p>}
+            {exam.state === "signed" ? (
+              <p className={muted}>Pemeriksaan sudah ditandatangani dan terkunci; perubahan lewat koreksi dalam 2×24 jam, setelah itu lewat adendum. Tindakan di Ruang Tindakan dapat dimulai.</p>
+            ) : signable && ids ? (
+              <>
+                <ul className="m-0 grid min-w-0 list-disc gap-1 pl-5 text-sm" aria-label="Sebelum menandatangani">
+                  <li>{planItems === 0 ? "Belum ada item rencana perawatan." : `Rencana perawatan: ${planItems} item dalam ${plans.filter((p) => p.items.length > 0).length} rencana.`}</li>
+                  {unverified > 0 && <li>{`${unverified} fakta intake belum diverifikasi.`}</li>}
+                </ul>
+                <SignExam ids={ids} items={planItems} />
+              </>
+            ) : (
+              <p className={muted}>Menunggu tanda tangan dokter pemeriksa. Selama belum ditandatangani, tindakan di Ruang Tindakan belum dapat dimulai.</p>
+            )}
+          </section>
+        )}
       </div>
       <Link href="/pemeriksaan" className="inline-flex min-h-[44px] items-center justify-self-start text-[var(--tint)]">Kembali ke antrean</Link>
     </>

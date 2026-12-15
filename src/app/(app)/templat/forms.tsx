@@ -3,11 +3,12 @@
 // and a fresh idempotency key (remounted after every answer: n); forms stay mounted after success so the result
 // shows. One prominent action per form.
 import Link from "next/link";
-import { useActionState, useId, useState } from "react";
+import { useActionState, useId, useRef, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { CORRECT_TOTP_HINT, StepUpSign, TotpField } from "../pemeriksaan/forms";
+import { useTrackUnsaved } from "../../../components/ui/unsaved";
 import { correctLetterAction, createLetterAction, type DocFormState, retireTemplateAction, saveLetterAction, saveTemplateAction, signLetterAction } from "./actions";
 import { KIND_LABEL, LETTER_TYPE_LABEL, PAPER_LABEL, PLACEHOLDER_HINT } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
@@ -150,21 +151,25 @@ export function NewLetterForm({ ctx, visits, templates, preset }: {
   );
 }
 
-// The draft editor (author only); the signed letter shows the correction form instead.
+// The draft editor (author only); the signed letter shows the correction form instead. The draft's id (letterFormId) lets Tanda
+// Tangani wait for its unsaved edits and offer Simpan Draf (HYG-AUDIT-86).
+const letterFormId = (letter: string, mode: "draft" | "correct") => `surat-${letter}${mode === "correct" ? "-koreksi" : ""}`;
 export function LetterBodyForm({ ctx, letter, body, mode }: { ctx: RenderedContext; letter: string; body: string; mode: "draft" | "correct" }) {
   const [s, act, pending] = useActionState<DocFormState, FormData>(mode === "draft" ? saveLetterAction : correctLetterAction, {});
   const id = useId();
+  const ref = useRef<HTMLFormElement>(null);
+  useTrackUnsaved(letterFormId(letter, mode), ref, s);
   return (
-    <form action={act} key={`b${s.n ?? 0}`} aria-label={mode === "draft" ? "Ubah draf surat" : "Koreksi surat"} className="grid min-w-0 gap-3">
+    <form ref={ref} id={letterFormId(letter, mode)} action={act} key={`b${s.n ?? 0}`} aria-label={mode === "draft" ? "Ubah draf surat" : "Koreksi surat"} className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="letter" value={letter} />
       <div className="grid min-w-0 content-start gap-1">
         <label htmlFor={`${id}-b`} className="font-semibold">{mode === "draft" ? "Isi surat" : "Isi surat yang dikoreksi"}</label>
-        <textarea id={`${id}-b`} name="body" required minLength={10} maxLength={40000} defaultValue={body} placeholder="Tulis isi surat" className={area} />
+        <textarea id={`${id}-b`} name="body" required minLength={10} maxLength={40000} defaultValue={s.values?.body ?? body} placeholder="Tulis isi surat" className={area} />
       </div>
       {mode === "correct" && (
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-r`} className="font-semibold">Alasan koreksi</label>
-          <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} placeholder="Tulis alasan koreksi surat" className={input} />
+          <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} defaultValue={s.values?.reason} placeholder="Tulis alasan koreksi surat" className={input} />
         </div>
       )}
       {mode === "correct" && <TotpField id={id} hint={CORRECT_TOTP_HINT} />}
@@ -174,11 +179,12 @@ export function LetterBodyForm({ ctx, letter, body, mode }: { ctx: RenderedConte
   );
 }
 
-// Tanda Tangani of a draft letter (D-04): the shared step-up form; the draft's saved body is what is signed.
+// Tanda Tangani of a draft letter (D-04): the shared step-up form; the draft's saved body is what is signed, so it waits for unsaved
+// edits of the draft (HYG-AUDIT-86).
 export function SignLetter({ ctx, letter }: { ctx: RenderedContext; letter: string }) {
   return (
-    <StepUpSign action={signLetterAction} label="Tanda tangani surat"
-      hint="Simpan draf dulu: yang ditandatangani adalah isi yang tersimpan. Kode dari aplikasi autentikator; boleh kosong bila Anda memverifikasi dalam 5 menit terakhir.">
+    <StepUpSign action={signLetterAction} label="Tanda tangani surat" editor={{ form: letterFormId(letter, "draft"), save: "Simpan Draf" }}
+      hint="Yang ditandatangani adalah isi draf yang tersimpan. Kode dari aplikasi autentikator; boleh kosong bila Anda memverifikasi dalam 5 menit terakhir.">
       <ContextFields ctx={ctx} /><input type="hidden" name="letter" value={letter} />
     </StepUpSign>
   );

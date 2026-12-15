@@ -18,7 +18,10 @@ import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { KIND_LABEL, LETTER_TYPE_LABEL, PAPER_LABEL } from "./labels";
 
-export type DocFormState = { error?: string; ok?: string; n?: number; id?: string };
+// values: a refused letter save or correction keeps the typed body and reason (HYG-AUDIT-86 review, BTN-09): the form remounts after
+// every answer and defaults to them, and Tanda Tangani keeps waiting while the draft differs from what is stored.
+export type DocFormState = { error?: string; ok?: string; n?: number; id?: string; values?: Record<string, string> };
+const keepBody = (r: DocFormState, f: FormData): DocFormState => (r.error ? { ...r, values: { body: raw(f, "body"), reason: str(f, "reason") } } : r);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
@@ -109,6 +112,9 @@ export async function createLetterAction(p: DocFormState, f: FormData): Promise<
 }
 
 export async function saveLetterAction(p: DocFormState, f: FormData): Promise<DocFormState> {
+  return keepBody(await saveDraft(p, f), f);
+}
+async function saveDraft(p: DocFormState, f: FormData): Promise<DocFormState> {
   const letter = str(f, "letter");
   const body = raw(f, "body");
   if (!UUID.test(letter)) return next(p, { error: COPY.ERR_NOT_FOUND });
@@ -117,6 +123,9 @@ export async function saveLetterAction(p: DocFormState, f: FormData): Promise<Do
 }
 
 export async function correctLetterAction(p: DocFormState, f: FormData): Promise<DocFormState> {
+  return keepBody(await correctDraft(p, f), f);
+}
+async function correctDraft(p: DocFormState, f: FormData): Promise<DocFormState> {
   const letter = str(f, "letter");
   const body = raw(f, "body");
   const reason = str(f, "reason");
