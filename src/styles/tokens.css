@@ -2,7 +2,12 @@
    Values mirror src/styles/tokens.ts; tests/ui/tokens.spec.ts keeps them equal.
    Tenant accent: a server-validated hex (checkAccent) may override --tint and
    --tint-soft on <html>; nothing else is tenant-overridable (UI-8). */
-@import "tailwindcss";
+/* Tailwind scans src only (HYG-AUDIT-98): with no source it read every file outside .gitignore, tests, scripts and
+   Markdown included, so a class-like word there shipped as CSS. The path is relative to this file. */
+@import "tailwindcss" source("../");
+/* The NFR-4 rendered check styles its own fixture with this build (tests/ui/nfr4-regressions.test.ts, RUN_UI=1), so that one
+   file stays a source. */
+@source "../../tests/ui/nfr4-regressions.test.ts";
 
 :root {
   color-scheme: only light;

@@ -303,6 +303,9 @@ describe("NFR-4 targeted WCAG 2.2 AA regressions", () => {
             linkBg: sample(getComputedStyle(link.parentElement!).backgroundColor),
           };
         });
+        // The fixture is styled by the built CSS only through src/styles/tokens.css's @source of this file (HYG-AUDIT-98); unstyled,
+        // black on white would pass every check below, so the pill must show its own #005BBF first.
+        expect(colors.pillFg).toEqual([0, 91, 191]);
         expect(contrastRatio(colors.pillFg, colors.pillBg)).toBeGreaterThanOrEqual(4.5);
         expect(contrastRatio(colors.linkFg, colors.linkBg)).toBeGreaterThanOrEqual(4.5);
 
