@@ -8,6 +8,7 @@ import { LINK_TOKEN } from "../../../../../auth/link-token";
 import { AccountExistsError, PasswordPolicyError } from "../../../../../auth/server";
 import { acceptMemberWithNewAccount, cancelMemberInvite, inviteMember, lookupMemberInvite, setMemberRoles, setMemberState } from "../../../../../modules/vendor/team/team";
 import { setChecklistItem } from "../../../../../modules/vendor/checklist/checklist";
+import { setDemoApplication } from "../../../../../modules/vendor/demo/demo";
 import { cancelBilling, decideBilling, issueBilling, noteAttempt, requestBilling } from "../../../../../modules/vendor/billing/console";
 import { exportVendorActionsCsv } from "../../../../../modules/vendor/console/audit.export";
 import {
@@ -273,6 +274,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
       break;
     case "lifecycle-cancel":
       r = await cancelLifecycle(db, c, uuid(body.requestId));
+      break;
+    // HYG-AUDIT-94 Pengajuan Demo: a state change and/or a note on one site application (platform owner, onboarding).
+    // A note that is not text or longer than the form's 1,000 is refused here, never dropped (str() would make it no note).
+    case "demo-application-set":
+      if (body.note !== undefined && str(body.note, 1000) !== body.note) return json({ ok: false, code: "ERR_INVALID_INPUT", reason: "invalid_input" }, 400);
+      r = await setDemoApplication(db, c, uuid(body.id), str(body.state, 16), str(body.expected, 16), str(body.note, 1000));
       break;
     case "audit-export": {
       const absent = (v: unknown) => v === undefined || v === null || v === "";

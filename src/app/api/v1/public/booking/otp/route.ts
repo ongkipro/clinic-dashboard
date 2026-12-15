@@ -1,5 +1,5 @@
 // Public booking OTP request & resend endpoint (PR-67, UX-24, OD-1 Option B; T-126).
-// BOOKING_HOST only; enforces same-origin Origin/Host, Turnstile (fail-closed when configured or in production),
+// BOOKING_HOST only; enforces same-origin Origin/Host, Turnstile (src/lib/turnstile.ts: fail-closed when configured or in production),
 // fail-closed TRUSTED_IP_HEADER in production (both env var and non-empty header value required),
 // strict no-store/no-referrer/noindex headers, signed HttpOnly masked-phone cookie (zero phone in URL),
 // and fail-closed OTP sender availability before any PII/DB write.
@@ -13,7 +13,7 @@ import {
   signBookingCookiePayload,
 } from "../../../../../../modules/public-site/booking/db";
 import { isSameBookingOrigin } from "../../../../../../lib/public-origin";
-import { envOf } from "../../../../../../modules/platform/residency";
+import { publicClientIp, verifyTurnstile } from "../../../../../../lib/turnstile";
 import { bookingChoices, normalizeSourceHint } from "../../../../../(public)/[slug]/booking/model";
 
 const INTENT_COOKIE = "cd_pub_booking_intent";
@@ -34,20 +34,6 @@ function normalizePhoneId(raw: string): string | null {
   return m ? `+62${m[1]}` : null;
 }
 
-
-// S4: In production, require BOTH TRUSTED_IP_HEADER configured AND a non-empty header value (never fall back to loopback).
-function clientIpFrom(req: NextRequest): string | null {
-  const isProd = envOf(process.env.DEPLOY_ENV) === "production";
-  const configured = (process.env.TRUSTED_IP_HEADER ?? "").trim();
-  if (isProd) {
-    if (!configured) return null;
-    const raw = (req.headers.get(configured) ?? "").split(",")[0]?.trim();
-    return raw || null;
-  }
-  const hdr = configured || "x-real-ip";
-  return (req.headers.get(hdr) ?? "127.0.0.1").split(",")[0]?.trim() || "127.0.0.1";
-}
-
 function clearBookingCookies(resp: NextResponse): NextResponse {
   const opts = {
     httpOnly: true,
@@ -59,26 +45,6 @@ function clearBookingCookies(resp: NextResponse): NextResponse {
   resp.cookies.set(INTENT_COOKIE, "", opts);
   resp.cookies.set(MASK_COOKIE, "", opts);
   return resp;
-}
-
-async function verifyTurnstile(token: string, remoteIp: string): Promise<boolean> {
-  const secret = process.env.TURNSTILE_SECRET_KEY;
-  if (!secret) {
-    return envOf(process.env.DEPLOY_ENV) !== "production";
-  }
-  if (!token) return false;
-  try {
-    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ secret, response: token, remoteip: remoteIp }),
-    });
-    if (!res.ok) return false;
-    const json = (await res.json()) as { success?: boolean };
-    return json.success === true;
-  } catch {
-    return false;
-  }
 }
 
 export async function POST(request: NextRequest) {
@@ -99,7 +65,8 @@ export async function POST(request: NextRequest) {
       headers: { ...SEC_HEADERS, Location: `/${encodeURIComponent(slug)}/booking?${qs}` },
     });
 
-  const clientIp = clientIpFrom(request);
+  // S4: in production TRUSTED_IP_HEADER and a non-empty value are both required (src/lib/turnstile.ts).
+  const clientIp = publicClientIp(request.headers);
   if (!clientIp) {
     return new NextResponse(null, { status: 403, headers: SEC_HEADERS });
   }

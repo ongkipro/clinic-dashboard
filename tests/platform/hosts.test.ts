@@ -7,6 +7,7 @@ import {
   isPublicSitePath,
   RESERVED_SEGMENTS,
   resolveRequest,
+  SITE_API,
   SITE_PAGES,
   siteHostnameError,
   siteRoute,
@@ -184,14 +185,16 @@ const INTERNAL = ["/klinikmu", "/klinikmu/", "/klinikmu/keamanan", "/klinikmu/ke
   "/klinikmu/sitemap.xml", "/klinikmu/x", "/KlinikMu", "/%6blinikmu", "/KLINIKMU/keamanan"];
 
 describe("site host (HYG-AUDIT-93, DEC-219)", () => {
-  it("serves only its pages, its crawl files and the shared static assets", () => {
-    for (const p of ["/", "/keamanan", "/kebijakan-privasi", "/keamanan/", "/robots.txt", "/sitemap.xml", "/_next/static/chunks/a.js"]) {
+  it("serves only its pages, its crawl files, the Ajukan Demo endpoint and the shared static assets", () => {
+    for (const p of ["/", "/keamanan", "/kebijakan-privasi", "/keamanan/", "/ajukan-demo", "/ajukan-demo/", "/robots.txt", "/sitemap.xml", SITE_API,
+      "/_next/static/chunks/a.js"]) {
       expect(onSite(p), p).toBe(true);
     }
     // No icon on the site host: /favicon.ico would otherwise fall through to the /{slug} route (two slug lookups).
-    const refused = [...INTERNAL, "/favicon.ico", "/_next/static/", "/Keamanan", "/KEBIJAKAN-PRIVASI", "/keamanan/x", "/keamanan//", "/kebijakan", "/privasi", "/ajukan-demo",
-      "/api/v1/site/pengajuan", "/index.html", "/_next/image", "/_next/data/x/keamanan.json", "/api/auth/sign-in/email",
-      ...STAFF.filter((p) => p !== "/"), ...PUBLIC, ...VENDOR];
+    const refused = [...INTERNAL, "/favicon.ico", "/_next/static/", "/Keamanan", "/KEBIJAKAN-PRIVASI", "/keamanan/x", "/keamanan//", "/kebijakan", "/privasi",
+      "/Ajukan-Demo", "/ajukan-demo/x", "/ajukan-demo//", "/klinikmu/ajukan-demo", "/api/v1/site/pengajuan", "/api/v1/site", "/api/v1/site/", `${SITE_API}/`,
+      `${SITE_API}/x`, "/API/v1/site/ajukan-demo", "/api/v1/site/Ajukan-Demo", "/index.html", "/_next/image", "/_next/data/x/keamanan.json",
+      "/api/auth/sign-in/email", ...STAFF.filter((p) => p !== "/"), ...PUBLIC, ...VENDOR];
     for (const p of refused) expect(onSite(p), p).toBe(false);
     expect(resolveRequest(siteCfg, "SITE.example.test", "/").allow).toBe(true); // hosts match case-insensitively
     expect(resolveRequest(siteCfg, siteCfg.site, "/dev/galeri", false).allow).toBe(false);
@@ -206,6 +209,23 @@ describe("site host (HYG-AUDIT-93, DEC-219)", () => {
     // On the app host they were allowed through to the /{slug} route, which answered a 200 error page (the site spec found it).
     expect(resolveRequest(cfg, cfg.app, "/sitemap.xml")).toEqual({ allow: false, reason: "route belongs to another host" });
     expect(RESERVED_SEGMENTS.has("klinikmu")).toBe(true); // never a tenant /{slug} on the booking host either
+  });
+
+  // HYG-AUDIT-94: the form page and its endpoint belong to the site alone. The app host refuses both explicitly (it would otherwise
+  // serve /ajukan-demo as a staff path), the booking host refuses them as a reserved slug and a non-public API, the vendor host as
+  // everything outside /vendor.
+  it("the Ajukan Demo form and its endpoint are refused on the app, booking and vendor hosts, with or without SITE_HOST", () => {
+    for (const c of [cfg, siteCfg]) {
+      for (const h of [c.app, c.booking, c.vendor]) {
+        for (const p of ["/ajukan-demo", "/ajukan-demo/", "/Ajukan-Demo", SITE_API, `${SITE_API}/`, "/api/v1/site", "/api/v1/site/x"]) {
+          expect(resolveRequest(c, h, p).allow, `${h}${p}`).toBe(false);
+        }
+      }
+    }
+    expect(resolveRequest(cfg, cfg.app, "/ajukan-demo")).toEqual({ allow: false, reason: "route belongs to another host" });
+    expect(resolveRequest(cfg, cfg.app, SITE_API)).toEqual({ allow: false, reason: "route belongs to another host" });
+    expect(RESERVED_SEGMENTS.has("ajukan-demo")).toBe(true); // never a tenant /{slug} on the booking host
+    expect(isPublicSitePath("/ajukan-demo")).toBe(false);
   });
 
   it("configuring SITE_HOST changes no decision on the other hosts", () => {
@@ -227,9 +247,11 @@ describe("site host (HYG-AUDIT-93, DEC-219)", () => {
     expect(siteRoute("/keamanan")).toBe("/klinikmu/keamanan");
     expect(siteRoute("/keamanan/")).toBe("/klinikmu/keamanan");
     expect(siteRoute("/kebijakan-privasi")).toBe("/klinikmu/kebijakan-privasi");
+    expect(siteRoute("/ajukan-demo")).toBe("/klinikmu/ajukan-demo");
     expect(siteRoute("/robots.txt")).toBe("/klinikmu/robots.txt");
     expect(siteRoute("/sitemap.xml")).toBe("/klinikmu/sitemap.xml");
-    for (const p of ["", "//", "/klinikmu", "/Keamanan", "/keamanan//", "/x"]) expect(siteRoute(p), p).toBeUndefined();
+    // The endpoint is served as itself, never rewritten.
+    for (const p of ["", "//", "/klinikmu", "/Keamanan", "/keamanan//", "/x", SITE_API]) expect(siteRoute(p), p).toBeUndefined();
   });
 
   it("origin, metadata and crawl files come from SITE_HOST and DEPLOY_ENV only", () => {
@@ -278,7 +300,7 @@ describe("proxy: the site host (HYG-AUDIT-93, DEC-219)", () => {
     const { proxy } = await import("../../src/proxy"); // SITE_HOST=site.test from the describe above
     const nonces = new Set<string>();
     for (const [path, route] of [["/", "/klinikmu"], ["/keamanan", "/klinikmu/keamanan"], ["/kebijakan-privasi", "/klinikmu/kebijakan-privasi"],
-      ["/robots.txt", "/klinikmu/robots.txt"], ["/sitemap.xml", "/klinikmu/sitemap.xml"]] as const) {
+      ["/ajukan-demo", "/klinikmu/ajukan-demo"], ["/robots.txt", "/klinikmu/robots.txt"], ["/sitemap.xml", "/klinikmu/sitemap.xml"]] as const) {
       const res = await proxy(req("site.test", path));
       expect(res.status, path).toBe(200);
       const target = new URL(res.headers.get("x-middleware-rewrite") ?? "");
@@ -292,13 +314,14 @@ describe("proxy: the site host (HYG-AUDIT-93, DEC-219)", () => {
       const csp = res.headers.get("content-security-policy") ?? "";
       expect(csp).toContain(`script-src 'self' 'nonce-${nonce}'`);
       expect(csp).toContain("frame-ancestors 'none'");
+      expect(csp, path).not.toContain("challenges.cloudflare.com"); // no site key here: no third party on any page
       expect(res.headers.get("x-middleware-request-content-security-policy")).toBe(csp);
       expect(res.headers.get("cache-control")).toBe("private, no-store");
       expect(res.headers.get("referrer-policy")).toBe("no-referrer");
       expect(res.headers.get("x-content-type-options")).toBe("nosniff");
       expect(res.headers.get("strict-transport-security")).toBe("max-age=31536000");
     }
-    expect(nonces.size).toBe(5);
+    expect(nonces.size).toBe(6);
     const head = await proxy(req("site.test", "/keamanan", { method: "HEAD" }));
     expect(new URL(head.headers.get("x-middleware-rewrite") ?? "").pathname).toBe("/klinikmu/keamanan");
   });
@@ -311,13 +334,59 @@ describe("proxy: the site host (HYG-AUDIT-93, DEC-219)", () => {
       expect(res.headers.get("x-host-policy")).toBe("refused");
       expect(res.headers.get("x-middleware-rewrite")).toBeNull();
     };
-    for (const p of ["/klinikmu", "/klinikmu/keamanan", "/masuk", "/vendor", "/klinik-a", "/ajukan-demo", "/Keamanan"]) await refusedRes(req("site.test", p));
+    for (const p of ["/klinikmu", "/klinikmu/keamanan", "/klinikmu/ajukan-demo", "/masuk", "/vendor", "/klinik-a", "/Keamanan", "/api/v1/site/pengajuan"]) {
+      await refusedRes(req("site.test", p));
+    }
     for (const method of ["POST", "PUT", "DELETE", "PATCH", "OPTIONS"]) await refusedRes(req("site.test", "/", { method }));
     await refusedRes(req("site.test", "/", { headers: { "next-action": "abc" } }));
+    // HYG-AUDIT-94: the form page takes no write and no Server Action either; its endpoint takes POST alone, never a Server Action.
+    await refusedRes(req("site.test", "/ajukan-demo", { method: "POST" }));
+    await refusedRes(req("site.test", "/ajukan-demo", { headers: { "next-action": "abc" } }));
+    for (const method of ["GET", "HEAD", "PUT", "DELETE", "PATCH", "OPTIONS"]) await refusedRes(req("site.test", "/api/v1/site/ajukan-demo", { method }));
+    await refusedRes(req("site.test", "/api/v1/site/ajukan-demo", { method: "POST", headers: { "next-action": "abc" } }));
+    for (const h of ["app.test", "booking.test", "vendor.test"]) {
+      await refusedRes(req(h, "/ajukan-demo"));
+      await refusedRes(req(h, "/api/v1/site/ajukan-demo", { method: "POST" }));
+    }
     for (const h of ["app.test", "booking.test", "vendor.test"]) await refusedRes(req(h, "/klinikmu"));
     const asset = await proxy(req("site.test", "/_next/static/chunks/a.js"));
     expect(asset.status).toBe(200);
     expect(asset.headers.get("x-middleware-rewrite")).toBeNull();
+  });
+
+  it("passes a POST to the Ajukan Demo endpoint through unrewritten, with no-store, no-referrer, nosniff and HSTS", async () => {
+    const { proxy } = await import("../../src/proxy");
+    const res = await proxy(req("site.test", "/api/v1/site/ajukan-demo", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" } }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-middleware-next")).toBe("1");
+    expect(res.headers.get("x-middleware-rewrite")).toBeNull();
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("strict-transport-security")).toBe("max-age=31536000");
+  });
+
+  it("admits Turnstile's loader and frame on /ajukan-demo alone, and only with a site key", async () => {
+    const { proxy } = await import("../../src/proxy");
+    const prev = process.env.TURNSTILE_SITE_KEY;
+    // Cloudflare's documented always-pass test site key (public by design); no secret and no network call here.
+    process.env.TURNSTILE_SITE_KEY = "1x00000000000000000000AA";
+    try {
+      const form = (await proxy(req("site.test", "/ajukan-demo"))).headers.get("content-security-policy") ?? "";
+      expect(form).toMatch(/script-src 'self' 'nonce-[^']+' https:\/\/challenges\.cloudflare\.com(;|$)/);
+      expect(form).toContain("frame-src https://challenges.cloudflare.com");
+      expect(form).toContain("frame-ancestors 'none'");
+      expect(form).toContain("form-action 'self'");
+      expect(form).toContain("connect-src 'self'");
+      for (const p of ["/", "/keamanan", "/kebijakan-privasi"]) {
+        expect((await proxy(req("site.test", p))).headers.get("content-security-policy") ?? "", p).not.toContain("challenges.cloudflare.com");
+      }
+      process.env.TURNSTILE_SITE_KEY = "   ";
+      expect((await proxy(req("site.test", "/ajukan-demo"))).headers.get("content-security-policy") ?? "").not.toContain("challenges.cloudflare.com");
+    } finally {
+      if (prev === undefined) delete process.env.TURNSTILE_SITE_KEY;
+      else process.env.TURNSTILE_SITE_KEY = prev;
+    }
   });
 
   it("with SITE_HOST unset the site host is unknown and the other hosts are unchanged", async () => {

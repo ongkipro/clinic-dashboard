@@ -5,8 +5,8 @@
 Scenario: PR-87 vendor console tree
   Given one vendor staff member for each vendor role
   When the vendor console opens
-  Then a platform owner sees Tenant, Onboarding, Tagihan Server, Kesehatan Platform, Tim Vendor, Audit Vendor, Profil Vendor, Feature Flag Platform and Templat Global
-  And an onboarding specialist sees Tenant, Onboarding and Sesi Dukungan
+  Then a platform owner sees Tenant, Pengajuan Demo, Onboarding, Tagihan Server, Kesehatan Platform, Tim Vendor, Audit Vendor, Profil Vendor, Feature Flag Platform and Templat Global
+  And an onboarding specialist sees Tenant, Pengajuan Demo, Onboarding and Sesi Dukungan
   And a support operator sees Tenant, Integrasi, Sesi Dukungan and Kesehatan Platform
   And vendor finance sees Tenant and Tagihan Server
   And a vendor auditor sees Tenant, Tagihan Server and Audit Vendor

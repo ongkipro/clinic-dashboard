@@ -579,11 +579,14 @@ describe("structural: every vendor console entry point re-checks before each exi
     // The inventory in 0049's header plus T-027's two (0051), T-103's five billing entry points (0120; Panel 2 2026-11-17), T-118's
     // health reader (0127; Panel 2 pre-approved) and HYG-AUDIT-2's nine (0146: A-01 IP switch, A-19 evidence, G-04 lifecycle, G-28 profile)
     // and HYG-AUDIT-50's two (0166: Tim Vendor Ubah Peran, Profil Vendor IP range editor; brief W12 items 5–6)
+    // and HYG-AUDIT-94's three (0185: Pengajuan Demo list, detail and state change; TASKS row HYG-AUDIT-94)
     // (fails when an entry point is added without a decision).
     expect(listed).toEqual([
       "vendor_console_actions_export", "vendor_console_actions_list",
       "vendor_console_billing", "vendor_console_billing_cancel", "vendor_console_billing_decide", "vendor_console_billing_issue", "vendor_console_billing_request",
-      "vendor_console_checklist", "vendor_console_checklist_set", "vendor_console_evidence_decide", "vendor_console_evidence_submit",
+      "vendor_console_checklist", "vendor_console_checklist_set",
+      "vendor_console_demo_application", "vendor_console_demo_application_set", "vendor_console_demo_applications",
+      "vendor_console_evidence_decide", "vendor_console_evidence_submit",
       "vendor_console_flags", "vendor_console_health", "vendor_console_integrations", "vendor_console_ip_allowlist_set", "vendor_console_ip_enforcement_set",
       "vendor_console_lifecycle_cancel", "vendor_console_lifecycle_decide", "vendor_console_lifecycle_list", "vendor_console_lifecycle_request",
       "vendor_console_me", "vendor_console_onboarding_access", "vendor_console_onboarding_invite", "vendor_console_owner_invite",

@@ -947,6 +947,7 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
+  align-items: baseline; /* a value that is a link (a tall touch target) keeps its text on the label's line */
   gap: 4px 12px;
   padding: 12px 0;
   border-bottom: 1px solid var(--border);

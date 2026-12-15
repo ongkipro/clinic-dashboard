@@ -1,10 +1,11 @@
 // HYG-AUDIT-93 browser evidence (DEC-219, RES2 §3.3): KlinikMu's own site on SITE_HOST at 390/820/1180/1440 + 200 % text.
-// - Host policy over raw HTTP (Host header, no DNS): /, /keamanan, /kebijakan-privasi, /robots.txt and /sitemap.xml are served
+// - Host policy over raw HTTP (Host header, no DNS): /, /keamanan, /kebijakan-privasi, /ajukan-demo, /robots.txt and /sitemap.xml are served
 //   on SITE_HOST with a nonce CSP, private no-store, no-referrer, nosniff and HSTS; the internal /klinikmu route, staff, vendor
 //   and booking paths, writes and Server Actions are refused there (404, x-host-policy: refused); /klinikmu is refused on the
 //   app, booking and vendor hosts, and the booking host's /keamanan is never the KlinikMu page.
 // - SEO: title (55–70) and description (120–155) per page, canonical and og:url on SITE_HOST, noindex and robots Disallow
-//   outside production (DEPLOY_ENV=local here), the sitemap lists the three pages, JSON-LD Organization + WebSite on Beranda.
+//   outside production (DEPLOY_ENV=local here), the sitemap lists the four pages (HYG-AUDIT-94: /ajukan-demo), JSON-LD Organization +
+//   WebSite on Beranda.
 // - Claim gates: no hosting-location, Permenkes or PSE claim, no WhatsApp on Beranda or Keamanan, no testimonial, client count
 //   or price, no store word; no third-party script, no frame, no cookie.
 // - Vendor identity: with 0017's placeholder profile the footer and JSON-LD carry no legal name or contact; after the spec fills
@@ -65,6 +66,8 @@ const PAGES = [
   { path: "/", key: "beranda", h1: "Sistem klinik kecantikan untuk 1–5 cabang", noWhatsApp: true },
   { path: "/keamanan", key: "keamanan", h1: "Keamanan data klinik Anda", noWhatsApp: true },
   { path: "/kebijakan-privasi", key: "privasi", h1: "Kebijakan Privasi Pengajuan Demo", noWhatsApp: false },
+  // HYG-AUDIT-94: the Ajukan Demo form (its flows: tests/ui/pengajuan-demo.spec.ts).
+  { path: "/ajukan-demo", key: "ajukan", h1: "Ajukan demo KlinikMu", noWhatsApp: false },
 ] as const;
 
 // Claims gated out by DEC-219 (RES2 claim table) and the store words AGENTS.md bans, on every page.
@@ -122,7 +125,6 @@ async function run() {
     ["site", "GET", "/vendor"],
     ["site", "GET", "/api/auth/get-session"],
     ["site", "GET", "/api/v1/public/otp"],
-    ["site", "GET", "/ajukan-demo"],
     ["site", "POST", "/"],
     ["site", "POST", "/keamanan"],
     ["site", "GET", "/", { "next-action": "0".repeat(42) }],
@@ -147,7 +149,7 @@ async function run() {
   flow.push(["robots_disallow_outside_production", robots.status === 200 && robots.body === "User-agent: *\nDisallow: /\n" && String(robots.headers["content-type"]).startsWith("text/plain")]);
   const sitemap = await raw(SITE, host.site, "/sitemap.xml");
   const locs = [...sitemap.body.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-  flow.push(["sitemap_lists_the_three_pages", sitemap.status === 200 && JSON.stringify(locs) === JSON.stringify(PAGES.map((p) => `${SITE}${p.path}`))]);
+  flow.push(["sitemap_lists_the_four_pages", sitemap.status === 200 && JSON.stringify(locs) === JSON.stringify(PAGES.map((p) => `${SITE}${p.path}`))]);
   const appSitemap = await raw(SITE, host.app, "/sitemap.xml");
   flow.push(["app_host_has_no_site_sitemap", appSitemap.status === 404 && appSitemap.body.includes("<urlset") === false]);
   if (appSitemap.status !== 404) flow.push(["app_host_sitemap_status (detail)", appSitemap.status]);

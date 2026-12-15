@@ -4,7 +4,11 @@ import type { ReactNode } from "react";
 import { appPool } from "../../modules/org/context/store";
 import { vendorIdentity } from "../../modules/vendor/profile/profile";
 import type { VendorProfileField } from "../../modules/vendor/schema";
-import { signInUrl } from "./_site";
+import { CARD, LINKS, PRIMARY, SECONDARY, signInUrl } from "./_site";
+
+// The links and the button and card classes live in the pure _site.ts, so the client form (ajukan-demo/demo-form.tsx) uses
+// them without pulling this module's database read into the browser.
+export { CARD, LINKS, PRIMARY, SECONDARY };
 
 export type SiteIdentity = { legalName?: string; nib?: string; email?: string; phone?: string };
 
@@ -34,17 +38,7 @@ async function readIdentity(): Promise<SiteIdentity> {
   }
 }
 
-// Plain <a> full-document links on purpose (as the tenant site does): every site page is its own per-request response with a
-// fresh CSP nonce and no-store, never an RSC prefetch or a client-side navigation through the rewrite.
-export const LINKS = { home: "/", keamanan: "/keamanan", privasi: "/kebijakan-privasi", demo: "/ajukan-demo" } as const;
-
-export const PRIMARY =
-  "inline-flex min-h-11 items-center justify-center rounded-full bg-[var(--tint)] px-5 text-center text-[1rem] font-semibold text-[var(--on-tint)] no-underline hover:bg-[var(--tint-pressed)]";
-export const SECONDARY =
-  "inline-flex min-h-11 items-center justify-center rounded-full border border-[var(--separator)] bg-[var(--surface)] px-5 text-center text-[1rem] font-semibold text-[var(--label)] no-underline hover:bg-[var(--surface-2)]";
-export const CARD = "rounded-[var(--radius-group)] border border-[var(--separator)] bg-[var(--surface)] p-5";
-
-type Active = "home" | "keamanan" | "kebijakan-privasi";
+type Active = "home" | "keamanan" | "kebijakan-privasi" | "ajukan-demo";
 
 export function SiteShell({ active, identity, children }: { active: Active; identity: SiteIdentity; children: ReactNode }) {
   const masuk = signInUrl();
@@ -83,6 +77,7 @@ export function SiteShell({ active, identity, children }: { active: Active; iden
             ))}
             <a
               href={LINKS.demo}
+              aria-current={active === "ajukan-demo" ? "page" : undefined}
               className="inline-flex min-h-[var(--target)] items-center rounded-full bg-[var(--tint-soft)] px-4 text-[0.9375rem] font-semibold text-[var(--tint)] no-underline hover:bg-[var(--surface-2)]"
             >
               Ajukan Demo

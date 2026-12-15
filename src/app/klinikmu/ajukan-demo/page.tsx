@@ -1,0 +1,85 @@
+// KlinikMu /ajukan-demo on SITE_HOST (HYG-AUDIT-94, RES2-20, §3.3.4; DEC-219): the application form and its thank-you state.
+// The form posts to /api/v1/site/ajukan-demo (demo-form.tsx); src/proxy.ts admits Turnstile's loader and frame on this page alone,
+// and only with TURNSTILE_SITE_KEY. No analytics or pixel (DEC-219 (3)), no JSON-LD. The thank-you state says what happens next and
+// promises no time: no response time is decided. A plain form post comes back here with `galat=`/`kolom=` (never a field value).
+import type { Metadata } from "next";
+import { connection } from "next/server";
+import { SiteShell, siteIdentity } from "../_shell";
+import { LINKS, SECONDARY, siteMeta } from "../_site";
+import { DemoForm, type FormError, type Galat } from "./demo-form";
+
+export async function generateMetadata(): Promise<Metadata> {
+  await connection();
+  return siteMeta(
+    "/ajukan-demo",
+    "Ajukan Demo Sistem Klinik Kecantikan untuk 1–5 Cabang - KlinikMu",
+    "Ceritakan klinik Anda lewat formulir singkat ini. Tim KlinikMu menghubungi Anda lewat WhatsApp atau email untuk mengatur jadwal demo.",
+  );
+}
+
+const GALAT: readonly Galat[] = ["verifikasi", "versi", "data", "batas", "gagal"];
+const KOLOM = /^[a-z]{3,12}$/;
+const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
+
+const NEXT_STEPS = [
+  "Tim KlinikMu membaca pengajuan Anda.",
+  "Kami menghubungi Anda lewat WhatsApp, atau email bila Anda mengisinya, untuk mengatur jadwal demo.",
+  "Saat demo kami menunjukkan cara kerja KlinikMu dan menjawab pertanyaan Anda, lalu menyiapkan penawaran untuk klinik Anda.",
+];
+
+const H1 = "m-0 text-[2rem] font-bold leading-tight tracking-tight min-[700px]:text-[2.5rem]";
+const LEAD = "m-0 mt-4 max-w-[62ch] text-[1.125rem] leading-relaxed text-[var(--label-2)]";
+
+function Steps({ title }: { title: string }) {
+  return (
+    <section aria-labelledby="pengajuan-berikutnya">
+      <h2 id="pengajuan-berikutnya" className="m-0 text-[1.125rem] font-semibold leading-snug">
+        {title}
+      </h2>
+      <ol className="m-0 mt-3 grid list-decimal grid-cols-1 gap-2 pl-5 leading-relaxed text-[var(--label-2)]">
+        {NEXT_STEPS.map((s) => (
+          <li key={s}>{s}</li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+export default async function KlinikMuAjukanDemo({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await connection();
+  const [identity, q] = await Promise.all([siteIdentity(), searchParams]);
+
+  if (one(q.terkirim) === "1") {
+    return (
+      <SiteShell active="ajukan-demo" identity={identity}>
+        <h1 className={H1}>Terima kasih, pengajuan Anda sudah kami terima</h1>
+        <p className={LEAD}>Anda tidak perlu mengirim ulang. Bila ada yang perlu ditambahkan, sampaikan saat tim kami menghubungi Anda.</p>
+        <div className="mt-8 max-w-[62ch]">
+          <Steps title="Yang terjadi berikutnya" />
+        </div>
+        <div className="mt-8">
+          <a href={LINKS.home} className={SECONDARY}>
+            Kembali ke Beranda
+          </a>
+        </div>
+      </SiteShell>
+    );
+  }
+
+  const galat = GALAT.find((g) => g === one(q.galat));
+  const kolom = one(q.kolom);
+  const initial: FormError = galat ? { galat, kolom: galat === "data" && kolom && KOLOM.test(kolom) ? kolom : null } : null;
+  const siteKey = process.env.TURNSTILE_SITE_KEY?.trim() || null;
+  return (
+    <SiteShell active="ajukan-demo" identity={identity}>
+      <h1 className={H1}>Ajukan demo KlinikMu</h1>
+      <p className={LEAD}>
+        Ceritakan sedikit tentang klinik Anda. Tim KlinikMu menghubungi Anda lewat WhatsApp atau email untuk mengatur jadwal demo.
+      </p>
+      <div className="mt-8 grid min-w-0 grid-cols-1 items-start gap-8 min-[1000px]:grid-cols-[minmax(0,1fr)_300px]">
+        <DemoForm siteKey={siteKey} initial={initial} />
+        <Steps title="Setelah Anda mengirim" />
+      </div>
+    </SiteShell>
+  );
+}

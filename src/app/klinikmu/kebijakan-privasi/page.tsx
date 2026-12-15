@@ -1,6 +1,6 @@
 // KlinikMu /kebijakan-privasi on SITE_HOST (HYG-AUDIT-93, RES2-28, DEC-219): the application data only, stated as HYG-AUDIT-94
 // stores it (its fields, the consent time and SITE_PRIVACY_VERSION, a keyed IP hash for the quota, Pemilik Platform and
-// Onboarding as the only readers). Facts, no legal characterisation: counsel reviews the text before production (DEC-219),
+// Onboarding as the only readers through the application). Facts, no legal characterisation: counsel reviews the text before production (DEC-219),
 // and the retention period is an open owner decision, so the page says it is not set rather than inventing one.
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -23,7 +23,7 @@ const UL = "m-0 mt-3 grid max-w-[68ch] list-disc grid-cols-1 gap-2 pl-5 leading-
 export default async function KlinikMuPrivacy() {
   await connection();
   const identity = await siteIdentity();
-  const turnstile = Boolean(process.env.TURNSTILE_SITE_KEY);
+  const turnstile = Boolean(process.env.TURNSTILE_SITE_KEY?.trim());
   return (
     <SiteShell active="kebijakan-privasi" identity={identity}>
       <h1 className="m-0 text-[2rem] font-bold leading-tight tracking-tight min-[700px]:text-[2.5rem]">Kebijakan Privasi Pengajuan Demo</h1>
@@ -62,8 +62,8 @@ export default async function KlinikMuPrivacy() {
 
       <h2 className={H2}>Siapa yang dapat melihatnya</h2>
       <p className={P}>
-        Hanya tim KlinikMu yang menangani pengajuan di konsol vendor (peran Pemilik Platform dan Onboarding). Setiap perubahan status
-        pengajuan tercatat. Klinik lain dan pengguna aplikasi klinik tidak dapat melihatnya.
+        Lewat aplikasi, hanya tim KlinikMu yang menangani pengajuan di konsol vendor (peran Pemilik Platform dan Onboarding) yang dapat
+        melihatnya, dan setiap perubahan status pengajuan tercatat. Klinik lain dan pengguna aplikasi klinik tidak dapat melihatnya.
       </p>
 
       <h2 className={H2}>Berapa lama data disimpan</h2>

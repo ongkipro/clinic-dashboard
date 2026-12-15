@@ -15,13 +15,14 @@
 import type pg from "pg";
 import { NextResponse, type NextRequest } from "next/server";
 import {
+  bookingTurnstileCsp,
   eligibleTargetFromPath,
   normalizeActivePixelConfig,
   publicBaseCsp,
   resolveBookingHostCsp,
 } from "./app/(public)/_pixel-policy";
 import { openAppPool } from "./db/rls/pool";
-import { type HostConfig, hostConfigFromEnv, hostKind, resolveRequest, siteRoute } from "./lib/hosts";
+import { type HostConfig, hostConfigFromEnv, hostKind, resolveRequest, SITE_API, SITE_ROUTE, siteRoute } from "./lib/hosts";
 import { resolvePublicSiteBySlug } from "./modules/public-site";
 
 let cachedProxyPoolUrl: string | undefined;
@@ -204,9 +205,10 @@ export async function proxy(request: NextRequest) {
     return response;
   }
   if (decision.host === "site") {
-    // HYG-AUDIT-93 (DEC-219): KlinikMu's own site. Pages only: no Server Action and no write, so a form can never post to
-    // a page. Each allowed path is rewritten to its route under src/app/klinikmu (same origin, so Next serves it
-    // internally) with a fresh nonce CSP; no-store, because the nonce is per response and must never be cached.
+    // HYG-AUDIT-93 (DEC-219): KlinikMu's own site. Pages: no Server Action and no write, so a form can never post to a page
+    // (the one write is the Ajukan Demo endpoint below). Each page is rewritten to its route under src/app/klinikmu (same
+    // origin, so Next serves it internally) with a fresh nonce CSP; no-store, because the nonce is per response and must
+    // never be cached.
     // Internal only while the server's HOSTNAME is one Next does not rename (0.0.0.0, localhost): with a loopback IP
     // such as 127.0.0.1 Next sends the rewrite out as a request to the app host, which refuses /klinikmu (DEC-219), so
     // the startup check refuses that pair: every request answers 500 (src/lib/hosts.ts siteHostnameError).
@@ -216,10 +218,24 @@ export async function proxy(request: NextRequest) {
       response.headers.set("x-content-type-options", "nosniff");
       return response;
     }
+    // HYG-AUDIT-94: the Ajukan Demo endpoint is the site's one write: POST only, never a Server Action, served as is (its route
+    // handler checks the origin, the media type and the size, and answers JSON or a 303 back to the form; it renders no HTML).
+    if (pathname === SITE_API) {
+      if (request.headers.has("next-action") || method !== "POST") return refused();
+      const response = NextResponse.next();
+      response.headers.set("cache-control", "private, no-store");
+      response.headers.set("x-content-type-options", "nosniff");
+      response.headers.set("referrer-policy", "no-referrer");
+      response.headers.set("strict-transport-security", "max-age=31536000");
+      return response;
+    }
     const route = siteRoute(pathname);
     if (!route || request.headers.has("next-action") || (method !== "GET" && method !== "HEAD")) return refused();
     const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(18))));
-    const csp = publicBaseCsp(nonce);
+    // HYG-AUDIT-94: the form page alone admits Turnstile's loader and challenge frame, and only with a site key (as the booking
+    // page, DEC-138 (5)); every other site page keeps the strict policy.
+    const turnstile = route === `${SITE_ROUTE}/ajukan-demo` && Boolean(process.env.TURNSTILE_SITE_KEY?.trim());
+    const csp = turnstile ? bookingTurnstileCsp(nonce) : publicBaseCsp(nonce);
     const forwarded = new Headers(request.headers);
     forwarded.set("content-security-policy", csp);
     forwarded.set("x-nonce", nonce);

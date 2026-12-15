@@ -1,0 +1,62 @@
+// Ajukan Demo applications (HYG-AUDIT-94, RES2-20, §3.3.4; DEC-219). The site endpoint stores one through
+// site_demo_application_submit (clinic_app, unbound); the vendor console reads and works the queue only through the vendor_console_*
+// entry points of drizzle/0185 (platform_owner and onboarding), which log every outcome and re-check the caller's authority before
+// every exit (HYG-008b; a refusal there is logged in its own transaction by `call`).
+import type pg from "pg";
+import { ipQuotaKey } from "../../../lib/turnstile";
+import { hmacHex } from "../../public-site/booking/db";
+import { call, type ConsoleCall } from "../tenants/tenants";
+import type { BranchBand, DemoRole, DemoState } from "./labels";
+
+export type DemoApplicationRow = {
+  id: string; created_at: string; clinic_name: string; city: string; branch_band: BranchBand; contact_name: string; contact_role: DemoRole;
+  state: DemoState; state_changed_at: string;
+};
+export type DemoApplicationList = { rows: DemoApplicationRow[]; counts: Record<DemoState, number> };
+export type DemoApplication = DemoApplicationRow & {
+  source: string; whatsapp: string; email: string | null; current_system: string | null; notes: string | null; consent_at: string; privacy_version: string;
+};
+export type DemoEvent = { at: string; staff: string; from: DemoState; to: DemoState; note: string | null };
+
+export function demoApplications(db: pg.Pool, c: ConsoleCall, state: DemoState | null) {
+  return call<DemoApplicationList>(db, `select vendor_console_demo_applications($1, $2, $3) as r`, [c.token, c.ip, state], { object: null });
+}
+
+export function demoApplication(db: pg.Pool, c: ConsoleCall, id: string | null) {
+  return call<{ application: DemoApplication; events: DemoEvent[] }>(db, `select vendor_console_demo_application($1, $2, $3) as r`, [c.token, c.ip, id], { object: id });
+}
+
+// `expected`: the state the editor showed (a change by someone else in between is refused as stale_state).
+export function setDemoApplication(db: pg.Pool, c: ConsoleCall, id: string | null, state: string, expected: string, note: string) {
+  return call<{ state: DemoState }>(db, `select vendor_console_demo_application_set($1, $2, $3, $4, $5, $6) as r`,
+    [c.token, c.ip, id, state, expected, note], { object: id });
+}
+
+// The site's own applications are counted by this source (DEC-219 (3): no analytics).
+export const SITE_SOURCE = "situs";
+
+export type DemoApplicationInput = {
+  name: string; role: string; clinic: string; city: string; branches: string; whatsapp: string; email: string; system: string; notes: string; consent: boolean;
+};
+export type SubmitResult = { ok: true } | { ok: false; reason: "invalid"; field: string } | { ok: false; reason: "rate_limited" };
+
+// The public write. `ip` is the caller's address (src/lib/turnstile.ts publicClientIp). Only a keyed one-way hash of its quota key
+// reaches the database: the IPv4 address, or the IPv6 /64 (ipQuotaKey), so rotating through one /64 does not escape the quota. The
+// hash uses the booking HMAC key under its own prefix, so a site hash never equals a booking one; the address is not stored.
+// The database checks every field again and names the first bad one; any other failure (configuration, database) is thrown.
+export async function submitDemoApplication(
+  db: pg.Pool, a: DemoApplicationInput, ip: string, privacyVersion: string, env: Partial<Record<string, string>> = process.env,
+): Promise<SubmitResult> {
+  const ipHash = hmacHex(`site_demo_ip:${ipQuotaKey(ip)}`, env);
+  try {
+    await db.query(`select site_demo_application_submit($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+      [SITE_SOURCE, a.name, a.role, a.clinic, a.city, a.branches, a.whatsapp, a.email, a.system, a.notes, a.consent, privacyVersion, ipHash]);
+    return { ok: true };
+  } catch (e) {
+    const err = e as { code?: string; message?: string };
+    const invalid = err.code === "22023" ? /^ERR_INVALID_INPUT: ([a-z_]+)$/.exec(err.message ?? "") : null;
+    if (invalid) return { ok: false, reason: "invalid", field: invalid[1] };
+    if (err.code === "55000" && (err.message ?? "").startsWith("ERR_RATE_LIMITED: ")) return { ok: false, reason: "rate_limited" };
+    throw e;
+  }
+}

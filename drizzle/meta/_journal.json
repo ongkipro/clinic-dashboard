@@ -1296,6 +1296,13 @@
       "when": 1795713623000,
       "tag": "0184_site_host",
       "breakpoints": true
+    },
+    {
+      "idx": 185,
+      "version": "7",
+      "when": 1795713624000,
+      "tag": "0185_site_demo_applications",
+      "breakpoints": true
     }
   ]
 }

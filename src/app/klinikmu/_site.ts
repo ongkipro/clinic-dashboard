@@ -6,6 +6,16 @@ import { SITE_PAGES } from "../../lib/hosts";
 // The version of /kebijakan-privasi; HYG-AUDIT-94 stores it with each application's consent. Change it with the text.
 export const SITE_PRIVACY_VERSION = "2026-12-15";
 
+// Plain <a> full-document links on purpose (as the tenant site does): every site page is its own per-request response with a
+// fresh CSP nonce and no-store, never an RSC prefetch or a client-side navigation through the rewrite.
+export const LINKS = { home: "/", keamanan: "/keamanan", privasi: "/kebijakan-privasi", demo: "/ajukan-demo" } as const;
+
+export const PRIMARY =
+  "inline-flex min-h-11 items-center justify-center rounded-full bg-[var(--tint)] px-5 text-center text-[1rem] font-semibold text-[var(--on-tint)] no-underline hover:bg-[var(--tint-pressed)]";
+export const SECONDARY =
+  "inline-flex min-h-11 items-center justify-center rounded-full border border-[var(--separator)] bg-[var(--surface)] px-5 text-center text-[1rem] font-semibold text-[var(--label)] no-underline hover:bg-[var(--surface-2)]";
+export const CARD = "rounded-[var(--radius-group)] border border-[var(--separator)] bg-[var(--surface)] p-5";
+
 type Env = Partial<Record<string, string>>;
 
 // https://SITE_HOST (http for a loopback name in local runs), or undefined when the site is off.

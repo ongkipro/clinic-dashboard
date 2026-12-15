@@ -86,6 +86,7 @@ import AuditPage from "../../src/app/vendor/audit/page";
 import FlagPage from "../../src/app/vendor/flag/page";
 import IntegrasiPage from "../../src/app/vendor/integrasi/page";
 import OnboardingPage from "../../src/app/vendor/onboarding/page";
+import PengajuanDemoPage from "../../src/app/vendor/pengajuan-demo/page";
 import ProfilPage from "../../src/app/vendor/profil/page";
 import SesiPage from "../../src/app/vendor/sesi/page";
 import TagihanPage from "../../src/app/vendor/tagihan/page";
@@ -109,8 +110,8 @@ const sidebar = (html: string) => [.../<nav[^>]*aria-label="Konsol Vendor"[^>]*>
 // AND the reconciled 19 §3 Roles column (Onboarding: onboarding + platform_owner per D1; Tagihan Server:
 // vendor_finance + platform_owner + vendor_auditor per T-103). Both sources are parsed and asserted below.
 const MENU: Record<Role, string[]> = {
-  platform_owner: ["Tenant", "Onboarding", "Tagihan Server", "Kesehatan Platform", "Tim Vendor", "Audit Vendor", "Profil Vendor", "Feature Flag Platform", "Templat Global"],
-  onboarding: ["Tenant", "Onboarding", "Sesi Dukungan"],
+  platform_owner: ["Tenant", "Pengajuan Demo", "Onboarding", "Tagihan Server", "Kesehatan Platform", "Tim Vendor", "Audit Vendor", "Profil Vendor", "Feature Flag Platform", "Templat Global"],
+  onboarding: ["Tenant", "Pengajuan Demo", "Onboarding", "Sesi Dukungan"],
   support: ["Tenant", "Integrasi", "Sesi Dukungan", "Kesehatan Platform"],
   vendor_finance: ["Tenant", "Tagihan Server"],
   vendor_auditor: ["Tenant", "Tagihan Server", "Audit Vendor"],
@@ -125,10 +126,12 @@ const PAGES: { href: string; title: string; page: Page; roles: Role[]; tenantPar
   { href: "/vendor/flag", title: "Feature Flag Platform", page: FlagPage, roles: ["platform_owner"], tenantParam: true },
 ];
 // G-09 / G-10 (HYG-AUDIT-1): Onboarding and Tagihan Server judge the gate and the role the same way. They carry real controls and
-// client code, so they join only the gate and role-refusal checks, not the read-only page checks below.
+// client code, so they join only the gate and role-refusal checks, not the read-only page checks below. HYG-AUDIT-94: Pengajuan
+// Demo likewise (its detail page carries the state form).
 const GATED: { href: string; title: string; page: Page; roles: Role[] }[] = [
   ...PAGES,
   { href: "/vendor/onboarding", title: "Onboarding", page: OnboardingPage as Page, roles: ["onboarding", "platform_owner"] },
+  { href: "/vendor/pengajuan-demo", title: "Pengajuan Demo", page: PengajuanDemoPage as Page, roles: ["platform_owner", "onboarding"] },
   { href: "/vendor/tagihan", title: "Tagihan Server", page: TagihanPage as Page, roles: ["vendor_finance", "platform_owner", "vendor_auditor"] },
 ];
 
@@ -186,7 +189,7 @@ describe("scenario PR-87 vendor console tree", () => {
   it("every page of the console tree is listed for at least one role, and every listed page is a tree page", () => {
     const { lists } = scenario();
     const tree = VENDOR_NAV.filter((p) => p.menu !== false).map((p) => p.label);
-    expect(tree).toEqual(["Tenant", "Onboarding", "Integrasi", "Tagihan Server", "Sesi Dukungan", "Kesehatan Platform", "Tim Vendor", "Audit Vendor", "Profil Vendor", "Feature Flag Platform", "Templat Global"]);
+    expect(tree).toEqual(["Tenant", "Pengajuan Demo", "Onboarding", "Integrasi", "Tagihan Server", "Sesi Dukungan", "Kesehatan Platform", "Tim Vendor", "Audit Vendor", "Profil Vendor", "Feature Flag Platform", "Templat Global"]);
     const listed = new Set(Object.values(lists).flat());
     expect(tree.filter((l) => !listed.has(l))).toEqual([]);
     expect([...listed].filter((l) => !tree.includes(l))).toEqual([]);
@@ -194,6 +197,7 @@ describe("scenario PR-87 vendor console tree", () => {
     const who = Object.fromEntries(tree.map((l) => [l, VENDOR_ROLES.filter((r) => lists[r].includes(l))]));
     expect(who).toEqual({
       Tenant: ["platform_owner", "onboarding", "support", "vendor_finance", "vendor_auditor"],
+      "Pengajuan Demo": ["platform_owner", "onboarding"],
       Onboarding: ["platform_owner", "onboarding"],
       Integrasi: ["support"],
       "Tagihan Server": ["platform_owner", "vendor_finance", "vendor_auditor"],
@@ -213,7 +217,7 @@ describe("scenario PR-87 vendor console tree", () => {
     const parsed = [...section.matchAll(/^\| ([^|]+?) \| [^|]*\| ([^|]+?) \| [^|]*\| [^|]*\|$/gm)]
       .map((m) => ({ page: m[1].trim(), rolesCell: m[2].trim() }))
       .filter((r) => r.page !== "Page" && !/^-+$/.test(r.page));
-    expect(parsed).toHaveLength(12);
+    expect(parsed).toHaveLength(13);
     expect(VENDOR_NAV.map((p) => p.label)).toEqual(parsed.map((r) => r.page));
     expect(new Set(VENDOR_NAV.map((p) => p.href)).size).toBe(VENDOR_NAV.length);
     expect(VENDOR_NAV.filter((p) => !existsSync(pageFile(p.href))).map((p) => p.href)).toEqual([]);
@@ -258,7 +262,7 @@ describe("role-filtered sidebar (NAV-1: absent, never disabled)", () => {
   it("several roles see the union once; no role, nothing", () => {
     expect(navFor(["vendor_finance", "support"]).map((p) => p.label)).toEqual(["Tenant", "Integrasi", "Tagihan Server", "Sesi Dukungan", "Kesehatan Platform"]);
     // A platform owner who also holds support sees the whole tree.
-    expect(navFor(["platform_owner", "support"]).map((p) => p.label)).toHaveLength(11);
+    expect(navFor(["platform_owner", "support"]).map((p) => p.label)).toHaveLength(12);
     expect(navFor([])).toEqual([]);
   });
 

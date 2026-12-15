@@ -23,9 +23,14 @@ const VENDOR_PREFIXES = ["/vendor", "/api/v1/vendor/"];
 // reserved slug (so never a tenant's /{slug} on the booking host) and the app host refuses it, and the crawl files too
 // (a dotted name is no tenant slug, so on the app host they fell through to the /{slug} route as a 200 error page).
 export const SITE_ROUTE = "/klinikmu";
-export const SITE_PAGES = ["/", "/keamanan", "/kebijakan-privasi"] as const;
+export const SITE_PAGES = ["/", "/keamanan", "/kebijakan-privasi", "/ajukan-demo"] as const;
 const SITE_FILES: readonly string[] = ["/robots.txt", "/sitemap.xml"];
 const SITE_PATHS: readonly string[] = [...SITE_PAGES, ...SITE_FILES];
+// HYG-AUDIT-94: the Ajukan Demo form's endpoint, the site host's only write (src/proxy.ts: POST only, served as is, no rewrite).
+// The form page and this endpoint belong to the site alone: "ajukan-demo" is a reserved slug (so the booking host refuses it as
+// a /{slug}), and the app host refuses both explicitly (SITE_ONLY), with or without SITE_HOST.
+export const SITE_API = "/api/v1/site/ajukan-demo";
+const SITE_ONLY = ["/ajukan-demo", "/api/v1/site"];
 
 // The internal route that renders a site path (one trailing slash allowed after a page name), or undefined.
 export function siteRoute(path: string): string | undefined {
@@ -61,6 +66,7 @@ export const RESERVED_SEGMENTS = new Set([
   "templat", "vendor", "verifikasi", "terkunci", "aktifkan-2fa", "dev", "undangan", "layar-antrean",
   "media", // HYG-AUDIT-10: /media/public/ (booking prefix) never sits beside a tenant slug
   "klinikmu", // HYG-AUDIT-93: the site's internal route folder (SITE_ROUTE), never a tenant slug
+  "ajukan-demo", // HYG-AUDIT-94: the site's application form, never a tenant /{slug} on the booking host
 ]);
 
 export function isPublicSitePath(path: string): boolean {
@@ -167,7 +173,9 @@ export function resolveRequest(
 function decide(kind: HostKind, path: string): Decision {
   // The site host takes the framework assets only: it has no icon, and /favicon.ico would fall through to the /{slug} lookup.
   if (kind === "site") {
-    return siteRoute(path) || matches(path, "/_next/static/") ? { allow: true, host: kind } : { allow: false, reason: "not a site-host route" };
+    return siteRoute(path) || path === SITE_API || matches(path, "/_next/static/")
+      ? { allow: true, host: kind }
+      : { allow: false, reason: "not a site-host route" };
   }
   if (any(path, SHARED)) return { allow: true, host: kind };
   switch (kind) {
@@ -180,7 +188,8 @@ function decide(kind: HostKind, path: string): Decision {
         ? { allow: true, host: kind }
         : { allow: false, reason: "not a vendor-host route" };
     case "app":
-      return any(path, BOOKING_PREFIXES) || any(path, VENDOR_PREFIXES) || matches(path, SITE_ROUTE) || SITE_FILES.includes(path) || isPublicSitePath(path)
+      return any(path, BOOKING_PREFIXES) || any(path, VENDOR_PREFIXES) || matches(path, SITE_ROUTE) || SITE_FILES.includes(path) || any(path, SITE_ONLY) ||
+        isPublicSitePath(path)
         ? { allow: false, reason: "route belongs to another host" }
         : { allow: true, host: kind };
   }

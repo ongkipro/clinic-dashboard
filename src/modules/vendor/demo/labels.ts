@@ -1,0 +1,34 @@
+// Ajukan Demo applications (HYG-AUDIT-94, RES2 §3.3.4): the closed vocabularies of drizzle/0185_site_demo_applications.sql and their
+// Indonesian labels, shared by the site form, its endpoint and the vendor console. Pure (no server import): client components use it.
+export const DEMO_ROLES = ["owner", "manajer", "dokter", "lainnya"] as const;
+export type DemoRole = (typeof DEMO_ROLES)[number];
+export const ROLE_LABEL: Record<DemoRole, string> = { owner: "Owner", manajer: "Manajer", dokter: "Dokter", lainnya: "Lainnya" };
+
+export const BRANCH_BANDS = ["1", "2-3", "4-5", "6+"] as const;
+export type BranchBand = (typeof BRANCH_BANDS)[number];
+export const BRANCH_LABEL: Record<BranchBand, string> = { "1": "1 cabang", "2-3": "2–3 cabang", "4-5": "4–5 cabang", "6+": "Lebih dari 5 cabang" };
+
+export const DEMO_STATES = ["baru", "dihubungi", "demo", "penawaran", "ditolak", "jadi_tenant"] as const;
+export type DemoState = (typeof DEMO_STATES)[number];
+export const STATE_LABEL: Record<DemoState, string> = {
+  baru: "Baru",
+  dihubungi: "Dihubungi",
+  demo: "Demo",
+  penawaran: "Penawaran",
+  ditolak: "Ditolak",
+  jadi_tenant: "Jadi Tenant",
+};
+// UI-3: colour + symbol + word (StatusBadge tones). A new application waits for someone; a closed one is locked or done.
+export const STATE_TONE: Record<DemoState, "warning" | "neutral" | "locked" | "success"> = {
+  baru: "warning",
+  dihubungi: "neutral",
+  demo: "neutral",
+  penawaran: "neutral",
+  ditolak: "locked",
+  jadi_tenant: "success",
+};
+
+export const isDemoState = (v: unknown): v is DemoState => typeof v === "string" && (DEMO_STATES as readonly string[]).includes(v);
+
+// Where an application came from (site_demo_applications.source; the site form writes `situs`).
+export const SOURCE_LABEL: Record<string, string> = { situs: "Formulir Ajukan Demo di situs KlinikMu" };

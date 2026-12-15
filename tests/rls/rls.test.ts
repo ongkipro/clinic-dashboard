@@ -1056,6 +1056,7 @@ describe("functions (TEN-16)", () => {
     "guiding_bc_manage_plans(uuid)", // HYG-AUDIT-44 (0182): Profil Pasien BC Pendamping — approval_actor, manager of the active branch, no amounts
     "guiding_bc_replace(text,uuid,uuid,text)", // HYG-AUDIT-44 (0182): Ganti BC Pendamping — manager only, delegates to guiding_bc_assign (attribution_correction approval)
     "object_gc_unreferenced(text[])", // HYG-AUDIT-78 (0183): orphan-object GC — unbound worker only, returns a subset of the given media keys
+    "site_demo_application_submit(text,text,text,text,text,text,text,text,text,text,boolean,text,text)", // HYG-AUDIT-94 (0185): Ajukan Demo on SITE_HOST — unbound only, every field checked, IP-hash and site quota, write-only (tests/vendor/demo-applications.test.ts)
   ];
 
   it("the app executes no SECURITY DEFINER function outside the allow-list", async () => {

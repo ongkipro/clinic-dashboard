@@ -2129,9 +2129,107 @@ review; no migration and no decision row. Wave 33 is on `main` `cdc0aaf2` (PR #3
 - Review round 4 traced the 500s through Next's source (`NextServer.prepare()` awaits the real prepare only in dev, so the
   start-server exit is never reached; the proxy, static files and the image optimizer sit behind the same rejected promise)
   and kept the behaviour (no `process.exit`: a restart loop gives users the same outcome). It asked for three sentences that
-  still said 404 or "refuses to start". Follow-ups in `HYG-AUDIT-97`: first segments without the tenant-slug shape and `/favicon.ico` on the app host,
-  the object-store comment, the app-down checks in `OBSERVABILITY.md`.
-- Next: the independent R3 review and the run's finish, then `HYG-AUDIT-94` (`/ajukan-demo`, the vendor Pengajuan queue).
-  Until then the "Ajukan Demo" links 404 on the site host. Owner decisions open: retention of applications, who works the
+  still said 404 or "refuses to start". Follow-ups in `HYG-AUDIT-97`: first segments without the tenant-slug shape on the app host, `/favicon.ico` on
+  the app, booking and vendor hosts, the object-store comment, the app-down checks in `OBSERVABILITY.md`.
+- Next (then): `HYG-AUDIT-94` (`/ajukan-demo`, the vendor Pengajuan queue), below; until it the "Ajukan Demo" links 404 on
+  the site host. Owner decisions open: retention of applications, who works the
   queue, consent text and counsel review, the price line, the site domain with DNS and an edge router, Beranda screenshots
   from a demo tenant, the support contact in Profil Vendor.
+
+## 2026-12-15 — wave 41: Ajukan Demo and Pengajuan Demo (`HYG-AUDIT-94`, R3, migration `0185_site_demo_applications`, `DEC-219`)
+
+- Built from RES2 §3.3.4 on the HYG-AUDIT-93 site host: `/ajukan-demo` (the form and its thank-you state `?terkirim=1`), its
+  endpoint `POST /api/v1/site/ajukan-demo`, and Konsol Vendor › Pengajuan Demo (list and detail). Registration stays an
+  application the vendor reviews (DEC-219 (1)). `/kebijakan-privasi` (version `2026-12-15`) changed only where the R3 review
+  asked (below); each of its statements is made true by the code: the fields it names, the consent time and the policy version
+  the applicant read stored with each application, a keyed IP hash and never the address, no file upload, readers Pemilik
+  Platform and Onboarding only and every state change recorded with who and when (both through the application), no clinic can
+  read it, no automatic deletion, no analytics, pixel or cookie.
+- Form: a plain `<form method="post">`, so it works without JavaScript (the endpoint answers 303 to `?terkirim=1`, or back with
+  `galat`/`kolom` and never a field value). After hydration it posts the same urlencoded body with fetch and asks for JSON, so a
+  refused field keeps everything typed, is marked `aria-invalid` and takes focus. "Jangan kirim data pasien" heads the form;
+  the thank-you state lists what happens next and promises no time (none is decided).
+- Endpoint checks, in order: the same origin (`isSameBookingOrigin` against `SITE_HOST`; `Origin: null` only with
+  `Sec-Fetch-Site: same-origin`); `application/x-www-form-urlencoded` only (multipart 415, so no file); a declared length up
+  to 16 KiB (411 without one, 413 over); the client address (`publicClientIp`, `TRUSTED_IP_HEADER` in production); the privacy
+  policy version the page showed (a hidden `versi`; missing or another one answers `galat=versi`, 409 or a 303 back); the
+  WhatsApp number (`waNumber`, stored `+62…`); Turnstile; then `site_demo_application_submit`. It logs an error code only.
+  `src/proxy.ts` lets POST alone through on the site host (no Server Action, no rewrite). The page and the endpoint are
+  refused on the app host (`SITE_ONLY`), the booking host (`ajukan-demo` is a reserved slug; `0185` keeps the SQL list equal)
+  and the vendor host.
+- Turnstile: `verifyTurnstile` and the client-address helper moved unchanged from the booking OTP route to
+  `src/lib/turnstile.ts`, and both routes import them. Only `/ajukan-demo` gets Turnstile's loader and challenge frame in its
+  CSP, and only with `TURNSTILE_SITE_KEY`. Nothing calls Cloudflare: `tests/platform/turnstile.test.ts` stubs `fetch` (a dummy
+  secret passed as the `env` argument only), and the browser run takes the unconfigured path.
+- Storage (`0185`, expand-only): `site_demo_applications` (no tenant; `source`, `consent_at`, `privacy_version`, `ip_hash`,
+  state) and `site_demo_application_events`, RLS on, no runtime table privilege. `site_demo_application_submit` (SECURITY
+  DEFINER, `clinic_app`, refused while a tenant context is bound) trims and checks every field and names the first bad one.
+  Free-text fields refuse control characters (C0 and C1), bidi marks, overrides and isolates, the zero-width space, the line
+  and paragraph separators, the word joiner and invisible operators, and U+FEFF; the joiners U+200C and U+200D stay (emoji are
+  built with them), and the note keeps line breaks and tabs. Email takes a plain address only. Under one advisory lock it enforces the quota: 5 per address in 24
+  hours (an IPv6 /64 counts as one address) and 100 from everyone per hour. The hash is
+  `hmacHex('site_demo_ip:' + ipQuotaKey(address))`, the booking key under its own prefix, so it never equals a booking hash.
+- Konsol Vendor: "Pengajuan Demo" names the nav item and both pages ("Pengajuan" alone would not say which queue), for platform
+  owner and onboarding. The readers are `vendor_console_demo_applications` and `vendor_console_demo_application`
+  (`vendor_guard`, 12 hours). The writer is `vendor_console_demo_application_set` (`vendor_console_writer`, 10-minute
+  step-up). The editor sends the state it showed, so a change made in between is refused as `stale_state`. All three call
+  `vendor_log` on every outcome, refusals included, and run the authority re-check before every exit; no reader returns the
+  IP hash. Any state may follow any other; the same state needs a note. Audit Vendor labels the three actions and
+  `state_<x>`. `.facts` rows now align on the text baseline, so a link value (a 44 px target at 390) stays on its label's
+  line; rows of text alone look the same.
+- Found by the runs:
+  - `tests/ui/nfr4-regressions.test.ts` (NFR-4) wants a Bahasa Indonesia placeholder on every text field; the new fields have
+    one.
+  - The vendor console streams under its loading boundary, so a not-found answers 200 with the not-found screen; the spec
+    checks the screen, as `vendor.spec` does.
+  - React's server renderer writes a form's `action` before its `method`.
+- R3 review (changes applied in place; `0185` was not applied anywhere):
+  - Email: `^[a-z0-9._+-]+@([a-z0-9-]+\.)+[a-z]{2,}$`, the same text in the table check and the definer, so no input reaches
+    a constraint error, and as the form's `pattern`. The console renders the address as a `mailto:` link, where `?` and `&`
+    start a CC or a subject and a comma adds a recipient. `%` stays out of the local part too: `%2c`, `%3f` and `%40` decode
+    to `,`, `?` and `@` inside the link.
+  - Invisible characters: the definer and the console note refuse U+061C, U+200B, U+200E, U+200F, U+2028, U+2029,
+    U+202A–U+202E, U+2060–U+2064, U+2066–U+2069 and U+FEFF with the same `invalid_input` answer as control characters, which
+    are now named by code point (C0 and C1), so the check does not depend on the database locale. The joiners U+200C and
+    U+200D stay: round 2 found that refusing U+200D refused emoji such as the woman health worker, with the length message.
+  - IPv6 quota: `ipQuotaKey` (`src/lib/turnstile.ts`, `node:net`) counts an IPv6 address by its /64, so rotating through one
+    /64 no longer escapes the 5-per-24-hours limit, and an IPv4-mapped address as its IPv4 address. Turnstile's `remoteip`
+    stays the full address. The booking quota keeps the full address (`HYG-AUDIT-100`).
+  - Consent version: the form sends the version it shows; the endpoint refuses a missing or other one (`galat=versi`), and
+    the form asks to reload the page and read the new policy.
+  - `/kebijakan-privasi`: "Siapa yang dapat melihatnya" now starts "Lewat aplikasi, …", as `/keamanan` and Beranda phrase
+    such claims: the database owner can read and update the rows directly. Its Turnstile paragraph shows only with a
+    non-blank `TURNSTILE_SITE_KEY`. Nothing else on the page changed, the version included (nothing was published).
+  - Follow-ups in `HYG-AUDIT-100`: the `SITE_HOST` edge router, Turnstile's `hostname` check, the booking quota by IPv6 /64.
+- Not built: "Buat Tenant" pre-filled from an application. This is a follow-up in `TASKS.md` row 94: the application holds
+  none of the create form's legal entity, SAK, branch code or time zone.
+- R3 review: round 1 REQUEST CHANGES (the points above), round 2 REQUEST CHANGES (U+200D), round 3 APPROVE (wording, and
+  U+2028/U+2029 kept refused as `[[:cntrl:]]` did under glibc).
+- Evidence (run `RUN-20261215T031540Z-7d4b365a`; the final tree's records are the ledger's). On the tree before the R3 review
+  changes:
+  - typecheck and lint: PASS.
+  - `pengajuan-db`: PASS, 15 files, 537 passed, 1 skipped (isolation's "no cases yet" placeholder).
+  - `ui-pengajuan`: PASS on a fresh build (`coverage/ui-runs/pengajuan-demo-1797312745`). 87 flows and 35 layouts: the form,
+    the thank-you state and the vendor list and detail at 390/820/1180/1440, each also at 200 % text; the refused form at 390
+    and 1440; the empty list at 390. No console error, no CSP violation. Screenshots: `form-*`, `thanks-*`,
+    `vendor-{list,detail}-*`, `vendor-empty-390`, `form-refused-390`.
+  - `ui-site`: PASS (`coverage/ui-runs/site-1797312813`: 114 flows, 26 layouts, with `/ajukan-demo` among the pages).
+  - src-scan: PASS, 24 files (22 passed; 2 skipped, the browser-only `foto` and `situs` specs), 530 tests passed and 4
+    skipped. These are every test that imports `src/proxy.ts`, `src/lib/hosts.ts` or the vendor console route, or scans
+    `src/` or `tests/`. They include `tests/platform/hosts.spec.ts` on the fresh build, `per-request` and NFR-4.
+  - `docs:check`: traceability PASS (0 findings). Contract drift against the docs repo (see Next).
+  - On the final tree the ledger records typecheck, lint, `pengajuan-db`, `ui-pengajuan` (fresh build), src-scan,
+    `docs:check` against the docs branch carrying the PR-87 lines and the 19 §3 row, and the `site`, `situs`, `vendor`,
+    `vendor-kesehatan`, `vendor-tagihan`, `vendor-team` and `tenant-provisioning` browser specs.
+- Next: the docs repo takes the PR-87 scenario lines and the 19 §3 row with this wave (the synced copies in
+  `tests/contracts/` already carry them). Production needs:
+  - `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`. Without the secret, production refuses every application, as the
+    booking OTP already does.
+  - `TRUSTED_IP_HEADER` and the HMAC key.
+  - Before `SITE_HOST` is set, the site host is served only through a router with the `cloudflare-only` and
+    authenticated-origin-pull middlewares, like the booking host `klinikmu.id` (`HYG-AUDIT-100`). The endpoint keys its quota
+    and Turnstile's `remoteip` on `TRUSTED_IP_HEADER` (`cf-connecting-ip` in production), which a DNS-only router passes
+    through from the client (DEC-185).
+
+  Owner decisions open: retention of applications, a response time to promise, counsel's reading of the privacy page with
+  Turnstile on.

@@ -1,6 +1,7 @@
 // Konsol Vendor › Audit Vendor labels (UX-47). The vendor action log stores machine codes (vendor_actions.action / reason_code, closed
 // vocabulary written by vendor_log in the migrations); the screen shows Indonesian. An unknown code shows as itself, so a new action is
 // never hidden. The CSV export keeps the codes.
+import { isDemoState, STATE_LABEL } from "../../../modules/vendor/demo/labels";
 import { VENDOR_ROLE_LABEL } from "../_lib/shell";
 import type { VendorRole } from "../_lib/server";
 
@@ -73,6 +74,10 @@ export const ACTION_LABEL: Record<string, string> = {
   console_lifecycle_list: "Pengajuan status tenant dibaca",
   payment_webhook_drop: "Webhook pembayaran ditolak",
   meta_webhook_drop: "Webhook Meta ditolak",
+  // HYG-AUDIT-94 Pengajuan Demo (0185)
+  demo_applications_read: "Daftar pengajuan demo dibaca",
+  demo_application_read: "Pengajuan demo dibaca",
+  demo_application_update: "Pengajuan demo diperbarui",
 };
 
 // Refusal and detail codes (vendor_actions.reason_code). Role changes carry the role: role_added_<role> / role_removed_<role>.
@@ -108,6 +113,8 @@ const REASON_LABEL: Record<string, string> = {
   removed: "Dihapus",
   lockout: "Akun dikunci sementara",
   profile_missing: "Profil vendor belum diisi",
+  note: "Catatan ditambahkan",
+  stale_state: "Status sudah diubah orang lain",
 };
 
 export function actionLabel(code: string): string {
@@ -135,5 +142,8 @@ export function reasonLabel(code: string | null): string | null {
   if (role) return `${role[1] === "added" ? "Peran ditambahkan" : "Peran dicabut"}: ${roleLabel(role[2])}`;
   const ended = /^ended_(.+)$/.exec(code);
   if (ended) return ENDED_BY[ended[1]] ?? `Diakhiri: ${ended[1]}`;
+  // A demo application's new state: state_<state> (vendor_console_demo_application_set, 0185).
+  const state = /^state_(.+)$/.exec(code)?.[1];
+  if (isDemoState(state)) return `Status: ${STATE_LABEL[state]}`;
   return REASON_LABEL[code] ?? code;
 }

@@ -1,0 +1,216 @@
+"use client";
+// The Ajukan Demo form (HYG-AUDIT-94, RES2 §3.3.4). A plain POST form to /api/v1/site/ajukan-demo, so it works without JavaScript
+// (the endpoint answers with a 303 back to the page). After hydration it sends the same urlencoded body with fetch and asks for
+// JSON, so a refused field keeps everything typed: the message names the field, which gets focus. Each answer re-renders the
+// Turnstile widget, because the server spends a token when it checks it. Success loads the thank-you state in place of the form.
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { SITE_API } from "../../../lib/hosts";
+import { BRANCH_BANDS, BRANCH_LABEL, DEMO_ROLES, ROLE_LABEL } from "../../../modules/vendor/demo/labels";
+import { TurnstileWidget } from "../../(public)/[slug]/booking/turnstile";
+import { CARD, LINKS, PRIMARY, SITE_PRIVACY_VERSION } from "../_site";
+
+export type Galat = "verifikasi" | "versi" | "data" | "batas" | "gagal";
+export type FormError = { galat: Galat; kolom: string | null } | null;
+
+const FIELD_MESSAGE: Record<string, string> = {
+  nama: "Isi nama Anda, 2–120 karakter.",
+  peran: "Pilih peran Anda di klinik.",
+  klinik: "Isi nama klinik, 2–120 karakter.",
+  kota: "Isi kota klinik, 2–80 karakter.",
+  cabang: "Pilih jumlah cabang.",
+  whatsapp: "Nomor WhatsApp belum benar. Pakai nomor seluler Indonesia, misalnya 0812 3456 7890.",
+  email: "Email belum benar. Periksa lagi, atau kosongkan kolom ini.",
+  sistem: "Sistem yang dipakai sekarang paling banyak 120 karakter.",
+  catatan: "Catatan paling banyak 1.000 karakter.",
+  setuju: "Centang persetujuan untuk dihubungi tim KlinikMu.",
+};
+
+function errorMessage(e: NonNullable<FormError>): string {
+  if (e.galat === "data") return (e.kolom && FIELD_MESSAGE[e.kolom]) || "Periksa lagi isian formulir.";
+  if (e.galat === "verifikasi") return "Verifikasi keamanan belum berhasil. Selesaikan verifikasi di atas tombol Kirim Pengajuan, lalu kirim lagi.";
+  if (e.galat === "versi") return "Kebijakan privasi baru saja diperbarui. Muat ulang halaman ini, baca versi terbarunya, lalu kirim lagi.";
+  if (e.galat === "batas") return "Batas pengajuan untuk saat ini sudah tercapai. Coba lagi nanti.";
+  return "Pengajuan belum terkirim karena gangguan di sistem kami. Coba kirim lagi.";
+}
+
+const INPUT =
+  "min-h-11 w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-[var(--surface)] px-3 text-[1rem] text-[var(--label)] aria-[invalid=true]:border-[var(--danger)]";
+const HELP = "m-0 text-[0.875rem] leading-snug text-[var(--label-2)]";
+// The database's plain-address rule (drizzle/0185 site_demo_applications_email_check), in either case: the browser stops the same
+// addresses the endpoint would refuse. Written for the `v` flag the browser compiles `pattern` with (`-` escaped in a class).
+const EMAIL_PATTERN = "[A-Za-z0-9._+\\-]+@([A-Za-z0-9\\-]+\\.)+[A-Za-z]{2,}";
+const ALERT_ID = "pengajuan-galat";
+
+function Field({ id, label, optional, help, children }: { id: string; label: string; optional?: boolean; help?: string; children: ReactNode }) {
+  return (
+    <div className="grid min-w-0 gap-1.5">
+      <label htmlFor={id} className="text-[0.9375rem] font-medium text-[var(--label)]">
+        {label}
+        {optional && <span className="font-normal text-[var(--label-2)]"> (opsional)</span>}
+      </label>
+      {children}
+      {help && (
+        <p id={`${id}-bantuan`} className={HELP}>
+          {help}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function DemoForm({ siteKey, initial }: { siteKey: string | null; initial: FormError }) {
+  const formRef = useRef<HTMLFormElement>(null);
+  const alertRef = useRef<HTMLParagraphElement>(null);
+  const [error, setError] = useState<FormError>(initial);
+  const [busy, setBusy] = useState(false);
+  const [round, setRound] = useState(0);
+
+  // After a refused send, the refused field takes focus; any other refusal moves focus to the message.
+  useEffect(() => {
+    if (!error || round === 0) return;
+    const el = error.kolom ? formRef.current?.elements.namedItem(error.kolom) : null;
+    if (el instanceof HTMLElement) el.focus();
+    else alertRef.current?.focus();
+  }, [error, round]);
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    const form = e.currentTarget;
+    const body = new URLSearchParams([...new FormData(form)].map(([k, v]) => [k, typeof v === "string" ? v : ""]));
+    let next: FormError = { galat: "gagal", kolom: null };
+    try {
+      const res = await fetch(form.action, { method: "POST", headers: { accept: "application/json" }, body });
+      const json = (await res.json().catch(() => null)) as { ok?: boolean; galat?: Galat; kolom?: string } | null;
+      if (json?.ok) {
+        // A full load (the site never navigates on the client) that replaces the filled form in the history, so Back cannot send it twice.
+        window.location.replace(`${LINKS.demo}?terkirim=1`);
+        return;
+      }
+      if (json?.galat) next = { galat: json.galat, kolom: json.kolom ?? null };
+    } catch {
+      // a network failure keeps the generic message
+    }
+    setError(next);
+    setRound((r) => r + 1);
+    setBusy(false);
+  }
+
+  // The refused field is marked and points at the message; help text stays its description.
+  const control = (name: string, help?: boolean) => {
+    const refused = error?.galat === "data" && error.kolom === name;
+    const by = [help ? `pengajuan-${name}-bantuan` : "", refused ? ALERT_ID : ""].filter(Boolean).join(" ");
+    return { id: `pengajuan-${name}`, name, "aria-invalid": refused || undefined, "aria-describedby": by || undefined };
+  };
+
+  return (
+    <form ref={formRef} method="post" action={SITE_API} onSubmit={submit} className={`${CARD} grid min-w-0 gap-5`}>
+      {/* The privacy policy version this page shows: the endpoint refuses another one, so the consent is stored with the version read. */}
+      <input type="hidden" name="versi" value={SITE_PRIVACY_VERSION} />
+      <div className="rounded-[var(--radius-field)] bg-[var(--warning-soft)] px-4 py-3 text-[0.9375rem] leading-relaxed">
+        <p className="m-0 font-semibold text-[var(--label)]">Jangan kirim data pasien</p>
+        <p className="m-0 mt-1 text-[var(--label-2)]">
+          Formulir ini hanya untuk data Anda dan klinik Anda. Jangan menulis nama, nomor telepon atau kondisi pasien di kolom mana pun.
+        </p>
+      </div>
+
+      {error && (
+        <p
+          id={ALERT_ID}
+          ref={alertRef}
+          role="alert"
+          tabIndex={-1}
+          className="m-0 rounded-[var(--radius-field)] bg-[var(--danger-soft)] px-4 py-3 text-[0.9375rem] leading-relaxed text-[var(--danger)]"
+        >
+          {errorMessage(error)}
+        </p>
+      )}
+
+      <Field id="pengajuan-nama" label="Nama Anda">
+        <input {...control("nama")} required minLength={2} maxLength={120} autoComplete="name" placeholder="Masukkan nama lengkap" className={INPUT} />
+      </Field>
+      <Field id="pengajuan-peran" label="Peran Anda di klinik">
+        <select {...control("peran")} required defaultValue="" className={INPUT}>
+          <option value="" disabled>
+            Pilih peran
+          </option>
+          {DEMO_ROLES.map((r) => (
+            <option key={r} value={r}>
+              {ROLE_LABEL[r]}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field id="pengajuan-klinik" label="Nama klinik">
+        <input {...control("klinik")} required minLength={2} maxLength={120} autoComplete="organization" placeholder="Contoh: Klinik Cantik Sejahtera" className={INPUT} />
+      </Field>
+      <div className="grid min-w-0 gap-5 min-[700px]:grid-cols-2">
+        <Field id="pengajuan-kota" label="Kota">
+          <input {...control("kota")} required minLength={2} maxLength={80} autoComplete="address-level2" placeholder="Contoh: Jakarta" className={INPUT} />
+        </Field>
+        <Field id="pengajuan-cabang" label="Jumlah cabang">
+          <select {...control("cabang")} required defaultValue="" className={INPUT}>
+            <option value="" disabled>
+              Pilih jumlah cabang
+            </option>
+            {BRANCH_BANDS.map((b) => (
+              <option key={b} value={b}>
+                {BRANCH_LABEL[b]}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      <Field id="pengajuan-whatsapp" label="Nomor WhatsApp" help="Nomor seluler Indonesia, misalnya 0812 3456 7890.">
+        <input {...control("whatsapp", true)} type="tel" inputMode="tel" required maxLength={24} autoComplete="tel" placeholder="Contoh: 0812 3456 7890" className={INPUT} />
+      </Field>
+      <Field id="pengajuan-email" label="Email" optional>
+        <input
+          {...control("email")}
+          type="email"
+          maxLength={254}
+          pattern={EMAIL_PATTERN}
+          autoComplete="email"
+          placeholder="Contoh: nama@klinik.id"
+          className={INPUT}
+        />
+      </Field>
+      <Field id="pengajuan-sistem" label="Sistem yang dipakai sekarang" optional help="Misalnya aplikasi lain, lembar kerja atau catatan manual.">
+        <input {...control("sistem", true)} maxLength={120} placeholder="Tulis aplikasi atau cara mencatat" className={INPUT} />
+      </Field>
+      <Field id="pengajuan-catatan" label="Catatan" optional help="Hal yang ingin Anda lihat saat demo, paling banyak 1.000 karakter.">
+        <textarea {...control("catatan", true)} maxLength={1000} rows={4} placeholder="Contoh: jadwal dan kasir untuk dua cabang" className={`${INPUT} py-2 leading-relaxed`} />
+      </Field>
+
+      <div className="grid min-w-0 gap-1">
+        <label className="flex min-h-11 min-w-0 items-start gap-3 py-2.5 text-[0.9375rem] leading-snug text-[var(--label)]">
+          <input {...control("setuju")} type="checkbox" value="ya" required className="size-5 shrink-0 accent-[var(--tint)]" />
+          <span>Saya setuju dihubungi tim KlinikMu tentang demo ini</span>
+        </label>
+        <p className={`${HELP} pl-8`}>
+          Cara kami memakai data pengajuan ada di{" "}
+          <a href={LINKS.privasi} className="text-[var(--tint)] underline underline-offset-4">
+            Kebijakan Privasi
+          </a>
+          .
+        </p>
+      </div>
+
+      {siteKey && (
+        <div className="grid min-w-0 gap-2">
+          <TurnstileWidget key={round} siteKey={siteKey} />
+          <noscript>
+            <p className={HELP}>Aktifkan JavaScript untuk verifikasi keamanan.</p>
+          </noscript>
+        </div>
+      )}
+
+      <div>
+        <button type="submit" aria-disabled={busy || undefined} className={`${PRIMARY} w-full cursor-pointer border-0 min-[700px]:w-auto`}>
+          {busy ? "Mengirim…" : "Kirim Pengajuan"}
+        </button>
+      </div>
+    </form>
+  );
+}

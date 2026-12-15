@@ -244,6 +244,7 @@ Branch roles never see branches outside their scope; tenant-wide roles start on 
 |---|---|---|---|---|
 | Tenant | Daftar klinik: status siklus, biaya bulanan, cabang, go-live, status bayar, kesehatan | All vendor roles | UX-40 | R1 |
 | Detail Tenant | ▸ Ringkasan · Cabang · Onboarding · Integrasi · Tagihan · Sesi Dukungan · Audit (vendor actions only); aksi: Ajukan Suspend / Aktifkan Kembali / Mulai Exit (pengaju: vendor finance atau support; penyetuju: platform owner, orang berbeda), alasan wajib, pemberitahuan owner | Vendor roles per IAM-10 | UX-40 | R1 |
+| Pengajuan Demo | Pengajuan dari formulir Ajukan Demo di situs KlinikMu: daftar per status (Baru, Dihubungi, Demo, Penawaran, Ditolak, Jadi Tenant), kontak, ubah status dengan catatan, riwayat | Platform owner, onboarding | — | R1 |
 | Onboarding | Ceklis per tenant & cabang | Onboarding, platform owner | UX-41 | R1 |
 | Integrasi | Status WABA, SATUSEHAT (kode), webhook pembayaran | Support | UX-42 | R1 |
 | Tagihan Server | Versi biaya (ajukan → setujui, bulan berlaku), tagihan (terbit, jatuh tempo, prorata), percobaan bayar AutoLaris (status, Advice), nota kredit/pembebasan (ajukan → setujui) | Vendor finance (ajukan), platform owner (setujui), vendor auditor (read) | UX-43 | R1 |

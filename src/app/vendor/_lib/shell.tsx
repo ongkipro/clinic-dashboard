@@ -3,7 +3,7 @@
 // read-only routes (tests/vendor/tree.spec.ts). Desktop (>= 700 px): sticky 256 px
 // sidebar + 64 px sticky breadcrumb header. Mobile (< 700 px): slim 56 px top bar with
 // native <details>/<summary> drawer menu.
-import { Activity, Building2, ClipboardCheck, FileText, Flag, Landmark, LifeBuoy, Lock, Menu, Plug, Receipt, ScrollText, Shield, ShieldCheck, Users } from "lucide-react";
+import { Activity, Building2, ClipboardCheck, FileText, Flag, Inbox, Landmark, LifeBuoy, Lock, Menu, Plug, Receipt, ScrollText, Shield, ShieldCheck, Users } from "lucide-react";
 import Link from "next/link";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import type { ConsoleUser, VendorRole } from "./server";
@@ -31,6 +31,8 @@ export type VendorNavEntry = { href: string; label: string; icon: typeof Buildin
 export const VENDOR_NAV: readonly VendorNavEntry[] = [
   { href: "/vendor/tenant", label: "Tenant", icon: Building2, roles: VENDOR_ROLES },
   { href: "/vendor/tenant/[id]", label: "Detail Tenant", icon: Building2, roles: VENDOR_ROLES, menu: false },
+  // HYG-AUDIT-94: the site's Ajukan Demo applications, for the two roles /kebijakan-privasi names (drizzle/0185).
+  { href: "/vendor/pengajuan-demo", label: "Pengajuan Demo", icon: Inbox, roles: ["platform_owner", "onboarding"] },
   { href: "/vendor/onboarding", label: "Onboarding", icon: ClipboardCheck, roles: ["onboarding", "platform_owner"] },
   { href: "/vendor/integrasi", label: "Integrasi", icon: Plug, roles: ["support"] },
   { href: "/vendor/tagihan", label: "Tagihan Server", icon: Receipt, roles: ["vendor_finance", "platform_owner", "vendor_auditor"] },

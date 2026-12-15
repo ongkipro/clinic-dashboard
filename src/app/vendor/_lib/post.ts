@@ -74,6 +74,8 @@ const COPY: Record<string, string> = {
   already_present: "Rentang ini sudah ada di daftar.",
   mapped_range: "Tulis rentang IPv4 dalam bentuk IPv4, misalnya 203.0.113.0/24 (bukan ::ffff:…).",
   stale_roles: "Peran anggota ini sudah diubah orang lain. Muat ulang halaman lalu ubah lagi.",
+  // HYG-AUDIT-94 Pengajuan Demo
+  stale_state: "Status pengajuan ini sudah diubah orang lain. Muat ulang halaman lalu ubah lagi.",
 };
 
 export async function post(action: string, body: unknown): Promise<PostResult> {
