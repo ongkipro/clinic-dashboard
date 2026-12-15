@@ -1,6 +1,7 @@
 // HYG-AUDIT-39 W7 (HYG-AUDIT-2 review MINOR-4): a money form keeps its idempotency key after an unknown outcome and gets a fresh one after a
 // known answer. The form remounts (and so draws a new key) only when n changes; an error that is not a domain refusal may have committed, so
-// n must stay and a retry replays. Every money action helper outside kasir/actions.ts follows kasir/retry.ts.
+// n must stay and a retry replays. The action helpers in ACTIONS follow kasir/retry.ts. Not yet covered: keyed actions that keep their
+// own check (system review BTN-06) and the refusals returned before the database call, which still rotate n (HYG-AUDIT-95).
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const io = { throwing: new Error("socket hang up") as unknown };
@@ -24,6 +25,9 @@ const biaya = await import("../../src/app/(app)/keuangan/biaya/actions");
 const bukuBesar = await import("../../src/app/(app)/keuangan/buku-besar/actions");
 const kewajiban = await import("../../src/app/(app)/keuangan/kewajiban/actions");
 const tutup = await import("../../src/app/(app)/kasir/tutup/actions");
+const paketSaldo = await import("../../src/app/(app)/kasir/paket-saldo/actions");
+const permintaan = await import("../../src/app/(app)/permintaan/actions");
+const ruang = await import("../../src/app/(app)/ruang/actions");
 
 const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const form = (o: Record<string, string>) => {
@@ -41,6 +45,10 @@ const ACTIONS: [string, Act, Record<string, string>][] = [
     date: "2026-01-05", memo: "Koreksi uji jurnal manual", account0: "cash", debit0: "1000", account1: "bank", credit1: "1000" }],
   ["kewajiban Catat PPN Masukan", kewajiban.inputCreditAction as Act, { period: "2026-01", amount: "1000", date: "2026-01-05", reference: "FP-1" }],
   ["tutup Tutup Kasir", tutup.countAction as Act, { shift: U(3), counted_cash: "100.000" }],
+  // HYG-AUDIT-89 (BTN-02): these kept their own copy of the check, which took an idempotency conflict as a known answer.
+  ["paket-saldo Isi Saldo", paketSaldo.topUpAction as Act, { patient: U(4), method: "transfer", amount: "100.000" }],
+  ["permintaan Setujui", permintaan.decideRequestAction as Act, { request: U(5), decision: "approve" }],
+  ["ruang Mulai Tindakan", ruang.startAction as Act, { visit: U(6), item: U(7), performer: U(8), identity: "on" }],
 ];
 
 describe("nAfter", () => {
@@ -71,5 +79,6 @@ describe.each(ACTIONS)("%s", (_name, act, fields) => {
     io.throwing = new CommandError("ERR_IDEMPOTENCY_CONFLICT");
     const r = await act({ n: 7 }, form(fields));
     expect(r.n).toBe(7);
+    expect(r.error).toMatch(/Muat ulang halaman/); // the way out: a reload draws a fresh key and shows what committed
   });
 });

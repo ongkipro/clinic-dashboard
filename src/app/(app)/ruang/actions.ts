@@ -14,6 +14,7 @@ import {
   advanceStage, blockersOf, finishTreatment, type MaterialLine, type Outcome, pauseTreatment, resumeTreatment, type Stage, STAGES, startTreatment,
 } from "../../../modules/treatment/treatment";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
+import { known } from "../kasir/retry"; // HYG-AUDIT-89 (BTN-02): the kasir rule, idempotency conflict included
 import { BLOCKER_LABEL, OUTCOME_LABEL } from "./labels";
 import { QTY_HINT, qtyField } from "../../../modules/import/sheet";
 
@@ -42,7 +43,6 @@ const REASON: Record<string, string> = {
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: RoomFormState, s: RoomFormState): RoomFormState => ({ ...s, n: (p.n ?? 0) + 1 });
-const known = (e: unknown) => e instanceof GoLiveBlockedError || e instanceof CommandError;
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;

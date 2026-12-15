@@ -14,6 +14,9 @@ import { cancelPackage, interruptedToBalance, releaseSession, requestSubstitutio
 import { cancelInstalmentSchedule, setInstalmentSchedule } from "../../../../modules/packages/schedules/schedules";
 import { addBeneficiary, removeBeneficiary } from "../../../../modules/packages/sharing/sharing";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
+// The kasir rule (HYG-AUDIT-89, BTN-02): an idempotency conflict is not a known answer, so the key is kept and a second post cannot
+// go out under a fresh one after an unknown outcome and an edit.
+import { known } from "../retry";
 import { rp } from "../labels";
 
 export type PaketState = { error?: string; ok?: string; n?: number; receipt?: string; invoice?: string };
@@ -74,7 +77,6 @@ const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k
 // Whole rupiah only ("12.500", "Rp 1.250.000"); "12.50" or "1,5" is refused, never read as 1250 (DEC-145 review K1).
 const money = (s: string) => { const t = s.trim().replace(/^Rp\s*/i, ""); if (t === "") return ""; const v = parseWhole(t, true); return typeof v === "number" ? String(v) : "invalid"; };
 const next = (p: PaketState, s: PaketState): PaketState => ({ ...s, n: (p.n ?? 0) + 1 });
-const known = (e: unknown) => e instanceof GoLiveBlockedError || e instanceof CommandError;
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) {
