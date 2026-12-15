@@ -166,6 +166,33 @@ try {
   flow.push(["pad: at least 320 × 160 CSS px", box.width >= 320 && box.height >= 160]);
   await d.getByRole("button", { name: "Ulangi" }).click();
   flow.push(["pad: Ulangi clears it", (await main(d)).includes("Belum ada tanda tangan.")]);
+  const capture = d.getByRole("form", { name: "Tanda tangan persetujuan" });
+  // HYG-AUDIT-91 review: a signature belongs to the signer chosen when it was drawn. Switching to Wali clears the pad and the posted
+  // signature; back on Pasien the pad waits for a new one.
+  await draw(d);
+  await capture.getByRole("radio", { name: "Wali" }).check();
+  await capture.getByRole("radio", { name: "Pasien" }).check();
+  const switched = {
+    signature: await capture.locator('input[name="signature"]').inputValue(),
+    padEmpty: (await capture.getByText("Belum ada tanda tangan.").count()) === 1,
+  };
+  flow.push(["HYG-AUDIT-91 review: switching the signer clears the pad and the posted signature", switched.signature === "" && switched.padEmpty]);
+  if (!(switched.signature === "" && switched.padEmpty)) flow.push(["HYG-AUDIT-91 signer (detail)", { ...switched, signature: switched.signature.slice(0, 30) }]);
+  await draw(d);
+  // HYG-AUDIT-91 (BTN-01): a refused capture (the plan changed after the text was shown: a stale hash) clears the pad and the posted
+  // signature with it, and Tanda Tangani waits for a new one; before, the blank pad still posted the old signature.
+  await capture.locator('input[name="hash"]').evaluate((e: Element) => { (e as HTMLInputElement).value = "0".repeat(64); });
+  await capture.getByRole("button", { name: "Tanda Tangani" }).click();
+  await d.getByText(/Rencana (atau kunjungan sudah )?berubah/).first().waitFor();
+  await d.waitForTimeout(200);
+  const refused = {
+    signature: await capture.locator('input[name="signature"]').inputValue(),
+    disabled: await capture.getByRole("button", { name: "Tanda Tangani" }).getAttribute("aria-disabled"),
+    padEmpty: (await capture.getByText("Belum ada tanda tangan.").count()) === 1,
+  };
+  flow.push(["HYG-AUDIT-91: a refused capture leaves no posted signature, a blank pad and Tanda Tangani disabled",
+    refused.signature === "" && refused.disabled === "true" && refused.padEmpty]);
+  if (!(refused.signature === "" && refused.disabled === "true" && refused.padEmpty)) flow.push(["HYG-AUDIT-91 (detail)", { ...refused, signature: refused.signature.slice(0, 30) }]);
   await draw(d);
   await d.getByRole("button", { name: "Tanda Tangani" }).click();
   await d.getByText(/^Persetujuan tercatat/).waitFor();

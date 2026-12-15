@@ -28,8 +28,11 @@ function Key() {
   return <input type="hidden" name="key" value={k} />;
 }
 
-// The pad: pointer drawing on a canvas that keeps at least 320 × 160 CSS px (wider when room allows).
-function SignaturePad({ onChange }: { onChange: (dataUrl: string) => void }) {
+// The pad: pointer drawing on a canvas that keeps at least 320 × 160 CSS px (wider when room allows). A stroke is exported when it
+// ends however it ends (up, cancel, lost capture), and a new stroke withdraws the posted image until it ends (a press mid-stroke
+// posts nothing), so the posted image is the ink shown or nothing; while a capture is saving the pad, Ulangi and the signer wait,
+// so neither can change under the posted signature (HYG-AUDIT-91 review).
+function SignaturePad({ onChange, disabled = false }: { onChange: (dataUrl: string) => void; disabled?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
   const stroked = useRef(false);
@@ -49,11 +52,17 @@ function SignaturePad({ onChange }: { onChange: (dataUrl: string) => void }) {
     return [((e.clientX - r.left) / r.width) * e.currentTarget.width, ((e.clientY - r.top) / r.height) * e.currentTarget.height] as const;
   };
   const clear = () => {
+    if (disabled) return;
     const c = ref.current!;
     c.getContext("2d")!.clearRect(0, 0, c.width, c.height);
     stroked.current = false;
     setEmpty(true);
     onChange("");
+  };
+  const end = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!drawing.current) return;
+    drawing.current = false;
+    if (stroked.current) onChange(e.currentTarget.toDataURL("image/png"));
   };
   return (
     <div className="grid min-w-0 gap-2">
@@ -62,12 +71,14 @@ function SignaturePad({ onChange }: { onChange: (dataUrl: string) => void }) {
         aria-label="Kotak tanda tangan pasien atau wali"
         role="img"
         className="h-[160px] w-full min-w-[320px] max-w-[640px] touch-none rounded-[var(--radius-field)] border-2 border-dashed border-[var(--control-border)] bg-[var(--surface)]"
-        onPointerDown={(e) => { drawing.current = true; e.currentTarget.setPointerCapture(e.pointerId); const ctx = e.currentTarget.getContext("2d")!; const [x, y] = at(e); ctx.beginPath(); ctx.moveTo(x, y); }}
-        onPointerMove={(e) => { if (!drawing.current) return; const ctx = e.currentTarget.getContext("2d")!; const [x, y] = at(e); ctx.lineTo(x, y); ctx.stroke(); stroked.current = true; setEmpty(false); }}
-        onPointerUp={(e) => { drawing.current = false; if (stroked.current) onChange(e.currentTarget.toDataURL("image/png")); }}
+        onPointerDown={(e) => { if (disabled) return; onChange(""); drawing.current = true; e.currentTarget.setPointerCapture(e.pointerId); const ctx = e.currentTarget.getContext("2d")!; const [x, y] = at(e); ctx.beginPath(); ctx.moveTo(x, y); }}
+        onPointerMove={(e) => { if (!drawing.current || disabled) return; const ctx = e.currentTarget.getContext("2d")!; const [x, y] = at(e); ctx.lineTo(x, y); ctx.stroke(); stroked.current = true; setEmpty(false); }}
+        onPointerUp={end}
+        onPointerCancel={end}
+        onLostPointerCapture={end}
       />
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <Button type="button" variant="plain" onClick={clear}>Ulangi</Button>
+        <Button type="button" variant="plain" onClick={clear} aria-disabled={disabled}>Ulangi</Button>
         <span className={hint}>{empty ? "Belum ada tanda tangan." : "Tanda tangan siap disimpan."}</span>
       </div>
     </div>
@@ -87,20 +98,18 @@ function CaptureFields({ s, act, pending, ctx, visit, plan, hash, guardianRequir
   s: ConsentFormState; act: (f: FormData) => void; pending: boolean; ctx: RenderedContext; visit: string; plan: string; hash: string; guardianRequired: boolean;
 }) {
   const [signer, setSigner] = useState(guardianRequired ? "guardian" : "patient");
-  const [sig, setSig] = useState("");
   const id = useId();
   return (
-    <form action={act} key={`c${s.n ?? 0}`} aria-label="Tanda tangan persetujuan" className="grid min-w-0 gap-4">
+    <form action={act} key={`c${s.n ?? 0}-${hash}`} aria-label="Tanda tangan persetujuan" className="grid min-w-0 gap-4">
       <ContextFields ctx={ctx} /><Key />
       <input type="hidden" name="visit" value={visit} /><input type="hidden" name="plan" value={plan} /><input type="hidden" name="hash" value={hash} />
-      <input type="hidden" name="signature" value={sig} />
       <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0">
         <legend className="mb-1 font-semibold">Yang menandatangani</legend>
         {guardianRequired && <p className={hint}>Pasien di bawah 18 tahun atau bayi: wali yang menandatangani.</p>}
         <div className="flex min-w-0 flex-wrap gap-2">
           {(guardianRequired ? ["guardian"] : ["patient", "guardian"]).map((v) => (
             <label key={v} className="inline-flex min-h-[var(--target)] cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3.5 text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-muted/50 has-[:checked]:border-primary has-[:checked]:bg-accent has-[:checked]:text-accent-foreground">
-              <input type="radio" name="signer" value={v} checked={signer === v} onChange={() => setSigner(v)} className="size-4 accent-primary" />
+              <input type="radio" name="signer" value={v} checked={signer === v} onChange={() => { if (!pending) setSigner(v); }} className="size-4 accent-primary" />
               {v === "patient" ? "Pasien" : "Wali"}
             </label>
           ))}
@@ -117,10 +126,24 @@ function CaptureFields({ s, act, pending, ctx, visit, plan, hash, guardianRequir
             </FormSelect></div>
         </div>
       )}
-      <SignaturePad onChange={setSig} />
+      <SignAndSubmit key={signer} s={s} pending={pending} />
+    </form>
+  );
+}
+
+// The signature is state of a child of the keyed form, so it clears with the pad after every answer: a refusal never leaves a
+// signature posted that the pad no longer shows, and Tanda Tangani waits for a new one (HYG-AUDIT-91, BTN-01). The form's key also
+// carries the text hash (a re-render that changes the consent text clears the pad drawn over the old text), and this child is keyed
+// by the signer (switching Pasien/Wali clears the pad: a signature belongs to the signer chosen when it was drawn).
+function SignAndSubmit({ s, pending }: { s: ConsentFormState; pending: boolean }) {
+  const [sig, setSig] = useState("");
+  return (
+    <>
+      <input type="hidden" name="signature" value={sig} />
+      <SignaturePad onChange={setSig} disabled={pending} />
       <Notice s={s} />
       <Button type="submit" size="lg" aria-disabled={pending || !sig}>{pending ? "Menyimpan…" : "Tanda Tangani"}</Button>
-    </form>
+    </>
   );
 }
 
