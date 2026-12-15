@@ -2002,3 +2002,52 @@ commit's diff and message; review verdicts are quoted from the commit message or
   2026-11-12 (due 2026-12-12, terms 30 days) and the test expects `overdue: false` against now, so it broke on 2026-12-13. The
   invoice is now dated today (WIB) and the due date expected 30 days later. Other fixed dates in tests were checked: the importer
   never compares them with today, and credential status tests pass a fixed `now`.
+
+## 2026-12-15 — wave 33: system review fixes and the runtime action sweep (`HYG-AUDIT-84`–`89`, `-91`, `-92`, `-95`, `-85`)
+
+Nine tasks on `audit-w33`, each with its own ledger run, its required checks on its final code and an independent review; no
+migration and no decision row.
+
+- `HYG-AUDIT-84` (R1, `RUN-20261214T222028Z-43b5dcf2`): `mise prune` removed the Node 26 install twice because no tracked config
+  selected it. `tests/platform/toolchain-pin.test.ts` fails when `package.json`, the Dockerfile or the restore drill's migration
+  image name another Node or pnpm version; the README runs commands through `mise exec node@26.13.0 pnpm@12.15.0 --`.
+- `HYG-AUDIT-86` (R3, `RUN-20261214T225258Z-03960d77`, system review UIA-01, UIA-02, UIB-05): Tanda Tangani signed the stored
+  draft, so typed SOAP or letter text was signed and locked as the older stored text. The sign now waits while the SOAP form or
+  the letter draft differs from what the page last stored or loaded. Two shared `FormSelect` defects fixed on the way: a stale
+  default after a save, and Radix Select's reset to its mount value taken as a pick.
+- `HYG-AUDIT-87` (R2, `RUN-20261215T013210Z-159c8f5a`): the same stale reset in `FormSegmented`, `FormDatePicker` and
+  `FormTimePicker` (after a refused setting save the typed time and date fell back to the stored ones, which the next save would
+  write).
+- `HYG-AUDIT-88` (R2, `RUN-20261215T002627Z-4b84c65d`, UIA-03 part 1): Panggil Ulang starts on the room the ticket was last
+  called to. Part 2 ("Sedang dilayani" on the board) needs a `queue_board` change and stays in the review plan.
+- `HYG-AUDIT-89` (R3, `RUN-20261215T003843Z-4ac07ded`, BTN-02): Isi Saldo, the request decision and Mulai Tindakan took
+  `ERR_IDEMPOTENCY_CONFLICT` as a known answer and rotated the key, so a later press could top up twice or start a session twice;
+  they now use the kasir retry rule.
+- `HYG-AUDIT-95` (R3, `RUN-20261215T021451Z-585ad73d`, from the 89 review): in nine action files a refusal before the database
+  call keeps the idempotency key (127 call sites); the lost-answer boundaries of those areas say the change may already be saved;
+  ConfirmSubmit closes its question on the form reset; Catat Biaya keeps its form while a save runs or an error shows. Lesson:
+  Tailwind scans every file outside `.gitignore`, tests and Markdown included, so a class-like word in a spec ships as CSS (a
+  200 % text toggle written as a utility name zoomed the measured page to about 4×). Browser specs switch 200 % text with a
+  `data-` attribute; `HYG-AUDIT-98` limits the scan.
+- `HYG-AUDIT-91` (R3, `RUN-20261215T010237Z-255f94bb`, BTN-01): after a refused consent capture the pad went blank while the old
+  signature was still posted; the signature, pad, notice and button now clear together, and a changed consent text or signer
+  clears the pad.
+- `HYG-AUDIT-92` (R2, `RUN-20261215T020856Z-60b7f247`): the run judge (now `scripts/ui-judge.mjs`, tested by
+  `tests/platform/ui-judge.test.ts`) also fails an object or array flow with a `false` member; re-judging the latest reports of
+  106 specs failed none newly.
+- `HYG-AUDIT-85` (R2, `RUN-20261215T034828Z-d8c32a7c`, owner request 2026-12-15 "does every button do what it says"):
+  `tests/ui/action-sweep.spec.ts` opens every menu page once, as the first role whose menu holds it, and clicks every control,
+  judged by what happened (navigation, dialog, server action, download, native validation, a change in `<main>`, a chosen option,
+  an in-page anchor). Final run: 127 pages and 1016 controls in four shards (397, 440, 421 and 446 s after the seed's sign-in),
+  0 DEAD, 0 ERROR, console clean. The nightly now runs every `(then …)` note of a spec header, so the sweep runs as four shards;
+  `UI_NIGHTLY_PLAN=1` prints the plan, pinned by `tests/platform/ui-nightly-plan.test.ts`.
+  - The first four-shard run failed twice on the harness, not the app. The owner's sweep of Pengguna & Akses confirmed "Ya, Akhiri
+    Pelindungan data", which, as its question says, ends every session of the Staf admin_pusat account, so admin_pusat's pages
+    bounced to `/masuk`. A confirmation whose question says it ends a person's sessions is now listed, never clicked. Jadwal Staf
+    has about 150 controls (four time pickers per person per day), so the cap is 200.
+  - Reported, not failed: 9 menu pages without a control in `<main>` for their first role, and 7 menu entries that redirect by
+    design (Papan Klinik and Check-in to Hari Ini, Ringkasan Cabang per role, Tindak Lanjut, Koreksi Rekam Medis, Jam and Ruang to
+    the branch page).
+- Open follow-ups: `HYG-AUDIT-90` (R3, Tanda Tangani after a save in another tab), `-96` (R3, the pre-database key rotation and
+  "Tidak ada yang berubah" boundaries in komisi, pembelian, stok, apotek and pendampingan), `-98` (R2, a Tailwind source rule),
+  `-99` (R2, `ui-run.sh` passes the caller's environment to the server).
