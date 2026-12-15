@@ -69,7 +69,8 @@ that loopback stub itself). gallery/templates need no seed (`next dev` page).
 
 `pnpm ui:nightly [spec ...]` (`scripts/ui-nightly.sh`) runs every spec with a `// Seed:` header through `ui-run.sh`, one
 after another, on the existing standalone build (`pnpm run build` first). Runner arguments come from the spec's header
-(`ui:run <spec> VAR=value`, and a `(then VAR=value)` note runs it again). It writes `$UI_RUN_OUT/nightly-summary.tsv` (the
+(`ui:run <spec> VAR=value`, and each `(then VAR=value)` note runs it once more; `UI_NIGHTLY_PLAN=1` prints the runs without
+running them, pinned by `tests/platform/ui-nightly-plan.test.ts`). It writes `$UI_RUN_OUT/nightly-summary.tsv` (the
 exit column is the judge's status) and exits 1 when any run failed; each run is capped at `UI_SPEC_TIMEOUT` seconds (default 1200). `.github/workflows/ui-nightly.yml` runs it every night (02:00 WIB) and on demand
 (`workflow_dispatch`, optional `specs` list) against a service PostgreSQL with `playwright-core` pinned in the workflow, and
 uploads `coverage/ui-runs/` as the `ui-nightly-evidence` artifact.
@@ -78,6 +79,19 @@ uploads `coverage/ui-runs/` as the `ui-nightly-evidence` artifact.
   100 % and 200 % text, with the layout rule of `support/layout.ts` and axe-core (WCAG 2.0–2.2 A/AA tags; the repository's
   transitive `axe-core`, or `AXE_CORE_PATH`). Writes `nfr4-sweep.json`, the `M9_BROWSER_SWEEP` input of
   `node tests/milestones/m9/nfr-probes.mjs NFR-4`.
+- `tests/ui/action-sweep.spec.ts` (HYG-AUDIT-85): every control in `<main>` of every menu page, once, by the first role whose
+  menu holds the page, at 1440 px, after hydration: links are opened (per role), buttons, summaries and tabs clicked, and each is
+  judged by its outcome: navigation, dialog, server action, download (an attachment or non-HTML body), native validation (an
+  empty required form the browser stopped: its submit is not exercised), a change inside `<main>` or a new overlay, the chosen
+  option of a one-of-many group or the current page, an in-page anchor with a target. A control with none is DEAD; a page or
+  console error, the error boundary, a bounce to the sign-in or lock page, an unfinished step or controls it cannot read is
+  ERROR; both fail the run.
+  Disabled controls are listed with their reason (the summary counts those without one); session-ending and external controls
+  are listed, never clicked, and so is a confirmation whose question says it ends a person's sessions. `SHARD=k/n` sweeps every n-th page (the nightly runs `1/4` to `4/4`; one shard of two took 842 s);
+  `ACTION_SWEEP_BUDGET_S` (default 780, counted from the seed's sign-in so no role meets its 15-minute idle lock) stops
+  starting controls after that many seconds and fails the budget flow; more than 200
+  controls on a page, a role without a signed-in state or an empty shard also fail. Writes `sweep.json` (every control, its
+  outcome, the shard's seconds, redirected pages and pages without a control).
 - `tests/ui/nfr2-load.spec.ts` (NFR-2): `scripts/load-probe.mjs` (`pnpm load:probe`) against the local build, signed out
   (`/api/health`, `/masuk`) and with the seed's manager session (`/hari-ini`, `/pasien`, `/antrean`). Writes `nfr2-load.json`.
   The probe refuses any non-loopback host unless `--allow-host <hostname>` names it; a staging run is the integrator's, after
