@@ -14,7 +14,7 @@
 //   immediately on replacement-connection drift or fence loss.
 // - Verifies ledger posting completeness from ledger-eligible `domain_events` LEFT JOIN
 //   `event_receipts` BEFORE writing 0600 out-of-repo credentials.
-import { createHmac, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
@@ -105,6 +105,7 @@ import {
   writeCredentialsFile,
   type DemoEnv,
 } from "./guard.ts";
+import { totp } from "./totp.ts";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
@@ -208,24 +209,8 @@ const SYNTHETIC_PATIENTS: readonly {
   { name: "Nayla Salsabila", birthDate: "2012-09-09", sex: "female", occupation: "Pelajar", marital: "belum_kawin", minor: true },
 ];
 
-// RFC 6238 TOTP (SHA-1, 6 digits, 30 s) — standard node:crypto implementation, zero extra deps.
-export function totp(base32Secret: string, atMs = Date.now()): string {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  let bits = "";
-  for (const ch of base32Secret.toUpperCase().replace(/[^A-Z2-7]/g, "")) {
-    bits += alphabet.indexOf(ch).toString(2).padStart(5, "0");
-  }
-  const keyBytes = Buffer.alloc(Math.floor(bits.length / 8));
-  for (let i = 0; i < keyBytes.length; i++) {
-    keyBytes[i] = parseInt(bits.slice(i * 8, i * 8 + 8), 2);
-  }
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(atMs / 30_000)));
-  const digest = createHmac("sha1", keyBytes).update(counter).digest();
-  const offset = digest[digest.length - 1] & 0x0f;
-  const code = (digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000;
-  return String(code).padStart(6, "0");
-}
+// RFC 6238 TOTP, shared with the local demo launcher (scripts/demo/totp.ts).
+export { totp };
 
 function secretFromOtpAuthUri(uri: string): string {
   const s = new URL(uri).searchParams.get("secret");
@@ -1929,7 +1914,7 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
         businessDate: dbToday,
         amount: 350_000,
         funding: "bank",
-        description: "Pengiriman perlengkapan steril Kemang",
+        description: "Biaya kurir perlengkapan steril Kemang",
       }),
     );
     await as(FIN, (db) =>

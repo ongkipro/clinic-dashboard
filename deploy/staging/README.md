@@ -175,6 +175,23 @@ pnpm demo:seed    # node --import ./scripts/demo/register-ts.mjs scripts/demo/se
   executed against the live staging database yet; it was checked on 2026-12-01 by importing all three scripts under plain
   Node 26 and by both commands refusing with exit 1 when configuration is missing.
 
+### Local presentation demo (HYG-AUDIT-104)
+
+`node scripts/demo/local.ts seed` runs this seed, with its guards unchanged (`DEPLOY_ENV=staging`, the staging mark, no
+production attestation, an empty database), on a dedicated demo PostgreSQL container on the developer's machine. On top of it,
+it runs a local-only presentation layer (`scripts/demo/presentation.ts`): about three months of history through the writers
+under a fake clock, three more brands, Tagihan Server and today's open work. `node scripts/demo/local.ts serve` serves the
+standalone build on `*.localhost` with mock adapters only. Neither addresses the staging server. Sequence, URLs, logins and
+caveats: [`docs/demo-local.md`](../../docs/demo-local.md).
+
+What changes for staging: nothing in what this seed writes. HYG-AUDIT-104 only moves its TOTP helper into
+`scripts/demo/totp.ts` and rewords one expense line. The layer refuses any database but the local demo's: its URLs must be
+loopback as pg parses them, with no `?host=` or `?hostaddr=` override, and the database must carry the local-demo comment that
+only `local.ts` sets. Its Tagihan Server placeholders for the open Q-16 (the billing policy's fee bearer and tax references, and
+the vendor's tax status) exist only there. The seed reads no `PUBLIC_BOOKING_HMAC_SECRET`. The local layer's public bookings
+do: they hash with `PUBLIC_BOOKING_HMAC_SECRET`, or with `BETTER_AUTH_SECRET` when it is unset, so `local.ts` gives the layer
+and the server the same value.
+
 ## Verified locally (2026-11-26)
 
 `docker compose --project-directory . -f deploy/staging/compose.yaml up --build --wait` (as Coolify runs it) on a throwaway

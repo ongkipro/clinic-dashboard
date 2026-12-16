@@ -20,6 +20,14 @@
 // 6. Reset: resetStagingDatabase refuses app reconnects continuously during drop/recreate/
 //    migrate/stamp, succeeds cleanly without FORCE, and re-seed produces identical counts
 //    with newly generated passwords.
+// 7. HYG-AUDIT-104 local presentation layer (scripts/demo/presentation.ts, local only): its guards
+//    (unmarked database, base not seeded, already applied, busy lock) and its `today` phase at
+//    real time on the re-seeded database, every reported number read back from the database.
+//    The history phase needs the demo clock (libfaketime): `node scripts/demo/local.ts seed`.
+// 8. The local demo's pure helpers: URL guard (loopback as pg parses it, one database), history
+//    plan (deterministic, every day once and in order, every step inside its shift), the demo
+//    clock (forward only, never past real time), the today stamp, the late payer's invoice, and
+//    base32/TOTP against the RFC 4648 and RFC 6238 vectors.
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -67,6 +75,18 @@ import {
 } from "../../scripts/demo/guard";
 import { resetStagingDatabase } from "../../scripts/demo/reset";
 import { AuthSessionClient, seedStagingDemo, totp, type SeedSummary } from "../../scripts/demo/seed";
+import { lateInvoiceIssueDate } from "../../scripts/demo/billing";
+import { DemoClock, initOffsetFile, parseOffset } from "../../scripts/demo/clock";
+import { addDays, planHistory, timeline, toMin, type PlanInput } from "../../scripts/demo/history-plan";
+import {
+  applyPresentationLayer,
+  assertPresentationDatabase,
+  assertPresentationUrls,
+  LOCAL_DEMO_MARKER,
+  todayStamp,
+  type GuardTarget,
+} from "../../scripts/demo/presentation";
+import { base32 } from "../../scripts/demo/totp";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const TEST_APP_URL = "http://127.0.0.1:3000";
@@ -172,6 +192,10 @@ let appPool: pg.Pool;
 let tempDir: string;
 let firstSummary: SeedSummary;
 let savedDeployEnv: string | undefined;
+let reseeded: SeedSummary | undefined;
+// The base seed's bookings: seven on later days plus today's last slot while the shift still has one (N4).
+const APPOINTMENTS_MIN = 6;
+const APPOINTMENTS_MAX = 8;
 
 const baseSeedOpts = (credentialsOutputPath: string) => ({
   ownerDatabaseUrl: h.ownerUrl(),
@@ -547,7 +571,8 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
     expect(firstSummary.counts.packages).toBe(3);
     expect(firstSummary.counts.patients).toBe(30);
     expect(firstSummary.counts.visits).toBeGreaterThanOrEqual(8);
-    expect(firstSummary.counts.appointments).toBeGreaterThanOrEqual(6);
+    expect(firstSummary.counts.appointments).toBeGreaterThanOrEqual(APPOINTMENTS_MIN);
+    expect(firstSummary.counts.appointments).toBeLessThanOrEqual(APPOINTMENTS_MAX);
     expect(firstSummary.counts.expenses).toBe(2);
     expect(firstSummary.counts.leads).toBe(5);
     expect(firstSummary.counts.complaints).toBe(1);
@@ -951,7 +976,15 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
     const credsPath2 = join(tempDir, "staging-credentials-2.json");
     const secondSummary = await seedStagingDemo(baseSeedOpts(credsPath2));
 
-    expect(secondSummary.counts).toEqual(firstSummary.counts);
+    // N4: identical counts except the bookings, which follow slot availability at the time of each run (a range).
+    const { appointments: firstAppointments, ...firstRest } = firstSummary.counts;
+    const { appointments: secondAppointments, ...secondRest } = secondSummary.counts;
+    expect(secondRest).toEqual(firstRest);
+    for (const n of [firstAppointments, secondAppointments]) {
+      expect(n).toBeGreaterThanOrEqual(APPOINTMENTS_MIN);
+      expect(n).toBeLessThanOrEqual(APPOINTMENTS_MAX);
+    }
+    reseeded = secondSummary;
     expect(secondSummary.tenantId).not.toBe(firstSummary.tenantId);
 
     const creds1 = JSON.parse(readFileSync(firstSummary.credentialsFile, "utf8")) as { accounts: { password: string }[] };
@@ -961,4 +994,280 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
 
     appPool = await openAppPool({ connectionString: h.urlAs(appLogin), max: 4 }, APP_GROUP_ROLE);
   }, 180_000);
+
+  it("refuses unsafe targets, then applies the local presentation layer's today phase at real time with database-verified counts (HYG-AUDIT-104)", async () => {
+    expect(reseeded).toBeDefined();
+    const seeded = reseeded!;
+    const env = { DEPLOY_ENV: "staging" };
+    const target = (x: Harness, logins: Record<string, string>): GuardTarget => ({
+      urls: { DATABASE_URL: x.ownerUrl(), ...Object.fromEntries(Object.entries(logins).map(([k, role]) => [k, x.urlAs(role)])) },
+      demoDb: x.dbName,
+      env,
+    });
+    const onOwner = async <R>(x: Harness, fn: (c: pg.Client) => Promise<R>): Promise<R> => {
+      const c = testClient({ connectionString: x.ownerUrl() });
+      await c.connect();
+      try {
+        return await fn(c);
+      } finally {
+        await c.end().catch(() => {});
+      }
+    };
+    const mark = (x: Harness) => onOwner(x, (c) => c.query(`comment on database ${c.escapeIdentifier(x.dbName)} is ${c.escapeLiteral(LOCAL_DEMO_MARKER)}`));
+    const guardCode = (x: Harness, t: GuardTarget) =>
+      onOwner(x, (c) => assertPresentationDatabase(c, t).then(() => "ok", (e: { code?: string }) => e.code ?? String(e)));
+    const mainTarget = target(h, { APP_DATABASE_URL: appLogin, AUTH_DATABASE_URL: authLogin, VENDOR_DATABASE_URL: vendorLogin });
+
+    // A database local.ts did not create (no marker) is refused, even with the staging seed in it.
+    expect(await guardCode(h, mainTarget)).toBe("NOT_LOCAL_DEMO");
+    // A marked database that is not staging-marked, then one without the base seed, is refused.
+    const otherTarget = target(otherDb, { APP_DATABASE_URL: otherAppLogin });
+    const otherEnv = (deployEnv: string) =>
+      otherDb.admin.query(
+        `insert into public.platform_environment (id, deploy_env) values (1, $1) on conflict (id) do update set deploy_env = excluded.deploy_env`,
+        [deployEnv],
+      );
+    await mark(otherDb);
+    await otherEnv("local");
+    expect(await guardCode(otherDb, otherTarget)).toBe("NON_STAGING_DB");
+    await otherEnv("staging");
+    expect(await guardCode(otherDb, otherTarget)).toBe("BASE_NOT_SEEDED");
+    await mark(h);
+    expect(await guardCode(h, { ...mainTarget, env: { DEPLOY_ENV: "production" } })).toBe("NON_STAGING_ENV");
+    expect(await guardCode(h, mainTarget)).toBe("ok");
+
+    const countsOf = (tenantId: string) =>
+      onOwner(h, async (c) =>
+        (
+          await c.query<Record<string, number>>(
+            `select (select count(*)::int from public.visits where tenant_id = $1 and closed_at is null) as open_visits,
+                    (select count(*)::int from public.appointments where tenant_id = $1) as appointments,
+                    (select count(*)::int from public.site_demo_applications) as applications,
+                    (select count(*)::int from public.wa_numbers where tenant_id = $1) as wa_numbers,
+                    (select count(*)::int from public.conversations where tenant_id = $1) as conversations,
+                    (select count(*)::int from public.messages where tenant_id = $1 and direction = 'in') as inbound,
+                    (select count(*)::int from public.messages where tenant_id = $1 and direction = 'out') as outbound,
+                    (select count(*)::int from public.tenants) as tenants,
+                    (select count(*)::int from public.vendor_staff) as vendor_staff,
+                    (select count(*)::int from public.support_sessions where tenant_id = $1 and state = 'pending_approval') as pending_support,
+                    (select count(*)::int from public.campaigns where tenant_id = $1 and send_state = 'scheduled') as scheduled_campaigns,
+                    (select count(*)::int from public.staff_leave where tenant_id = $1 and cancelled_at is null) as leave,
+                    (select count(*)::int from public.tax_profile_changes where tenant_id = $1) as tax_changes,
+                    (select count(*)::int from public.complaint_tasks where tenant_id = $1) as complaints,
+                    (select count(*)::int from public.public_sites where tenant_id = $1 and state = 'published') as published_sites,
+                    (select count(*)::int from public.public_site_media
+                      where tenant_id = $1 and content_type = 'image/webp'
+                        and substring(content from 1 for 4) = decode('52494646', 'hex') and substring(content from 9 for 4) = decode('57454250', 'hex')) as webp_media`,
+            [tenantId],
+          )
+        ).rows[0],
+      );
+    const before = await countsOf(seeded.tenantId);
+    const todayWib = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
+    const opts = {
+      ownerDatabaseUrl: h.ownerUrl(),
+      appDatabaseUrl: h.urlAs(appLogin),
+      authDatabaseUrl: h.urlAs(authLogin),
+      vendorDatabaseUrl: h.urlAs(vendorLogin),
+      demoDb: h.dbName,
+      credentialsFile: seeded.credentialsFile,
+      appUrl: TEST_APP_URL,
+      vendorUrl: TEST_VENDOR_URL,
+      authSecret: TEST_AUTH_KEY,
+      vendorAllowlistCidr: TEST_VENDOR_CIDR,
+      publicBookingHmacSecret: randomBytes(32).toString("base64"),
+      phases: ["today" as const],
+      env,
+      repoRoot: REPO_ROOT,
+      quiet: true,
+    };
+    // The history phase never runs without the demo clock and the worker login.
+    await expect(applyPresentationLayer({ ...opts, phases: ["history"] })).rejects.toThrow(/demo clock/);
+
+    const layer = await applyPresentationLayer(opts);
+    const today = layer.today!;
+    const after = await countsOf(seeded.tenantId);
+    const delta = (k: string) => after[k] - before[k];
+    expect(today.openVisits).toBe(4);
+    expect(delta("open_visits")).toBe(today.openVisits);
+    // Bookings: ten on the coming days, plus today's while slots remain (the time of the run), plus two from the public site.
+    expect(today.bookings).toBeGreaterThanOrEqual(10);
+    expect(today.bookings).toBeLessThanOrEqual(12);
+    expect(today.onlineBookings).toBe(2);
+    expect(delta("appointments")).toBe(today.bookings + today.onlineBookings);
+    expect(delta("applications")).toBe(today.demoApplications);
+    expect(today.demoApplications).toBe(5);
+    expect(after.wa_numbers).toBe(today.waNumbers);
+    expect(after.conversations).toBe(today.chats);
+    expect(after.inbound).toBe(today.chats);
+    expect(after.outbound).toBe(2);
+    expect(delta("tenants")).toBe(1);
+    expect(delta("vendor_staff")).toBe(today.vendorLogins);
+    expect(after.pending_support - before.pending_support).toBe(1);
+    expect(delta("scheduled_campaigns")).toBe(1);
+    expect(delta("leave")).toBe(1);
+    expect(delta("tax_changes")).toBe(1);
+    expect(delta("complaints")).toBe(1);
+    expect(after.published_sites).toBe(1);
+    expect(after.webp_media).toBe(2);
+    await onOwner(h, async (c) => {
+      const prospect = await c.query<{ to_state: string }>(
+        `select to_state from public.tenant_lifecycle_events where tenant_id = $1 order by seq desc limit 1`,
+        [today.prospectTenantId],
+      );
+      expect(prospect.rows[0]?.to_state).toBe("onboarding");
+      const support = await c.query<{ state: string; tenant_id: string }>(`select state, tenant_id from public.support_sessions where id = $1`, [today.supportSessionId]);
+      expect(support.rows[0]).toEqual({ state: "pending_approval", tenant_id: seeded.tenantId });
+      // Settings and tax profile: SET-35 at 60 minutes, the clinic not PKP.
+      const set35 = await c.query<{ value: { batas_sesi?: number } }>(
+        `select value from public.setting_versions where tenant_id = $1 and key = 'SET-35' order by created_at desc, id desc limit 1`,
+        [seeded.tenantId],
+      );
+      expect(set35.rows[0]?.value.batas_sesi).toBe(60);
+      expect((await c.query<{ is_pkp: boolean }>(`select is_pkp from public.tenants where id = $1`, [seeded.tenantId])).rows[0].is_pkp).toBe(false);
+      // Rosters from today to the end of the week after next, every day: Kemang's six staff and Menteng's three clinical staff.
+      const monday = addDays(todayWib, -((new Date(`${todayWib}T00:00:00Z`).getUTCDay() + 6) % 7));
+      const end = addDays(monday, 20);
+      const roster = await c.query<{ days: number; last: number }>(
+        `select count(distinct shift_date)::int as days,
+                count(distinct (staff_id, branch_id)) filter (where shift_date = $3::date)::int as last
+           from public.staff_shifts where tenant_id = $1 and kind = 'work' and shift_date between $2::date and $3::date`,
+        [seeded.tenantId, todayWib, end],
+      );
+      expect(roster.rows[0]).toEqual({ days: (Date.parse(end) - Date.parse(todayWib)) / 86_400_000 + 1, last: 9 });
+    });
+    // The credentials file: the base seed's 18 logins, the three vendor ones and the prospect's owner, still 0600 outside the repo.
+    const creds = JSON.parse(readFileSync(seeded.credentialsFile, "utf8")) as { layer?: string; accounts: { role: string; totpSecret: string | null; tenant?: string }[] };
+    expect(creds.layer).toBe("HYG-AUDIT-104 presentation");
+    expect(creds.accounts).toHaveLength(18 + today.vendorLogins + 1);
+    expect(creds.accounts.filter((a) => a.role.startsWith("vendor_") && a.role !== "vendor_onboarding").every((a) => a.totpSecret)).toBe(true);
+    expect(creds.accounts.filter((a) => a.tenant)).toHaveLength(1);
+    expect(statSync(seeded.credentialsFile).mode & 0o777).toBe(0o600);
+
+    // Once applied, never again on the same database; and never while a seed, reset or layer run holds the demo lock.
+    expect(await guardCode(h, mainTarget)).toBe("ALREADY_APPLIED");
+    await onOwner(h, async (c) => {
+      await c.query(`select pg_advisory_lock($1)`, [SEED_LOCK_KEY]);
+      await expect(applyPresentationLayer(opts)).rejects.toMatchObject({ code: "BUSY" });
+      await c.query(`select pg_advisory_unlock($1)`, [SEED_LOCK_KEY]);
+    });
+  }, 900_000);
+});
+
+describe("HYG-AUDIT-104 local demo helpers", () => {
+  it("accepts only loopback URLs, as pg parses them, that all name the demo database", () => {
+    const env = { DEPLOY_ENV: "staging" };
+    const at = (urls: Record<string, string>, demoDb = "klinikmu_demo") => {
+      try {
+        assertPresentationUrls({ urls, demoDb, env });
+        return "ok";
+      } catch (e) {
+        return (e as { code?: string }).code ?? String(e);
+      }
+    };
+    const u = (host: string, db = "klinikmu_demo", extra = "", port = 55460) => `postgres://demo:demo@${host}:${port}/${db}${extra}`;
+    expect(at({ DATABASE_URL: u("127.0.0.1"), APP_DATABASE_URL: u("localhost"), AUTH_DATABASE_URL: u("[::1]") })).toBe("ok");
+    expect(at({ DATABASE_URL: u("db.example.com") })).toBe("NOT_LOOPBACK");
+    expect(at({ DATABASE_URL: u("10.0.0.5") })).toBe("NOT_LOOPBACK");
+    // N1: a query parameter overrides the host the URL shows.
+    expect(at({ DATABASE_URL: u("127.0.0.1", "klinikmu_demo", "?host=db.example.com") })).toBe("NOT_LOOPBACK");
+    expect(at({ DATABASE_URL: u("127.0.0.1", "klinikmu_demo", "?hostaddr=10.0.0.5") })).toBe("NOT_LOOPBACK");
+    expect(at({ DATABASE_URL: u("127.0.0.1", "klinikmu_demo", "?HOST=db.example.com") })).toBe("NOT_LOOPBACK");
+    expect(at({ DATABASE_URL: "not a url" })).toBe("NOT_LOOPBACK");
+    expect(at({ DATABASE_URL: u("127.0.0.1"), APP_DATABASE_URL: u("127.0.0.1", "clinic_dashboard") })).toBe("NOT_ONE_DATABASE");
+    expect(at({ DATABASE_URL: u("127.0.0.1"), APP_DATABASE_URL: u("127.0.0.1", "klinikmu_demo", "", 5432) })).toBe("NOT_ONE_DATABASE");
+    expect(at({ DATABASE_URL: u("127.0.0.1", "clinic_dashboard") })).toBe("NOT_ONE_DATABASE");
+  });
+
+  it("plans the same history for the same input: every day once and in order, every step inside its shift", () => {
+    const today = "2026-12-15";
+    const input: PlanInput = {
+      start: addDays(today, -100),
+      end: today,
+      denseFrom: addDays(today, -56),
+      shifts: [
+        { branch: "KMG", opens: "08:00", closes: "14:30" },
+        { branch: "MNT", opens: "15:00", closes: "20:30" },
+      ],
+      seed: 104,
+    };
+    const plan = planHistory(input);
+    expect(planHistory(input)).toEqual(plan);
+    expect(planHistory({ ...input, seed: 105 })).not.toEqual(plan);
+    expect(plan.map((d) => d.ymd)).toEqual(Array.from({ length: 101 }, (_, i) => addDays(input.start, i)));
+    const shift = new Map(input.shifts.map((s) => [s.branch, s]));
+    let dense = 0;
+    let sparseVisits = 0;
+    for (const day of plan) {
+      expect(day.dense).toBe(day.ymd >= input.denseFrom);
+      if (day.dense) dense++;
+      const steps = timeline(day);
+      for (let i = 1; i < steps.length; i++) expect(steps[i].min).toBeGreaterThanOrEqual(steps[i - 1].min);
+      for (const s of steps) {
+        const sh = shift.get(s.branch)!;
+        expect(s.min).toBeGreaterThanOrEqual(toMin(sh.opens));
+        expect(s.min).toBeLessThanOrEqual(toMin(sh.closes));
+      }
+      for (const b of day.branches) {
+        const sh = shift.get(b.branch)!;
+        for (const v of b.visits) expect(toMin(v.at)).toBeLessThanOrEqual(toMin(sh.closes) - 75);
+        if (day.dense) expect(b.visits.length).toBeGreaterThanOrEqual(1);
+        else {
+          expect(b.visits.length).toBeLessThanOrEqual(1);
+          sparseVisits += b.visits.length;
+        }
+      }
+    }
+    expect(dense).toBe(57);
+    // Past the dense eight weeks the history thins out to occasional visits (more than none, far fewer than daily).
+    expect(sparseVisits).toBeGreaterThan(10);
+    expect(sparseVisits).toBeLessThan(2 * (101 - 57));
+  });
+
+  it("moves the demo clock forward only, and never past real time", () => {
+    const file = join(tempDir, "faketime-offset");
+    initOffsetFile(file, -86_400);
+    // This process plays one running a day behind: its real clock is a day ahead of Date.now().
+    const clock = new DemoClock(file, () => Date.now() + 86_400_000);
+    clock.assertFaked();
+    clock.moveTo(new Date(Date.now() + 3_600_000));
+    const moved = parseOffset(readFileSync(file, "utf8"));
+    expect(moved).toBeGreaterThanOrEqual(-82_801);
+    expect(moved).toBeLessThanOrEqual(-82_799);
+    expect(() => clock.moveTo(new Date(Date.now() - 60_000))).toThrow(/backwards/);
+    clock.advanceTo(new Date(Date.now() - 60_000)); // already later: left alone
+    expect(parseOffset(readFileSync(file, "utf8"))).toBe(moved);
+    clock.moveTo(new Date(Date.now() + 3 * 86_400_000)); // past real time: stops at real time
+    expect(parseOffset(readFileSync(file, "utf8"))).toBe(0);
+    expect(() => new DemoClock(file, () => Date.now() + 86_400_000).assertFaked()).toThrow(/libfaketime/);
+  });
+
+  it("stamps the today phase at a business hour of today, never in the future", () => {
+    expect(() => todayStamp(new Date("2026-12-15T00:30:00Z"))).toThrow(/08:00/); // 07:30 WIB
+    const noon = new Date("2026-12-15T05:00:00Z"); // 12:00 WIB
+    expect(todayStamp(noon)).toEqual(noon);
+    expect(todayStamp(new Date("2026-12-15T15:00:00Z"))).toEqual(new Date("2026-12-15T13:30:00Z")); // 22:00 -> 20:30 WIB
+  });
+
+  it("leaves exactly the late payer's newest invoice already due unpaid (BILL-31 calendar)", () => {
+    // Go-live invoice due ten days after go-live; then one issued on each 1st, due on the 10th.
+    expect(lateInvoiceIssueDate("2026-11-17", "2026-12-15")).toBe("2026-12-01");
+    expect(lateInvoiceIssueDate("2026-11-20", "2026-12-05")).toBe("2026-11-20");
+    expect(lateInvoiceIssueDate("2026-11-20", "2026-11-30")).toBe(null); // due on the 30th: not overdue yet
+    expect(lateInvoiceIssueDate("2026-12-10", "2026-12-15")).toBe(null);
+    expect(lateInvoiceIssueDate("2026-09-15", "2026-12-11")).toBe("2026-12-01");
+    expect(lateInvoiceIssueDate("2026-09-15", "2026-12-10")).toBe("2026-11-01");
+  });
+
+  it("encodes base32 (RFC 4648) and TOTP codes (RFC 6238) the way authenticator apps read them", () => {
+    const enc = (s: string) => base32(new TextEncoder().encode(s));
+    for (const [plain, out] of [["", ""], ["f", "MY"], ["fo", "MZXQ"], ["foo", "MZXW6"], ["foob", "MZXW6YQ"], ["fooba", "MZXW6YTB"], ["foobar", "MZXW6YTBOI"]]) {
+      expect(enc(plain)).toBe(out);
+    }
+    const key = enc("12345678901234567890");
+    expect(totp(key, 59_000)).toBe("287082");
+    expect(totp(key, 1_111_111_109_000)).toBe("081804");
+    expect(totp(key, 2_000_000_000_000)).toBe("279037");
+    expect(base32(randomBytes(10))).toMatch(/^[A-Z2-7]{16}$/);
+  });
 });
