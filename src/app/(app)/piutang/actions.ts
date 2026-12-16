@@ -15,7 +15,8 @@ import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { rp } from "../kasir/labels";
 import { nAfter } from "../kasir/retry";
 
-export type PiutangState = { error?: string; ok?: string; n?: number; go?: string }; // go: a server redirect, never returned
+// go: a server redirect, never returned; fields: the refused input's name -> its message (FormNotice and Field; the same refusal, located)
+export type PiutangState = { error?: string; ok?: string; n?: number; go?: string; fields?: Record<string, string> };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Peran ini tidak dapat melakukan aksi ini.",
@@ -120,10 +121,11 @@ export async function collectAction(p: PiutangState, f: FormData): Promise<Piuta
   const receivable = str(f, "receivable");
   const method = str(f, "method");
   const amount = money(str(f, "amount"));
-  if (!UUID.test(receivable) || !["cash", "edc", "transfer", "balance"].includes(method)) return stay(p, { error: "Pilih metode bayar." });
-  if (!okMoney(amount)) return stay(p, { error: "Isi jumlah pembayaran." });
+  const refuse = (error: string, field: string | null) => stay(p, { error, ...(field ? { fields: { [field]: error } } : {}) });
+  if (!UUID.test(receivable) || !["cash", "edc", "transfer", "balance"].includes(method)) return refuse("Pilih metode bayar.", UUID.test(receivable) ? "method" : null);
+  if (!okMoney(amount)) return refuse("Isi jumlah pembayaran.", "amount");
   const tendered = method === "cash" ? money(str(f, "tendered") || String(amount)) : undefined;
-  if (tendered !== undefined && (!okMoney(tendered) || tendered < amount)) return stay(p, { error: "Uang diterima kurang dari jumlah." });
+  if (tendered !== undefined && (!okMoney(tendered) || tendered < amount)) return refuse("Uang diterima kurang dari jumlah.", "tendered");
   return run(p, f, (db, key) => collectReceivable(db, key, receivable, { method: method as "cash" | "edc" | "transfer" | "balance", amount, cashTendered: tendered }),
     (r) => ({ ok: `Pembayaran piutang diterima. Struk ${r.number}.${r.change > 0 ? ` Kembalian ${rp(r.change)}.` : ""}` }));
 }

@@ -7,6 +7,7 @@
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
+import { SubmitButton } from "../../../components/ui/submit-button";
 import { FormInput } from "../../../components/ui/form-input";
 import { FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
@@ -15,6 +16,7 @@ import type { RenderedContext } from "../../../modules/org/context/context";
 import { addRxItemAction, createRxAction, removeRxItemAction, type RxState, signRxAction } from "./actions";
 import type { CatalogOption, SheetRx } from "./data";
 import { StepUpSign } from "./forms";
+import { FormNotice } from "../../../components/ui/form-notice";
 
 const hintCls = "m-0 text-xs text-muted-foreground";
 const muted = "m-0 text-sm text-muted-foreground";
@@ -32,14 +34,6 @@ function Key() {
 }
 function Hidden({ ctx, visit, rx }: Base & { rx?: string }) {
   return (<><ContextFields ctx={ctx} /><input type="hidden" name="visit" value={visit} />{rx && <input type="hidden" name="rx" value={rx} />}</>);
-}
-function Notice({ s }: { s: RxState }) {
-  return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
-    </>
-  );
 }
 
 export function ResepPanel({ ctx, visit, prescriptions, catalog, planVersions, canWrite }: Base & {
@@ -60,7 +54,7 @@ export function ResepPanel({ ctx, visit, prescriptions, catalog, planVersions, c
 }
 
 function NewRx({ ctx, visit }: Base) {
-  const [s, act, pending] = useActionState<RxState, FormData>(createRxAction, {});
+  const [s, act] = useActionState<RxState, FormData>(createRxAction, {});
   const id = useId();
   return (
     <form action={act} key={`n${s.n ?? 0}`} aria-label="Buat resep" className="grid min-w-0 gap-2">
@@ -69,8 +63,8 @@ function NewRx({ ctx, visit }: Base) {
         <input id={`${id}-a`} type="checkbox" name="acute" value="1" className="size-4 shrink-0 accent-primary" />
         Resep akut (masa berlaku lebih pendek)
       </label>
-      <Notice s={s} />
-      <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start max-md:w-full">{pending ? "Membuat…" : "Buat Resep"}</Button>
+      <FormNotice answer={s} />
+      <SubmitButton variant="secondary" className="justify-self-start max-md:w-full" pendingLabel="Membuat…">Buat Resep</SubmitButton>
     </form>
   );
 }
@@ -144,7 +138,7 @@ function AddRxItem({ base, rx, products }: { base: Base; rx: string; products: (
         <input id={`${id}-e`} type="checkbox" name="external" value="1" defaultChecked={v.external === "1"} className="size-4 shrink-0 accent-primary" />
         Obat luar (etiket biru)
       </label>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start max-md:w-full">Tambah ke Resep</Button>
     </form>
   );

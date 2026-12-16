@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { cn } from "cn";
-import { FIELD_INPUT } from "./form-styles";
+import { FIELD_HINT, FIELD_INPUT } from "./form-styles";
 
 /**
  * Global input locking contract (shadcn/ui × Apple System):
@@ -174,16 +174,40 @@ function defaultInputMode(lock: InputLockMode): React.HTMLAttributes<HTMLInputEl
   }
 }
 
+// Display only (system review L-UX4-D §3.1, UX4D-18; UI-6): from four digits on, a line under a money input repeats the typed amount as
+// "Rp120.000". The posted value, the lock and the server's parsers are unchanged; the line reads the digits only ("250.000" is 250000).
+const IDR = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
+export function rupiahPreview(raw: string): string | null {
+  const digits = raw.replace(/\D+/g, "").replace(/^0+/, "");
+  return digits.length >= 4 ? IDR.format(BigInt(digits)).replace(/\s/g, "") : null;
+}
+
 export type FormInputProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, "type"> & {
   lock?: InputLockMode;
   type?: "text" | "tel" | "email" | "password" | "search" | "url";
   unstyled?: boolean;
+  /** "rupiah": the amount line under the input (display only; linked by aria-describedby, no live region). */
+  preview?: "rupiah";
 };
 
 export const FormInput = React.forwardRef<HTMLInputElement, FormInputProps>(function FormInput(
-  { lock = "none", type = "text", unstyled = false, className, inputMode, onChange, onKeyDown, ...rest },
+  { lock = "none", type = "text", unstyled = false, preview, className, inputMode, onChange, onKeyDown, ...rest },
   ref,
 ) {
+  // preview: what the user typed (null: the input still shows its value or defaultValue); a form reset (React resets the form after
+  // its action) returns to null unless the form stops the reset. Listened for from the first edit, the only time it can differ.
+  const [typed, setTyped] = React.useState<string | null>(null);
+  const [form, setForm] = React.useState<HTMLFormElement | null>(null);
+  const previewId = React.useId();
+  React.useEffect(() => {
+    if (!form) return;
+    const onReset = (e: Event) => setTimeout(() => { if (!e.defaultPrevented) setTyped(null); });
+    form.addEventListener("reset", onReset);
+    return () => form.removeEventListener("reset", onReset);
+  }, [form]);
+  const amount = preview === "rupiah" ? rupiahPreview(String(rest.value ?? typed ?? rest.defaultValue ?? "")) : null;
+  const describedBy = [rest["aria-describedby"], amount ? previewId : undefined].filter(Boolean).join(" ") || undefined;
+
   const handleKeyDown: React.KeyboardEventHandler<HTMLInputElement> = (e) => {
     if (lock !== "none" && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const el = e.currentTarget;
@@ -215,12 +239,16 @@ export const FormInput = React.forwardRef<HTMLInputElement, FormInputProps>(func
         }
       }
     }
+    if (preview) {
+      setTyped(e.currentTarget.value);
+      setForm(e.currentTarget.form);
+    }
     onChange?.(e);
   };
 
   const resolvedInputMode = inputMode ?? defaultInputMode(lock);
 
-  return (
+  const input = (
     <input
       ref={ref}
       type={type}
@@ -231,6 +259,14 @@ export const FormInput = React.forwardRef<HTMLInputElement, FormInputProps>(func
       onChange={handleChange}
       className={unstyled ? className : cn(FIELD_INPUT, className)}
       {...rest}
+      aria-describedby={describedBy}
     />
+  );
+  if (!preview) return input;
+  return (
+    <>
+      {input}
+      {amount && <p id={previewId} data-slot="rupiah-preview" className={cn(FIELD_HINT, "tabular-nums")}>{amount}</p>}
+    </>
   );
 });

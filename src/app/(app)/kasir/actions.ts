@@ -24,7 +24,8 @@ import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { rp } from "./labels";
 import { known } from "./retry";
 
-export type KasirFormState = { error?: string; ok?: string; n?: number; id?: string; receipt?: string; change?: number };
+// fields: the refused input's name -> its message (FormNotice and Field; the same refusal, located)
+export type KasirFormState = { error?: string; ok?: string; n?: number; id?: string; receipt?: string; change?: number; fields?: Record<string, string> };
 export type FindState = { error?: string; n?: number; q?: string; hits?: PatientHit[] };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -223,16 +224,18 @@ export async function issueAction(p: KasirFormState, f: FormData): Promise<Kasir
 export async function receiveAction(p: KasirFormState, f: FormData): Promise<KasirFormState> {
   const invoice = str(f, "invoice");
   if (!UUID.test(invoice)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  const refuse = (error: string, field: string | null) => stay(p, { error, ...(field ? { fields: { [field]: error } } : {}) });
   const tenders: Tender[] = [];
   for (let i = 0; i < 6; i++) {
     const m = str(f, `m:${i}`) as TenderMethod;
     if (!m) continue;
     const a = money(str(f, `a:${i}`));
-    if (!(TENDER_METHODS as readonly string[]).includes(m) || !MONEY.test(a) || Number(a) < 1) return stay(p, { error: "Isi jumlah setiap metode dalam rupiah." });
+    const listed = (TENDER_METHODS as readonly string[]).includes(m);
+    if (!listed || !MONEY.test(a) || Number(a) < 1) return refuse("Isi jumlah setiap metode dalam rupiah.", listed ? `a:${i}` : null);
     const t: Tender = { method: m, amount: Number(a) };
     if (m === "cash") {
       const c = money(str(f, `t:${i}`)) || a;
-      if (!MONEY.test(c) || Number(c) < Number(a)) return stay(p, { error: "Uang diterima kurang dari jumlah tunai." });
+      if (!MONEY.test(c) || Number(c) < Number(a)) return refuse("Uang diterima kurang dari jumlah tunai.", `t:${i}`);
       t.cashTendered = Number(c);
     }
     if (m === "edc" || m === "transfer") {
@@ -247,7 +250,7 @@ export async function receiveAction(p: KasirFormState, f: FormData): Promise<Kas
     // that the tenant never used it before).
     if (m === "qris_manual") {
       const ref = str(f, `d:${i}:reference`).replace(/\s+/g, "");
-      if (!QRIS_REF.test(ref)) return stay(p, { error: REASON.qris_reference });
+      if (!QRIS_REF.test(ref)) return refuse(REASON.qris_reference, `d:${i}:reference`);
       t.details = { reference: ref };
     }
     tenders.push(t);

@@ -6,6 +6,7 @@ import { CircleCheck, CircleMinus, TriangleAlert } from "lucide-react";
 import { useActionState, useEffect, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
+import { SubmitButton } from "../../../components/ui/submit-button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import type { Outcome, Stage } from "../../../modules/treatment/treatment";
 import { cancelMaterialAction, extraMaterialAction, finishAction, type RoomFormState, startAction, timerAction } from "./actions";
@@ -13,24 +14,17 @@ import { CLINICAL_CONTROL, OUTCOME_LABEL, OUTCOME_NOTE, STAGE_LABEL } from "./la
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT_CLINICAL } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
-import { RefusalAlert } from "../../../components/ui/refusal-alert";
 import { formatQtyId } from "../../../modules/import/sheet";
+import { FormNotice } from "../../../components/ui/form-notice";
 
 const input = FIELD_INPUT_CLINICAL;
 const hint = "m-0 text-xs text-muted-foreground";
 const row = "flex min-h-[52px] min-w-0 items-center gap-3";
+// A refused start lists what blocks it (from the database) inside the refusal.
+const blockers = (s: RoomFormState) => s.blockers && s.blockers.length > 0
+  ? <ul className="m-0 grid gap-1 pl-5">{s.blockers.map((b) => <li key={b}>{b}</li>)}</ul>
+  : null;
 
-function Notice({ s }: { s: RoomFormState }) {
-  return (
-    <>
-      <RefusalAlert state={s} className="grid min-w-0 gap-1 text-[var(--danger)]">
-        <p className="m-0">{s.error}</p>
-        {s.blockers && s.blockers.length > 0 && <ul className="m-0 grid gap-1 pl-5">{s.blockers.map((b) => <li key={b}>{b}</li>)}</ul>}
-      </RefusalAlert>
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
-    </>
-  );
-}
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
@@ -59,7 +53,7 @@ export function StartForm({ ctx, visit, item, performers, supervisors, assistant
   ctx: RenderedContext; visit: string; item: { id: string; name: string }; performers: (Person & { mode: string; credential_ok: boolean })[];
   supervisors: Person[]; assistants: Person[]; rooms: Choice[]; requests: Choice[]; blockers: string[]; me: string;
 }) {
-  const [s, act, pending] = useActionState<RoomFormState, FormData>(startAction, {});
+  const [s, act] = useActionState<RoomFormState, FormData>(startAction, {});
   // defaultChecked, not checked (HYG-AUDIT-96): React resets a form after every action, and a refusal now keeps it mounted;
   // React keeps defaultChecked in step with the state, so that reset restores the choice instead of the mount-time one.
   const [identity, setIdentity] = useState(false);
@@ -126,8 +120,8 @@ export function StartForm({ ctx, visit, item, performers, supervisors, assistant
         </div>
       </div>
       {requests.length > 0 && <input type="hidden" name="request" value={requests[0].id} />}
-      <Notice s={s} />
-      <Button type="submit" size="lg" aria-disabled={pending || !ready} className={CLINICAL_CONTROL}>{pending ? "Memulai…" : "Mulai"}</Button>
+      <FormNotice answer={s}>{blockers(s)}</FormNotice>
+      <SubmitButton size="lg" aria-disabled={!ready} className={CLINICAL_CONTROL} pendingLabel="Memulai…">Mulai</SubmitButton>
       {!ready && <p className={hint}>Mulai aktif setelah identitas dicocokkan, semua butir siap, dan pelaksana dipilih.</p>}
     </form>
   );
@@ -141,7 +135,7 @@ export function TimerControls({ ctx, execution, stage, paused, stages }: { ctx: 
   return (
     <form action={act} key={`t${s.n ?? 0}`} aria-label="Tahap dan jeda" className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="execution" value={execution} />
-      <Notice s={s} />
+      <FormNotice answer={s}>{blockers(s)}</FormNotice>
       <div className="flex min-w-0 flex-wrap gap-2">
         {!paused && nextStage && (
           <Button type="submit" name="next" value={`stage:${nextStage}`} variant="secondary" aria-disabled={pending} className={CLINICAL_CONTROL}>{`Lanjut ke ${STAGE_LABEL[nextStage]}`}</Button>
@@ -164,7 +158,7 @@ export function FinishForm({ ctx, execution, lines }: { ctx: RenderedContext; ex
   const [outcome, setOutcome] = useState<Outcome | "">("");
   const [deviate, setDeviate] = useState(false);
   const id = useId();
-  if (s.ok) return <Notice s={s} />;
+  if (s.ok) return <FormNotice answer={s} />;
   if (!open && !s.error && !pending) return <Button type="button" size="lg" onClick={() => setOpen(true)} className={CLINICAL_CONTROL}>Selesai Tindakan</Button>;
   return (
     <form action={act} key={`f${s.n ?? 0}`} aria-label="Selesai tindakan" className="grid w-full max-w-2xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
@@ -198,9 +192,9 @@ export function FinishForm({ ctx, execution, lines }: { ctx: RenderedContext; ex
           ))}
         </div>
       )}
-      <Notice s={s} />
+      <FormNotice answer={s}>{blockers(s)}</FormNotice>
       <div className="flex min-w-0 flex-wrap gap-2">
-        <Button type="submit" size="lg" aria-disabled={pending || !outcome} className={CLINICAL_CONTROL}>{pending ? "Menyimpan…" : "Simpan Hasil"}</Button>
+        <SubmitButton size="lg" aria-disabled={!outcome} className={CLINICAL_CONTROL}>Simpan Hasil</SubmitButton>
         <Button type="button" variant="plain" onClick={() => setOpen(false)} className={CLINICAL_CONTROL}>Batal</Button>
       </div>
     </form>
@@ -212,7 +206,7 @@ export function ExtraMaterialForm({ ctx, visit, item, depots, stock }: { ctx: Re
   const [s, act, pending] = useActionState<RoomFormState, FormData>(extraMaterialAction, {});
   const [open, setOpen] = useState(false);
   const id = useId();
-  if (!open && !s.error && !pending) return (<><Notice s={s} /><Button type="button" variant="plain" onClick={() => setOpen(true)} className={CLINICAL_CONTROL}>Bahan Tambahan</Button></>);
+  if (!open && !s.error && !pending) return (<><FormNotice answer={s} /><Button type="button" variant="plain" onClick={() => setOpen(true)} className={CLINICAL_CONTROL}>Bahan Tambahan</Button></>);
   return (
     <form action={act} key={`x${s.n ?? 0}`} aria-label="Bahan tambahan" className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} /><input type="hidden" name="item" value={item} />
@@ -235,7 +229,7 @@ export function ExtraMaterialForm({ ctx, visit, item, depots, stock }: { ctx: Re
           <FormInput id={`${id}-q`} lock="none" inputMode="decimal" name="qty" required placeholder="Contoh: 1 atau 0,5" className={input} />
         </div>
       </div>
-      <Notice s={s} />
+      <FormNotice answer={s}>{blockers(s)}</FormNotice>
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" variant="secondary" aria-disabled={pending || depots.length === 0} className={CLINICAL_CONTROL}>Kirim ke Apoteker</Button>
         <Button type="button" variant="plain" onClick={() => setOpen(false)} className={CLINICAL_CONTROL}>Tutup</Button>
@@ -248,19 +242,19 @@ export function ExtraMaterialForm({ ctx, visit, item, depots, stock }: { ctx: Re
 // Permintaan bahan menunggu apoteker (HYG-AUDIT-22): an open request blocks Simpan Hasil until the pharmacist issues it
 // on Siapkan, or it is cancelled here. Cancelling asks first (UI-5); nothing has moved, so nothing is reversed.
 export function OpenRequestForm({ ctx, request, label }: { ctx: RenderedContext; request: string; label: string }) {
-  const [s, act, pending] = useActionState<RoomFormState, FormData>(cancelMaterialAction, {});
+  const [s, act] = useActionState<RoomFormState, FormData>(cancelMaterialAction, {});
   const [confirm, setConfirm] = useState(false);
-  if (s.ok) return <Notice s={s} />;
+  if (s.ok) return <FormNotice answer={s} />;
   return (
     <form action={act} key={`c${s.n ?? 0}`} aria-label={`Batalkan permintaan ${label}`} className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="request" value={request} />
-      <Notice s={s} />
+      <FormNotice answer={s}>{blockers(s)}</FormNotice>
       {confirm ? (
         <>
           <p className="m-0 [overflow-wrap:anywhere]">{`Batalkan permintaan ${label}? Apoteker tidak akan mengeluarkannya.`}</p>
           <div className="flex min-w-0 flex-wrap gap-2">
             <Button type="button" variant="plain" onClick={() => setConfirm(false)} className={CLINICAL_CONTROL}>Tidak</Button>
-            <Button type="submit" variant="destructive" aria-disabled={pending} className={CLINICAL_CONTROL}>{pending ? "Membatalkan…" : "Batalkan Permintaan"}</Button>
+            <SubmitButton variant="destructive" className={CLINICAL_CONTROL} pendingLabel="Membatalkan…">Batalkan Permintaan</SubmitButton>
           </div>
         </>
       ) : (

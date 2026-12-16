@@ -5,6 +5,8 @@
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
+import { SubmitButton } from "../../../components/ui/submit-button";
+import { FormNotice } from "../../../components/ui/form-notice";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import {
   cancelCountAction, disposeAction, disposeVialAction, holdAction, levelAction, openVialAction, receiveAction, recordCountAction, saveItemAction, retireSpecialAction, setClassAction, specialAction, startCountAction, submitCountAction,
@@ -24,14 +26,6 @@ const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground";
 const field = "grid min-w-0 content-start gap-1";
 
-function Notice({ s }: { s: StockFormState }) {
-  return (
-    <>
-      <RefusalAlert state={s} className="m-0 text-[var(--danger)]" />
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
-    </>
-  );
-}
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
@@ -97,7 +91,7 @@ export function ItemForm({ ctx, options, value, unitLocked = false }: {
       </div>
       <label className="flex min-h-[var(--target)] items-center gap-3"><input type="checkbox" name="high_value" defaultChecked={v?.high_value ?? false} className="size-5" /> Nilai tinggi (dihitung lebih sering)</label>
       {v && <label className="flex min-h-[var(--target)] items-center gap-3"><input type="checkbox" name="active" defaultChecked={v.active} className="size-5" /> Aktif</label>}
-      <Notice s={s} />
+      <FormNotice answer={s} />
       {/* H-12: on /stok/item/[id] "Terima Stok" is the one tinted action, so saving the item's data is a section save (outline). */}
       <Button type="submit" variant={v ? "outline" : "default"} aria-disabled={pending} className="justify-self-start">{v ? "Simpan Item" : "Tambah Item"}</Button>
     </form>
@@ -146,7 +140,7 @@ export function ReceiveForm({ ctx, item, branch, unit, suppliers, prominent }: {
             <div className={field}><label htmlFor={`${id}-n`}>Nomor surat jalan (opsional)</label><FormInput id={`${id}-n`} lock="none" name="note" maxLength={40} defaultValue={s.values?.note} placeholder="Contoh: SJ-2026-001" /></div>
           )}
         </div>
-        <Notice s={s} />
+        <FormNotice answer={s} />
         <Button type="submit" aria-disabled={pending} className="justify-self-start">Terima</Button>
       </form>
     </Sheet>
@@ -164,7 +158,7 @@ export function LevelForm({ ctx, item, branch, min, target, unit }: { ctx: Rende
           <div className={field}><label htmlFor={`${id}-m`}>{`Minimum (${unit})`}</label><FormInput id={`${id}-m`} lock="none" inputMode="decimal" name="min" required defaultValue={s.values?.min ?? formatQtyId(min)} placeholder="Contoh: 5 atau 2,5" /></div>
           <div className={field}><label htmlFor={`${id}-t`}>{`Target (${unit})`}</label><FormInput id={`${id}-t`} lock="none" inputMode="decimal" name="target" required defaultValue={s.values?.target ?? formatQtyId(target)} placeholder="Contoh: 1.000" /></div>
         </div>
-        <Notice s={s} />
+        <FormNotice answer={s} />
         <Button type="submit" aria-disabled={pending} className="justify-self-start">Simpan Batas</Button>
       </form>
     </Sheet>
@@ -196,7 +190,7 @@ export function BatchActions({ ctx, batch, state, vialItem, canHold, canOpen, op
               <FormSelect id={`${id}-vd`} name="depot" defaultValue={openIn[0].id}>{openIn.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</FormSelect>
             </div>
           ))}
-          <Notice s={v} />
+          <FormNotice answer={v} />
           {openIn.length > 0 && state === "active" && <Button type="submit" variant="plain" aria-disabled={pendingV} className="justify-self-start">Buka Vial</Button>}
         </form>
       )}
@@ -210,7 +204,7 @@ export function BatchActions({ ctx, batch, state, vialItem, canHold, canOpen, op
               <input type="hidden" name="state" value={hold} />
             </div>
           )}
-          <Notice s={s} />
+          <FormNotice answer={s} />
           {state !== "recalled" && <div className="flex min-w-0 flex-wrap gap-2">
             {hold
               ? <Button type="submit" variant={hold === "recalled" ? "destructive" : "default"} aria-disabled={pending}>{HOLD_SUBMIT[hold]}</Button>
@@ -252,7 +246,7 @@ export function StartCountForm({ ctx, items, depots }: { ctx: RenderedContext; i
           </div>
         )}
         <label className="flex min-h-[var(--target)] items-center gap-3"><input type="checkbox" name="blind" defaultChecked className="size-5" /> Hitung buta (jumlah sistem disembunyikan)</label>
-        <Notice s={s} />
+        <FormNotice answer={s} />
         <Button type="submit" aria-disabled={pending} className="justify-self-start">Mulai Hitung</Button>
       </form>
     </Sheet>
@@ -270,7 +264,7 @@ export function CountLineForm({ ctx, count, line, counted, unit, label }: { ctx:
         <FormInput id={`${id}-q`} lock="none" inputMode="decimal" name="counted" required defaultValue={formatQtyId(counted)} placeholder="Masukkan hasil hitung, mis. 40 atau 2,5" />
       </div>
       <Button type="submit" variant="plain" aria-disabled={pending}>Catat</Button>
-      <div className="basis-full"><Notice s={s} /></div>
+      <div className="basis-full"><FormNotice answer={s} /></div>
     </form>
   );
 }
@@ -279,7 +273,7 @@ export function CountLineForm({ ctx, count, line, counted, unit, label }: { ctx:
 export function SubmitCountForm({ ctx, count, open }: { ctx: RenderedContext; count: string; open: boolean }) {
   const [s, act, pending] = useActionState<StockFormState, FormData>(submitCountAction, {});
   const id = useId();
-  if (!open) return s.ok ? <Notice s={{ ok: s.ok }} /> : <p className="m-0 text-[var(--label-2)]">Hitungan sudah diajukan.</p>;
+  if (!open) return s.ok ? <FormNotice answer={s} /> : <p className="m-0 text-[var(--label-2)]">Hitungan sudah diajukan.</p>;
   return (
     <form action={act} key={`a${s.n ?? 0}`} aria-label="Ajukan hitungan" className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="count" value={count} />
@@ -288,7 +282,7 @@ export function SubmitCountForm({ ctx, count, open }: { ctx: RenderedContext; co
         <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} placeholder="Tulis keterangan hasil hitung stok" className={input} />
         <p className={hint}>Selisih di atas ambang (Pengaturan › Uang & Kasir) menunggu persetujuan Owner atau Manajer.</p>
       </div>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" aria-disabled={pending} className="justify-self-start">Ajukan Hitungan</Button>
     </form>
   );
@@ -301,7 +295,7 @@ export function CancelCountForm({ ctx, count }: { ctx: RenderedContext; count: s
   return (
     <form action={act} key={`x${s.n ?? 0}`} aria-label="Batalkan hitungan" className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="count" value={count} />
-      <Notice s={s} />
+      <FormNotice answer={s} />
       {confirm ? (
         <>
           <p className="m-0">Batalkan hitungan? Semua jumlah yang sudah dicatat dibuang.</p>
@@ -334,7 +328,7 @@ export function ClassForm({ ctx, item, value }: { ctx: RenderedContext; item: st
       <FormSegmented name="class" value={cls} onValueChange={(v) => v && setCls(v)} aria-labelledby={`${id}-l`} aria-describedby={`${id}-h`}
         options={Object.entries(CLASS_LABEL).map(([v, l]) => ({ value: v, label: l }))} />
       <p id={`${id}-h`} className={hint}>{`${CLASS_HINT[cls] ?? ""} Berlaku untuk permintaan bahan berikutnya.`}</p>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" variant="outline" aria-disabled={pending || cls === value} disabled={cls === value} className="justify-self-start">Simpan Kelas</Button>
     </form>
   );
@@ -344,7 +338,7 @@ export function ClassForm({ ctx, item, value }: { ctx: RenderedContext; item: st
 export function DisposeForm({ ctx, batch, label, unit, max, witnesses }: {
   ctx: RenderedContext; batch: string; label: string; unit: string; max: number; witnesses: { id: string; name: string }[];
 }) {
-  const [s, act, pending] = useActionState<StockFormState, FormData>(disposeAction, {});
+  const [s, act] = useActionState<StockFormState, FormData>(disposeAction, {});
   const [confirm, setConfirm] = useState(false);
   const [quantity, setQuantity] = useState(formatQtyId(max));
   const id = useId();
@@ -370,14 +364,14 @@ export function DisposeForm({ ctx, batch, label, unit, max, witnesses }: {
           <label htmlFor={`${id}-r`}>Keterangan</label>
           <textarea id={`${id}-r`} name="reason" required minLength={3} maxLength={500} rows={2} className={FIELD_TEXTAREA} placeholder="Contoh: kedaluwarsa, dimusnahkan dengan berita acara No. 12" />
         </div>
-        <Notice s={s} />
+        <FormNotice answer={s} />
         {/* P2 sweep: below the SET-43 threshold the disposal posts at once and is irreversible, so it asks first (UI-5). */}
         {confirm ? (
           <>
             <p className="m-0 [overflow-wrap:anywhere]">{`Musnahkan ${quantity || "0"} ${unit} batch ${label}? Stok dikurangi dan tidak dapat dibatalkan.`}</p>
             <div className="flex min-w-0 flex-wrap gap-2">
               <Button type="button" variant="plain" onClick={() => setConfirm(false)}>Tidak</Button>
-              <Button type="submit" variant="destructive" aria-disabled={pending}>{pending ? "Mencatat…" : "Catat Pemusnahan"}</Button>
+              <SubmitButton variant="destructive" pendingLabel="Mencatat…">Catat Pemusnahan</SubmitButton>
             </div>
           </>
         ) : (
@@ -391,10 +385,10 @@ export function DisposeForm({ ctx, batch, label, unit, max, witnesses }: {
 // PR-18 Tandai Obat Khusus (HYG-AUDIT-22): pharmacist only; irreversible, so the reason is followed by a confirm step
 // (Enter in the reason opens the confirm instead of submitting: review S5 F2).
 export function SpecialForm({ ctx, catalog, name, listed }: { ctx: RenderedContext; catalog: string; name: string; listed: boolean }) {
-  const [s, act, pending] = useActionState<StockFormState, FormData>(specialAction, {});
+  const [s, act] = useActionState<StockFormState, FormData>(specialAction, {});
   const [confirm, setConfirm] = useState(false);
   const id = useId();
-  if (listed) return s.ok ? <Notice s={s} /> : null;
+  if (listed) return s.ok ? <FormNotice answer={s} /> : null;
   return (
     <Sheet label="Tandai Obat Khusus">
       <form action={act} key={`o${s.n ?? 0}`} onSubmit={(e) => { if (!confirm) { e.preventDefault(); setConfirm(true); } }} aria-label={`Tandai ${name} sebagai obat khusus`} className="grid min-w-0 gap-3">
@@ -410,7 +404,7 @@ export function SpecialForm({ ctx, catalog, name, listed }: { ctx: RenderedConte
             <p className="m-0 [overflow-wrap:anywhere]">{`Tandai ${name} sebagai obat khusus? Item langsung tidak dapat diresepkan, diserahkan, atau dipakai di ruang tindakan.`}</p>
             <div className="flex min-w-0 flex-wrap gap-2">
               <Button type="button" variant="plain" onClick={() => setConfirm(false)}>Tidak</Button>
-              <Button type="submit" variant="destructive" aria-disabled={pending}>{pending ? "Menyimpan…" : "Tandai Obat Khusus"}</Button>
+              <SubmitButton variant="destructive">Tandai Obat Khusus</SubmitButton>
             </div>
           </>
         ) : (
@@ -426,7 +420,7 @@ export function SpecialForm({ ctx, catalog, name, listed }: { ctx: RenderedConte
 export function RetireSpecialForm({ ctx, catalog, name, listed }: { ctx: RenderedContext; catalog: string; name: string; listed: boolean }) {
   const [s, act, pending] = useActionState<StockFormState, FormData>(retireSpecialAction, {});
   const id = useId();
-  if (!listed) return s.ok ? <Notice s={s} /> : null;
+  if (!listed) return s.ok ? <FormNotice answer={s} /> : null;
   return (
     <Sheet label="Cabut Tanda Khusus">
       <form action={act} key={`x${s.n ?? 0}`} aria-label={`Cabut tanda obat khusus ${name}`} className="grid min-w-0 gap-3">
@@ -452,7 +446,7 @@ export function VialDisposeForm({ ctx, vial, label, remaining, depot, lapsed, wi
 }) {
   const [s, act, pending] = useActionState<StockFormState, FormData>(disposeVialAction, {});
   const id = useId();
-  if (s.ok) return <Notice s={s} />;
+  if (s.ok) return <FormNotice answer={s} />;
   if (waiting) return null; // a request waits for its decision (the page shows the badge)
   return (
     <Sheet label="Buang Sisa Vial">
@@ -473,7 +467,7 @@ export function VialDisposeForm({ ctx, vial, label, remaining, depot, lapsed, wi
             ? "Lewat batas pakai: langsung dibuang bila nilainya di bawah ambang persetujuan kedua (per kejadian dan per bulan); selain itu menunggu persetujuan."
             : "Alasan selain lewat batas pakai selalu menunggu persetujuan kedua (Owner untuk nilai tinggi); vial tetap seperti sekarang sampai disetujui."}</p>
         </div>
-        <Notice s={s} />
+        <FormNotice answer={s} />
         <ConfirmSubmit label="Ajukan Buang Sisa Vial" pending={pending}
           ask={(f) => String(f.get("reason") ?? "").trim().length < 3 || !f.get("witness") ? null
             : `Ajukan buang sisa vial batch ${label} (${remaining}) di ${depot}? Vial tidak dipakai lagi; ${lapsed

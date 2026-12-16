@@ -20,7 +20,8 @@ import { known } from "../kasir/retry";
 import { RETURN_REASON } from "./labels";
 import { QTY_HINT, qtyField } from "../../../modules/import/sheet";
 
-export type BuyFormState = { error?: string; ok?: string; n?: number; id?: string };
+// fields: the refused input's name -> its message (FormNotice and Field; the same refusal, located)
+export type BuyFormState = { error?: string; ok?: string; n?: number; id?: string; fields?: Record<string, string> };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const QTY = /^\d{1,10}(\.\d{1,4})?$/;
@@ -131,14 +132,27 @@ function poLines(f: FormData) {
   }
   return out;
 }
+// The input a refused PO names: poLines decides, this only points at its first bad input (in poLines' order), or the first item.
+function poLineField(f: FormData) {
+  for (let i = 0; i < 20; i++) {
+    const item = str(f, `item:${i}`);
+    if (!item) continue;
+    if (!UUID.test(item)) return `item:${i}`;
+    const q = dec(str(f, `qty:${i}`));
+    if (!QTY.test(q) || Number(q) <= 0) return `qty:${i}`;
+    if (!MONEY.test(money(str(f, `price:${i}`)))) return `price:${i}`;
+  }
+  return "item:0";
+}
 export async function poSaveAction(p: BuyFormState, f: FormData): Promise<BuyFormState> {
   const po = str(f, "po");
   const supplier = str(f, "supplier");
   const lines = poLines(f);
-  if (!UUID.test(supplier)) return stay(p, { error: "Pilih pemasok." });
-  if (!lines || lines.length === 0) return stay(p, { error: `Isi item, jumlah, dan harga satuan. ${QTY_HINT}` });
+  const refuse = (error: string, field: string) => stay(p, { error, fields: { [field]: error } });
+  if (!UUID.test(supplier)) return refuse("Pilih pemasok.", "supplier");
+  if (!lines || lines.length === 0) return refuse(`Isi item, jumlah, dan harga satuan. ${QTY_HINT}`, poLineField(f));
   const expected = str(f, "expected");
-  if (expected && !DATE.test(expected)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  if (expected && !DATE.test(expected)) return refuse(COPY.ERR_INVALID_INPUT, "expected");
   return run(p, f, po ? "PO disimpan." : "PO dibuat sebagai draf.", (db, key) => savePurchaseOrder(db, key, UUID.test(po) ? po : null, {
     supplierId: supplier, branchId: branchOf(f), expectedDate: expected || null, note: str(f, "note") || null, lines,
   }), (r) => r.poId);

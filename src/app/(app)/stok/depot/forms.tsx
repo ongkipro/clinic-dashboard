@@ -4,26 +4,18 @@
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
+import { FormNotice } from "../../../../components/ui/form-notice";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { createDepotAction, type DepotState, moveAction, updateDepotAction } from "./actions";
 import { KIND_LABEL } from "./model";
 import { FormSelect, FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { FormInput } from "../../../../components/ui/form-input";
-import { RefusalAlert } from "../../../../components/ui/refusal-alert";
 
 const input = FIELD_INPUT;
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
-}
-function Notice({ s }: { s: DepotState }) {
-  return (
-    <>
-      <RefusalAlert state={s} />
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
-    </>
-  );
 }
 
 export function NewDepot({ ctx, branch }: { ctx: RenderedContext; branch: string }) {
@@ -39,7 +31,7 @@ export function NewDepot({ ctx, branch }: { ctx: RenderedContext; branch: string
       <label htmlFor={k} className="grid gap-1"><span>Jenis</span>
         <FormSelect id={k} name="kind" defaultValue="gudang">{Object.entries(KIND_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</FormSelect></label>
       <Button type="submit" variant="secondary" aria-disabled={pending}>Tambah Depot</Button>
-      <div className="@min-[44em]:col-span-3"><Notice s={s} /></div>
+      <div className="@min-[44em]:col-span-3"><FormNotice answer={s} /></div>
       </div>
     </form>
   );
@@ -66,7 +58,7 @@ export function MoveForm({ ctx, depots, batches }: { ctx: RenderedContext; depot
           {mine.map((b) => <option key={b.batchId} value={b.batchId}>{b.label}</option>)}
         </FormCombobox></label>
       <label htmlFor={ids.q} className="grid gap-1"><span>Jumlah</span><FormInput id={ids.q} lock="none" inputMode="decimal" name="quantity" required placeholder="Contoh: 1.000 atau 2,5" /></label>
-      <div className="grid gap-2 @min-[36em]:col-span-2"><Notice s={s} /><Button type="submit" aria-disabled={pending || mine.length === 0} className="justify-self-start">Pindahkan</Button></div>
+      <div className="grid gap-2 @min-[36em]:col-span-2"><FormNotice answer={s} /><Button type="submit" aria-disabled={pending || mine.length === 0} className="justify-self-start">Pindahkan</Button></div>
       </div>
     </form>
   );
@@ -97,7 +89,7 @@ export function EditDepot({ ctx, depot, rooms }: {
       {depot.is_default ? <input type="hidden" name="active" value="on" /> : (
         <label className="flex min-h-[var(--target)] items-center gap-3"><input type="checkbox" name="active" defaultChecked={depot.active} className="size-5" /> Aktif</label>
       )}
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" variant="secondary" aria-disabled={pending}>Simpan Depot</Button>
         <Button type="button" variant="plain" onClick={() => setOpen(false)}>Tutup</Button>

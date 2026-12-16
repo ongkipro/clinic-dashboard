@@ -13,7 +13,8 @@ import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
 import { nAfter } from "../../kasir/retry";
 
-export type BiayaState = { error?: string; ok?: string; n?: number; values?: Record<string, string>; go?: string }; // go: a server redirect
+// go: a server redirect; fields: the refused input's name -> its message (FormNotice and Field; the same refusal, located)
+export type BiayaState = { error?: string; ok?: string; n?: number; values?: Record<string, string>; fields?: Record<string, string>; go?: string };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const FUNDINGS = ["petty_cash", "cash", "bank", "unpaid"];
@@ -87,18 +88,18 @@ export async function recordAction(p: BiayaState, f: FormData): Promise<BiayaSta
   const invoiceNo = str(f, "invoice_number");
   const description = str(f, "description");
   const file = f.get("receipt");
-  const bad = (error: string) => stay(p, { error, values: keep(f) });
-  if (branch && !UUID.test(branch)) return bad("Pilih cabang.");
-  if (!UUID.test(category)) return bad(REASON.category);
-  if (!DAY.test(date)) return bad("Isi tanggal biaya.");
-  if (!Number.isInteger(amount) || amount < 1 || amount > 1_000_000_000_000) return bad("Isi jumlah biaya.");
-  if (!FUNDINGS.includes(funding)) return bad("Pilih sumber dana.");
-  if (description.length < 3 || description.length > 200) return bad("Tulis keterangan (3–200 karakter).");
-  if (funding === "unpaid" && !UUID.test(supplier)) return bad(REASON.supplier_required);
-  if (invoiceNo.length > 60) return bad("Nomor faktur maksimal 60 karakter.");
+  const bad = (error: string, field: string) => stay(p, { error, fields: { [field]: error }, values: keep(f) });
+  if (branch && !UUID.test(branch)) return bad("Pilih cabang.", "branch");
+  if (!UUID.test(category)) return bad(REASON.category, "category");
+  if (!DAY.test(date)) return bad("Isi tanggal biaya.", "date");
+  if (!Number.isInteger(amount) || amount < 1 || amount > 1_000_000_000_000) return bad("Isi jumlah biaya.", "amount");
+  if (!FUNDINGS.includes(funding)) return bad("Pilih sumber dana.", "funding");
+  if (description.length < 3 || description.length > 200) return bad("Tulis keterangan (3–200 karakter).", "description");
+  if (funding === "unpaid" && !UUID.test(supplier)) return bad(REASON.supplier_required, "supplier");
+  if (invoiceNo.length > 60) return bad("Nomor faktur maksimal 60 karakter.", "invoice_number");
   const hasFile = file instanceof File && file.size > 0;
-  if (hasFile && (file as File).size > MAX_BYTES) return bad("Berkas lebih dari 5 MB.");
-  if (!hasFile && (funding === "petty_cash" || funding === "cash")) return bad(REASON.receipt_required);
+  if (hasFile && (file as File).size > MAX_BYTES) return bad("Berkas lebih dari 5 MB.", "receipt");
+  if (!hasFile && (funding === "petty_cash" || funding === "cash")) return bad(REASON.receipt_required, "receipt");
   const receipt = hasFile ? { fileName: (file as File).name, content: Buffer.from(await (file as File).arrayBuffer()) } : null;
   return run(p, f, (db, key) => recordExpense(db, key, branch || null, {
     categoryId: category, businessDate: date, amount, funding: funding as ExpenseFunding, description,

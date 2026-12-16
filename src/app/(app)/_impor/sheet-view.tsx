@@ -7,6 +7,8 @@
 import { useActionState, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
+import { FileInput } from "../../../components/ui/file-input";
+import { Field } from "../../../components/ui/field";
 import { FormSelect } from "../../../components/ui/form-select";
 import { RefusalAlert } from "../../../components/ui/refusal-alert";
 import { FIELD_HINT, FIELD_LABEL, FIELD_TEXTAREA, SECTION_H2, SURFACE_CARD } from "../../../components/ui/form-styles";
@@ -80,16 +82,17 @@ export function SheetImportView({ kind, ctx, template, templateName, columns, dr
         <h2 className={SECTION_H2}>2. Uji coba</h2>
         <form action={dryAction} onReset={(e) => e.preventDefault()} className="grid min-w-0 max-w-3xl grid-cols-[minmax(0,1fr)] gap-4">
           <ContextFields ctx={ctx} />
-          <label className={`grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5 ${FIELD_LABEL}`}>
-            Pilih berkas CSV
-            <input type="file" accept=".csv,text/csv,.txt" className="min-h-[var(--target)] w-full min-w-0 max-w-full text-sm"
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                if (!file) return;
-                setSheet(await file.text());
-                edited();
-              }} />
-          </label>
+          <Field label="Pilih berkas CSV">
+            {(c) => (
+              <FileInput {...c} accept=".csv,text/csv,.txt"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  setSheet(await file.text());
+                  edited();
+                }} />
+            )}
+          </Field>
           <label className={`grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5 ${FIELD_LABEL}`}>
             Isi berkas
             <textarea name="sheet" rows={8} required value={sheet}

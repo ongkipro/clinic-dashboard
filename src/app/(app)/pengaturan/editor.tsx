@@ -6,6 +6,7 @@ import { ContextFields } from "../../../components/context-fields";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { useActionState, useId, useState } from "react";
 import { Button } from "../../../components/ui/button";
+import { SubmitButton } from "../../../components/ui/submit-button";
 import type { Spec, Value } from "../../../modules/settings/spec";
 import { type SaveState, saveAction, taxProfileAction, withdrawAction } from "./actions";
 import { FormSegmented } from "../../../components/ui/form-segmented";
@@ -13,6 +14,8 @@ import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormDatePicker, FormTimePicker } from "../../../components/ui/form-date";
 import { FormInput } from "../../../components/ui/form-input";
+import { FormNotice } from "../../../components/ui/form-notice";
+import { Field } from "../../../components/ui/field";
 
 const input = FIELD_INPUT;
 
@@ -20,20 +23,20 @@ type Prev = Record<string, string[]> | undefined;
 const pick = (prev: Prev, n: string, fallback: string) => prev?.[n]?.[0] ?? fallback;
 
 // Form fields for a value of spec s (names follow fromForm in spec.ts).
-function Field({ s, name, label, value, prev }: { s: Spec; name: string; label: string; value: Value; prev: Prev }) {
-  const uid = useId();
+function ValueField({ s, name, label, value, prev }: { s: Spec; name: string; label: string; value: Value; prev: Prev }) {
   switch (s.t) {
     case "int":
     case "rupiah":
       return (
-        <label className="grid min-w-0 content-start gap-1">
-          <span className="font-semibold">{label}</span>
-          <span className="flex min-w-0 items-center gap-2">
-            {s.t === "rupiah" && <span aria-hidden="true">Rp</span>}
-            <FormInput lock="digits" name={name} defaultValue={pick(prev, name, value === null ? "" : String(value))} placeholder={s.t === "rupiah" ? "Contoh: 100000" : "Masukkan angka"} aria-describedby={s.t === "int" && s.unit ? `${uid}-u` : undefined} />
-            {s.t === "int" && s.unit && <span id={`${uid}-u`} className="shrink-0 text-[var(--label-2)]">{s.unit}</span>}
-          </span>
-        </label>
+        <Field label={label}>
+          {(c) => (
+            <span className="flex min-w-0 items-center gap-2">
+              {s.t === "rupiah" && <span aria-hidden="true">Rp</span>}
+              <FormInput {...c} lock="digits" name={name} defaultValue={pick(prev, name, value === null ? "" : String(value))} placeholder={s.t === "rupiah" ? "Contoh: 100000" : "Masukkan angka"} aria-describedby={s.t === "int" && s.unit ? `${c.id}-u` : undefined} />
+              {s.t === "int" && s.unit && <span id={`${c.id}-u`} className="shrink-0 text-[var(--label-2)]">{s.unit}</span>}
+            </span>
+          )}
+        </Field>
       );
     case "bool":
       return (
@@ -45,33 +48,32 @@ function Field({ s, name, label, value, prev }: { s: Spec; name: string; label: 
       );
     case "enum":
       return (
-        <label className="grid min-w-0 content-start gap-1">
-          <span className="font-semibold">{label}</span>
-          <FormSelect name={name} defaultValue={pick(prev, name, String(value ?? ""))}>
-            {s.of.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
-          </FormSelect>
-        </label>
+        <Field label={label}>
+          {(c) => (
+            <FormSelect {...c} name={name} defaultValue={pick(prev, name, String(value ?? ""))}>
+              {s.of.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
+            </FormSelect>
+          )}
+        </Field>
       );
     case "time":
       return (
-        <label className="grid min-w-0 content-start gap-1">
-          <span className="font-semibold">{label}</span>
-          <FormTimePicker name={name} min={s.min} max={s.max} defaultValue={pick(prev, name, String(value ?? ""))} />
-        </label>
+        <Field label={label}>
+          {(c) => <FormTimePicker {...c} name={name} min={s.min} max={s.max} defaultValue={pick(prev, name, String(value ?? ""))} />}
+        </Field>
       );
     case "text":
     case "accent":
       return (
-        <label className="grid min-w-0 content-start gap-1">
-          <span className="font-semibold">{label}</span>
-          <FormInput lock={s.t === "accent" ? "hex" : "none"} name={name} defaultValue={pick(prev, name, String(value ?? ""))} maxLength={s.t === "text" ? s.max : 7} placeholder={s.t === "accent" ? "#0A6E86" : `Masukkan ${label.toLowerCase()}`} autoComplete="off" />
-        </label>
+        <Field label={label}>
+          {(c) => <FormInput {...c} lock={s.t === "accent" ? "hex" : "none"} name={name} defaultValue={pick(prev, name, String(value ?? ""))} maxLength={s.t === "text" ? s.max : 7} placeholder={s.t === "accent" ? "#0A6E86" : `Masukkan ${label.toLowerCase()}`} autoComplete="off" />}
+        </Field>
       );
     case "obj":
       return (
         <fieldset className="m-0 grid min-w-0 gap-3 border-0 p-0">
           <legend className="sr-only">{label}</legend>
-          {s.f.map((f) => <Field key={f.k} s={f.s} name={`${name}.${f.k}`} label={f.l} value={(value as Record<string, Value> | null)?.[f.k] ?? null} prev={prev} />)}
+          {s.f.map((f) => <ValueField key={f.k} s={f.s} name={`${name}.${f.k}`} label={f.l} value={(value as Record<string, Value> | null)?.[f.k] ?? null} prev={prev} />)}
         </fieldset>
       );
     case "list":
@@ -123,7 +125,7 @@ function OptField({ s, name, label, value, prev, initial }: { s: Extract<Spec, {
         <input type="checkbox" name={`${name}.on`} value="1" className="size-5" checked={on} onChange={(e) => setOn(e.target.checked)} />
         <span><span className="font-semibold">{label}</span>{!on && <span className="text-[var(--label-2)]"> ({s.off})</span>}</span>
       </label>
-      {on && <Field s={s.of} name={name} label={`${label} — nilai`} value={value} prev={prev} />}
+      {on && <ValueField s={s.of} name={name} label={`${label} — nilai`} value={value} prev={prev} />}
     </div>
   );
 }
@@ -140,15 +142,9 @@ function OneOfField({ s, name, label, value, prev, initial }: { s: Extract<Spec,
           {o.l}
         </label>
       ))}
-      {c?.s && <Field s={c.s} name={`${name}.v`} label={c.l} value={(value as { v?: Value } | null)?.v ?? null} prev={prev} />}
+      {c?.s && <ValueField s={c.s} name={`${name}.v`} label={c.l} value={(value as { v?: Value } | null)?.v ?? null} prev={prev} />}
     </fieldset>
   );
-}
-
-function Message({ state }: { state: SaveState }) {
-  if (state.error) return <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>;
-  if (state.ok) return <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{state.ok}</p>;
-  return null;
 }
 
 export function SettingEditor({
@@ -159,7 +155,7 @@ export function SettingEditor({
   isDefault: boolean;
   notice?: string | null; // a value nothing reads yet: said in the form and after saving, so "Disimpan." never implies an effect
 }) {
-  const [state, action, pending] = useActionState<SaveState, FormData>(saveAction, {});
+  const [state, action] = useActionState<SaveState, FormData>(saveAction, {});
   const [open, setOpen] = useState(false);
   const [confirmRestore, setConfirmRestore] = useState(false);
   // After a successful save the form closes (state.ok); after a refusal it stays open with
@@ -177,7 +173,7 @@ export function SettingEditor({
   const verb = draftMode ? "Kirim Usulan" : "Simpan";
   return (
     <div className="grid min-w-0 gap-3">
-      <Message state={state} />
+      <FormNotice answer={state} />
       {notice && state.ok && <p className="m-0 text-sm text-[var(--warning)]">{notice}</p>}
       {!open && !confirmRestore && (
         <div className="flex flex-wrap gap-2">
@@ -200,7 +196,7 @@ export function SettingEditor({
                 : <>Kembalikan seluruh <span className="font-semibold">{label}</span> ke nilai bawaan? Versi baru dicatat dan berlaku sekarang; riwayat tetap tersimpan.</>}
             </p>
           ) : (
-            <Field s={spec} name="v" label={label} value={value} prev={state.values} />
+            <ValueField s={spec} name="v" label={label} value={value} prev={state.values} />
           )}
           {!confirmRestore && (
             <label className="grid min-w-0 content-start gap-1">
@@ -216,7 +212,7 @@ export function SettingEditor({
           {draftMode && !confirmRestore && <p className="m-0 text-sm text-muted-foreground">Usulan berlaku setelah disetujui {draftMode}.</p>}
           {notice && <p className="m-0 text-sm text-[var(--warning)]">{notice}</p>}
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={pending}>{pending ? "Menyimpan…" : draftMode ? "Kirim Usulan" : confirmRestore ? "Kembalikan ke default" : verb}</Button>
+            <SubmitButton>{draftMode ? "Kirim Usulan" : confirmRestore ? "Kembalikan ke default" : verb}</SubmitButton>
             <Button type="button" variant="plain" onClick={() => { setOpen(false); setConfirmRestore(false); }}>Batal</Button>
           </div>
         </form>
@@ -233,7 +229,7 @@ export function WithdrawDraft({ approvalId, group, ctx }: { approvalId: string; 
       <ContextFields ctx={ctx} />
       <input type="hidden" name="group" value={group} />
       <Button type="submit" variant="plain" disabled={pending}>Tarik Usulan</Button>
-      <Message state={state} />
+      <FormNotice answer={state} />
     </form>
   );
 }
@@ -241,7 +237,7 @@ export function WithdrawDraft({ approvalId, group, ctx }: { approvalId: string; 
 // DEC-138 (3) / SET-39: the owner's Profil Pajak over setTaxProfile (status PKP, its start date, NPWP, reason). One
 // idempotency key per attempt; a new key after a successful save.
 export function TaxProfileForm({ isPkp, from, npwp, ctx }: { isPkp: boolean; from: string | null; npwp: string | null; ctx: RenderedContext }) {
-  const [state, action, pending] = useActionState<SaveState, FormData>(taxProfileAction, {});
+  const [state, action] = useActionState<SaveState, FormData>(taxProfileAction, {});
   const [open, setOpen] = useState(false);
   const [k, setK] = useState(() => crypto.randomUUID());
   const [seen, setSeen] = useState(state);
@@ -257,7 +253,7 @@ export function TaxProfileForm({ isPkp, from, npwp, ctx }: { isPkp: boolean; fro
   const uid = useId();
   return (
     <div className="grid min-w-0 gap-3">
-      <Message state={state} />
+      <FormNotice answer={state} />
       {!open && (
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="secondary" onClick={() => setOpen(true)}>Ubah Profil Pajak</Button>
@@ -294,7 +290,7 @@ export function TaxProfileForm({ isPkp, from, npwp, ctx }: { isPkp: boolean; fro
             <input className={input} name="reason" required minLength={3} maxLength={500} defaultValue={pick(prev, "reason", "")} placeholder="Tulis alasan perubahan profil pajak" />
           </label>
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={pending}>{pending ? "Menyimpan…" : "Simpan"}</Button>
+            <SubmitButton>Simpan</SubmitButton>
             <Button type="button" variant="plain" onClick={() => setOpen(false)}>Batal</Button>
           </div>
         </form>

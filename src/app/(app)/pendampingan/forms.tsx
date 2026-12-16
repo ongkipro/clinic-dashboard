@@ -5,6 +5,7 @@
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
+import { SubmitButton } from "../../../components/ui/submit-button";
 import type { Caution, Fact } from "../../../modules/clinical/intake/intake";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import type { Plan } from "../../../modules/clinical/exam/exam";
@@ -13,33 +14,25 @@ import type { GuidingPlan } from "../../../modules/commission/commission";
 import { CHIP_LABEL, CHIP_ORDER, FACT_LABEL, FACT_ORDER } from "./labels";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
-import { RefusalAlert } from "../../../components/ui/refusal-alert";
 import { ConfirmSubmit } from "../kasir/confirm";
 import { formatQtyId, parseQtyId } from "../../../modules/import/sheet";
+import { FormNotice } from "../../../components/ui/form-notice";
 
 const input = FIELD_INPUT;
 const hintCls = "m-0 text-xs text-muted-foreground";
 
-function Notice({ s }: { s: IntakeState }) {
-  return (
-    <>
-      <RefusalAlert state={s} className="m-0 text-[var(--danger)]" />
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
-    </>
-  );
-}
 function Key({ name = "key" }: { name?: string }) {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name={name} value={k} />;
 }
 
 export function OpenIntake({ ctx, visit, label }: { ctx: RenderedContext; visit: string; label: string }) {
-  const [s, act, pending] = useActionState<IntakeState, FormData>(openAction, {});
+  const [s, act] = useActionState<IntakeState, FormData>(openAction, {});
   return (
     <form action={act} key={`o${s.n ?? 0}`} aria-label={`Mulai pendampingan ${label}`} className="grid gap-1">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} />
-      <Button type="submit" aria-disabled={pending}>{pending ? "Membuka…" : "Mulai Pendampingan"}</Button>
-      <Notice s={s} />
+      <SubmitButton pendingLabel="Membuka…">Mulai Pendampingan</SubmitButton>
+      <FormNotice answer={s} />
     </form>
   );
 }
@@ -127,9 +120,9 @@ export function IntakeForm({ ctx, visit, intake, draft, history, cautions = [], 
         <label htmlFor={`${id}-n`} className="text-sm font-medium text-foreground">Catatan observasi</label>
         <textarea id={`${id}-n`} name="note" rows={2} maxLength={1000} defaultValue={draft.note ?? ""} placeholder="Tambahkan catatan observasi (opsional)" className={`${input} py-2`} />
       </fieldset>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
-        <Button type="submit" name="intent" value="send" aria-disabled={pending}>{pending ? "Mengirim…" : "Kirim ke Dokter"}</Button>
+        <SubmitButton name="intent" value="send" pendingLabel="Mengirim…">Kirim ke Dokter</SubmitButton>
         <Button type="submit" name="intent" value="save" variant="outline" aria-disabled={pending}>Simpan Draf</Button>
       </div>
     </form>
@@ -186,7 +179,7 @@ export function SelectionForm({ ctx, visit, plans }: { ctx: RenderedContext; vis
           );
         })}
       </ul>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <ConfirmSubmit label="Konfirmasi & Kirim ke Kasir" variant="default" pending={pending} ask={(f) => selectionQuestion(rows, f)} />
     </form>
   );
@@ -207,11 +200,11 @@ export function GuidingForm({ ctx, visit, plan }: { ctx: RenderedContext; visit:
       </p>
       {waiting && <p className="m-0 text-sm [overflow-wrap:anywhere]"><strong>Menunggu persetujuan:</strong> {`penggantian ke ${waiting.mine ? "Anda" : waiting.name}`}</p>}
       {active && !waiting && <p className={hintCls}>Bila BC Pendamping perlu diganti, minta manajer cabang. Manajer mengajukannya dari Profil Pasien › BC Pendamping.</p>}
-      <Notice s={s} />
+      <FormNotice answer={s} />
       {!active && !waiting && (
         <form action={act} key={`g${s.n ?? 0}`} aria-label={`BC Pendamping ${plan.title}`} className="grid min-w-0 gap-2">
           <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} /><input type="hidden" name="plan" value={plan.plan_id} />
-          <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">{pending ? "Mengirim…" : "Saya BC Pendamping"}</Button>
+          <SubmitButton variant="secondary" className="justify-self-start" pendingLabel="Mengirim…">Saya BC Pendamping</SubmitButton>
         </form>
       )}
     </div>

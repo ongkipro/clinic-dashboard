@@ -2,9 +2,10 @@
 // Profil Pasien forms (UX-29, PR-49, T-040): Catat Persetujuan (the current text is shown before it is
 // recorded), Tarik Persetujuan (channel and reason), Ubah Data and Salinan Rekam Medis (HYG-AUDIT-22). Every write form posts its rendered context
 // (HYG-009 B2-1) and a per-mount idempotency key (a retry replays; a remount after an answer gets a new key).
-import { useActionState, useId, useState } from "react";
+import { useActionState, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
+import { Field } from "../../../../components/ui/field";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import type { PatientEdit } from "../../../../modules/patients/patients";
 import { type ConsentState, correctNikAction, type EditState, grantAction, replaceGuidingAction, updateAction, withdrawAction } from "./actions";
@@ -15,27 +16,11 @@ import { FormDatePicker } from "../../../../components/ui/form-date";
 import { FormInput } from "../../../../components/ui/form-input";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
+import { FormNotice } from "../../../../components/ui/form-notice";
 
 const input = FIELD_INPUT;
 const hintCls = "m-0 text-xs text-muted-foreground";
 
-function Notice({ s }: { s: { error?: string; ok?: string } }) {
-  return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 text-[var(--success)]">{s.ok}</p>}
-    </>
-  );
-}
-function Field({ label, children }: { label: string; children: (id: string) => React.ReactNode }) {
-  const id = useId();
-  return (
-    <div className="grid min-w-0 content-start gap-1">
-      <label htmlFor={id} className="font-semibold">{label}</label>
-      {children(id)}
-    </div>
-  );
-}
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
@@ -43,8 +28,8 @@ function Key() {
 function Channel({ value }: { value?: string }) {
   return (
     <Field label="Saluran">
-      {(id) => (
-        <FormSelect id={id} name="channel" defaultValue={value ?? "in_person"}>
+      {(c) => (
+        <FormSelect {...c} name="channel" defaultValue={value ?? "in_person"}>
           {Object.entries(CHANNEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </FormSelect>
       )}
@@ -58,7 +43,7 @@ export function GrantConsent({ ctx, patient, texts, active }: { ctx: RenderedCon
   // Purposes whose text is published first (they can be recorded now); an unpublished one stays listed, marked, and last.
   const open = Object.keys(PURPOSE).filter((p) => !active.includes(p)).sort((a, b) => Number(!texts[a]) - Number(!texts[b]));
   const [picked, setPurpose] = useState(s.values?.purpose ?? open[0] ?? "");
-  if (open.length === 0) return <><p className={hintCls}>Semua jenis persetujuan sudah aktif.</p><Notice s={s} /></>;
+  if (open.length === 0) return <><p className={hintCls}>Semua jenis persetujuan sudah aktif.</p><FormNotice answer={s} /></>;
   // A purpose just recorded leaves the list: fall back to the first open one, so the text shown is
   // always the selected purpose's (found in the browser check).
   const purpose = open.includes(picked) ? picked : open[0];
@@ -69,8 +54,8 @@ export function GrantConsent({ ctx, patient, texts, active }: { ctx: RenderedCon
       <input type="hidden" name="patient" value={patient} />
       <input type="hidden" name="text" value={text?.id ?? ""} />
       <Field label="Jenis persetujuan">
-        {(id) => (
-          <FormSelect id={id} name="purpose" value={purpose} onChange={(e) => setPurpose(e.target.value)}>
+        {(c) => (
+          <FormSelect {...c} name="purpose" value={purpose} onChange={(e) => setPurpose(e.target.value)}>
             {open.map((p) => <option key={p} value={p}>{texts[p] ? PURPOSE[p] : `${PURPOSE[p]} — teks belum terbit`}</option>)}
           </FormSelect>
         )}
@@ -84,7 +69,7 @@ export function GrantConsent({ ctx, patient, texts, active }: { ctx: RenderedCon
         <p className={hintCls}>Teks persetujuan ini belum diterbitkan. Owner menerbitkannya di Privasi.</p>
       )}
       <Channel value={s.values?.channel} />
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <div><Button type="submit" variant="secondary" aria-disabled={pending || !text} disabled={!text}>Catat Persetujuan</Button></div>
     </form>
   );
@@ -97,15 +82,15 @@ export function WithdrawConsent({ ctx, patient, consent, label }: { ctx: Rendere
   return (
     <div className="grid min-w-0 gap-2">
       {!open && <div><Button type="button" variant="plain" className="px-0" aria-expanded={false} onClick={() => setOpen(true)}>Tarik Persetujuan</Button></div>}
-      {!open && <Notice s={s} />}
+      {!open && <FormNotice answer={s} />}
       {open && (
         <form action={act} key={`w${s.n ?? 0}`} aria-label={`Tarik persetujuan ${label}`} className="grid min-w-0 gap-2 rounded-[var(--radius-field)] border border-[var(--separator)] p-3">
           <ContextFields ctx={ctx} /><Key />
           <input type="hidden" name="patient" value={patient} />
           <input type="hidden" name="consent" value={consent} />
           <Channel value={s.values?.channel} />
-          <Field label="Alasan penarikan">{(id) => <input id={id} className={input} name="reason" defaultValue={s.values?.reason ?? ""} placeholder="Tulis alasan penarikan persetujuan" />}</Field>
-          <Notice s={s} />
+          <Field label="Alasan penarikan">{(c) => <input {...c} className={input} name="reason" defaultValue={s.values?.reason ?? ""} placeholder="Tulis alasan penarikan persetujuan" />}</Field>
+          <FormNotice answer={s} />
           <div className="flex flex-wrap gap-2">
             <Button type="submit" variant="destructive" aria-disabled={pending}>Tarik Persetujuan</Button>
             <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Batal</Button>
@@ -136,7 +121,7 @@ export function EditPatient({ ctx, patient, before }: { ctx: RenderedContext; pa
     return (
       <div className="grid min-w-0 gap-2">
         <div><Button type="button" variant="secondary" aria-expanded={false} onClick={() => setOpen(true)}>Ubah Data</Button></div>
-        <Notice s={s} />
+        <FormNotice answer={s} />
       </div>
     );
   }
@@ -147,36 +132,36 @@ export function EditPatient({ ctx, patient, before }: { ctx: RenderedContext; pa
       <input type="hidden" name="patient" value={patient} />
       <input type="hidden" name="before" value={JSON.stringify(before)} />
       <p className={hintCls}>NIK dicatat lewat Lengkapi NIK atau dikoreksi lewat Koreksi NIK; nomor identitas lain dan wali tidak diubah di sini. Setiap perubahan dicatat dengan nama Anda, waktu dan alasannya.</p>
-      <Field label="Nama lengkap">{(id) => <FormInput id={id} lock="letters" name="full_name" defaultValue={val("full_name")} autoComplete="off" />}</Field>
+      <Field label="Nama lengkap">{(c) => <FormInput {...c} lock="letters" name="full_name" defaultValue={val("full_name")} autoComplete="off" />}</Field>
       <div className="grid min-w-0 items-start gap-3 min-[700px]:grid-cols-2">
-        <Field label="Tanggal lahir">{(id) => <FormDatePicker id={id} name="birth_date" value={birth} onChange={(e) => setBirth(e.target.value)} />}</Field>
+        <Field label="Tanggal lahir">{(c) => <FormDatePicker {...c} name="birth_date" value={birth} onChange={(e) => setBirth(e.target.value)} />}</Field>
         <Field label="Jenis kelamin">
-          {(id) => (
-            <FormSelect id={id} name="sex" defaultValue={val("sex")}>
+          {(c) => (
+            <FormSelect {...c} name="sex" defaultValue={val("sex")}>
               {Object.entries(SEX).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </FormSelect>
           )}
         </Field>
-        <Field label="Nomor HP (WhatsApp)">{(id) => <FormInput id={id} lock="phone" name="phone" defaultValue={val("phone")} placeholder="Contoh: 081234567890" autoComplete="off" />}</Field>
-        <Field label="Alamat (opsional)">{(id) => <input id={id} className={input} name="address" defaultValue={val("address")} maxLength={300} placeholder="Masukkan alamat lengkap" autoComplete="off" />}</Field>
+        <Field label="Nomor HP (WhatsApp)">{(c) => <FormInput {...c} lock="phone" name="phone" defaultValue={val("phone")} placeholder="Contoh: 081234567890" autoComplete="off" />}</Field>
+        <Field label="Alamat (opsional)">{(c) => <input {...c} className={input} name="address" defaultValue={val("address")} maxLength={300} placeholder="Masukkan alamat lengkap" autoComplete="off" />}</Field>
         <Field label="Agama">
-          {(id) => (
-            <FormSelect id={id} name="religion" defaultValue={val("religion")}>
+          {(c) => (
+            <FormSelect {...c} name="religion" defaultValue={val("religion")}>
               {Object.entries(RELIGION).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </FormSelect>
           )}
         </Field>
-        <Field label="Pekerjaan">{(id) => <FormInput id={id} lock="letters" name="occupation" defaultValue={val("occupation")} />}</Field>
+        <Field label="Pekerjaan">{(c) => <FormInput {...c} lock="letters" name="occupation" defaultValue={val("occupation")} />}</Field>
         <Field label="Pendidikan">
-          {(id) => (
-            <FormSelect id={id} name="education" defaultValue={val("education")}>
+          {(c) => (
+            <FormSelect {...c} name="education" defaultValue={val("education")}>
               {Object.entries(EDUCATION).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </FormSelect>
           )}
         </Field>
         <Field label="Status perkawinan">
-          {(id) => (
-            <FormSelect id={id} name="marital_status" defaultValue={val("marital_status")}>
+          {(c) => (
+            <FormSelect {...c} name="marital_status" defaultValue={val("marital_status")}>
               {Object.entries(MARITAL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </FormSelect>
           )}
@@ -186,8 +171,8 @@ export function EditPatient({ ctx, patient, before }: { ctx: RenderedContext; pa
           officer or facility head, whatever the kind; a wrong input of another field too; a real change (phone, address) is direct.
           No default: the editor chooses. The database decides. */}
       <Field label="Jenis perubahan">
-        {(id) => (
-          <FormSelect id={id} name="kind" defaultValue={v.kind ?? ""}>
+        {(c) => (
+          <FormSelect {...c} name="kind" defaultValue={v.kind ?? ""}>
             <option value="">Pilih jenis perubahan</option>
             <option value="change">Data berubah (mis. nomor HP atau alamat baru)</option>
             <option value="error_fix">Koreksi salah input</option>
@@ -195,8 +180,8 @@ export function EditPatient({ ctx, patient, before }: { ctx: RenderedContext; pa
         )}
       </Field>
       <p className={hintCls}>Data yang diinput lebih dari 2×24 jam lalu: nama, tanggal lahir dan jenis kelamin hanya diubah petugas rekam medis atau penanggung jawab klinik; koreksi salah input data lain juga. Nomor HP, alamat dan perubahan nyata lain tetap langsung.</p>
-      <Field label="Alasan perubahan">{(id) => <input id={id} className={input} name="reason" defaultValue={v.reason ?? ""} maxLength={300} placeholder="Contoh: salah ketik nama saat pendaftaran" />}</Field>
-      <Notice s={s} />
+      <Field label="Alasan perubahan">{(c) => <input {...c} className={input} name="reason" defaultValue={v.reason ?? ""} maxLength={300} placeholder="Contoh: salah ketik nama saat pendaftaran" />}</Field>
+      <FormNotice answer={s} />
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={pending} aria-disabled={pending}>Simpan Perubahan</Button>
         <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Batal</Button>
@@ -225,7 +210,7 @@ export function CorrectNik({ ctx, patient, complete = false }: { ctx: RenderedCo
     return (
       <div className="grid min-w-0 gap-2">
         <div><Button type="button" variant="plain" className="px-0" aria-expanded={false} onClick={() => setOpen(true)}>{complete ? "Lengkapi NIK" : "Koreksi NIK"}</Button></div>
-        <Notice s={s} />
+        <FormNotice answer={s} />
       </div>
     );
   }
@@ -239,10 +224,10 @@ export function CorrectNik({ ctx, patient, complete = false }: { ctx: RenderedCo
         ? "Pasien ini belum punya NIK tercatat. Salin dari KTP atau KK pasien (bayi: KK orang tua yang sudah mencantumkan bayi). NIK dipakai untuk pencocokan SATUSEHAT."
         : "Untuk NIK yang salah input. NIK yang diinput lebih dari 2×24 jam lalu hanya dikoreksi petugas rekam medis atau penanggung jawab klinik (Permenkes 24/2022 Pasal 30). NIK lama tetap tersimpan terenkripsi di riwayat."}</p>
       <Field label={complete ? "NIK pasien (16 digit)" : "NIK yang benar (16 digit)"}>
-        {(id) => <FormInput id={id} lock="digits" maxLength={16} name="nik" placeholder="Contoh: 3171012345670001" autoComplete="off" />}
+        {(c) => <FormInput {...c} lock="digits" maxLength={16} name="nik" placeholder="Contoh: 3171012345670001" autoComplete="off" />}
       </Field>
-      <Field label={complete ? "Sumber NIK" : "Alasan koreksi"}>{(id) => <input id={id} className={input} name="reason" defaultValue={s.values?.reason ?? ""} maxLength={300} placeholder={complete ? "Contoh: KTP ditunjukkan saat kunjungan" : "Contoh: salah ketik NIK saat pendaftaran"} />}</Field>
-      <Notice s={s} />
+      <Field label={complete ? "Sumber NIK" : "Alasan koreksi"}>{(c) => <input {...c} className={input} name="reason" defaultValue={s.values?.reason ?? ""} maxLength={300} placeholder={complete ? "Contoh: KTP ditunjukkan saat kunjungan" : "Contoh: salah ketik NIK saat pendaftaran"} />}</Field>
+      <FormNotice answer={s} />
       <div className="flex flex-wrap gap-2">
         <ConfirmSubmit
           label={complete ? "Simpan NIK" : "Simpan Koreksi NIK"}
@@ -315,9 +300,9 @@ export function RecordCopy({ ctx, patient }: { ctx: RenderedContext; patient: st
       <input type="hidden" name="key" value={key} />
       <p className={hintCls}>Salinan isi rekam medis yang sudah ditandatangani, untuk diserahkan kepada pasien. Setiap salinan dicatat.</p>
       <Field label="Alasan permintaan">
-        {(id) => <input id={id} className={input} name="reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder="Contoh: permintaan pasien untuk berobat di tempat lain" />}
+        {(c) => <input {...c} className={input} name="reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder="Contoh: permintaan pasien untuk berobat di tempat lain" />}
       </Field>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <div><Button type="submit" variant="secondary" disabled={busy} aria-disabled={busy}>{busy ? "Membuat Salinan…" : "Buat Salinan (PDF)"}</Button></div>
     </form>
   );
@@ -357,14 +342,14 @@ export function GuidingReplace({ ctx, patient, plan, bcs }: {
           <input type="hidden" name="plan" value={plan.plan_id} />
           <p className={hintCls}>Penggantian berlaku setelah disetujui pemilik atau manajer lain di Persetujuan. Komisi BC Pendamping mengikuti BC yang aktif.</p>
           <Field label="BC pengganti">
-            {(id) => (
-              <FormSelect id={id} name="staff" defaultValue={s.values?.staff ?? choices[0].id}>
+            {(c) => (
+              <FormSelect {...c} name="staff" defaultValue={s.values?.staff ?? choices[0].id}>
                 {choices.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </FormSelect>
             )}
           </Field>
-          <Field label="Alasan">{(id) => <input id={id} className={input} name="reason" aria-required="true" defaultValue={s.values?.reason ?? ""} maxLength={500} placeholder="Contoh: pasien meminta didampingi BC lain" />}</Field>
-          <Notice s={s} />
+          <Field label="Alasan">{(c) => <input {...c} className={input} name="reason" aria-required="true" defaultValue={s.values?.reason ?? ""} maxLength={500} placeholder="Contoh: pasien meminta didampingi BC lain" />}</Field>
+          <FormNotice answer={s} />
           <div className="flex flex-wrap gap-2">
             <ConfirmSubmit
               label="Ajukan Penggantian"
@@ -383,7 +368,7 @@ export function GuidingReplace({ ctx, patient, plan, bcs }: {
       ) : (
         <div><Button type="button" variant="secondary" aria-expanded={false} onClick={() => setOpen(true)}>Ganti BC Pendamping</Button></div>
       ))}
-      {!open && <Notice s={s} />}
+      {!open && <FormNotice answer={s} />}
     </div>
   );
 }

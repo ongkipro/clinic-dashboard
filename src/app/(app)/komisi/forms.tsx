@@ -4,6 +4,7 @@
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
+import { Field } from "../../../components/ui/field";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import {
   createRuleAction, decideReceivableAction, decideVersionAction, type KomisiState, markPaidAction, newVersionAction, openBatchAction, simulateAction, submitBatchAction,
@@ -16,22 +17,14 @@ import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormDatePicker, FormMonthPicker } from "../../../components/ui/form-date";
 import { FormInput } from "../../../components/ui/form-input";
-import { RefusalAlert } from "../../../components/ui/refusal-alert";
 import { ConfirmSubmit } from "../kasir/confirm";
+import { FormNotice } from "../../../components/ui/form-notice";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 const grid2 = "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-3 min-[700px]:grid-cols-2";
 type Opt = { id: string; name: string };
 
-function Notice({ s }: { s: KomisiState }) {
-  return (
-    <>
-      <RefusalAlert state={s} />
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
-    </>
-  );
-}
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
@@ -54,15 +47,6 @@ function Sheet({ label, button, buttonLabel, prominent, open: initial, keep, chi
     </section>
   );
 }
-function F({ id, label, children, help }: { id: string; label: string; children: React.ReactNode; help?: string }) {
-  return (
-    <div className="grid min-w-0 content-start gap-1">
-      <label htmlFor={id}>{label}</label>
-      {children}
-      {help && <p id={`${id}-h`} className={hint}>{help}</p>}
-    </div>
-  );
-}
 
 // ── Rekap Komisi & Batch ──
 export function OpenBatchForm({ ctx, period, max }: { ctx: RenderedContext; period: string; max: string }) {
@@ -73,10 +57,10 @@ export function OpenBatchForm({ ctx, period, max }: { ctx: RenderedContext; peri
     <Sheet label="Buat Batch" prominent open={!!s.error} keep={pending || !!s.error}>
       <form action={act} key={`o${s.n ?? 0}`} aria-label="Buat batch komisi" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key />
-        <F id={`${id}-p`} label="Bulan" help="Batch berisi komisi sampai tanggal tutup bulan itu (Pengaturan › Komisi). Batch yang sudah ada untuk bulan itu dibuka kembali.">
-          <FormMonthPicker id={`${id}-p`} name="period" defaultValue={s.values?.period ?? period} max={max} required aria-describedby={`${id}-p-h`}  />
-        </F>
-        <Notice s={s} />
+        <Field label="Bulan" help="Batch berisi komisi sampai tanggal tutup bulan itu (Pengaturan › Komisi). Batch yang sudah ada untuk bulan itu dibuka kembali.">{(c) => (
+          <FormMonthPicker {...c} name="period" defaultValue={s.values?.period ?? period} max={max} required  />
+        )}</Field>
+        <FormNotice answer={s} />
         <Button type="submit" aria-disabled={pending} className="justify-self-start">Buat Batch</Button>
       </form>
     </Sheet>
@@ -88,7 +72,7 @@ export function SubmitBatchForm({ ctx, batch }: { ctx: RenderedContext; batch: s
     <form action={act} key={`s${s.n ?? 0}`} aria-label="Ajukan batch" className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="batch" value={batch} />
       <p className={hint}>Setelah diajukan, isi batch dikunci dan Owner menyetujuinya di Persetujuan. Penyesuaian yang datang kemudian masuk batch berikutnya.</p>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" aria-disabled={pending} className="justify-self-start">Ajukan Persetujuan</Button>
     </form>
   );
@@ -111,7 +95,7 @@ export function MarkPaidForm({ ctx, batch, total }: { ctx: RenderedContext; batc
           ]}
         />
       </div>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <ConfirmSubmit label={`Tandai Dibayar ${rp(total)}`} variant="default" pending={pending}
         ask={(f) => `Tandai batch ini dibayar ${rp(total)} lewat ${f.get("method") === "cash" ? "tunai" : "transfer"}? Status dibayar tidak dapat dibatalkan.`} />
     </form>
@@ -119,12 +103,11 @@ export function MarkPaidForm({ ctx, batch, total }: { ctx: RenderedContext; batc
 }
 export function ReceivableForm({ ctx, id: rid, staff, amount }: { ctx: RenderedContext; id: string; staff: string; amount: number }) {
   const [s, act, pending] = useActionState<KomisiState, FormData>(decideReceivableAction, {});
-  const id = useId();
   return (
     <form action={act} key={`r${s.n ?? 0}`} aria-label={`Putuskan piutang ${staff}`} className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="receivable" value={rid} />
-      <F id={`${id}-r`} label="Alasan"><textarea id={`${id}-r`} name="reason" rows={2} maxLength={500} defaultValue={s.values?.reason ?? ""} placeholder="Tulis alasan keputusan piutang" className={`${input} py-2`} /></F>
-      <Notice s={s} />
+      <Field label="Alasan">{(c) => <textarea {...c} name="reason" rows={2} maxLength={500} defaultValue={s.values?.reason ?? ""} placeholder="Tulis alasan keputusan piutang" className={`${input} py-2`} />}</Field>
+      <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" name="state" value="settled" aria-disabled={pending}>{`Tandai Lunas ${rp(amount)}`}</Button>
         <ConfirmSubmit label="Hapuskan" variant="secondary" name="state" value="waived" pending={pending}
@@ -150,11 +133,11 @@ function ValueFields({ v, id }: { v: Record<string, string>; id: string }) {
       </fieldset>
       <div className={grid2}>
         {kind === "percent"
-          ? <F id={`${id}-pc`} label="Persen"><FormInput id={`${id}-pc`} lock="decimal" name="percent" defaultValue={v.percent ?? ""} placeholder="Contoh: 5" required /></F>
-          : <F id={`${id}-am`} label="Nominal (Rp)"><FormInput id={`${id}-am`} lock="rupiah" name="amount" defaultValue={v.amount ?? ""} placeholder="Contoh: 50.000" required className="tabular-nums" /></F>}
-        <F id={`${id}-ef`} label="Berlaku mulai (opsional)" help="Kosong: sejak diberlakukan. Penjualan sebelumnya tetap memakai versi lama.">
-          <FormDatePicker id={`${id}-ef`} name="effective_from" defaultValue={v.effective_from ?? ""} aria-describedby={`${id}-ef-h`}  />
-        </F>
+          ? <Field label="Persen">{(c) => <FormInput {...c} lock="decimal" name="percent" defaultValue={v.percent ?? ""} placeholder="Contoh: 5" required />}</Field>
+          : <Field label="Nominal (Rp)">{(c) => <FormInput {...c} lock="rupiah" name="amount" defaultValue={v.amount ?? ""} placeholder="Contoh: 50.000" required className="tabular-nums" />}</Field>}
+        <Field label="Berlaku mulai (opsional)" help="Kosong: sejak diberlakukan. Penjualan sebelumnya tetap memakai versi lama.">{(c) => (
+          <FormDatePicker {...c} name="effective_from" defaultValue={v.effective_from ?? ""}  />
+        )}</Field>
       </div>
     </>
   );
@@ -170,42 +153,42 @@ export function CreateRuleForm({ ctx, staff, items, open }: { ctx: RenderedConte
       <form action={act} key={`c${s.n ?? 0}`} aria-label="Siapkan aturan komisi" className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key />
         <div className={grid2}>
-          <F id={`${id}-n`} label="Nama aturan"><FormInput id={`${id}-n`} name="name" maxLength={80} defaultValue={v.name ?? ""} placeholder="Contoh: Komisi BC Closing 5%" required /></F>
-          <F id={`${id}-t`} label="Jenis kontribusi">
-            <FormSelect id={`${id}-t`} name="contribution_type" defaultValue={v.contribution_type ?? "closing_bc"}>
+          <Field label="Nama aturan">{(c) => <FormInput {...c} name="name" maxLength={80} defaultValue={v.name ?? ""} placeholder="Contoh: Komisi BC Closing 5%" required />}</Field>
+          <Field label="Jenis kontribusi">{(c) => (
+            <FormSelect {...c} name="contribution_type" defaultValue={v.contribution_type ?? "closing_bc"}>
               {Object.entries(TYPE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </FormSelect>
-          </F>
-          <F id={`${id}-r`} label="Untuk peran (opsional)">
-            <FormSelect id={`${id}-r`} name="role" defaultValue={v.role ?? ""}>
+          )}</Field>
+          <Field label="Untuk peran (opsional)">{(c) => (
+            <FormSelect {...c} name="role" defaultValue={v.role ?? ""}>
               <option value="">Semua peran</option>
               {Object.entries(ROLE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </FormSelect>
-          </F>
-          <F id={`${id}-s`} label="Khusus staf (opsional)" help="Aturan khusus staf menggantikan aturan peran.">
-            <FormCombobox id={`${id}-s`} name="staff" defaultValue={v.staff ?? ""} aria-describedby={`${id}-s-h`} searchPlaceholder="Cari staf…">
+          )}</Field>
+          <Field label="Khusus staf (opsional)" help="Aturan khusus staf menggantikan aturan peran.">{(c) => (
+            <FormCombobox {...c} name="staff" defaultValue={v.staff ?? ""} searchPlaceholder="Cari staf…">
               <option value="">Tidak</option>
               {staff.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </FormCombobox>
-          </F>
-          <F id={`${id}-i`} label="Khusus item (opsional)">
-            <FormCombobox id={`${id}-i`} name="item" value={item} onChange={(e) => setItem(e.target.value)} searchPlaceholder="Cari item…">
+          )}</Field>
+          <Field label="Khusus item (opsional)">{(c) => (
+            <FormCombobox {...c} name="item" value={item} onChange={(e) => setItem(e.target.value)} searchPlaceholder="Cari item…">
               <option value="">Semua item</option>
               {items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </FormCombobox>
-          </F>
-          <F id={`${id}-k`} label="Khusus kategori (opsional)" help={item ? "Aturan item lebih kuat dari aturan kategori; kosongkan item untuk memilih kategori." : "Aturan item lebih kuat dari aturan kategori."}>
-            <FormSelect id={`${id}-k`} name="category" defaultValue={v.category ?? ""} disabled={!!item} aria-describedby={`${id}-k-h`}>
+          )}</Field>
+          <Field label="Khusus kategori (opsional)" help={item ? "Aturan item lebih kuat dari aturan kategori; kosongkan item untuk memilih kategori." : "Aturan item lebih kuat dari aturan kategori."}>{(fc) => (
+            <FormSelect {...fc} name="category" defaultValue={v.category ?? ""} disabled={!!item}>
               <option value="">Semua kategori</option>
               {CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c] ?? c}</option>)}
             </FormSelect>
-          </F>
-          <F id={`${id}-p`} label="Prioritas (opsional)" help="−100 sampai 100; makin besar makin didahulukan.">
-            <FormInput id={`${id}-p`} lock="signedDigits" name="priority" maxLength={4} defaultValue={v.priority ?? ""} placeholder="Contoh: 10" aria-describedby={`${id}-p-h`} />
-          </F>
+          )}</Field>
+          <Field label="Prioritas (opsional)" help="−100 sampai 100; makin besar makin didahulukan.">{(c) => (
+            <FormInput {...c} lock="signedDigits" name="priority" maxLength={4} defaultValue={v.priority ?? ""} placeholder="Contoh: 10" />
+          )}</Field>
         </div>
         <ValueFields v={v} id={id} />
-        <Notice s={s} />
+        <FormNotice answer={s} />
         <Button type="submit" aria-disabled={pending} className="justify-self-start">Simpan Draf</Button>
       </form>
     </Sheet>
@@ -219,7 +202,7 @@ export function NewVersionForm({ ctx, rule, name }: { ctx: RenderedContext; rule
       <form action={act} key={`v${s.n ?? 0}`} aria-label={`Versi baru ${name}`} className="grid min-w-0 gap-3">
         <ContextFields ctx={ctx} /><Key /><input type="hidden" name="rule" value={rule} />
         <ValueFields v={s.values ?? {}} id={id} />
-        <Notice s={s} />
+        <FormNotice answer={s} />
         <Button type="submit" aria-disabled={pending} className="justify-self-start">Simpan Draf</Button>
       </form>
     </Sheet>
@@ -230,7 +213,7 @@ export function DecideVersionForm({ ctx, version, label }: { ctx: RenderedContex
   return (
     <form action={act} key={`d${s.n ?? 0}`} aria-label={`Putuskan draf ${label}`} className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="version" value={version} />
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" name="action" value="activate" aria-disabled={pending}>Berlakukan</Button>
         <Button type="submit" name="action" value="cancel" variant="secondary" aria-disabled={pending}>Batalkan Draf</Button>
@@ -241,14 +224,13 @@ export function DecideVersionForm({ ctx, version, label }: { ctx: RenderedContex
 export function SimulatorForm({ ctx, items, staff }: { ctx: RenderedContext; items: Opt[]; staff: Opt[] }) {
   const [s, act, pending] = useActionState<KomisiState, FormData>(simulateAction, {});
   const v = s.values ?? {};
-  const id = useId();
   const pick = (k: string, label: string) => (
-    <F id={`${id}-${k}`} label={label}>
-      <FormCombobox id={`${id}-${k}`} name={k} defaultValue={v[k] ?? ""} searchPlaceholder="Cari staf…">
+    <Field label={label}>{(c) => (
+      <FormCombobox {...c} name={k} defaultValue={v[k] ?? ""} searchPlaceholder="Cari staf…">
         <option value="">Tidak ada</option>
         {staff.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
       </FormCombobox>
-    </F>
+    )}</Field>
   );
   return (
     <Sheet label="Simulasi" open={!!s.sim || !!s.error}>
@@ -256,19 +238,19 @@ export function SimulatorForm({ ctx, items, staff }: { ctx: RenderedContext; ite
         <ContextFields ctx={ctx} />
         <p className={hint}>Hanya hitungan: tidak ada yang tersimpan. Dasar persen adalah harga tanpa PPN, dibayar penuh.</p>
         <div className={grid2}>
-          <F id={`${id}-i`} label="Item">
-            <FormCombobox id={`${id}-i`} name="item" defaultValue={v.item ?? items[0]?.id ?? ""} required searchPlaceholder="Cari item…">
+          <Field label="Item">{(c) => (
+            <FormCombobox {...c} name="item" defaultValue={v.item ?? items[0]?.id ?? ""} required searchPlaceholder="Cari item…">
               {items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </FormCombobox>
-          </F>
-          <F id={`${id}-pr`} label="Harga (Rp)"><FormInput id={`${id}-pr`} lock="rupiah" name="price" defaultValue={v.price ?? ""} placeholder="Contoh: 500.000" required className="tabular-nums" /></F>
-          <F id={`${id}-at`} label="Tanggal penjualan (opsional)"><FormDatePicker id={`${id}-at`} name="at" defaultValue={v.at ?? ""}  /></F>
+          )}</Field>
+          <Field label="Harga (Rp)">{(c) => <FormInput {...c} lock="rupiah" name="price" defaultValue={v.price ?? ""} placeholder="Contoh: 500.000" required className="tabular-nums" />}</Field>
+          <Field label="Tanggal penjualan (opsional)">{(c) => <FormDatePicker {...c} name="at" defaultValue={v.at ?? ""}  />}</Field>
           {staff.length > 0 && pick("closing", "BC Closing")}
           {staff.length > 0 && pick("guiding", "BC Pembimbing")}
           {staff.length > 0 && pick("registrar", "Pendaftar pasien baru")}
           {staff.length > 0 && pick("performer", "Pelaksana")}
         </div>
-        <Notice s={s} />
+        <FormNotice answer={s} />
         <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">Hitung</Button>
         {s.sim && (
           <div role="status" className="grid min-w-0 content-start gap-1">

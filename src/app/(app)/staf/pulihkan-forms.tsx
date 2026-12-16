@@ -4,18 +4,13 @@
 import { useActionState, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
+import { FormNotice } from "../../../components/ui/form-notice";
 import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle, DrawerTrigger } from "../../../components/ui/drawer";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { ConfirmSubmit } from "../kasir/confirm";
 import { cancelRecoveryAction, issueRecoveryAction, type RecoveryState } from "./pulihkan-actions";
-
-function Message({ state }: { state: RecoveryState }) {
-  if (state.error) return <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>;
-  if (state.ok) return <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{state.ok}</p>;
-  return null;
-}
 
 // Minted per mount, remounted when n moves (every known answer); an unknown outcome keeps n, so a retry replays (kasir retry.ts).
 function Key() {
@@ -47,7 +42,7 @@ export function IssueRecovery({ staffId, name, ctx }: { staffId: string; name: s
           <Key key={`k${state.n ?? 0}`} />
           {state.link ? (
             <div className="grid gap-2">
-              <Message state={state} />
+              <FormNotice answer={state} />
               <p className="m-0 text-[0.94rem] text-[var(--label-2)]">
                 Berikan tautan ini langsung kepada {name}, misalnya dibuka di perangkatnya saat bertemu. Jangan dikirim ke grup.
               </p>
@@ -73,7 +68,7 @@ export function IssueRecovery({ staffId, name, ctx }: { staffId: string; name: s
                   className="max-w-48 tabular-nums" />
                 <span className="text-sm text-[var(--label-2)]">Dari aplikasi autentikator di ponsel Anda (verifikasi ulang).</span>
               </label>
-              <Message state={state} />
+              <FormNotice answer={state} />
             </>
           )}
           <DrawerFooter className="px-0">
@@ -102,7 +97,7 @@ export function CancelRecovery({ grantId, staffId, until, ctx }: { grantId: stri
       <p className="m-0">Ada tautan pemulihan yang berlaku sampai {until}.</p>
       <ConfirmSubmit key={state.n ?? 0} label="Batalkan Tautan" variant="plain" pending={pending}
         ask="Batalkan tautan pemulihan? Tautan itu tidak bisa dipakai lagi; untuk memulihkan akses perlu tautan baru." />
-      <Message state={state} />
+      <FormNotice answer={state} />
     </form>
   );
 }

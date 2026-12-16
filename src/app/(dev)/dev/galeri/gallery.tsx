@@ -2,7 +2,7 @@
 // Component gallery (T-012, PR-86): every base component and state pattern on the
 // DESIGN.md tokens, for browser checks at 390/820/1180/1440. Development only: the host
 // proxy refuses /dev in production.
-import { useState } from "react";
+import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Drawer,
@@ -24,9 +24,55 @@ import {
   SuccessNotice,
 } from "@/components/ui/states";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { Field } from "@/components/ui/field";
+import { FileInput } from "@/components/ui/file-input";
+import { FormInput } from "@/components/ui/form-input";
+import { FIELD_INPUT } from "@/components/ui/form-styles";
+import { type FormAnswer, FormNotice } from "@/components/ui/form-notice";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { checkAccent } from "@/styles/tokens";
 
 const rupiah = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
+
+// Form kit (L-UX4-D §3.1). The demo action answers after 1.5 s: Simpan Draf saves; Simpan Biaya refuses each empty required field
+// (a refusal with two fields lists them) or saves. Static panels show both answers without a press.
+const SAVED: FormAnswer = { ok: "Biaya dicatat." };
+const REFUSED: FormAnswer = { error: "Periksa 2 isian yang ditandai.", fields: { amount: "Isi jumlah biaya.", receipt: "Lampirkan bukti untuk kas kecil atau tunai." } };
+async function demoAction(_: FormAnswer, f: FormData): Promise<FormAnswer> {
+  await new Promise((r) => setTimeout(r, 1500));
+  if (f.get("intent") === "draft") return { ok: "Draf disimpan." };
+  const fields: Record<string, string> = {};
+  if (!f.get("amount")) fields.amount = "Isi jumlah biaya.";
+  const receipt = f.get("receipt");
+  if (!(receipt instanceof File) || receipt.size === 0) fields.receipt = "Lampirkan bukti untuk kas kecil atau tunai.";
+  const refused = Object.values(fields);
+  if (refused.length === 0) return SAVED;
+  return { error: refused.length > 1 ? `Periksa ${refused.length} isian yang ditandai.` : refused[0], fields };
+}
+
+function FormKit() {
+  const [s, act] = useActionState(demoAction, {});
+  return (
+    <form action={act} aria-label="Contoh Catat Biaya" className="@container grid min-w-0 max-w-3xl gap-3">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-3 @min-[40em]:grid-cols-2">
+        <Field label="Jumlah (Rp)" error={s.fields?.amount} help="Ketik angka saja; baris di bawahnya hanya tampilan.">
+          {(c) => <FormInput {...c} lock="digits" preview="rupiah" name="amount" placeholder="Contoh: 250000" />}
+        </Field>
+        <Field label="No. faktur pemasok" optional>
+          {(c) => <input {...c} name="invoice" maxLength={60} placeholder="Contoh: INV-2026-001" className={FIELD_INPUT} />}
+        </Field>
+      </div>
+      <Field label="Bukti (wajib)" help="Foto atau PDF nota, maksimal 5 MB." error={s.fields?.receipt}>
+        {(c) => <FileInput {...c} name="receipt" accept="image/jpeg,image/png,application/pdf" />}
+      </Field>
+      <FormNotice answer={s} />
+      <div className="flex min-w-0 flex-wrap gap-2">
+        <SubmitButton name="intent" value="save">Simpan Biaya</SubmitButton>
+        <SubmitButton name="intent" value="draft" variant="secondary">Simpan Draf</SubmitButton>
+      </div>
+    </form>
+  );
+}
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -132,6 +178,12 @@ export function Gallery() {
             {result.suggestion && <p className="m-0">Coba {result.suggestion}.</p>}
           </div>
         )}
+      </Section>
+
+      <Section title="Formulir">
+        <FormNotice answer={SAVED} />
+        <FormNotice answer={REFUSED} />
+        <FormKit />
       </Section>
     </div>
   );

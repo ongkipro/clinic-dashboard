@@ -11,19 +11,11 @@ import { signed } from "./labels";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { FormInput } from "../../../../components/ui/form-input";
-import { RefusalAlert } from "../../../../components/ui/refusal-alert";
+import { FormNotice } from "../../../../components/ui/form-notice";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 
-function Notice({ s }: { s: ShiftState }) {
-  return (
-    <>
-      <RefusalAlert state={s} />
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
-    </>
-  );
-}
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
@@ -49,7 +41,7 @@ export function OpenForm({ ctx, branches }: { ctx: RenderedContext; branches: { 
         <FormInput id={`${id}-f`} lock="rupiah" name="opening_float" defaultValue={s.values?.opening_float ?? ""} placeholder="Contoh: 500.000 (kosong = Rp0)" className="tabular-nums" />
       </label>
       <p className={hint}>Jika kasir belum dibuka, pembayaran pertama akan membukanya dengan modal awal Rp0.</p>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" aria-disabled={pending} className="justify-self-start">Buka Kasir</Button>
     </form>
   );
@@ -77,7 +69,7 @@ export function CountForm({ ctx, shift, expected, threshold, recount }: { ctx: R
           <p className={hint}>{Math.abs(diff) > threshold ? `Selisih di atas ${rp(threshold)} — diteruskan ke Owner.` : "Selisih menunggu persetujuan manajer."}</p>
         </>
       )}
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" aria-disabled={pending} className="justify-self-start">{recount ? "Hitung Ulang" : "Tutup Kasir"}</Button>
     </form>
   );

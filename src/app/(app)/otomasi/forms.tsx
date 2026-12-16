@@ -10,18 +10,11 @@ import { SCENARIOS } from "./labels";
 import { FormTimePicker } from "../../../components/ui/form-date";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
+import { FormNotice } from "../../../components/ui/form-notice";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 
-function Notice({ s }: { s: OtomasiState }) {
-  return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
-    </>
-  );
-}
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
@@ -77,7 +70,7 @@ export function ScenarioForm({ ctx, value, mode }: { ctx: RenderedContext; value
         {mode === "propose" ? "Alasan usulan" : "Alasan perubahan"}
         <input name="reason" required minLength={3} maxLength={500} placeholder={mode === "propose" ? "Tulis alasan usulan" : "Tulis alasan perubahan"} className={input} />
       </label>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" aria-disabled={pending}>{mode === "propose" ? "Ajukan" : "Simpan"}</Button>
         {mode === "change" && <Button type="submit" name="restore" value="1" variant="plain" aria-disabled={pending}>Kembalikan ke bawaan</Button>}
@@ -97,7 +90,7 @@ export function DraftDecision({ ctx, draft, mode }: { ctx: RenderedContext; draf
           <input name="reason" maxLength={500} placeholder="Tulis alasan keputusan (wajib bila menolak)" className={input} />
         </label>
       )}
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         {mode === "decide" ? (
           <>
@@ -124,7 +117,7 @@ export function ReminderForm({ ctx, branch, branchName, value, canChange }: { ct
       {canChange && (
         <>
           <label className="grid gap-1">Alasan perubahan<input name="reason" required minLength={3} maxLength={500} placeholder="Tulis alasan perubahan pengingat" className={input} /></label>
-          <Notice s={s} />
+          <FormNotice answer={s} />
           <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">Simpan</Button>
         </>
       )}

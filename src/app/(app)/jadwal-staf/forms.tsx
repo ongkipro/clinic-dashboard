@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useActionState, useId } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
+import { Field } from "../../../components/ui/field";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import type { Leave, ShiftRow } from "../../../modules/scheduling/rosters/rosters";
 import { addLeaveAction, cancelLeaveAction, type JadwalState, saveWeekAction } from "./actions";
@@ -14,28 +15,25 @@ import { dayLabel, LEAVE_LABEL, ROLE_LABEL } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormDatePicker, FormTimePicker } from "../../../components/ui/form-date";
+import { FormNotice } from "../../../components/ui/form-notice";
 
 const input = `${FIELD_INPUT} px-2`;
 const hintCls = "text-xs text-muted-foreground";
 
-// A refused save names the appointments that clash (UX-33), each with a link to its day on the Kalender (where Ubah Jadwal lives).
-function Notice({ s }: { s: JadwalState }) {
+// A refused save names the appointments that clash (UX-33), each with a link to its day on the Kalender (where Ubah Jadwal lives),
+// after the refusal (FormNotice).
+function Conflicts({ s }: { s: JadwalState }) {
+  if (!s.error || !s.conflicts || s.conflicts.length === 0) return null;
   return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
-      {s.error && s.conflicts && s.conflicts.length > 0 && (
-        <ul aria-label="Janji yang bentrok" className="m-0 grid list-none gap-1 p-0">
-          {s.conflicts.map((c) => (
-            <li key={c.id} className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm">
-              <span className="tabular-nums">{`${c.day} · ${c.time}`}</span>
-              <span className="min-w-0 [overflow-wrap:anywhere]">{`${c.patient} · ${c.service} · ${c.staff}`}</span>
-              <Link href={c.href} className="font-semibold text-[var(--tint)]">Buka di Kalender</Link>
-            </li>
-          ))}
-        </ul>
-      )}
-      {s.ok && <p role="status" className="m-0 text-[var(--success)]">{s.ok}</p>}
-    </>
+    <ul aria-label="Janji yang bentrok" className="m-0 grid list-none gap-1 p-0">
+      {s.conflicts.map((c) => (
+        <li key={c.id} className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm">
+          <span className="tabular-nums">{`${c.day} · ${c.time}`}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{`${c.patient} · ${c.service} · ${c.staff}`}</span>
+          <Link href={c.href} className="font-semibold text-[var(--tint)]">Buka di Kalender</Link>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -117,21 +115,13 @@ export function WeekForm({ ctx, branch, week, days, today, staff, shifts, leave 
         ))}
       </div>
       <p className={hintCls}>Baris atas: jam kerja (mulai, selesai). Baris bawah: istirahat (opsional). Kosongkan jam untuk hari libur staf; pilih 24.00 untuk sampai tengah malam. Hari yang sudah lewat tidak dapat diubah.</p>
-      <Notice s={state} />
+      <FormNotice answer={state} />
+      <Conflicts s={state} />
       <div><Button type="submit" aria-disabled={pending}>Simpan Jadwal</Button></div>
     </form>
   );
 }
 
-function Field({ label, children }: { label: string; children: (id: string) => React.ReactNode }) {
-  const id = useId();
-  return (
-    <div className="grid min-w-0 content-start gap-1">
-      <label htmlFor={id} className="text-sm font-medium text-foreground">{label}</label>
-      {children(id)}
-    </div>
-  );
-}
 
 export function AddLeaveForm({ ctx, branch, staff, today }: { ctx: RenderedContext; branch: string; staff: Staff[]; today: string }) {
   const [state, act, pending] = useActionState<JadwalState, FormData>(addLeaveAction, {});
@@ -142,25 +132,26 @@ export function AddLeaveForm({ ctx, branch, staff, today }: { ctx: RenderedConte
       <input type="hidden" name="branch" value={branch} />
       <div className="grid min-w-0 gap-3 @[40rem]:grid-cols-2 items-start">
         <Field label="Staf">
-          {(id) => (
-            <FormCombobox id={id} name="staff" defaultValue={v.staff ?? ""} searchPlaceholder="Cari staf…">
+          {(c) => (
+            <FormCombobox {...c} name="staff" defaultValue={v.staff ?? ""} searchPlaceholder="Cari staf…">
               <option value="">Pilih staf</option>
               {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </FormCombobox>
           )}
         </Field>
         <Field label="Jenis">
-          {(id) => (
-            <FormSelect id={id} name="kind" defaultValue={v.kind ?? "leave"}>
+          {(c) => (
+            <FormSelect {...c} name="kind" defaultValue={v.kind ?? "leave"}>
               {Object.entries(LEAVE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </FormSelect>
           )}
         </Field>
-        <Field label="Dari tanggal">{(id) => <FormDatePicker id={id} name="from" min={today} defaultValue={v.from ?? ""}  />}</Field>
-        <Field label="Sampai tanggal">{(id) => <FormDatePicker id={id} name="to" min={today} defaultValue={v.to ?? ""}  />}</Field>
+        <Field label="Dari tanggal">{(c) => <FormDatePicker {...c} name="from" min={today} defaultValue={v.from ?? ""}  />}</Field>
+        <Field label="Sampai tanggal">{(c) => <FormDatePicker {...c} name="to" min={today} defaultValue={v.to ?? ""}  />}</Field>
       </div>
-      <Field label="Alasan">{(id) => <input id={id} className={input} name="reason" defaultValue={v.reason ?? ""} placeholder="Tulis alasan ketidakhadiran" />}</Field>
-      <Notice s={state} />
+      <Field label="Alasan">{(c) => <input {...c} className={input} name="reason" defaultValue={v.reason ?? ""} placeholder="Tulis alasan ketidakhadiran" />}</Field>
+      <FormNotice answer={state} />
+      <Conflicts s={state} />
       <div><Button type="submit" variant="secondary" aria-disabled={pending}>Catat</Button></div>
     </form>
   );
@@ -178,7 +169,7 @@ export function CancelLeave({ ctx, id, label }: { ctx: RenderedContext; id: stri
         <input id={rid} className={input} name="reason" defaultValue={state.error ? state.values?.reason ?? "" : ""} placeholder="Tulis alasan pembatalan" />
       </div>
       <div><Button type="submit" variant="secondary" aria-disabled={pending}>Batalkan</Button></div>
-      <div className="@[30rem]:col-span-2"><Notice s={state} /></div>
+      <div className="@[30rem]:col-span-2"><FormNotice answer={state} /><Conflicts s={state} /></div>
     </form>
   );
 }

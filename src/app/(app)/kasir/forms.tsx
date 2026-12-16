@@ -16,10 +16,13 @@ import {
 import { rp, thousands, TENDER, TENDER_BLOCKED, when } from "./labels";
 import { FormCombobox } from "../../../components/ui/form-select";
 import { FormSegmented } from "../../../components/ui/form-segmented";
-import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
 import { RefusalAlert } from "../../../components/ui/refusal-alert";
 import { ConfirmSubmit } from "./confirm";
+import { FormNotice } from "../../../components/ui/form-notice";
+import { Field } from "../../../components/ui/field";
+import { SubmitButton } from "../../../components/ui/submit-button";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -27,14 +30,6 @@ const field = "grid min-w-0 content-start gap-1";
 const grid2 = "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-3 min-[700px]:grid-cols-2";
 const digits = (s: string) => Number(s.replace(/\D/g, "") || "0");
 
-function Notice({ s }: { s: KasirFormState }) {
-  return (
-    <>
-      <RefusalAlert state={s} />
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
-    </>
-  );
-}
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
@@ -101,7 +96,7 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
   if (s.id) {
     return (
       <section aria-label="Tagihan diterbitkan" className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-        <Notice s={s} />
+        <FormNotice answer={s} />
         <Link href={`/kasir/${s.id}`} className={`${buttonVariants({ variant: "default" })} justify-self-start no-underline`}>Lanjut ke Pembayaran</Link>
       </section>
     );
@@ -173,7 +168,7 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
       )}
       <p className={`m-0 text-base font-semibold tabular-nums ${rows.length === 0 ? "text-muted-foreground" : ""}`}>{`Total ${rp(total)}`}</p>
       <p className={hint}>Harga dikunci saat tagihan diterbitkan. Isi diskon atau kode promo per baris, tidak keduanya. Diskon di atas batas peran Anda menunggu persetujuan dan baris itu belum bisa dibayar.</p>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" aria-disabled={pending || rows.length === 0} className="w-full min-[700px]:w-auto min-[700px]:justify-self-start">Terbitkan Tagihan</Button>
     </form>
     </div>
@@ -185,13 +180,14 @@ type Row = { k: number; method: TenderMethod; amount: string; tendered: string }
 export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient }: {
   ctx: RenderedContext; invoice: string; outstanding: number; tenders: TenderOption[]; patient: string | null;
 }) {
-  const [s, act, pending] = useActionState<KasirFormState, FormData>(receiveAction, {});
+  const [s, act] = useActionState<KasirFormState, FormData>(receiveAction, {});
   // QRIS, VA and link are charges through the port (PortPanel), never a Terima row; the sheet shows them as not here.
   const PORT = ["qris", "va", "payment_link"];
   const tenders = given.map((t) => (PORT.includes(t.method) && t.available ? { ...t, available: false, blocked: "port_panel" as never } : t));
   const avail = tenders.filter((t) => t.available).map((t) => t.method);
   const [rows, setRows] = useState<Row[]>(() => [{ k: 0, method: avail[0] ?? "cash", amount: thousands(outstanding), tendered: "" }]);
   const id = useId();
+  const err = s.fields ?? {};
   const sum = useMemo(() => rows.reduce((t, r) => t + digits(r.amount), 0), [rows]);
   const remaining = Math.max(0, outstanding - sum);
   // Stays mounted after the page revalidates (fully paid): the receipt panel of this Terima, else nothing.
@@ -199,7 +195,7 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient
   if (s.receipt) {
     return (
       <section aria-label="Pembayaran diterima" className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-        <Notice s={s} />
+        <FormNotice answer={s} />
         {s.change ? <p className="m-0 text-2xl font-bold tabular-nums">{`Kembalian ${rp(s.change)}`}</p> : null}
         <div className="flex min-w-0 flex-wrap gap-2">
           <a href={`/kasir/struk/${s.receipt}/pdf`} className={`${buttonVariants({ variant: "default" })} no-underline`}>Cetak Struk</a>
@@ -237,43 +233,39 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient
             ))}
           </div>
           <div className={grid2}>
-            <label htmlFor={`${id}-a${r.k}`} className={field}>
-              <span>{`Jumlah ${TENDER[r.method]}`}</span>
-              <FormInput id={`${id}-a${r.k}`} lock="rupiah" name={`a:${i}`} value={r.amount} placeholder="Contoh: 250.000" className="tabular-nums" onChange={(e) => set(r.k, { amount: e.target.value.replace(/[^\d.]/g, "") })} />
-            </label>
+            <Field label={`Jumlah ${TENDER[r.method]}`} error={err[`a:${i}`]}>
+              {(c) => <FormInput {...c} lock="rupiah" name={`a:${i}`} value={r.amount} placeholder="Contoh: 250.000" className="tabular-nums" onChange={(e) => set(r.k, { amount: e.target.value.replace(/[^\d.]/g, "") })} />}
+            </Field>
             {r.method === "cash" && (
-              <label htmlFor={`${id}-t${r.k}`} className={field}>
-                <span>Uang diterima</span>
-                <FormInput id={`${id}-t${r.k}`} lock="rupiah" name={`t:${i}`} value={r.tendered} placeholder={r.amount} className="tabular-nums" onChange={(e) => set(r.k, { tendered: e.target.value.replace(/[^\d.]/g, "") })} />
-                {digits(r.tendered) > digits(r.amount) && <span className={`${hint} tabular-nums`}>{`Kembalian ${rp(digits(r.tendered) - digits(r.amount))}`}</span>}
-              </label>
+              <Field label="Uang diterima" error={err[`t:${i}`]}
+                help={digits(r.tendered) > digits(r.amount) ? <span className="tabular-nums">{`Kembalian ${rp(digits(r.tendered) - digits(r.amount))}`}</span> : undefined}>
+                {(c) => <FormInput {...c} lock="rupiah" name={`t:${i}`} value={r.tendered} placeholder={r.amount} className="tabular-nums" onChange={(e) => set(r.k, { tendered: e.target.value.replace(/[^\d.]/g, "") })} />}
+              </Field>
             )}
             {r.method === "edc" && (
               <>
                 {/* Two values only (DEC-135: 2–3 inline choices → segmented); none preselected, so nothing is recorded unless chosen. */}
-                <div className={field}>
-                  <span id={`${id}-ct${r.k}`}>Jenis kartu</span>
+                <div className="grid min-w-0 content-start gap-1.5">
+                  <span id={`${id}-ct${r.k}`} className={FIELD_LABEL}>Jenis kartu</span>
                   <FormSegmented name={`d:${i}:card_type`} allowEmpty aria-labelledby={`${id}-ct${r.k}`}
                     options={[{ value: "Debit", label: "Debit" }, { value: "Kredit", label: "Kredit" }]} />
                 </div>
-                <label className={field}><span>Bank</span><FormInput lock="letters" name={`d:${i}:bank`} placeholder="Contoh: BCA" /></label>
-                <label className={field}><span>Nomor trace</span><FormInput lock="digits" name={`d:${i}:trace`} placeholder="Contoh: 000123" /></label>
-                <label className={field}><span>Kode approval</span><FormInput lock="uppercaseCode" name={`d:${i}:approval_code`} placeholder="Contoh: 123456" /></label>
+                <Field label="Bank">{(c) => <FormInput {...c} lock="letters" name={`d:${i}:bank`} placeholder="Contoh: BCA" />}</Field>
+                <Field label="Nomor trace">{(c) => <FormInput {...c} lock="digits" name={`d:${i}:trace`} placeholder="Contoh: 000123" />}</Field>
+                <Field label="Kode approval">{(c) => <FormInput {...c} lock="uppercaseCode" name={`d:${i}:approval_code`} placeholder="Contoh: 123456" />}</Field>
               </>
             )}
             {r.method === "transfer" && (
               <>
-                <label className={field}><span>Bank</span><FormInput lock="letters" name={`d:${i}:bank`} placeholder="Contoh: BCA" /></label>
-                <label className={field}><span>Referensi</span><FormInput name={`d:${i}:reference`} maxLength={60} placeholder="Masukkan nomor referensi transfer" /></label>
+                <Field label="Bank">{(c) => <FormInput {...c} lock="letters" name={`d:${i}:bank`} placeholder="Contoh: BCA" />}</Field>
+                <Field label="Referensi">{(c) => <FormInput {...c} name={`d:${i}:reference`} maxLength={60} placeholder="Masukkan nomor referensi transfer" />}</Field>
               </>
             )}
             {r.method === "qris_manual" && (
               // HYG-AUDIT-35: static QRIS confirmed in the merchant app; the reference is required and pays once.
-              <label htmlFor={`${id}-q${r.k}`} className={field}>
-                <span>Nomor referensi QRIS</span>
-                <FormInput id={`${id}-q${r.k}`} lock="uppercaseCode" name={`d:${i}:reference`} required minLength={6} maxLength={60} placeholder="Contoh: 412345678901" />
-                <span className={hint}>RRN atau ID transaksi dari aplikasi bank/e-wallet, setelah dana masuk.</span>
-              </label>
+              <Field label="Nomor referensi QRIS" help="RRN atau ID transaksi dari aplikasi bank/e-wallet, setelah dana masuk." error={err[`d:${i}:reference`]}>
+                {(c) => <FormInput {...c} lock="uppercaseCode" name={`d:${i}:reference`} required minLength={6} maxLength={60} placeholder="Contoh: 412345678901" />}
+              </Field>
             )}
           </div>
           {rows.length > 1 && <Button type="button" variant="plain" className="justify-self-start" onClick={() => setRows((x) => x.filter((y) => y.k !== r.k))}>Hapus metode ini</Button>}
@@ -289,8 +281,8 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient
           Bagi Pembayaran
         </Button>
       )}
-      <Notice s={s} />
-      <Button type="submit" aria-disabled={pending || sum < 1 || sum > outstanding} className="justify-self-stretch min-[700px]:justify-self-start">{`Terima ${rp(sum)}`}</Button>
+      <FormNotice answer={s} />
+      <SubmitButton pendingLabel="Memproses…" aria-disabled={sum < 1 || sum > outstanding} className="justify-self-stretch min-[700px]:justify-self-start">{`Terima ${rp(sum)}`}</SubmitButton>
       {sum > outstanding && <p role="alert" className="m-0 text-[var(--danger)]">Jumlah melebihi sisa tagihan.</p>}
     </form>
   );
@@ -301,7 +293,7 @@ export function VoidForm({ ctx, invoice, ownerOnly }: { ctx: RenderedContext; in
   const [s, act, pending] = useActionState<KasirFormState, FormData>(voidAction, {});
   const [open, setOpen] = useState(false);
   const id = useId();
-  if (s.ok) return <Notice s={s} />;
+  if (s.ok) return <FormNotice answer={s} />;
   if (!open && !s.error && !pending) return <Button type="button" variant="destructive" className="justify-self-start" onClick={() => setOpen(true)}>Ajukan Void</Button>;
   return (
     <form action={act} key={`v${s.n ?? 0}`} aria-label="Ajukan void" className="grid w-full max-w-2xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
@@ -311,7 +303,7 @@ export function VoidForm({ ctx, invoice, ownerOnly }: { ctx: RenderedContext; in
         <textarea id={`${id}-r`} name="reason" required minLength={3} maxLength={500} rows={3} placeholder="Tulis alasan pengajuan void" className={`${input} py-2`} />
         <span className={hint}>{`${ownerOnly ? "Owner menyetujui." : "Manajer menyetujui di hari yang sama; setelahnya owner."} Anda tidak dapat menyetujui pengajuan sendiri.`}</span>
       </label>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" variant="destructive" aria-disabled={pending}>Kirim Pengajuan Void</Button>
         <Button type="button" variant="outline" onClick={() => setOpen(false)}>Batal</Button>
@@ -364,7 +356,7 @@ export function PortPanel({ ctx, invoice, outstanding, channels, pending, simula
                 ask={`Batalkan tagihan ${PORT_LABEL[pending.channel]} ${rp(pending.amount)}? Pastikan pasien belum membayar; pembayaran berikutnya perlu tagihan baru.`} />
             </form>
           </div>
-          <Notice s={ps} /><Notice s={cs} />
+          <FormNotice answer={ps} /><FormNotice answer={cs} />
         </>
       ) : (
         <form action={act} key={`k${s.n ?? 0}`} aria-label="Buat tagihan pembayaran online" className="grid min-w-0 gap-3">
@@ -379,7 +371,7 @@ export function PortPanel({ ctx, invoice, outstanding, channels, pending, simula
                 }`}>{PORT_LABEL[c]}</button>
             ))}
           </div>
-          <Notice s={s} />
+          <FormNotice answer={s} />
           <Button type="submit" aria-disabled={busy} className="justify-self-start">{`Buat ${PORT_LABEL[channel]} ${rp(outstanding)}`}</Button>
         </form>
       )}
@@ -395,7 +387,7 @@ export function ReleaseAdditionForm({ ctx, plan, name, collectors }: { ctx: Rend
   const [s, act, pending] = useActionState<KasirFormState, FormData>(releaseAdditionAction, {});
   const [open, setOpen] = useState(false);
   const id = useId();
-  if (s.ok) return <Notice s={s} />;
+  if (s.ok) return <FormNotice answer={s} />;
   if (!open && !s.error && !pending) return <Button type="button" variant="secondary" className="justify-self-start" onClick={() => setOpen(true)}>Izinkan Mulai Sebelum Bayar</Button>;
   return (
     <form action={act} key={`a${s.n ?? 0}`} aria-label={`Izinkan mulai ${name}`} className="grid min-w-0 gap-2">
@@ -408,7 +400,7 @@ export function ReleaseAdditionForm({ ctx, plan, name, collectors }: { ctx: Rend
         </FormCombobox>
       </label>
       <p id={`${id}-h`} className={hint}>Tindakan boleh dimulai sebelum dibayar. Staf ini bertanggung jawab menagihnya; izin dicatat atas nama Anda.</p>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" aria-disabled={pending || collectors.length === 0}>Izinkan Mulai</Button>
         <Button type="button" variant="outline" onClick={() => setOpen(false)}>Batal</Button>
@@ -435,12 +427,12 @@ export function ConsultationForms({ ctx, visit, controls, complaints = [] }: {
   if (s.id) {
     return (
       <div className="grid min-w-0 gap-2">
-        <Notice s={s} />
+        <FormNotice answer={s} />
         <Link href={`/kasir/${s.id}`} className={`${buttonVariants({ variant: "default" })} justify-self-start no-underline`}>Lanjut ke Pembayaran</Link>
       </div>
     );
   }
-  if (es.ok) return <Notice s={es} />;
+  if (es.ok) return <FormNotice answer={es} />;
   return (
     <div className="grid min-w-0 gap-2">
       <div className="flex min-w-0 flex-wrap items-end gap-2">
@@ -463,7 +455,7 @@ export function ConsultationForms({ ctx, visit, controls, complaints = [] }: {
         )}
       </div>
       {options.length === 0 && <p className={hint}>Tidak ada kontrol gratis atau keluhan kontrol gratis yang berlaku untuk pasien ini.</p>}
-      <Notice s={s} /><Notice s={es} />
+      <FormNotice answer={s} /><FormNotice answer={es} />
     </div>
   );
 }
@@ -476,7 +468,7 @@ export function DepositReceiveForm({ ctx, appointment, amount }: { ctx: Rendered
   if (s.receipt) {
     return (
       <div className="grid min-w-0 gap-2">
-        <Notice s={s} />
+        <FormNotice answer={s} />
         <Link href={`/kasir/struk/${s.receipt}`} className="inline-flex min-h-[var(--target)] items-center justify-self-start font-semibold text-[var(--tint)]">Lihat Struk</Link>
       </div>
     );
@@ -500,7 +492,7 @@ export function DepositReceiveForm({ ctx, appointment, amount }: { ctx: Rendered
           <label className={field}><span>Referensi</span><FormInput name="reference" maxLength={60} placeholder="Nomor referensi atau trace" /></label>
         </div>
       )}
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">{`Terima DP ${rp(amount)}`}</Button>
     </form>
   );
@@ -512,7 +504,7 @@ export function DepositRefundForm({ ctx, deposit, amount }: { ctx: RenderedConte
   const [open, setOpen] = useState(false);
   const [method, setMethod] = useState<"cash" | "edc" | "transfer">("cash");
   const id = useId();
-  if (s.ok) return <Notice s={s} />;
+  if (s.ok) return <FormNotice answer={s} />;
   if (!open && !s.error && !pending) return <Button type="button" variant="plain" className="justify-self-start" onClick={() => setOpen(true)}>Refund DP (klinik)</Button>;
   return (
     <form action={act} key={`r${s.n ?? 0}`} aria-label="Refund DP karena klinik" className="grid w-full min-w-0 gap-2 border-t border-[var(--separator)] pt-2">
@@ -532,7 +524,7 @@ export function DepositRefundForm({ ctx, deposit, amount }: { ctx: RenderedConte
       <label htmlFor={`${id}-r`} className={field}><span>Alasan</span>
         <textarea id={`${id}-r`} name="reason" rows={2} minLength={3} maxLength={500} required placeholder="Contoh: dokter berhalangan" className={`${input} py-2`} />
       </label>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" variant="destructive" aria-disabled={pending}>Refund DP</Button>
         <Button type="button" variant="outline" onClick={() => setOpen(false)}>Batal</Button>
@@ -573,7 +565,7 @@ export function AttributionForm({ ctx, invoice, bcs, closing, guiding }: {
           <span className={hint}>Mengganti BC yang sudah tercatat menunggu persetujuan di Persetujuan.</span>
         </label>
       )}
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" variant="secondary" aria-disabled={pending || bcs.length === 0} className="justify-self-start">Simpan Atribusi</Button>
     </form>
   );
@@ -586,7 +578,7 @@ export function BillForm({ ctx, visit }: { ctx: RenderedContext; visit: string }
     <form action={act} key={`w${s.n ?? 0}`} aria-label="Kirim tagihan WhatsApp" className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} />
       <Button type="submit" variant="outline" aria-disabled={pending} className="justify-self-start">Kirim Tagihan WhatsApp</Button>
-      <Notice s={s} />
+      <FormNotice answer={s} />
     </form>
   );
 }
@@ -603,7 +595,7 @@ export function PackageSaleForm({ ctx, patient, branch, packages, bcs }: {
   if (s.id) {
     return (
       <div className="grid min-w-0 gap-2">
-        <Notice s={s} />
+        <FormNotice answer={s} />
         <Link href={`/kasir/${s.id}`} className={`${buttonVariants({ variant: "default" })} justify-self-start no-underline`}>Lanjut ke Pembayaran</Link>
       </div>
     );
@@ -631,7 +623,7 @@ export function PackageSaleForm({ ctx, patient, branch, packages, bcs }: {
       {chosen?.price != null && (
         <p className={`${hint} tabular-nums`}>{`Harga ${rp(chosen.price)}. Bayar penuh atau minimal DP paket di halaman pembayaran; sesi terbuka sesuai nilai yang dibayar.`}</p>
       )}
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" aria-disabled={pending || !pick} className="justify-self-start">Terbitkan Tagihan Paket</Button>
     </form>
   );

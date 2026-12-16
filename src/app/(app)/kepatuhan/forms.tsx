@@ -5,43 +5,34 @@ import { ContextFields } from "../../../components/context-fields";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { useActionState, useState } from "react";
 import { Button } from "../../../components/ui/button";
+import { FileInput } from "../../../components/ui/file-input";
+import { Field } from "../../../components/ui/field";
+import { SubmitButton } from "../../../components/ui/submit-button";
 import { decideAction, type EvidenceState, uploadAction } from "./actions";
-import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
+import { FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormInput } from "../../../components/ui/form-input";
-
-const input = FIELD_INPUT;
-
-function Message({ state }: { state: EvidenceState }) {
-  if (state.error) return <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>;
-  if (state.ok) return <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{state.ok}</p>;
-  return null;
-}
+import { FormNotice } from "../../../components/ui/form-notice";
 
 // `prominent`: the view's one tinted action while the item has no evidence yet (otherwise Tandai Disetujui is).
 export function UploadForm({ obligationKey, ctx, prominent }: { obligationKey: string; ctx: RenderedContext; prominent: boolean }) {
-  const [state, action, pending] = useActionState<EvidenceState, FormData>(uploadAction, {});
+  const [state, action] = useActionState<EvidenceState, FormData>(uploadAction, {});
   const [open, setOpen] = useState(false);
   if (!open) return <Button type="button" variant={prominent ? "default" : "secondary"} onClick={() => setOpen(true)} className="justify-self-start max-md:w-full">Unggah Bukti</Button>;
   return (
     <form action={action} className="grid min-w-0 gap-4">
       <input type="hidden" name="key" value={obligationKey} />
       <ContextFields ctx={ctx} />
-      <label className="grid min-w-0 content-start gap-1">
-        <span className="font-semibold">Bukti (PDF, PNG atau JPEG, maks. 5 MB)</span>
-        <input className={`${input} py-2`} type="file" name="file" accept="application/pdf,image/png,image/jpeg" required />
-      </label>
-      <label className="grid min-w-0 content-start gap-1">
-        <span className="font-semibold">Disusun oleh</span>
-        <FormInput lock="letters" name="expert" required minLength={2} maxLength={120} placeholder="Nama konsultan, akuntan atau penasihat" />
-      </label>
-      <label className="grid min-w-0 content-start gap-1">
-        <span className="font-semibold">Tanggal dokumen</span>
-        <FormDatePicker name="date" required  />
-      </label>
-      <Message state={state} />
+      <Field label="Bukti (PDF, PNG atau JPEG, maks. 5 MB)">
+        {(c) => <FileInput {...c} name="file" accept="application/pdf,image/png,image/jpeg" required />}
+      </Field>
+      <Field label="Disusun oleh">
+        {(c) => <FormInput {...c} lock="letters" name="expert" required minLength={2} maxLength={120} placeholder="Nama konsultan, akuntan atau penasihat" />}
+      </Field>
+      <Field label="Tanggal dokumen">{(c) => <FormDatePicker {...c} name="date" required />}</Field>
+      <FormNotice answer={state} />
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={pending}>{pending ? "Mengunggah…" : "Unggah"}</Button>
+        <SubmitButton pendingLabel="Mengunggah…">Unggah</SubmitButton>
         <Button type="button" variant="plain" onClick={() => setOpen(false)}>Batal</Button>
       </div>
     </form>
@@ -70,14 +61,14 @@ export function DecideForm({ obligationKey, itemId, fileId, approved, ctx }: { o
           <span id={`${itemId}-valid`} className="text-xs text-[var(--label-2)]">Kosongkan untuk masa berlaku bawaan kewajiban ini.</span>
         </label>
       )}
-      <Message state={state} />
+      <FormNotice answer={state} />
       <div className="flex flex-wrap gap-2">
         {mode === "none" ? (
           approved ? (
             <Button type="button" variant="destructive" onClick={() => setMode("revoked")}>Cabut Persetujuan</Button>
           ) : (
             <>
-              <Button type="submit" name="decision" value="approved" disabled={pending}>{pending ? "Menyimpan…" : "Tandai Disetujui"}</Button>
+              <SubmitButton name="decision" value="approved">Tandai Disetujui</SubmitButton>
               <Button type="button" variant="plain" onClick={() => setMode("rejected")}>Tolak</Button>
             </>
           )

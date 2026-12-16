@@ -12,22 +12,16 @@ import {
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
-import { RefusalAlert } from "../../../components/ui/refusal-alert";
 import { rp, thousands } from "../kasir/labels";
 import { ConfirmSubmit } from "../kasir/confirm";
+import { FormNotice } from "../../../components/ui/form-notice";
+import { Field } from "../../../components/ui/field";
+import { SubmitButton } from "../../../components/ui/submit-button";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 const field = "grid min-w-0 content-start gap-1";
 
-function Notice({ s }: { s: PiutangState }) {
-  return (
-    <>
-      <RefusalAlert state={s} />
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
-    </>
-  );
-}
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
@@ -76,7 +70,7 @@ export function RefundForm({ ctx, lines, cashApprover, owner }: { ctx: RenderedC
           {ret && <label htmlFor={`${id}-q`} className={field}><span>Jumlah barang kembali</span><FormInput id={`${id}-q`} lock="digits" name="qty" defaultValue="1" placeholder="1" /></label>}
         </div>
       )}
-      <Notice s={s} />
+      <FormNotice answer={s} />
       {dest === "balance"
         ? <ConfirmSubmit label="Refund ke Saldo" variant="default" pending={pending}
             ask={(f) => `Refund ${amountOf(f)} untuk ${open.find((l) => l.id === f.get("line"))?.name ?? "baris tagihan ini"} langsung masuk saldo pasien dan tidak dapat dibatalkan. Lanjutkan?`} />
@@ -103,7 +97,7 @@ export function PayRefundForm({ ctx, refund }: { ctx: RenderedContext; refund: s
           <label htmlFor={`${id}-f`} className={field}><span>No. referensi</span><FormInput id={`${id}-f`} name="reference" maxLength={60} placeholder="Masukkan nomor referensi transfer" /></label>
         </>
       )}
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" aria-disabled={pending} className="justify-self-start">Bayar Refund</Button>
     </form>
   );
@@ -114,30 +108,36 @@ export function ConvertForm({ ctx, visit, amount }: { ctx: RenderedContext; visi
   return (
     <form action={act} key={`c${s.n ?? 0}`} aria-label="Jadikan piutang" className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} />
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" aria-disabled={pending} className="justify-self-start">{`Jadikan Piutang ${rp(amount)}`}</Button>
     </form>
   );
 }
 
 export function CollectForm({ ctx, receivable, open }: { ctx: RenderedContext; receivable: string; open: number }) {
-  const [s, act, pending] = useActionState<PiutangState, FormData>(collectAction, {});
+  const [s, act] = useActionState<PiutangState, FormData>(collectAction, {});
   const [method, setMethod] = useState("cash");
-  const id = useId();
+  const err = s.fields ?? {};
   return (
     <form action={act} key={`t${s.n ?? 0}`} aria-label="Terima pembayaran piutang" className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="receivable" value={receivable} />
-      <label htmlFor={`${id}-m`} className={field}><span>Metode</span>
-        <FormSelect id={`${id}-m`} name="method" value={method} onChange={(e) => setMethod(e.target.value)}>
-          <option value="cash">Tunai</option><option value="edc">EDC</option><option value="transfer">Transfer</option><option value="balance">Saldo pasien</option>
-        </FormSelect>
-      </label>
-      <label htmlFor={`${id}-a`} className={field}><span>{`Jumlah (sisa ${rp(open)})`}</span>
-        <FormInput id={`${id}-a`} lock="rupiah" name="amount" defaultValue={thousands(open)} placeholder="Masukkan jumlah pembayaran" className="tabular-nums" />
-      </label>
-      {method === "cash" && <label htmlFor={`${id}-u`} className={field}><span>Uang diterima</span><FormInput id={`${id}-u`} lock="rupiah" name="tendered" placeholder="Kosongkan jika uang pas" className="tabular-nums" /></label>}
-      <Notice s={s} />
-      <Button type="submit" aria-disabled={pending} className="justify-self-start">Terima Pembayaran</Button>
+      <Field label="Metode" error={err.method}>
+        {(c) => (
+          <FormSelect {...c} name="method" value={method} onChange={(e) => setMethod(e.target.value)}>
+            <option value="cash">Tunai</option><option value="edc">EDC</option><option value="transfer">Transfer</option><option value="balance">Saldo pasien</option>
+          </FormSelect>
+        )}
+      </Field>
+      <Field label={`Jumlah (sisa ${rp(open)})`} error={err.amount}>
+        {(c) => <FormInput {...c} lock="rupiah" name="amount" defaultValue={thousands(open)} placeholder="Masukkan jumlah pembayaran" className="tabular-nums" />}
+      </Field>
+      {method === "cash" && (
+        <Field label="Uang diterima" error={err.tendered}>
+          {(c) => <FormInput {...c} lock="rupiah" name="tendered" placeholder="Kosongkan jika uang pas" className="tabular-nums" />}
+        </Field>
+      )}
+      <FormNotice answer={s} />
+      <SubmitButton pendingLabel="Memproses…" className="justify-self-start">Terima Pembayaran</SubmitButton>
     </form>
   );
 }
@@ -151,7 +151,7 @@ export function WriteOffForm({ ctx, receivable, open, owner }: { ctx: RenderedCo
       <label htmlFor={`${id}-r`} className={field}><span>{owner ? "Alasan (minimal 10 karakter)" : "Alasan"}</span>
         <textarea id={`${id}-r`} name="reason" rows={2} maxLength={500} placeholder="Tulis alasan hapus buku" className={`${input} py-2`} />
       </label>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       {/* H-12: Terima Pembayaran is the page's one tinted action; the request to write off is a section action (outline). */}
       {owner
         ? <ConfirmSubmit label={`Hapus Buku ${rp(open)}`} pending={pending}

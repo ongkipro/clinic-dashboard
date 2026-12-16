@@ -5,13 +5,14 @@ import { ContextFields } from "../../../components/context-fields";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { useActionState, useState } from "react";
 import { Button } from "../../../components/ui/button";
+import { SubmitButton } from "../../../components/ui/submit-button";
 import { FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { decideAction, type DecideState } from "./actions";
 
 // `rejectOnly`: the request can only be refused (a retired type, e.g. a late record correction, 0169); the text says why and
 // Tolak is the one action, its reason field open.
 export function DecideForm({ id, ctx, rejectOnly }: { id: string; ctx: RenderedContext; rejectOnly?: string }) {
-  const [state, action, pending] = useActionState<DecideState, FormData>(decideAction, {});
+  const [state, action] = useActionState<DecideState, FormData>(decideAction, {});
   const [rejecting, setRejecting] = useState(Boolean(state.reason) || !!rejectOnly);
   // The decision buttons are disabled while one is in flight: a second click would only
   // come back as "sudah diputuskan" over the real result.
@@ -43,16 +44,12 @@ export function DecideForm({ id, ctx, rejectOnly }: { id: string; ctx: RenderedC
       <div className="flex flex-wrap gap-2">
         {rejecting ? (
           <>
-            <Button type="submit" name="decision" value="reject" variant="destructive" disabled={pending}>
-              {pending ? "Menyimpan…" : "Tolak"}
-            </Button>
+            <SubmitButton name="decision" value="reject" variant="destructive">Tolak</SubmitButton>
             {!rejectOnly && <Button type="button" variant="outline" onClick={() => setRejecting(false)}>Batal</Button>}
           </>
         ) : (
           <>
-            <Button type="submit" name="decision" value="approve" disabled={pending}>
-              {pending ? "Menyimpan…" : "Setujui"}
-            </Button>
+            <SubmitButton name="decision" value="approve">Setujui</SubmitButton>
             {/* One filled action per decision: Setujui. Tolak opens the reason field first. */}
             <Button type="button" variant="outline" onClick={() => setRejecting(true)}>Tolak</Button>
           </>

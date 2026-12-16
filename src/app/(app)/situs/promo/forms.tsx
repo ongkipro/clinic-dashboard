@@ -2,7 +2,7 @@
 // Client forms for Kode Promo & Voucher (/situs/promo; PR-77, UX-50; T-123).
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
-import { Button } from "../../../../components/ui/button";
+import { SubmitButton } from "../../../../components/ui/submit-button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { createPromoAction, type PromoActionState, quotaPromoAction, togglePromoAction, versionPromoAction } from "./actions";
 import { FormSegmented } from "../../../../components/ui/form-segmented";
@@ -52,7 +52,7 @@ export function CreatePromoForm({
   // The idempotency key is a per-mount UUID (Key), remounted when the answer moves n: every known answer moves it, an unknown
   // outcome keeps it so the retry replays (HYG-AUDIT-22; useId gave the same key on every page load). A saved code resets the form.
   // With `edit` the same fields post Ubah Syarat (a new version of the code's terms; HYG-AUDIT-48), starting from the current terms.
-  const [state, action, pending] = useActionState<PromoActionState, FormData>(edit ? versionPromoAction : createPromoAction, {});
+  const [state, action] = useActionState<PromoActionState, FormData>(edit ? versionPromoAction : createPromoAction, {});
   const id = useId();
   // React resets the form after every answer; the fields come back from the answer's values (refusal or unknown outcome) — review L3.
   const base: Record<string, string | undefined> = edit
@@ -162,9 +162,7 @@ export function CreatePromoForm({
       )}
 
       <div>
-        <Button type="submit" disabled={pending}>
-          {pending ? "Menyimpan..." : edit ? "Simpan Syarat Baru" : "Simpan Kode Promo"}
-        </Button>
+        <SubmitButton>{edit ? "Simpan Syarat Baru" : "Simpan Kode Promo"}</SubmitButton>
       </div>
     </form>
   );
@@ -180,16 +178,14 @@ export function TogglePromoButton({
   active: boolean;
 }) {
   // Keyed per mount and rotated on every known answer (HYG-AUDIT-48); the answer, success included, is shown next to the button.
-  const [state, action, pending] = useActionState<PromoActionState, FormData>(togglePromoAction, {});
+  const [state, action] = useActionState<PromoActionState, FormData>(togglePromoAction, {});
   return (
     <form action={action} key={state.n ?? 0} className="inline-flex flex-wrap items-center gap-2">
       <ContextFields ctx={ctx} />
       <Key />
       <input type="hidden" name="promoId" value={promoId} />
       <input type="hidden" name="nextActive" value={String(!active)} />
-      <Button type="submit" variant="secondary" size="sm" disabled={pending}>
-        {pending ? "Menyimpan..." : active ? "Nonaktifkan" : "Aktifkan"}
-      </Button>
+      <SubmitButton variant="secondary" size="sm">{active ? "Nonaktifkan" : "Aktifkan"}</SubmitButton>
       {state.error && <span role="alert" className="text-xs text-[var(--danger)]">{state.error}</span>}
       {state.ok && <span role="status" className="text-xs text-[var(--success)]">{state.ok}</span>}
     </form>
@@ -198,7 +194,7 @@ export function TogglePromoButton({
 
 // Ubah Kuota (promo_code_set; never below the uses already taken).
 export function QuotaPromoForm({ ctx, promoId, code, quota, used }: { ctx: RenderedContext; promoId: string; code: string; quota: number; used: number }) {
-  const [state, action, pending] = useActionState<PromoActionState, FormData>(quotaPromoAction, {});
+  const [state, action] = useActionState<PromoActionState, FormData>(quotaPromoAction, {});
   return (
     <form action={action} key={state.n ?? 0} aria-label={`Ubah kuota ${code}`} className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} />
@@ -211,7 +207,7 @@ export function QuotaPromoForm({ ctx, promoId, code, quota, used }: { ctx: Rende
       </label>
       {state.error && <p role="alert" className="m-0 text-sm text-[var(--danger)]">{state.error}</p>}
       {state.ok && <p role="status" className="m-0 text-sm text-[var(--success)]">{state.ok}</p>}
-      <div><Button type="submit" variant="secondary" disabled={pending}>{pending ? "Menyimpan..." : "Simpan Kuota"}</Button></div>
+      <div><SubmitButton variant="secondary">Simpan Kuota</SubmitButton></div>
     </form>
   );
 }

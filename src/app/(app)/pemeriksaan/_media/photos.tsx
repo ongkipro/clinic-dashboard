@@ -5,6 +5,8 @@
 import { useActionState, useEffect, useId, useState, useTransition } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
+import { FileInput } from "../../../../components/ui/file-input";
+import { SubmitButton } from "../../../../components/ui/submit-button";
 import { FormSegmented } from "../../../../components/ui/form-segmented";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_HINT, FIELD_INPUT_CLINICAL, FIELD_LABEL } from "../../../../components/ui/form-styles";
@@ -15,6 +17,7 @@ import { ConfirmSubmit } from "../../kasir/confirm";
 import { compareAction, type CompareState, type MediaState, removeAction, uploadAction } from "./actions";
 import { extension, type Prepared, preparePhoto } from "./encode";
 import { ANGLE_LABEL, defaultPair, groupByAngle, nextAngle, type Photo, REASON_LABEL, SHOWN } from "./labels";
+import { FormNotice } from "../../../../components/ui/form-notice";
 
 const muted = "m-0 text-sm text-muted-foreground";
 const day = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(iso));
@@ -51,15 +54,6 @@ function Img({ id, width, height, label, thumb, eager = false, fill = false, hre
       style={fill ? undefined : { aspectRatio: `${width} / ${height}` }} />
   );
   return href ? <a href={href.url} target="_blank" rel="noopener" aria-label={href.label} className="block min-w-0 rounded-lg">{img}</a> : img;
-}
-
-function Notice({ s }: { s: { error?: string; ok?: string } }) {
-  return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
-    </>
-  );
 }
 
 // ── Ambil Foto ──────────────────────────────────────────────────────────────────────────────────
@@ -146,9 +140,8 @@ function UploadForm({ ctx, path, upload, angle, setAngle, act, pending, s }: {
       </div>
       <div className="grid min-w-0 gap-1">
         <label htmlFor={`${id}-f`} className={FIELD_LABEL}>Ambil Foto</label>
-        <input id={`${id}-f`} type="file" accept="image/jpeg,image/png" capture="environment" aria-describedby={`${id}-h`} disabled={locked}
-          onChange={(e) => void choose(e.currentTarget.files?.[0])}
-          className={`${FIELD_INPUT_CLINICAL} file:mr-3 file:min-h-[36px] file:rounded-md file:border-0 file:bg-secondary file:px-3 file:font-medium file:text-secondary-foreground`} />
+        <FileInput id={`${id}-f`} accept="image/jpeg,image/png" capture="environment" aria-describedby={`${id}-h`} disabled={locked}
+          onChange={(e) => void choose(e.currentTarget.files?.[0])} className="min-h-[var(--target-clinical)]" />
         <p id={`${id}-h`} className={FIELD_HINT}>Kamera belakang di ponsel atau tablet. Foto dikecilkan dan lokasi atau data perangkat di dalam foto dihapus sebelum dikirim.</p>
       </div>
       {busy && <p role="status" className={muted}>Menyiapkan foto…</p>}
@@ -163,7 +156,7 @@ function UploadForm({ ctx, path, upload, angle, setAngle, act, pending, s }: {
       <Button type="submit" variant="secondary" aria-disabled={!prep || pending || busy} className="min-h-[var(--target-clinical)] max-md:min-h-[var(--target-clinical)] justify-self-start max-md:w-full">
         {pending ? "Mengunggah…" : "Simpan Foto"}
       </Button>
-      <Notice s={s} />
+      <FormNotice answer={s} />
     </form>
   );
 }
@@ -183,7 +176,7 @@ function Remove({ ctx, path, photo }: { ctx: RenderedContext; path: string; phot
         <label htmlFor={`${id}-r`} className={FIELD_LABEL}>Alasan menghapus</label>
         <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} placeholder="Misalnya: salah pasien, foto buram" className={FIELD_INPUT_CLINICAL} />
         <ConfirmSubmit label="Hapus Foto" pending={pending} ask={`Hapus ${alt(photo)} dari tampilan? Riwayatnya tetap tersimpan.`} />
-        <Notice s={s} />
+        <FormNotice answer={s} />
       </form>
     </details>
   );
@@ -196,7 +189,7 @@ function Key() {
 // ── Bandingkan (CLIN-015): two photos side by side at equal size, warnings in plain words, never a score ──
 function Compare({ ctx, photos, initial }: { ctx: RenderedContext; photos: Photo[]; initial: Comparison | null }) {
   const pair = defaultPair(photos);
-  const [s, act, pending] = useActionState<CompareState, FormData>(compareAction, initial ? { result: initial } : {});
+  const [s, act] = useActionState<CompareState, FormData>(compareAction, initial ? { result: initial } : {});
   const id = useId();
   const byId = new Map(photos.map((p) => [p.id, p]));
   const r = s.result;
@@ -215,7 +208,7 @@ function Compare({ ctx, photos, initial }: { ctx: RenderedContext; photos: Photo
           <label htmlFor={`${id}-b`} className={FIELD_LABEL}>Sesudah</label>
           <FormSelect clinical id={`${id}-b`} name="b" defaultValue={pair?.[1].id ?? photos[0]?.id}>{photos.map(option)}</FormSelect>
         </div>
-        <Button type="submit" variant="secondary" aria-disabled={pending} className="min-h-[var(--target-clinical)] max-md:min-h-[var(--target-clinical)] justify-self-start max-md:w-full">{pending ? "Membandingkan…" : "Bandingkan"}</Button>
+        <SubmitButton variant="secondary" pendingLabel="Membandingkan…" className="min-h-[var(--target-clinical)] max-md:min-h-[var(--target-clinical)] justify-self-start max-md:w-full">Bandingkan</SubmitButton>
       </form>
       {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
       {r && shown.length === 2 && (

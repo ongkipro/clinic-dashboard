@@ -12,14 +12,12 @@ import { RESEND } from "./labels";
 import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
+import { FormNotice } from "../../../components/ui/form-notice";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 type Base = { ctx: RenderedContext; cabang: string };
 
-function Notice({ s }: { s: SatusehatState }) {
-  return s.error ? <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p> : null;
-}
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
@@ -41,7 +39,7 @@ export function ResendForm({ ctx, cabang, visit, label }: Base & { visit: string
         </FormSelect>
       </label>
       <Button type="submit" variant="secondary" aria-disabled={pending}>Kirim Ulang</Button>
-      <div className="min-[700px]:col-span-2"><Notice s={s} /></div>
+      <div className="min-[700px]:col-span-2"><FormNotice answer={s} /></div>
     </form>
   );
 }
@@ -61,7 +59,7 @@ export function IdentityForm({ ctx, cabang, patient, name }: Base & { patient: s
       {mode === "resolve" && <label className="grid gap-1">Nomor IHS pasien<FormInput lock="code" name="ihs" required pattern="[A-Za-z0-9\-]{3,64}" placeholder="Contoh: P00012345678" autoComplete="off" /></label>}
       <label className="grid gap-1">Dasar keputusan<input name="evidence" required minLength={3} maxLength={200} placeholder="Contoh: Hasil cek di portal SATUSEHAT" className={input} /></label>
       <p className={hint}>Tulis sumbernya, misalnya hasil cek di portal SATUSEHAT. Jangan tulis NIK atau isi rekam medis.</p>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">Simpan Keputusan</Button>
     </form>
   );
@@ -79,7 +77,7 @@ export function RoomForm({ ctx, cabang, visit, rooms }: Base & { visit: string; 
         </FormSelect>
       </label>
       <Button type="submit" variant="secondary" aria-disabled={pending}>Simpan Ruang</Button>
-      <div className="min-[700px]:col-span-2"><Notice s={s} /></div>
+      <div className="min-[700px]:col-span-2"><FormNotice answer={s} /></div>
     </form>
   );
 }
@@ -94,7 +92,7 @@ export function PractitionerForm({ ctx, cabang, staff, name, ihs }: Base & { sta
         <FormInput lock="code" name="ihs" required pattern="[A-Za-z0-9\-]{3,64}" defaultValue={ihs ?? ""} placeholder="Contoh: N10001234567" autoComplete="off" />
       </label>
       <Button type="submit" variant="secondary" aria-disabled={pending}>{ihs ? "Ganti Nomor" : "Simpan Nomor"}</Button>
-      <div className="min-[700px]:col-span-2"><Notice s={s} /></div>
+      <div className="min-[700px]:col-span-2"><FormNotice answer={s} /></div>
     </form>
   );
 }
@@ -110,7 +108,7 @@ export function LookupForm({ ctx, cabang, staff, name }: Base & { staff: string;
   return (
     <div className="grid min-w-0 gap-2">
       <LookupFields key={`l${staff}${s.n ?? 0}`} act={act} ctx={ctx} cabang={cabang} staff={staff} name={name} pending={pending} />
-      <Notice s={s} />
+      <FormNotice answer={s} />
     </div>
   );
 }
@@ -123,7 +121,7 @@ export function CodeMapForm({ ctx, cabang, item, name, map }: Base & { item: str
       <label className="grid gap-1">Kode ICD-9 CM<FormInput lock="decimal" name="code" required pattern="[0-9]{2}(\.[0-9]{1,2})?" defaultValue={map?.code ?? ""} placeholder="Contoh: 86.3" /></label>
       <label className="grid gap-1">Nama tindakan ICD-9 CM<input name="display" required minLength={2} maxLength={200} defaultValue={map?.display ?? ""} placeholder="Contoh: Other local excision or destruction of lesion" className={input} /></label>
       <Button type="submit" variant="secondary" aria-disabled={pending}>Simpan Kode</Button>
-      <div className="min-[1180px]:col-span-3"><Notice s={s} /></div>
+      <div className="min-[1180px]:col-span-3"><FormNotice answer={s} /></div>
     </form>
   );
 }
@@ -140,7 +138,7 @@ export function CredentialForm({ ctx, cabang, environment }: Base & { environmen
         <label className="grid gap-1">Client secret<input name="secret" type="password" required minLength={8} maxLength={500} placeholder="Masukkan Client Secret" autoComplete="new-password" className={input} /></label>
       </div>
       <p className={hint}>Client secret disimpan terenkripsi dan tidak pernah ditampilkan lagi. Kredensial lama otomatis diganti.</p>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" aria-disabled={pending} className="justify-self-start">Simpan Kredensial</Button>
     </form>
   );
@@ -153,7 +151,7 @@ export function RevokeForm({ ctx, cabang, credential }: Base & { credential: str
     <form action={act} key={`v${credential}${s.n ?? 0}`} aria-label="Cabut kredensial" className="grid min-w-0 gap-2">
       <Hidden ctx={ctx} cabang={cabang} /><input type="hidden" name="credential" value={credential} />
       <label className="inline-flex min-h-[var(--target)] items-center gap-2"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />Saya paham data cabang ini berhenti dikirim sampai kredensial baru disimpan</label>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" variant="destructive" aria-disabled={pending || !sure} disabled={!sure} className="justify-self-start">Cabut Kredensial</Button>
     </form>
   );

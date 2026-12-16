@@ -5,7 +5,7 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
-import { Button } from "../../../../components/ui/button";
+import { SubmitButton } from "../../../../components/ui/submit-button";
 import { FormDateTimePicker } from "../../../../components/ui/form-date";
 import { FormInput } from "../../../../components/ui/form-input";
 import type { RenderedContext } from "../../../../modules/org/context/context";
@@ -41,39 +41,17 @@ import {
   linkEvidenceAction,
   logDsrAction,
   verifyIdentityAction,
-  type DsrActionState,
 } from "./actions";
 import { OUTCOME } from "./model";
 import { FormSelect, FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
+import { FormNotice } from "../../../../components/ui/form-notice";
 
 // The shared field (control border, shared target and text size), never a private style (D-28).
 const fieldCls = FIELD_INPUT;
 const cardCls = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 const labelCls = "grid gap-1 text-sm font-medium text-[var(--label)]";
 const dateOnly = (d: Date) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(d);
-
-function Notice({ state }: { state: DsrActionState }) {
-  if (!state.error && !state.ok) return null;
-  return (
-    <p
-      role={state.error ? "alert" : "status"}
-      className={`m-0 rounded-[var(--radius-field)] px-3 py-2 text-sm ${
-        state.error ? "bg-danger-soft text-destructive" : "bg-success-soft text-success"
-      }`}
-    >
-      {state.error ?? state.ok}
-      {state.createdId && (
-        <>
-          {" "}
-          <Link href={`/privasi/permintaan/${state.createdId}`} className="underline">
-            Buka detail permintaan
-          </Link>
-        </>
-      )}
-    </p>
-  );
-}
 
 const BASES_BY_OUTCOME: Record<Outcome, readonly OutcomeBasisCode[]> = {
   fulfilled: ["fulfilled_delivered", "fulfilled_corrected", "fulfilled_consent_withdrawn", "fulfilled_restricted"],
@@ -96,7 +74,7 @@ function Key() {
 }
 
 export function LogDsrForm({ ctx }: { ctx: RenderedContext }) {
-  const [state, action, pending] = useActionState(logDsrAction, {});
+  const [state, action] = useActionState(logDsrAction, {});
   const [right, setRight] = useState<Right>("access");
   // React resets the form after every answer; the fields come back from the answer's values (a refusal or an unknown outcome), so a
   // retry with the kept key sends the same request and replays (HYG-AUDIT-22 review L3). A success carries no values: the form clears.
@@ -107,7 +85,12 @@ export function LogDsrForm({ ctx }: { ctx: RenderedContext }) {
       <ContextFields ctx={ctx} />
       <Key key={state.n ?? 0} />
       <h2 className="m-0 text-base font-semibold text-foreground">Catat permintaan data pasien</h2>
-      <Notice state={state} />
+      <FormNotice answer={state} />
+      {state.createdId && (
+        <Link href={`/privasi/permintaan/${state.createdId}`} className="inline-flex min-h-[var(--target)] items-center justify-self-start font-semibold text-[var(--tint)]">
+          Buka detail permintaan
+        </Link>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={labelCls}>
           <span>Hak yang diminta</span>
@@ -168,14 +151,14 @@ export function LogDsrForm({ ctx }: { ctx: RenderedContext }) {
         <span>Saya mengonfirmasi waktu pertama permintaan diterima (tenggat 3×24 jam dihitung dari waktu ini).</span>
       </label>
       <div>
-        <Button type="submit" disabled={pending}>{pending ? "Menyimpan..." : "Catat Permintaan"}</Button>
+        <SubmitButton>Catat Permintaan</SubmitButton>
       </div>
     </form>
   );
 }
 
 export function BindSubjectForm({ ctx, detail }: { ctx: RenderedContext; detail: DsrDetail }) {
-  const [state, action, pending] = useActionState(bindSubjectAction, {});
+  const [state, action] = useActionState(bindSubjectAction, {});
   if (detail.state === "closed" || detail.patientId || detail.identityVerifiedAt) return null;
   return (
     <form action={action} className={cardCls}>
@@ -183,20 +166,20 @@ export function BindSubjectForm({ ctx, detail }: { ctx: RenderedContext; detail:
       <input type="hidden" name="id" value={detail.id} />
       <h3 className="m-0 text-base font-semibold">Ikat Subjek Pasien</h3>
       <p className="m-0 text-xs text-[var(--label-2)]">Hanya dapat dilakukan satu kali sebelum verifikasi identitas.</p>
-      <Notice state={state} />
+      <FormNotice answer={state} />
       <label className={labelCls}>
         <span>ID Pasien</span>
         <input name="patient_id" type="text" required placeholder="UUID pasien" className={fieldCls} />
       </label>
       <div>
-        <Button type="submit" variant="secondary" disabled={pending}>{pending ? "Mengikat..." : "Ikat Pasien"}</Button>
+        <SubmitButton variant="secondary" pendingLabel="Mengikat…">Ikat Pasien</SubmitButton>
       </div>
     </form>
   );
 }
 
 export function VerifyIdentityForm({ ctx, detail }: { ctx: RenderedContext; detail: DsrDetail }) {
-  const [state, action, pending] = useActionState(verifyIdentityAction, {});
+  const [state, action] = useActionState(verifyIdentityAction, {});
   if (detail.state === "closed" || detail.identityVerifiedAt) return null;
   const methods = IDENTITY_METHODS.filter((m) => identityMethodFits(detail.requester, m));
   return (
@@ -204,7 +187,7 @@ export function VerifyIdentityForm({ ctx, detail }: { ctx: RenderedContext; deta
       <ContextFields ctx={ctx} />
       <input type="hidden" name="id" value={detail.id} />
       <h3 className="m-0 text-base font-semibold">Verifikasi Identitas Pemohon</h3>
-      <Notice state={state} />
+      <FormNotice answer={state} />
       <label className={labelCls}>
         <span>Metode verifikasi</span>
         <FormSelect name="method" defaultValue={methods[0]}>
@@ -214,21 +197,21 @@ export function VerifyIdentityForm({ ctx, detail }: { ctx: RenderedContext; deta
         </FormSelect>
       </label>
       <div>
-        <Button type="submit" disabled={pending}>{pending ? "Memverifikasi..." : "Verifikasi Identitas"}</Button>
+        <SubmitButton pendingLabel="Memverifikasi…">Verifikasi Identitas</SubmitButton>
       </div>
     </form>
   );
 }
 
 export function AssignDsrForm({ ctx, detail }: { ctx: RenderedContext; detail: DsrDetail }) {
-  const [state, action, pending] = useActionState(assignDsrAction, {});
+  const [state, action] = useActionState(assignDsrAction, {});
   if (detail.state === "closed" || !detail.identityVerifiedAt) return null;
   return (
     <form action={action} className={cardCls}>
       <ContextFields ctx={ctx} />
       <input type="hidden" name="id" value={detail.id} />
       <h3 className="m-0 text-base font-semibold">Tugaskan Petugas Privasi</h3>
-      <Notice state={state} />
+      <FormNotice answer={state} />
       <label className={labelCls}>
         <span>Petugas aktif</span>
         <FormCombobox name="staff_id" defaultValue={detail.assignedTo ?? ""} searchPlaceholder="Cari petugas…">
@@ -239,14 +222,14 @@ export function AssignDsrForm({ ctx, detail }: { ctx: RenderedContext; detail: D
         </FormCombobox>
       </label>
       <div>
-        <Button type="submit" variant="secondary" disabled={pending}>{pending ? "Menyimpan..." : "Simpan Penugasan"}</Button>
+        <SubmitButton variant="secondary">Simpan Penugasan</SubmitButton>
       </div>
     </form>
   );
 }
 
 export function ConfirmCopyHandoffForm({ ctx, detail, options }: { ctx: RenderedContext; detail: DsrDetail; options: DsrLinkOptions }) {
-  const [state, action, pending] = useActionState(confirmCopyHandoffAction, {});
+  const [state, action] = useActionState(confirmCopyHandoffAction, {});
   if (detail.state === "closed" || detail.right !== "access" || !detail.identityVerifiedAt || !detail.patientId) return null;
 
   return (
@@ -257,7 +240,7 @@ export function ConfirmCopyHandoffForm({ ctx, detail, options }: { ctx: Rendered
       <p className="m-0 text-xs text-[var(--label-2)]">
         Salinan RME yang baru diminta tidak dapat ditautkan sebelum artefak PDF (SHA-256) dan serah terimanya dikonfirmasi.
       </p>
-      <Notice state={state} />
+      <FormNotice answer={state} />
       <label className={labelCls}>
         <span>Permintaan salinan RME belum terkonfirmasi</span>
         {options.unconfirmedRecordCopies.length > 0 ? (
@@ -293,14 +276,14 @@ export function ConfirmCopyHandoffForm({ ctx, detail, options }: { ctx: Rendered
         </label>
       </div>
       <div>
-        <Button type="submit" variant="secondary" disabled={pending}>{pending ? "Mengonfirmasi..." : "Konfirmasi Serah Terima Salinan"}</Button>
+        <SubmitButton variant="secondary" pendingLabel="Mengonfirmasi…">Konfirmasi Serah Terima Salinan</SubmitButton>
       </div>
     </form>
   );
 }
 
 export function LinkEvidenceForm({ ctx, detail, options }: { ctx: RenderedContext; detail: DsrDetail; options: DsrLinkOptions }) {
-  const [state, action, pending] = useActionState(linkEvidenceAction, {});
+  const [state, action] = useActionState(linkEvidenceAction, {});
   const allowed = allowedLinkKinds(detail);
   const [kind, setKind] = useState(allowed[0] ?? "record_copy");
 
@@ -322,7 +305,7 @@ export function LinkEvidenceForm({ ctx, detail, options }: { ctx: RenderedContex
       <ContextFields ctx={ctx} />
       <input type="hidden" name="id" value={detail.id} />
       <h3 className="m-0 text-base font-semibold">Tautkan Bukti Pemenuhan</h3>
-      <Notice state={state} />
+      <FormNotice answer={state} />
       <label className={labelCls}>
         <span>Jenis bukti</span>
         <FormSelect name="link_kind" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
@@ -356,14 +339,14 @@ export function LinkEvidenceForm({ ctx, detail, options }: { ctx: RenderedContex
         </label>
       )}
       <div>
-        <Button type="submit" variant="secondary" disabled={pending}>{pending ? "Menautkan..." : "Tautkan Bukti"}</Button>
+        <SubmitButton variant="secondary" pendingLabel="Menautkan…">Tautkan Bukti</SubmitButton>
       </div>
     </form>
   );
 }
 
 export function CloseDsrForm({ ctx, detail }: { ctx: RenderedContext; detail: DsrDetail }) {
-  const [state, action, pending] = useActionState(closeDsrAction, {});
+  const [state, action] = useActionState(closeDsrAction, {});
   const availableOutcomes: Outcome[] = detail.identityVerifiedAt
     ? [...OUTCOMES].filter((o) => {
         if (detail.right === "erasure" && o === "fulfilled") return false;
@@ -381,7 +364,7 @@ export function CloseDsrForm({ ctx, detail }: { ctx: RenderedContext; detail: Ds
       <ContextFields ctx={ctx} />
       <input type="hidden" name="id" value={detail.id} />
       <h3 className="m-0 text-base font-semibold">Tutup Permintaan</h3>
-      <Notice state={state} />
+      <FormNotice answer={state} />
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={labelCls}>
           <span>Hasil</span>
@@ -442,7 +425,7 @@ export function CloseDsrForm({ ctx, detail }: { ctx: RenderedContext; detail: Ds
         <input name="outcome_note" type="text" maxLength={300} placeholder="Tambahkan catatan operasional singkat (opsional)" className={fieldCls} />
       </label>
       <div>
-        <Button type="submit" variant={detail.identityVerifiedAt ? "default" : "secondary"} disabled={pending}>{pending ? "Menutup..." : "Tutup Permintaan"}</Button>
+        <SubmitButton variant={detail.identityVerifiedAt ? "default" : "secondary"} pendingLabel="Menutup…">Tutup Permintaan</SubmitButton>
       </div>
     </form>
   );

@@ -10,18 +10,11 @@ import { CATEGORY } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FormNotice } from "../../../components/ui/form-notice";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 
-function Notice({ s }: { s: PesanState }) {
-  return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
-    </>
-  );
-}
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
@@ -53,7 +46,7 @@ export function Composer({ ctx, conversation, windowOpen, windowText, templates,
           <label htmlFor={`${id}-b`} className="text-sm font-medium text-foreground">Balasan</label>
           <textarea id={`${id}-b`} key={draft ?? "none"} name="body" rows={3} maxLength={4096} required defaultValue={draft ?? s.values?.body ?? ""} placeholder="Tulis balasan pesan" aria-describedby={`${id}-w`} className={`${input} py-2`} />
           <p id={`${id}-w`} className={hint}>{windowText ? `Jendela layanan 24 jam: sisa ${windowText}.` : "Jendela layanan 24 jam terbuka."}</p>
-          <Notice s={s} />
+          <FormNotice answer={s} />
           <Button type="submit" aria-disabled={pending} className="justify-self-start">Kirim</Button>
         </form>
       ) : (
@@ -77,7 +70,7 @@ export function Composer({ ctx, conversation, windowOpen, windowText, templates,
             <input id={`${id}-p${i}`} name="param" required maxLength={200} placeholder={`Isi parameter {{${i + 1}}}`} className={input} />
           </div>
         ))}
-        <Notice s={ts} />
+        <FormNotice answer={ts} />
         <Button type="submit" variant={windowOpen ? "secondary" : "default"} aria-disabled={tpending || !pick} className="justify-self-start">Kirim Templat</Button>
       </form>
     </section>
@@ -105,7 +98,7 @@ export function ConversationActions({ ctx, conversation, assigned, state, branch
             {staffOptions.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </FormCombobox>
         </div>
-        <Notice s={a} />
+        <FormNotice answer={a} />
         <Button type="submit" variant="secondary" aria-disabled={apending} className="justify-self-start">Tugaskan</Button>
       </form>
     )}
@@ -120,7 +113,7 @@ export function ConversationActions({ ctx, conversation, assigned, state, branch
           </FormSelect>
         </div>
       )}
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         {unrouted && branchOptions.length > 0 && <Button type="submit" name="action" value="route" variant="secondary" aria-disabled={pending}>Arahkan</Button>}
         {assigned && <Button type="submit" name="action" value="unassign" variant="secondary" aria-disabled={pending}>Lepas</Button>}
@@ -140,7 +133,7 @@ export function TakeForm({ ctx, conversation, me }: { ctx: RenderedContext; conv
     <form action={act} key={`a${s.n ?? 0}`} aria-label="Ambil percakapan" className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><input type="hidden" name="conversation" value={conversation} />
       <input type="hidden" name="action" value="assign" /><input type="hidden" name="target" value={me} />
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">Ambil</Button>
     </form>
   );
@@ -178,7 +171,7 @@ export function MatchPatient({ ctx, conversation }: { ctx: RenderedContext; conv
           ))}
         </ul>
       )}
-      <Notice s={s} />
+      <FormNotice answer={s} />
     </div>
   );
 }
@@ -194,7 +187,7 @@ export function FlagForm({ ctx, conversation, message, layananOnly }: { ctx: Ren
     return (
       <div className="grid min-w-0 gap-1">
         <Button type="button" variant="plain" size="sm" className="justify-self-start px-0" aria-expanded={false} onClick={() => setOpen(true)}>Tandai Keluhan</Button>
-        <Notice s={s} />
+        <FormNotice answer={s} />
       </div>
     );
   }
@@ -223,7 +216,7 @@ export function FlagForm({ ctx, conversation, message, layananOnly }: { ctx: Ren
           placeholder="Tulis ringkasan dengan kata-kata Anda sendiri" className={`${input} py-2`} aria-describedby={`${id}-h`} />
         <p id={`${id}-h`} className={hint}>{kind === "klinis" ? "Diteruskan ke tenaga klinis yang bertugas. Isi pesan pasien tidak disalin." : "Diteruskan ke manajer cabang. Isi pesan pasien tidak disalin."}</p>
       </div>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="secondary" aria-disabled={pending}>Tandai Keluhan</Button>
         <Button type="button" variant="plain" onClick={() => setOpen(false)}>Batal</Button>
@@ -240,7 +233,7 @@ export function SyncTemplates({ ctx, connected }: { ctx: RenderedContext; connec
     <form action={sact} key={`s${ss.n ?? 0}`} aria-label="Sinkronkan templat" className="grid min-w-0 justify-items-start gap-1">
       <ContextFields ctx={ctx} />
       <Button type="submit" variant="outline" size="sm" disabled={!connected} aria-disabled={spending || !connected}>Sinkronkan dari Meta</Button>
-      <Notice s={ss} />
+      <FormNotice answer={ss} />
     </form>
   );
 }
@@ -272,7 +265,7 @@ export function TemplateForms({ ctx }: { ctx: RenderedContext }) {
           <textarea id={`${id}-b`} name="body" rows={3} maxLength={1024} required defaultValue={v.body ?? ""} placeholder="Tulis isi templat pesan (tanpa data klinis)" aria-describedby={`${id}-b-h`} className={`${input} py-2`} />
           <p id={`${id}-b-h`} className={hint}>{"Tanpa diagnosis, tindakan, obat atau foto. Bagian yang berubah ditulis {{1}}, {{2}}, dan seterusnya; contoh \"Halo {{1}}, jadwal Anda {{2}}\" terkirim sebagai \"Halo Rina, jadwal Anda 3 Des 2026 13.00 WIB\"."}</p>
         </div>
-        <Notice s={s} />
+        <FormNotice answer={s} />
         <Button type="submit" aria-disabled={pending} className="justify-self-start">Simpan Draf</Button>
       </form>
     </details>

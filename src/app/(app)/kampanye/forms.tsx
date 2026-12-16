@@ -12,18 +12,11 @@ import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormInput } from "../../../components/ui/form-input";
+import { FormNotice } from "../../../components/ui/form-notice";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 
-function Notice({ s }: { s: KampanyeState }) {
-  return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
-    </>
-  );
-}
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
@@ -72,7 +65,7 @@ export function SegmentForm({ ctx, branches, segment }: { ctx: RenderedContext; 
         </label>
       </div>
       <p className={hint}>Hanya pasien dengan persetujuan promosi yang masuk segmen. Segmen tidak memakai riwayat tindakan.</p>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">Simpan Segmen</Button>
     </form>
   );
@@ -101,7 +94,7 @@ export function ScheduleForm({ ctx, campaign, segments, templates, value, min }:
         <label className="grid gap-1">Tanggal kirim<FormDatePicker name="date" required min={min} defaultValue={value.scheduled_for ?? min}  /></label>
       </div>
       {templates.length === 0 && <p className={hint}>Belum ada templat promosi yang disetujui. Ajukan di Templat WhatsApp.</p>}
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">Jadwalkan</Button>
     </form>
   );
@@ -151,7 +144,7 @@ export function StateButtons({ ctx, campaign, name, members, state, locked }: { 
           </div>
         </form>
       )}
-      <Notice s={u} /><Notice s={k} />
+      <FormNotice answer={u} /><FormNotice answer={k} />
     </div>
   );
 }

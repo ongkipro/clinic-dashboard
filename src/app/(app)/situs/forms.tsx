@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useActionState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { FormInput } from "../../../components/ui/form-input";
+import { SubmitButton } from "../../../components/ui/submit-button";
+import { FormNotice } from "../../../components/ui/form-notice";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { ConfirmSubmit } from "../kasir/confirm";
 import { Button } from "../../../components/ui/button";
@@ -18,29 +20,6 @@ import {
   type SitusActionState,
 } from "./actions";
 
-function Feedback({ state }: { state: SitusActionState }) {
-  if (!state.error && !state.ok) return null;
-  return (
-    <div
-      role="status"
-      className={
-        state.error
-          ? "grid gap-1.5 rounded-[var(--radius-field)] bg-[var(--danger-soft)] px-3.5 py-2.5 text-[0.875rem] text-[var(--danger)]"
-          : "rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3.5 py-2.5 text-[0.875rem] text-[var(--success)]"
-      }
-    >
-      <p className="m-0 font-medium">{state.error ?? state.ok}</p>
-      {state.violations && state.violations.length > 0 && (
-        <ul className="m-0 list-disc pl-5 text-[0.8125rem]">
-          {state.violations.map((v, i) => (
-            <li key={i}>{v}</li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
 export function SiteSettingsForm({
   ctx,
   site,
@@ -52,7 +31,7 @@ export function SiteSettingsForm({
   suggestedSlug: string;
   counselGateOpen: boolean;
 }) {
-  const [state, action, pending] = useActionState<SitusActionState, FormData>(saveSiteSettingsAction, {});
+  const [state, action] = useActionState<SitusActionState, FormData>(saveSiteSettingsAction, {});
   const slugLocked = Boolean(site?.firstPublishedAt);
 
   return (
@@ -157,16 +136,10 @@ export function SiteSettingsForm({
         </label>
       </fieldset>
 
-      <Feedback state={state} />
+      <FormNotice answer={state} />
 
       <div>
-        <button
-          type="submit"
-          disabled={pending}
-          className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs hover:bg-tint-pressed disabled:opacity-50"
-        >
-          {pending ? "Menyimpan..." : "Simpan Pengaturan Situs"}
-        </button>
+        <SubmitButton>Simpan Pengaturan Situs</SubmitButton>
       </div>
     </form>
   );
@@ -225,8 +198,15 @@ export function PublishControls({
           </form>
         )}
       </div>
-      <Feedback state={pubState} />
-      <Feedback state={unpubState} />
+      {/* a refused publish lists its findings under the four checklist headings (F2-08) inside the refusal */}
+      <FormNotice answer={pubState}>
+        {pubState.violations && pubState.violations.length > 0 && (
+          <ul className="m-0 list-disc pl-5 text-[0.8125rem] font-normal">
+            {pubState.violations.map((v, i) => <li key={i}>{v}</li>)}
+          </ul>
+        )}
+      </FormNotice>
+      <FormNotice answer={unpubState} />
     </div>
   );
 }
@@ -398,7 +378,7 @@ export function ServiceWebFieldCard({
           </label>
         </div>
 
-        <Feedback state={saveState} />
+        <FormNotice answer={saveState} />
 
         <div className="flex flex-wrap gap-3">
           <button
@@ -450,7 +430,7 @@ export function ServiceWebFieldCard({
               </p>
             )}
           </div>
-          <Feedback state={revState} />
+          <FormNotice answer={revState} />
           <div>
             <button
               type="submit"

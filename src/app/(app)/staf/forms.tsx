@@ -5,6 +5,8 @@ import { ContextFields } from "../../../components/context-fields";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { useActionState, useState } from "react";
 import { Button } from "../../../components/ui/button";
+import { SubmitButton } from "../../../components/ui/submit-button";
+import { FormNotice } from "../../../components/ui/form-notice";
 import {
   Drawer,
   DrawerClose,
@@ -31,17 +33,11 @@ import { FormInput } from "../../../components/ui/form-input";
 import { FormSelect } from "../../../components/ui/form-select";
 import { ConfirmSubmit } from "../kasir/confirm";
 
-function Message({ state }: { state: ActionState }) {
-  if (state.error) return <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>;
-  if (state.ok) return <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{state.ok}</p>;
-  return null;
-}
-
 const field = "grid min-w-0 gap-1.5";
 const input = FIELD_INPUT;
 
 export function InviteSheet({ roles, branches, ctx }: { roles: { value: string; label: string; branch: boolean }[]; branches: { id: string; name: string }[]; ctx: RenderedContext }) {
-  const [state, action, pending] = useActionState<ActionState, FormData>(inviteAction, {});
+  const [state, action] = useActionState<ActionState, FormData>(inviteAction, {});
   const [copied, setCopied] = useState(false);
   return (
     <Drawer>
@@ -81,7 +77,7 @@ export function InviteSheet({ roles, branches, ctx }: { roles: { value: string; 
               </label>
             ))}
           </fieldset>
-          <Message state={state} />
+          <FormNotice answer={state} />
           {state.link && (
             <div className="grid gap-2">
               <p className="m-0 text-[0.94rem] text-[var(--label-2)]">
@@ -101,9 +97,7 @@ export function InviteSheet({ roles, branches, ctx }: { roles: { value: string; 
             </div>
           )}
           <DrawerFooter className="px-0">
-            <Button type="submit" size="lg" aria-disabled={pending}>
-              {pending ? "Menyimpan…" : "Buat Undangan"}
-            </Button>
+            <SubmitButton size="lg">Buat Undangan</SubmitButton>
             <DrawerClose asChild>
               <Button variant="plain" type="button">Tutup</Button>
             </DrawerClose>
@@ -132,7 +126,7 @@ export function CancelInvite({ id, name, ctx }: { id: string; name: string; ctx:
       <Key key={`k${state.n ?? 0}`} />
       <ConfirmSubmit key={state.n ?? 0} label="Batalkan" variant="plain" pending={pending}
         ask={`Batalkan undangan untuk ${name}? Tautannya tidak bisa dipakai lagi; untuk mengundang lagi perlu undangan baru.`} />
-      <Message state={state} />
+      <FormNotice answer={state} />
     </form>
   );
 }
@@ -146,7 +140,7 @@ export function RevokeSession({ staffId, sessionId, label, ask, ctx }: { staffId
       <input type="hidden" name="session" value={sessionId ?? ""} />
       <Key key={`k${state.n ?? 0}`} />
       <ConfirmSubmit key={state.n ?? 0} label={label} pending={pending} ask={ask} />
-      <Message state={state} />
+      <FormNotice answer={state} />
     </form>
   );
 }
@@ -171,7 +165,7 @@ export function RemoveRole({ staffId, role, label, ctx }: { staffId: string; rol
       ) : (
         <Button type="button" variant="plain" onClick={() => setConfirm(true)}>{`Cabut ${label}`}</Button>
       )}
-      <Message state={state} />
+      <FormNotice answer={state} />
     </form>
   );
 }
@@ -197,7 +191,7 @@ export function EndMembership({ staffId, ctx }: { staffId: string; ctx: Rendered
           <Button type="button" variant="outline" onClick={() => setConfirm(true)} className="justify-self-start text-destructive">Akhiri Keanggotaan</Button>
         </>
       )}
-      <Message state={state} />
+      <FormNotice answer={state} />
     </form>
   );
 }
@@ -218,7 +212,7 @@ export function DutyToggle({ staffId, name, duty, assigned, label, ctx }: { staf
       ) : (
         <Button type="submit" variant="secondary" aria-disabled={pending}>{`Tugaskan ${label}`}</Button>
       )}
-      <Message state={state} />
+      <FormNotice answer={state} />
     </form>
   );
 }
@@ -232,7 +226,7 @@ export function AssignRoleSheet({ staffId, roles, held, branches, ctx }: {
   branches: { id: string; name: string }[];
   ctx: RenderedContext;
 }) {
-  const [state, action, pending] = useActionState<ActionState, FormData>(assignRoleAction, {});
+  const [state, action] = useActionState<ActionState, FormData>(assignRoleAction, {});
   const [role, setRole] = useState("");
   const pick = roles.find((r) => r.value === role);
   const have = held.find((h) => h.role === role);
@@ -290,11 +284,9 @@ export function AssignRoleSheet({ staffId, roles, held, branches, ctx }: {
               })}
             </fieldset>
           )}
-          <Message state={state} />
+          <FormNotice answer={state} />
           <DrawerFooter className="px-0">
-            <Button type="submit" size="lg" aria-disabled={pending}>
-              {pending ? "Menyimpan…" : have ? "Tambah Cabang" : request ? "Ajukan ke Owner" : "Tambah Peran"}
-            </Button>
+            <SubmitButton size="lg">{have ? "Tambah Cabang" : request ? "Ajukan ke Owner" : "Tambah Peran"}</SubmitButton>
             <DrawerClose asChild>
               <Button variant="plain" type="button">Tutup</Button>
             </DrawerClose>
@@ -318,7 +310,7 @@ export function DecideRoleRequest({ id, ctx }: { id: string; ctx: RenderedContex
           <Button type="submit" name="answer" value="tolak" variant="plain" aria-disabled={pending}>Tolak</Button>
         </div>
       )}
-      <Message state={state} />
+      <FormNotice answer={state} />
     </form>
   );
 }

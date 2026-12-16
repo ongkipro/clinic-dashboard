@@ -20,20 +20,13 @@ import { FormDatePicker } from "../../../../components/ui/form-date";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { FormInput } from "../../../../components/ui/form-input";
 import { RefusalAlert } from "../../../../components/ui/refusal-alert";
+import { FormNotice } from "../../../../components/ui/form-notice";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 const field = "grid min-w-0 content-start gap-1";
 const box = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 
-function Notice({ s }: { s: PaketState }) {
-  return (
-    <>
-      <RefusalAlert state={s} />
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
-    </>
-  );
-}
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
@@ -61,7 +54,7 @@ export function ReserveForm({ ctx, pkg, visits, services, blocked, prominent }: 
           <FormCombobox id={`${id}-s`} name="service" searchPlaceholder="Cari layanan…">{services.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</FormCombobox>
         </label>
       )}
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" variant={prominent ? "default" : "secondary"} aria-disabled={pending} className="justify-self-start">Pesan Sesi</Button>
     </form>
   );
@@ -72,7 +65,7 @@ export function ReleaseForm({ ctx, session }: { ctx: RenderedContext; session: s
   return (
     <form action={act} key={`x${s.n ?? 0}`} aria-label="Batal pesan sesi" className="grid min-w-0 content-start gap-1">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="session" value={session} />
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" variant="plain" aria-disabled={pending} className="justify-self-start">Batal Pesan</Button>
     </form>
   );
@@ -88,7 +81,7 @@ export function CancelForm({ ctx, pkg }: { ctx: RenderedContext; pkg: string }) 
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="package" value={pkg} />
       <p className={hint}>Nilai yang sudah dibayar dan belum terpakai masuk saldo pasien. Sisa yang belum dibayar dibatalkan, bukan utang.</p>
       <label htmlFor={`${id}-r`} className={field}><span>Alasan</span><textarea id={`${id}-r`} name="reason" rows={2} minLength={3} maxLength={500} required placeholder="Tulis alasan pembatalan paket" className={`${input} py-2`} /></label>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" variant="destructive" aria-disabled={pending}>Batalkan Paket</Button>
         <Button type="button" variant="plain" onClick={() => setOpen(false)}>Kembali</Button>
@@ -116,7 +109,7 @@ export function TopUpForm({ ctx, patient, branch, prominent }: { ctx: RenderedCo
         <label htmlFor={`${id}-a`} className={field}><span>Jumlah</span><FormInput id={`${id}-a`} lock="rupiah" name="amount" required placeholder="Contoh: Rp1.000.000" className="tabular-nums" /></label>
         {method === "cash" && <label htmlFor={`${id}-t`} className={field}><span>Uang diterima</span><FormInput id={`${id}-t`} lock="rupiah" name="tendered" placeholder="Kosongkan jika uang pas" className="tabular-nums" /></label>}
       </div>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       {s.receipt && <Link href={`/kasir/struk/${s.receipt}`} className="inline-flex min-h-[44px] items-center self-start font-semibold text-[var(--tint)]">Lihat Struk</Link>}
       <Button type="submit" variant={prominent ? "default" : "secondary"} aria-disabled={pending} className="justify-self-start">Isi Saldo</Button>
     </form>
@@ -146,7 +139,7 @@ export function ContentsForm({ ctx, version, rows, services }: {
         ))}
       </ol>
       {list.length < 20 && <Button type="button" variant="secondary" className="justify-self-start" onClick={() => setList((x) => [...x, { service_item_id: services[0]?.id ?? "", count: 1, k: Date.now() }])}>Tambah Layanan</Button>}
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" aria-disabled={pending} className="justify-self-start">Simpan Isi Paket</Button>
     </form>
   );
@@ -192,7 +185,7 @@ export function AddBeneficiaryForm({ ctx, pkg }: { ctx: RenderedContext; pkg: st
             <textarea id={`${id}-r`} name="reason" rows={2} minLength={3} maxLength={500} required placeholder="Contoh: anak pemilik paket" className={`${input} py-2`} />
           </label>
           <p className={hint}>Penerima dapat memesan sesi paket ini di kunjungannya sendiri. Refund dan sisa nilai tetap milik pemilik paket.</p>
-          <Notice s={s} />
+          <FormNotice answer={s} />
           <div className="flex min-w-0 flex-wrap gap-2">
             <Button type="submit" variant="secondary" aria-disabled={pending}>Tambah Penerima</Button>
             <Button type="button" variant="plain" onClick={() => { setOpen(false); setPicked(null); }}>Batal</Button>
@@ -213,7 +206,7 @@ export function RemoveBeneficiaryForm({ ctx, beneficiary, name }: { ctx: Rendere
       <label htmlFor={`${id}-r`} className={field}><span>Alasan menghapus</span>
         <textarea id={`${id}-r`} name="reason" rows={2} minLength={3} maxLength={500} required placeholder="Tulis alasan" className={`${input} py-2`} />
       </label>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" variant="destructive" aria-disabled={pending}>Hapus Penerima</Button>
         <Button type="button" variant="plain" onClick={() => setOpen(false)}>Kembali</Button>
@@ -272,7 +265,7 @@ export function ScheduleBlock({ ctx, target, data, prominent = true }: { ctx: Re
             {rows.length < 24 && <Button type="button" variant="secondary" onClick={() => setRows((x) => [...x, { k: Date.now() }])}>Tambah Baris</Button>}
             {rows.length > 1 && <Button type="button" variant="plain" onClick={() => setRows((x) => x.slice(0, -1))}>Hapus Baris Terakhir</Button>}
           </div>
-          <Notice s={s} />
+          <FormNotice answer={s} />
           <div className="flex min-w-0 flex-wrap gap-2">
             <Button type="submit" variant={prominent ? "default" : "secondary"} aria-disabled={pending}>Simpan Jadwal</Button>
             <Button type="button" variant="plain" onClick={() => setOpen(false)}>Batal</Button>
@@ -295,7 +288,7 @@ export function SubstitutionForm({ ctx, session, label, value, current, services
   const id = useId();
   if (options.length === 0) return null;
   if (!open && !s.error && !s.ok && !pending) return <Button type="button" variant="plain" aria-label={`Tukar sesi ${label}`} onClick={() => setOpen(true)}>Tukar Sesi</Button>;
-  if (s.ok) return <Notice s={s} />;
+  if (s.ok) return <FormNotice answer={s} />;
   const price = options.find((x) => x.id === pick)?.price ?? 0;
   const diff = price - value;
   return (
@@ -312,7 +305,7 @@ export function SubstitutionForm({ ctx, session, label, value, current, services
         <textarea id={`${id}-r`} name="reason" rows={2} minLength={3} maxLength={500} required placeholder="Contoh: kulit pasien lebih sensitif" className={`${input} py-2`} />
       </label>
       <p className={hint}>Dokter atau kepala fasilitas cabang ini memutuskan di Permintaan.</p>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" variant="secondary" aria-disabled={pending}>Ajukan Tukar Sesi</Button>
         <Button type="button" variant="plain" onClick={() => setOpen(false)}>Batal</Button>
@@ -327,7 +320,7 @@ export function SubstitutionBillForm({ ctx, substitution, patient, service, bran
 }) {
   const [s, act, pending] = useActionState<PaketState, FormData>(substitutionBillAction, {});
   if (s.invoice) return (
-    <span className="grid min-w-0 gap-1"><Notice s={s} />
+    <span className="grid min-w-0 gap-1"><FormNotice answer={s} />
       <Link href={`/kasir/${s.invoice}`} className="inline-flex min-h-[44px] items-center self-start font-semibold text-[var(--tint)]">Bayar Selisih</Link></span>
   );
   return (
@@ -335,7 +328,7 @@ export function SubstitutionBillForm({ ctx, substitution, patient, service, bran
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="substitution" value={substitution} />
       <input type="hidden" name="patient" value={patient} /><input type="hidden" name="service" value={service} />
       {branch && <input type="hidden" name="branch" value={branch} />}
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start tabular-nums">{`Tagih Selisih ${rp(amount)}`}</Button>
     </form>
   );
@@ -345,11 +338,11 @@ export function SubstitutionBillForm({ ctx, substitution, patient, service, bran
 // Batalkan Jadwal (PR-96): two steps beside the active schedule; reminders stop, payments and the debt stay.
 function CancelScheduleForm({ ctx, schedule }: { ctx: RenderedContext; schedule: string }) {
   const [s, act, pending] = useActionState<PaketState, FormData>(cancelScheduleAction, {});
-  if (s.ok) return <Notice s={s} />;
+  if (s.ok) return <FormNotice answer={s} />;
   return (
     <form action={act} key={`j${s.n ?? 0}`} aria-label="Batalkan jadwal pengingat" className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="schedule" value={schedule} />
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <ConfirmSubmit label="Batalkan Jadwal" variant="plain" pending={pending}
         ask="Batalkan jadwal pengingat ini? Pengingat berhenti; pembayaran dan sisa tagihan tidak berubah." />
     </form>
@@ -358,11 +351,11 @@ function CancelScheduleForm({ ctx, schedule }: { ctx: RenderedContext; schedule:
 // Tindakan terhenti → Saldo (BILL-14, BILL-25): one interrupted treatment's paid value to the patient's balance, once, after a confirm.
 export function InterruptedForm({ ctx, execution, service }: { ctx: RenderedContext; execution: string; service: string }) {
   const [s, act, pending] = useActionState<PaketState, FormData>(interruptedAction, {});
-  if (s.ok) return <Notice s={s} />;
+  if (s.ok) return <FormNotice answer={s} />;
   return (
     <form action={act} key={`i${s.n ?? 0}`} aria-label={`Pindahkan ${service} ke saldo`} className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="execution" value={execution} />
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <ConfirmSubmit label="Pindahkan ke Saldo" variant="secondary" pending={pending}
         ask={`Pindahkan nilai ${service} yang sudah dibayar ke saldo pasien? Hanya sekali dan tidak dapat dibatalkan.`} />
     </form>

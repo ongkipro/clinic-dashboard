@@ -4,6 +4,8 @@
 import { useActionState, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
+import { SubmitButton } from "../../../components/ui/submit-button";
+import { FormNotice } from "../../../components/ui/form-notice";
 import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle, DrawerTrigger } from "../../../components/ui/drawer";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { type CredentialActionState, decideCredentialAction, endCredentialAction, recordCredentialAction } from "./kredensial-actions";
@@ -12,11 +14,6 @@ import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormDatePicker } from "../../../components/ui/form-date";
 
-function Message({ state }: { state: CredentialActionState }) {
-  if (state.error) return <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>;
-  if (state.ok) return <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{state.ok}</p>;
-  return null;
-}
 const field = "grid min-w-0 gap-1.5";
 const input = FIELD_INPUT;
 // A fresh idempotency key per attempt (review r1 P1-2): the action bumps state.n on every answer and the
@@ -30,7 +27,7 @@ function Key() {
 export function RecordCredentialSheet({ staffId, branches, replaceable, ctx }: {
   staffId: string; branches: { id: string; name: string }[]; replaceable: { id: string; label: string }[]; ctx: RenderedContext;
 }) {
-  const [state, action, pending] = useActionState<CredentialActionState, FormData>(recordCredentialAction, {});
+  const [state, action] = useActionState<CredentialActionState, FormData>(recordCredentialAction, {});
   const [kind, setKind] = useState("str");
   const [profession, setProfession] = useState("dokter");
   const professions = KIND_PROFESSIONS[kind];
@@ -107,10 +104,10 @@ export function RecordCredentialSheet({ staffId, branches, replaceable, ctx }: {
               </FormCombobox>
             </label>
           )}
-          <Message state={state} />
+          <FormNotice answer={state} />
           </div>
           <DrawerFooter>
-            <Button type="submit" size="lg" aria-disabled={pending}>{pending ? "Menyimpan…" : "Simpan Kredensial"}</Button>
+            <SubmitButton size="lg">Simpan Kredensial</SubmitButton>
             <DrawerClose asChild>
               <Button variant="plain" type="button">Tutup</Button>
             </DrawerClose>
@@ -147,7 +144,7 @@ export function DecideCredential({ id, staffId, ctx }: { id: string; staffId: st
           <Button type="button" variant="secondary" onClick={() => setRejecting(true)}>Tolak</Button>
         </div>
       )}
-      <Message state={state} />
+      <FormNotice answer={state} />
     </form>
   );
 }
@@ -162,7 +159,7 @@ export function EndCredential({ id, staffId, canSuspend, ctx }: { id: string; st
           {canSuspend && <Button type="button" variant="secondary" onClick={() => setOpen("suspended")}>Tangguhkan</Button>}
           <Button type="button" variant="plain" className="text-[var(--danger)]" onClick={() => setOpen("revoked")}>Cabut</Button>
         </div>
-        <Message state={state} />
+        <FormNotice answer={state} />
       </div>
     );
   }
@@ -186,7 +183,7 @@ export function EndCredential({ id, staffId, canSuspend, ctx }: { id: string; st
         <Button type="submit" variant="destructive" aria-disabled={pending}>{open === "suspended" ? "Tangguhkan Kredensial" : "Cabut Kredensial"}</Button>
         <Button type="button" variant="plain" onClick={() => setOpen(null)}>Batal</Button>
       </div>
-      <Message state={state} />
+      <FormNotice answer={state} />
     </form>
   );
 }

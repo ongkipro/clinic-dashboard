@@ -11,18 +11,11 @@ import { callAction, type FindState, findPatientAction, pairAction, type QueueSt
 import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { ConfirmSubmit } from "../kasir/confirm";
+import { FormNotice } from "../../../components/ui/form-notice";
 
 const input = FIELD_INPUT;
 const hintCls = "m-0 text-xs text-muted-foreground";
 
-function Notice({ s }: { s: { error?: string; ok?: string } }) {
-  return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 text-[var(--success)]">{s.ok}</p>}
-    </>
-  );
-}
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
@@ -46,7 +39,7 @@ export function WalkIn({ ctx, branch, focus = false, register = false }: { ctx: 
           <input id={id} name="q" className={`${input} flex-1 basis-56`} defaultValue={f.q ?? ""} placeholder="Nama, No. RM, atau HP" autoComplete="off" autoFocus={focus} />
           <Button type="submit" variant="secondary" aria-disabled={finding}>Cari</Button>
         </div>
-        <Notice s={f} />
+        <FormNotice answer={f} />
       </form>
       {f.matches && (f.matches.length === 0
         ? (
@@ -132,7 +125,7 @@ export function TicketActions({ ctx, ticket, label, rooms, room, state }: { ctx:
         )}
       </div>
       {/* Refusals stay on the row; a success is said once, in the board's live region (a Panggil Ulang row does not move). */}
-      <Notice s={{ error: c.error }} /><Notice s={{ error: k.error }} />
+      {c.error && <FormNotice answer={c} />}{k.error && <FormNotice answer={k} />}
     </div>
   );
 }
@@ -150,7 +143,7 @@ export function PairDisplay({ ctx, branch }: { ctx: RenderedContext; branch: str
         </div>
         <Button type="submit" variant="secondary" aria-disabled={pending}>Pasangkan Layar TV</Button>
       </form>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       {s.link && <p className="m-0 break-all rounded-[var(--radius-field)] bg-[var(--surface-2)] p-3 font-mono text-sm">{s.link}</p>}
     </div>
   );
@@ -167,7 +160,7 @@ export function RevokeDisplay({ ctx, display, label }: { ctx: RenderedContext; d
           ? <Button type="button" variant="destructive" disabled className="justify-self-start">Mencabut…</Button>
           : <ConfirmSubmit label="Cabut" pending={pending} ask={`Cabut ${label}? Layar langsung kosong sampai dipasangkan lagi.`} />}
       </form>
-      <Notice s={s} />
+      <FormNotice answer={s} />
     </div>
   );
 }

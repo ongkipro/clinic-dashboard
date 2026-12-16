@@ -12,17 +12,10 @@ import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { checkInAction, closeVisitAction, type VisitState } from "./actions";
+import { FormNotice } from "../../../components/ui/form-notice";
 
 const hintCls = "m-0 text-xs text-muted-foreground";
 
-function Notice({ s }: { s: VisitState }) {
-  return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 text-[var(--success)]">{s.ok}</p>}
-    </>
-  );
-}
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
@@ -72,7 +65,7 @@ export function CheckIn({ ctx, id, branch, label, ready, from }: { ctx: Rendered
         <Button type="submit" variant="secondary" disabled={!ready} aria-disabled={pending || !ready}>Pasien Datang</Button>
       </form>
       {!ready && <p className={hintCls}>Bisa dicatat datang mulai {from}.</p>}
-      <Notice s={s} />
+      <FormNotice answer={s} />
       {/* every check-in gets the next queue number of the day (DEC-058); it is shown on Antrean */}
       {s.ok && <Link href={`/antrean?cabang=${branch}#menunggu`} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Lihat nomor antrean</Link>}
     </div>
@@ -88,7 +81,7 @@ export function CloseVisit({ ctx, id, label, blocker }: { ctx: RenderedContext; 
       <div className="grid min-w-0 content-start gap-0.5">
         <Button type="button" variant="plain" size="sm" className="justify-self-start px-0" disabled aria-disabled aria-describedby={`${id}-cb`}>Tutup Kunjungan</Button>
         <p id={`${id}-cb`} className={hintCls}>{`Belum bisa ditutup: ${blocker.toLowerCase()}.`}</p>
-        <Notice s={s} />
+        <FormNotice answer={s} />
       </div>
     );
   }
@@ -106,7 +99,7 @@ export function CloseVisit({ ctx, id, label, blocker }: { ctx: RenderedContext; 
           </div>
         </form>
       )}
-      <Notice s={s} />
+      <FormNotice answer={s} />
     </div>
   );
 }

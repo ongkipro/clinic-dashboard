@@ -3,9 +3,10 @@
 // rendered context (HYG-009 B2-1) and remounts its fields after each submit from the values the action
 // returns (the T-035 lesson: what is shown is what is posted). Labels are <label for> so a select's
 // options never join its name (the T-034 lesson).
-import { useActionState, useId } from "react";
+import { useActionState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
+import { Field } from "../../../../components/ui/field";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import {
   activeAction, addClosureAction, type CabangState, createBranchAction, deviceAction, hoursAction, profileAction, removeClosureAction, roomAction, servicesAction,
@@ -16,30 +17,13 @@ import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { FormDatePicker, FormTimePicker } from "../../../../components/ui/form-date";
 import { FormInput } from "../../../../components/ui/form-input";
 import { ConfirmSubmit } from "../../kasir/confirm";
+import { FormNotice } from "../../../../components/ui/form-notice";
 
 const input = FIELD_INPUT;
 const hintCls = "text-xs text-muted-foreground";
 
 type Action = (prev: CabangState, f: FormData) => Promise<CabangState>;
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: (id: string, hintId?: string) => React.ReactNode }) {
-  const id = useId();
-  return (
-    <div className="grid min-w-0 content-start gap-1">
-      <label htmlFor={id} className="font-semibold">{label}</label>
-      {children(id, hint ? `${id}-h` : undefined)}
-      {hint && <span id={`${id}-h`} className={hintCls}>{hint}</span>}
-    </div>
-  );
-}
-function Notice({ s }: { s: CabangState }) {
-  return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 text-[var(--success)]">{s.ok}</p>}
-    </>
-  );
-}
 
 // A form whose fields remount after every submit; `render` gets the last returned values.
 // F2-11 (d) / H-12: section saves are secondary; the one tinted action of a view is passed explicitly ("Tambah Cabang").
@@ -54,7 +38,7 @@ function SectionForm({ action, label, ctx, hidden, children, submit = "Simpan", 
       <ContextFields ctx={ctx} />
       {Object.entries(hidden).map(([k, val]) => <input key={k} type="hidden" name={k} value={val} />)}
       {children(v)}
-      <Notice s={state} />
+      <FormNotice answer={state} />
       <div><Button type="submit" variant={variant} aria-disabled={pending}>{submit}</Button></div>
     </form>
   );
@@ -65,11 +49,11 @@ export function NewBranchForm({ ctx }: { ctx: RenderedContext }) {
     <SectionForm action={createBranchAction} label="Tambah cabang" ctx={ctx} hidden={{}} submit="Tambah Cabang" variant="default">
       {(v) => (
         <div className="grid min-w-0 gap-3 @[34rem]:grid-cols-2 items-start">
-          <Field label="Kode" hint="Dipakai di nomor tagihan dan struk, mis. KMG">{(id, h) => <FormInput id={id} aria-describedby={h} lock="uppercaseCode" name="code" defaultValue={v.code ?? ""} placeholder="Contoh: JKS" />}</Field>
-          <Field label="Nama cabang" hint="Nama yang tampil di aplikasi dan situs">{(id, h) => <input id={id} aria-describedby={h} className={input} name="name" defaultValue={v.name ?? ""} placeholder="Contoh: Cabang Jakarta Selatan" />}</Field>
-          <Field label="Zona waktu" hint="Mengikuti kota cabang">
-            {(id, h) => (
-              <FormSelect id={id} aria-describedby={h} name="timezone" defaultValue={v.timezone ?? "Asia/Jakarta"}>
+          <Field label="Kode" help="Dipakai di nomor tagihan dan struk, mis. KMG">{(c) => <FormInput {...c} lock="uppercaseCode" name="code" defaultValue={v.code ?? ""} placeholder="Contoh: JKS" />}</Field>
+          <Field label="Nama cabang" help="Nama yang tampil di aplikasi dan situs">{(c) => <input {...c} className={input} name="name" defaultValue={v.name ?? ""} placeholder="Contoh: Cabang Jakarta Selatan" />}</Field>
+          <Field label="Zona waktu" help="Mengikuti kota cabang">
+            {(c) => (
+              <FormSelect {...c} name="timezone" defaultValue={v.timezone ?? "Asia/Jakarta"}>
                 {Object.entries(TZ_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </FormSelect>
             )}
@@ -91,37 +75,37 @@ export function ProfileForm({ ctx, branch, section, initial, staff }: {
         if (section === "identitas") {
           return (
             <>
-              <Field label="Nama cabang">{(id) => <input id={id} className={input} name="name" defaultValue={v("name")} placeholder="Masukkan nama cabang" />}</Field>
+              <Field label="Nama cabang">{(c) => <input {...c} className={input} name="name" defaultValue={v("name")} placeholder="Masukkan nama cabang" />}</Field>
               <Field label="Zona waktu">
-                {(id) => (
-                  <FormSelect id={id} name="timezone" defaultValue={v("timezone")}>
+                {(c) => (
+                  <FormSelect {...c} name="timezone" defaultValue={v("timezone")}>
                     {Object.entries(TZ_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                   </FormSelect>
                 )}
               </Field>
-              <Field label="Alamat">{(id) => <input id={id} className={input} name="address" defaultValue={v("address")} placeholder="Masukkan alamat lengkap cabang" />}</Field>
+              <Field label="Alamat">{(c) => <input {...c} className={input} name="address" defaultValue={v("address")} placeholder="Masukkan alamat lengkap cabang" />}</Field>
             </>
           );
         }
-        if (section === "kontak") return <Field label="Nomor WhatsApp cabang" hint="Opsional, format +62…">{(id, h) => <FormInput id={id} aria-describedby={h} lock="phone" name="whatsapp_number" defaultValue={v("whatsapp_number")} placeholder="Contoh: +6281234567890" />}</Field>;
-        if (section === "lokasi") return <Field label="Tautan peta" hint="Diawali https://">{(id, h) => <input id={id} aria-describedby={h} className={input} name="map_url" defaultValue={v("map_url")} placeholder="Contoh: https://maps.google.com/..." />}</Field>;
+        if (section === "kontak") return <Field label="Nomor WhatsApp cabang" help="Opsional, format +62…">{(c) => <FormInput {...c} lock="phone" name="whatsapp_number" defaultValue={v("whatsapp_number")} placeholder="Contoh: +6281234567890" />}</Field>;
+        if (section === "lokasi") return <Field label="Tautan peta" help="Diawali https://">{(c) => <input {...c} className={input} name="map_url" defaultValue={v("map_url")} placeholder="Contoh: https://maps.google.com/..." />}</Field>;
         if (section === "situs") {
           return (
             <div className="grid min-w-0 gap-3 @[34rem]:grid-cols-2 items-start">
-              <Field label="Tayang mulai" hint="Tanggal di zona waktu cabang">{(id, h) => <FormDatePicker id={id} aria-describedby={h} name="publish_from" defaultValue={v("publish_from")}  />}</Field>
-              <Field label="Tayang sampai" hint="Kosongkan bila tanpa batas">{(id, h) => <FormDatePicker id={id} aria-describedby={h} name="publish_until" defaultValue={v("publish_until")}  />}</Field>
+              <Field label="Tayang mulai" help="Tanggal di zona waktu cabang">{(c) => <FormDatePicker {...c} name="publish_from" defaultValue={v("publish_from")}  />}</Field>
+              <Field label="Tayang sampai" help="Kosongkan bila tanpa batas">{(c) => <FormDatePicker {...c} name="publish_until" defaultValue={v("publish_until")}  />}</Field>
             </div>
           );
         }
         return (
           <>
-            <Field label="Nomor izin klinik">{(id) => <input id={id} className={input} name="licence_number" defaultValue={v("licence_number")} placeholder="Masukkan nomor izin klinik" />}</Field>
-            <Field label="NIB" hint="13 digit">{(id, h) => <FormInput id={id} aria-describedby={h} lock="digits" maxLength={13} name="nib" defaultValue={v("nib")} placeholder="Contoh: 1234567890123" />}</Field>
-            <Field label="Kode fasyankes">{(id) => <FormInput id={id} lock="code" name="facility_code" defaultValue={v("facility_code")} placeholder="Masukkan kode fasyankes" />}</Field>
-            <Field label="ID organisasi SATUSEHAT">{(id) => <FormInput id={id} lock="code" name="satusehat_org_id" defaultValue={v("satusehat_org_id")} placeholder="Masukkan ID organisasi SATUSEHAT" />}</Field>
+            <Field label="Nomor izin klinik">{(c) => <input {...c} className={input} name="licence_number" defaultValue={v("licence_number")} placeholder="Masukkan nomor izin klinik" />}</Field>
+            <Field label="NIB" help="13 digit">{(c) => <FormInput {...c} lock="digits" maxLength={13} name="nib" defaultValue={v("nib")} placeholder="Contoh: 1234567890123" />}</Field>
+            <Field label="Kode fasyankes">{(c) => <FormInput {...c} lock="code" name="facility_code" defaultValue={v("facility_code")} placeholder="Masukkan kode fasyankes" />}</Field>
+            <Field label="ID organisasi SATUSEHAT">{(c) => <FormInput {...c} lock="code" name="satusehat_org_id" defaultValue={v("satusehat_org_id")} placeholder="Masukkan ID organisasi SATUSEHAT" />}</Field>
             <Field label="Penanggung jawab klinik">
-              {(id) => (
-                <FormCombobox id={id} name="responsible_staff_id" defaultValue={v("responsible_staff_id")} searchPlaceholder="Cari staf penanggung jawab…">
+              {(c) => (
+                <FormCombobox {...c} name="responsible_staff_id" defaultValue={v("responsible_staff_id")} searchPlaceholder="Cari staf penanggung jawab…">
                   <option value="">Belum dipilih</option>
                   {(staff ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </FormCombobox>
@@ -152,8 +136,8 @@ export function HoursForm({ ctx, branch, initial }: { ctx: RenderedContext; bran
                     </span>
                     <div className="grid min-w-0 grid-cols-2 gap-2 items-start">
                       {/* No sample time in an empty field: "09:00" in Sesi 2 read as a second, overlapping session. */}
-                      <Field label={`Buka ${i + 1}`}>{(id) => <FormTimePicker id={id} name={`h_${d}_${i}_open`} placeholder="--.--" defaultValue={v[`h_${d}_${i}_open`] ?? mine[i]?.opens ?? ""} />}</Field>
-                      <Field label={`Tutup ${i + 1}`}>{(id) => <FormTimePicker id={id} allowMidnightEnd name={`h_${d}_${i}_close`} placeholder="--.--" defaultValue={v[`h_${d}_${i}_close`] ?? mine[i]?.closes ?? ""} />}</Field>
+                      <Field label={`Buka ${i + 1}`}>{(c) => <FormTimePicker {...c} name={`h_${d}_${i}_open`} placeholder="--.--" defaultValue={v[`h_${d}_${i}_open`] ?? mine[i]?.opens ?? ""} />}</Field>
+                      <Field label={`Tutup ${i + 1}`}>{(c) => <FormTimePicker {...c} allowMidnightEnd name={`h_${d}_${i}_close`} placeholder="--.--" defaultValue={v[`h_${d}_${i}_close`] ?? mine[i]?.closes ?? ""} />}</Field>
                     </div>
                   </div>
                 ))}
@@ -171,10 +155,10 @@ export function AddClosureForm({ ctx, branch, today }: { ctx: RenderedContext; b
     <SectionForm action={addClosureAction} label="Tambah libur" ctx={ctx} hidden={{ branch }} submit="Tambah Libur">
       {(v) => (
         <div className="grid min-w-0 gap-3 @[34rem]:grid-cols-2 items-start">
-          <Field label="Tanggal libur">{(id) => <FormDatePicker id={id} name="date" min={today} defaultValue={v.date ?? ""}  />}</Field>
-          <Field label="Alasan">{(id) => <input id={id} className={input} name="reason" defaultValue={v.reason ?? ""} placeholder="Contoh: Libur nasional / renovasi" />}</Field>
-          <Field label="Mulai (opsional)" hint="Kosongkan untuk sehari penuh">{(id, h) => <FormTimePicker id={id} aria-describedby={h} name="from" placeholder="--.--" defaultValue={v.from ?? ""} />}</Field>
-          <Field label="Selesai (opsional)">{(id) => <FormTimePicker id={id} allowMidnightEnd name="until" placeholder="--.--" defaultValue={v.until ?? ""} />}</Field>
+          <Field label="Tanggal libur">{(c) => <FormDatePicker {...c} name="date" min={today} defaultValue={v.date ?? ""}  />}</Field>
+          <Field label="Alasan">{(c) => <input {...c} className={input} name="reason" defaultValue={v.reason ?? ""} placeholder="Contoh: Libur nasional / renovasi" />}</Field>
+          <Field label="Mulai (opsional)" help="Kosongkan untuk sehari penuh">{(c) => <FormTimePicker {...c} name="from" placeholder="--.--" defaultValue={v.from ?? ""} />}</Field>
+          <Field label="Selesai (opsional)">{(c) => <FormTimePicker {...c} allowMidnightEnd name="until" placeholder="--.--" defaultValue={v.until ?? ""} />}</Field>
         </div>
       )}
     </SectionForm>
@@ -191,7 +175,7 @@ export function RemoveClosure({ ctx, branch, id, label }: { ctx: RenderedContext
       {/* HYG-AUDIT-49 (2): asks first, naming the date; once removed, online and front-desk bookings may land on it again. */}
       <ConfirmSubmit key={state.n ?? 0} label="Hapus" ariaLabel={`Hapus libur ${label}`} variant="plain" pending={pending}
         ask={`Hapus libur ${label}? Cabang dianggap buka lagi pada waktu itu, jadi booking bisa masuk ke tanggal tersebut.`} />
-      <Notice s={state} />
+      <FormNotice answer={state} />
     </form>
   );
 }
@@ -201,15 +185,15 @@ export function RoomForm({ ctx, branch, room }: { ctx: RenderedContext; branch: 
     <SectionForm action={roomAction} label={room ? `Ubah ${room.name}` : "Tambah ruang"} ctx={ctx} hidden={{ branch, id: room?.id ?? "" }} submit={room ? "Simpan Ruang" : "Tambah Ruang"}>
       {(v) => (
         <div className="grid min-w-0 gap-3 @[34rem]:grid-cols-3 items-start">
-          <Field label="Nama ruang">{(id) => <input id={id} className={input} name="name" defaultValue={v.name ?? room?.name ?? ""} placeholder="Contoh: Ruang Tindakan 1" />}</Field>
+          <Field label="Nama ruang">{(c) => <input {...c} className={input} name="name" defaultValue={v.name ?? room?.name ?? ""} placeholder="Contoh: Ruang Tindakan 1" />}</Field>
           <Field label="Jenis ruang">
-            {(id) => (
-              <FormSelect id={id} name="kind" defaultValue={v.kind ?? room?.kind ?? "treatment"}>
+            {(c) => (
+              <FormSelect {...c} name="kind" defaultValue={v.kind ?? room?.kind ?? "treatment"}>
                 {Object.entries(ROOM_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </FormSelect>
             )}
           </Field>
-          <Field label="ID lokasi SATUSEHAT (opsional)">{(id) => <FormInput id={id} lock="code" name="satusehat" defaultValue={v.satusehat ?? room?.satusehatLocationId ?? ""} placeholder="Contoh: 7f0b2c1e" />}</Field>
+          <Field label="ID lokasi SATUSEHAT (opsional)">{(c) => <FormInput {...c} lock="code" name="satusehat" defaultValue={v.satusehat ?? room?.satusehatLocationId ?? ""} placeholder="Contoh: 7f0b2c1e" />}</Field>
         </div>
       )}
     </SectionForm>
@@ -221,10 +205,10 @@ export function DeviceForm({ ctx, branch, device }: { ctx: RenderedContext; bran
     <SectionForm action={deviceAction} label={device ? `Ubah ${device.label}` : "Tambah alat"} ctx={ctx} hidden={{ branch, id: device?.id ?? "" }} submit={device ? "Simpan Alat" : "Tambah Alat"}>
       {(v) => (
         <div className="grid min-w-0 gap-3 @[34rem]:grid-cols-2 items-start">
-          <Field label="Nama alat">{(id) => <input id={id} className={input} name="label" defaultValue={v.label ?? device?.label ?? ""} placeholder="Contoh: Laser PicoSure #1" />}</Field>
+          <Field label="Nama alat">{(c) => <input {...c} className={input} name="label" defaultValue={v.label ?? device?.label ?? ""} placeholder="Contoh: Laser PicoSure #1" />}</Field>
           <Field label="Jenis alat">
-            {(id) => (
-              <FormSelect id={id} name="type" defaultValue={v.type ?? device?.type ?? "laser"}>
+            {(c) => (
+              <FormSelect {...c} name="type" defaultValue={v.type ?? device?.type ?? "laser"}>
                 {Object.entries(DEVICE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </FormSelect>
             )}
@@ -246,7 +230,7 @@ export function ActiveToggle({ ctx, branch, id, what, active, name }: { ctx: Ren
       <input type="hidden" name="what" value={what} />
       <input type="hidden" name="active" value={active ? "0" : "1"} />
       <div><Button type="submit" variant="plain" aria-disabled={pending} aria-label={label}>{active ? "Nonaktifkan" : "Aktifkan"}</Button></div>
-      <Notice s={state} />
+      <FormNotice answer={state} />
     </form>
   );
 }

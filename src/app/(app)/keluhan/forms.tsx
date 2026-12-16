@@ -5,12 +5,14 @@ import Link from "next/link";
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
+import { SubmitButton } from "../../../components/ui/submit-button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { type ComplaintFormState, flagAction, noteAction, reopenAction, resolveAction, takeAction, triageAction } from "./actions";
 import { CATEGORY_LABEL, KLINIS_OUTCOMES, LAYANAN_OUTCOMES, OUTCOME_LABEL, TRIAGE, triageHint, type TriageTargets } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
+import { FormNotice } from "../../../components/ui/form-notice";
 
 const input = FIELD_INPUT;
 const area = `${FIELD_TEXTAREA} min-h-[104px]`;
@@ -20,14 +22,6 @@ const choice = "flex min-h-[var(--target)] cursor-pointer items-start gap-3 py-1
 // Action buttons keep their content width on desktop and fill the row on phones.
 const fit = "justify-self-start max-md:w-full";
 
-function Notice({ s }: { s: ComplaintFormState }) {
-  return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
-    </>
-  );
-}
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
@@ -37,7 +31,7 @@ export type FlagVisit = { visit_id: string; patient_id: string; patient_name: st
 export function FlagForm({ ctx, visits, preset, kinds, pharmacist, branch, targets }: {
   ctx: RenderedContext; visits: FlagVisit[]; preset: string | null; kinds: ("klinis" | "layanan")[]; pharmacist: boolean; branch: string | null; targets: TriageTargets;
 }) {
-  const [s, act, pending] = useActionState<ComplaintFormState, FormData>(flagAction, {});
+  const [s, act] = useActionState<ComplaintFormState, FormData>(flagAction, {});
   const [kind, setKind] = useState(kinds[0]);
   const id = useId();
   const pre = visits.find((v) => v.visit_id === preset);
@@ -91,9 +85,9 @@ export function FlagForm({ ctx, visits, preset, kinds, pharmacist, branch, targe
         <textarea id={`${id}-s`} name="summary" required minLength={3} maxLength={1000} placeholder={kind === "klinis" ? "Contoh: Kemerahan di pipi sejak 2 hari" : "Contoh: Menunggu 90 menit tanpa kabar"} className={area} />
         <p className={hint}>{kind === "klinis" ? "Tulis apa yang dirasakan pasien dan sejak kapan. Hanya tim klinis yang membaca isi ini." : "Tulis apa yang dikeluhkan pasien. Hanya manajer dan penanggung jawab klinik yang membaca isi ini."}</p>
       </div>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       {s.taskId && <Link href={`/keluhan/${s.taskId}`} className="inline-flex min-h-[44px] items-center font-semibold text-[var(--tint)]">Lihat status keluhan</Link>}
-      <Button type="submit" size="lg" aria-disabled={pending || visits.length === 0} className={`w-auto ${fit}`}>{pending ? "Mengirim…" : "Laporkan Keluhan"}</Button>
+      <SubmitButton size="lg" aria-disabled={visits.length === 0} className={`w-auto ${fit}`} pendingLabel="Mengirim…">Laporkan Keluhan</SubmitButton>
     </form>
   );
 }
@@ -103,14 +97,14 @@ function Hidden({ ctx, task }: { ctx: RenderedContext; task: string }) {
 }
 
 export function TakeForm({ ctx, task, open }: { ctx: RenderedContext; task: string; open: boolean }) {
-  const [s, act, pending] = useActionState<ComplaintFormState, FormData>(takeAction, {});
-  if (!open) return <Notice s={{ ok: s.ok }} />;
+  const [s, act] = useActionState<ComplaintFormState, FormData>(takeAction, {});
+  if (!open) return s.ok ? <FormNotice answer={s} /> : null;
   return (
     <form action={act} key={`t${s.n ?? 0}`} aria-label="Tangani keluhan" className="grid min-w-0 gap-2">
       <Hidden ctx={ctx} task={task} />
       <p className={hint}>Belum ada yang menangani. Tangani untuk mencatat Anda sebagai penanggung jawabnya.</p>
-      <Notice s={s} />
-      <Button type="submit" size="lg" aria-disabled={pending} className={`w-auto ${fit}`}>{pending ? "Menyimpan…" : "Tangani"}</Button>
+      <FormNotice answer={s} />
+      <SubmitButton size="lg" className={`w-auto ${fit}`}>Tangani</SubmitButton>
     </form>
   );
 }
@@ -118,7 +112,7 @@ export function TakeForm({ ctx, task, open }: { ctx: RenderedContext; task: stri
 export function TriageForm({ ctx, task, current, open }: { ctx: RenderedContext; task: string; current: string; open: boolean }) {
   const [s, act, pending] = useActionState<ComplaintFormState, FormData>(triageAction, {});
   const id = useId();
-  if (!open) return <Notice s={{ ok: s.ok }} />;
+  if (!open) return s.ok ? <FormNotice answer={s} /> : null;
   return (
     <form action={act} key={`g${s.n ?? 0}`} aria-label="Ubah triase" className="grid min-w-0 gap-2">
       <Hidden ctx={ctx} task={task} />
@@ -129,7 +123,7 @@ export function TriageForm({ ctx, task, current, open }: { ctx: RenderedContext;
         </FormSelect>
         <Button type="submit" variant="secondary" aria-disabled={pending}>Ubah Triase</Button>
       </div>
-      <Notice s={s} />
+      <FormNotice answer={s} />
     </form>
   );
 }
@@ -142,7 +136,7 @@ export function NoteForm({ ctx, task }: { ctx: RenderedContext; task: string }) 
       <Hidden ctx={ctx} task={task} />
       <label htmlFor={`${id}-n`}>Catatan penanganan</label>
       <textarea id={`${id}-n`} name="note" required minLength={3} maxLength={1000} placeholder="Tulis catatan penanganan" className={area} />
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" variant="secondary" aria-disabled={pending} className={fit}>Simpan Catatan</Button>
     </form>
   );
@@ -151,9 +145,9 @@ export function NoteForm({ ctx, task }: { ctx: RenderedContext; task: string }) 
 // Stays mounted after resolving (done: only the notice) so the result shows. Tinted only when it is the view's next
 // step (the task is being handled); while the complaint is new, Tangani is the one prominent action.
 export function ResolveForm({ ctx, task, kind, done, prominent }: { ctx: RenderedContext; task: string; kind: "klinis" | "layanan"; done: boolean; prominent: boolean }) {
-  const [s, act, pending] = useActionState<ComplaintFormState, FormData>(resolveAction, {});
+  const [s, act] = useActionState<ComplaintFormState, FormData>(resolveAction, {});
   const id = useId();
-  if (done) return <Notice s={{ ok: s.ok }} />;
+  if (done) return s.ok ? <FormNotice answer={s} /> : null;
   const outcomes = kind === "klinis" ? KLINIS_OUTCOMES : LAYANAN_OUTCOMES;
   return (
     <form action={act} key={`r${s.n ?? 0}`} aria-label="Selesaikan keluhan" className="grid min-w-0 gap-2">
@@ -165,8 +159,8 @@ export function ResolveForm({ ctx, task, kind, done, prominent }: { ctx: Rendere
       </FormSelect>
       <label htmlFor={`${id}-n`}>Catatan penyelesaian</label>
       <textarea id={`${id}-n`} name="note" required minLength={3} maxLength={1000} placeholder="Tulis catatan penyelesaian keluhan" className={area} />
-      <Notice s={s} />
-      <Button type="submit" variant={prominent ? "default" : "secondary"} aria-disabled={pending} className={fit}>{pending ? "Menyimpan…" : "Selesaikan"}</Button>
+      <FormNotice answer={s} />
+      <SubmitButton variant={prominent ? "default" : "secondary"} className={fit}>Selesaikan</SubmitButton>
     </form>
   );
 }
@@ -174,7 +168,7 @@ export function ResolveForm({ ctx, task, kind, done, prominent }: { ctx: Rendere
 export function ReopenForm({ ctx, task, open }: { ctx: RenderedContext; task: string; open: boolean }) {
   const [s, act, pending] = useActionState<ComplaintFormState, FormData>(reopenAction, {});
   const id = useId();
-  if (!open) return <Notice s={{ ok: s.ok }} />;
+  if (!open) return s.ok ? <FormNotice answer={s} /> : null;
   return (
     <details className="min-w-0">
       <summary className="flex min-h-[44px] cursor-pointer items-center text-[var(--tint)]">Buka Kembali</summary>
@@ -182,7 +176,7 @@ export function ReopenForm({ ctx, task, open }: { ctx: RenderedContext; task: st
         <Hidden ctx={ctx} task={task} />
         <label htmlFor={`${id}-n`}>Alasan membuka kembali</label>
         <input id={`${id}-n`} name="note" required minLength={3} maxLength={1000} placeholder="Tulis alasan membuka kembali keluhan" className={input} />
-        <Notice s={s} />
+        <FormNotice answer={s} />
         <Button type="submit" variant="secondary" aria-disabled={pending} className={fit}>Buka Kembali</Button>
       </form>
     </details>

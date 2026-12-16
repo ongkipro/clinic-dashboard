@@ -5,6 +5,7 @@
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
+import { SubmitButton } from "../../../components/ui/submit-button";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { CHECKS } from "../../../modules/pharmacy/checks";
@@ -13,19 +14,11 @@ import { cancelAction, cancelRequestAction, handOverAction, issueRequestAction, 
 import { CHECK_LABEL, depotLabel } from "./labels";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
-import { RefusalAlert } from "../../../components/ui/refusal-alert";
+import { FormNotice } from "../../../components/ui/form-notice";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground";
 
-function Notice({ s }: { s: PharmacyFormState }) {
-  return (
-    <>
-      <RefusalAlert state={s} />
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
-    </>
-  );
-}
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
@@ -37,7 +30,7 @@ export function MapForm({ ctx, version, row, material, items }: { ctx: RenderedC
   const [s, act, pending] = useActionState<PharmacyFormState, FormData>(mapAction, {});
   const [open, setOpen] = useState(false);
   const id = useId();
-  if (s.ok) return <Notice s={s} />;
+  if (s.ok) return <FormNotice answer={s} />;
   // a save running or an error showing keeps the form and its key: Batal then leaves it mounted (HYG-AUDIT-96)
   if (!open && !pending && !s.error) return <Button type="button" variant="plain" onClick={() => setOpen(true)}>{`Petakan ${material}…`}</Button>;
   return (
@@ -56,7 +49,7 @@ export function MapForm({ ctx, version, row, material, items }: { ctx: RenderedC
           <FormInput id={`${id}-q`} name="qty" lock="none" inputMode="decimal" placeholder="Contoh: 1 atau 0,5" required />
         </div>
       </div>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" variant="secondary" aria-disabled={pending}>Simpan Peta</Button>
         <Button type="button" variant="plain" onClick={() => setOpen(false)}>Batal</Button>
@@ -67,11 +60,11 @@ export function MapForm({ ctx, version, row, material, items }: { ctx: RenderedC
 
 // Siapkan Bahan (treatment): the request from the mapped recipe, issued from the chosen depot to the room depot.
 export function PrepareMaterialsForm({ ctx, item, name, depots }: { ctx: RenderedContext; item: string; name: string; depots: Depot[] }) {
-  const [s, act, pending] = useActionState<PharmacyFormState, FormData>(prepareMaterialsAction, {});
+  const [s, act] = useActionState<PharmacyFormState, FormData>(prepareMaterialsAction, {});
   const id = useId();
   // treatment materials are kept in the gudang: it comes first (the apotek holds products)
   const sources = depots.filter((d) => d.kind !== "ruang").sort((a, b) => Number(b.kind === "gudang") - Number(a.kind === "gudang"));
-  if (s.ok) return <Notice s={s} />;
+  if (s.ok) return <FormNotice answer={s} />;
   return (
     <form action={act} key={`b${s.n ?? 0}`} aria-label={`Siapkan bahan ${name}`} className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="item" value={item} />
@@ -81,18 +74,18 @@ export function PrepareMaterialsForm({ ctx, item, name, depots }: { ctx: Rendere
           {sources.map((d) => <option key={d.id} value={d.id}>{depotLabel(d)}</option>)}
         </FormSelect>
       </div>
-      <Notice s={s} />
-      <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">{pending ? "Menyiapkan…" : "Siapkan Bahan"}</Button>
+      <FormNotice answer={s} />
+      <SubmitButton variant="secondary" className="justify-self-start" pendingLabel="Menyiapkan…">Siapkan Bahan</SubmitButton>
     </form>
   );
 }
 
 // Siapkan (product): the depot to dispense from (default from the database); no stock moves.
 export function PrepareForm({ ctx, dispensing, name, depots, depot }: { ctx: RenderedContext; dispensing: string; name: string; depots: Depot[]; depot: string | null }) {
-  const [s, act, pending] = useActionState<PharmacyFormState, FormData>(prepareAction, {});
+  const [s, act] = useActionState<PharmacyFormState, FormData>(prepareAction, {});
   const id = useId();
   const sources = depots.filter((d) => d.kind === "apotek" || d.kind === "gudang");
-  if (s.ok) return <Notice s={s} />;
+  if (s.ok) return <FormNotice answer={s} />;
   return (
     <form action={act} key={`p${s.n ?? 0}`} aria-label={`Siapkan ${name}`} className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="dispensing" value={dispensing} />
@@ -102,8 +95,8 @@ export function PrepareForm({ ctx, dispensing, name, depots, depot }: { ctx: Ren
           {sources.map((d) => <option key={d.id} value={d.id}>{depotLabel(d)}</option>)}
         </FormSelect>
       </div>
-      <Notice s={s} />
-      <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">{pending ? "Menyiapkan…" : "Siapkan"}</Button>
+      <FormNotice answer={s} />
+      <SubmitButton variant="secondary" className="justify-self-start" pendingLabel="Menyiapkan…">Siapkan</SubmitButton>
     </form>
   );
 }
@@ -114,7 +107,7 @@ export function LabelForm({ ctx, dispensing, external, printed }: { ctx: Rendere
   return (
     <form action={act} key={`l${s.n ?? 0}`} aria-label="Cetak etiket" className="grid min-w-0 gap-2 print:hidden">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="dispensing" value={dispensing} />
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <Button type="submit" variant="secondary" aria-disabled={pending}>{printed > 0 ? "Cetak Ulang Etiket" : external ? "Cetak Etiket Biru" : "Cetak Etiket"}</Button>
         {s.ok && <Button type="button" variant="plain" onClick={() => window.print()}>Buka Dialog Cetak</Button>}
@@ -125,12 +118,12 @@ export function LabelForm({ ctx, dispensing, external, printed }: { ctx: Rendere
 
 // Serahkan (CD-19): the seven checks; an unchecked one needs the exception note. One prominent action.
 export function HandOverForm({ ctx, dispensing, blocked }: { ctx: RenderedContext; dispensing: string; blocked: boolean }) {
-  const [s, act, pending] = useActionState<PharmacyFormState, FormData>(handOverAction, {});
+  const [s, act] = useActionState<PharmacyFormState, FormData>(handOverAction, {});
   // defaultChecked, not checked (HYG-AUDIT-96): React resets a form after every action, and a refusal now keeps it mounted;
   // React keeps defaultChecked in step with the state, so that reset restores the choice instead of the mount-time one.
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const id = useId();
-  if (s.ok) return <Notice s={s} />;
+  if (s.ok) return <FormNotice answer={s} />;
   const missing = CHECKS.some((c) => !checked[c]);
   return (
     <form action={act} key={`h${s.n ?? 0}`} aria-label="Serahkan" className="grid min-w-0 gap-3 print:hidden">
@@ -151,8 +144,8 @@ export function HandOverForm({ ctx, dispensing, blocked }: { ctx: RenderedContex
           <p className={hint}>Wajib bila ada cek yang tidak dicentang: tulis alasannya.</p>
         </div>
       )}
-      <Notice s={s} />
-      <Button type="submit" size="lg" aria-disabled={pending || blocked}>{pending ? "Menyerahkan…" : "Serahkan"}</Button>
+      <FormNotice answer={s} />
+      <SubmitButton size="lg" aria-disabled={blocked} pendingLabel="Menyerahkan…">Serahkan</SubmitButton>
     </form>
   );
 }
@@ -161,7 +154,7 @@ export function CancelForm({ ctx, dispensing }: { ctx: RenderedContext; dispensi
   const [s, act, pending] = useActionState<PharmacyFormState, FormData>(cancelAction, {});
   const [open, setOpen] = useState(false);
   const id = useId();
-  if (s.ok) return <Notice s={s} />;
+  if (s.ok) return <FormNotice answer={s} />;
   // a save running or an error showing keeps the form and its key: Tutup then leaves it mounted (HYG-AUDIT-96)
   if (!open && !pending && !s.error) return <Button type="button" variant="ghost" onClick={() => setOpen(true)} className="px-0 text-destructive print:hidden">Batalkan Penyerahan…</Button>;
   return (
@@ -171,7 +164,7 @@ export function CancelForm({ ctx, dispensing }: { ctx: RenderedContext; dispensi
         <label htmlFor={`${id}-r`}>Alasan pembatalan</label>
         <input id={`${id}-r`} name="reason" required minLength={3} maxLength={300} placeholder="Tulis alasan pembatalan" className={input} />
       </div>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" variant="destructive" aria-disabled={pending}>Batalkan</Button>
         <Button type="button" variant="plain" onClick={() => setOpen(false)}>Tutup</Button>
@@ -183,10 +176,10 @@ export function CancelForm({ ctx, dispensing }: { ctx: RenderedContext; dispensi
 // Permintaan bahan terbuka (HYG-AUDIT-22): Keluarkan the whole request from the chosen depot into its room depot; a
 // request from the room may be cancelled after a confirm step (UI-5).
 export function IssueRequestForm({ ctx, request, label, depots, cancellable }: { ctx: RenderedContext; request: string; label: string; depots: Depot[]; cancellable: boolean }) {
-  const [s, act, pending] = useActionState<PharmacyFormState, FormData>(issueRequestAction, {});
+  const [s, act] = useActionState<PharmacyFormState, FormData>(issueRequestAction, {});
   const id = useId();
   const sources = depots.filter((d) => d.kind !== "ruang").sort((a, b) => Number(b.kind === "gudang") - Number(a.kind === "gudang"));
-  if (s.ok) return <Notice s={s} />;
+  if (s.ok) return <FormNotice answer={s} />;
   return (
     <div className="grid min-w-0 gap-2">
       <form action={act} key={`r${s.n ?? 0}`} aria-label={`Keluarkan ${label}`} className="grid min-w-0 gap-2">
@@ -197,27 +190,27 @@ export function IssueRequestForm({ ctx, request, label, depots, cancellable }: {
             {sources.map((d) => <option key={d.id} value={d.id}>{depotLabel(d)}</option>)}
           </FormSelect>
         </div>
-        <Notice s={s} />
-        <Button type="submit" variant="secondary" aria-disabled={pending || sources.length === 0} className="justify-self-start">{pending ? "Mengeluarkan…" : "Keluarkan"}</Button>
+        <FormNotice answer={s} />
+        <SubmitButton variant="secondary" aria-disabled={sources.length === 0} className="justify-self-start" pendingLabel="Mengeluarkan…">Keluarkan</SubmitButton>
       </form>
       {cancellable && <CancelRequestForm ctx={ctx} request={request} label={label} />}
     </div>
   );
 }
 function CancelRequestForm({ ctx, request, label }: { ctx: RenderedContext; request: string; label: string }) {
-  const [s, act, pending] = useActionState<PharmacyFormState, FormData>(cancelRequestAction, {});
+  const [s, act] = useActionState<PharmacyFormState, FormData>(cancelRequestAction, {});
   const [confirm, setConfirm] = useState(false);
-  if (s.ok) return <Notice s={s} />;
+  if (s.ok) return <FormNotice answer={s} />;
   return (
     <form action={act} key={`q${s.n ?? 0}`} aria-label={`Batalkan permintaan ${label}`} className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="request" value={request} />
-      <Notice s={s} />
+      <FormNotice answer={s} />
       {confirm ? (
         <>
           <p className="m-0 [overflow-wrap:anywhere]">{`Batalkan permintaan ${label}? Ruang tindakan perlu meminta ulang bila masih perlu.`}</p>
           <div className="flex min-w-0 flex-wrap gap-2">
             <Button type="button" variant="plain" onClick={() => setConfirm(false)}>Tidak</Button>
-            <Button type="submit" variant="destructive" aria-disabled={pending}>{pending ? "Membatalkan…" : "Batalkan Permintaan"}</Button>
+            <SubmitButton variant="destructive" pendingLabel="Membatalkan…">Batalkan Permintaan</SubmitButton>
           </div>
         </>
       ) : (

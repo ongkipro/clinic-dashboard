@@ -6,12 +6,7 @@ import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { type AksesState, decideDualIdentityAction, decideScopeAction, endSessionAction, revokeDualIdentityAction } from "./actions";
-
-function Message({ state }: { state: AksesState }) {
-  if (state.error) return <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>;
-  if (state.ok) return <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{state.ok}</p>;
-  return null;
-}
+import { FormNotice } from "../../../../components/ui/form-notice";
 
 export function ScopeDecision({ sessionId, ctx, label }: { sessionId: string; ctx: RenderedContext; label: string }) {
   const [state, action, pending] = useActionState<AksesState, FormData>(decideScopeAction, {});
@@ -23,7 +18,7 @@ export function ScopeDecision({ sessionId, ctx, label }: { sessionId: string; ct
         <Button type="submit" name="decision" value="approve" aria-disabled={pending}>Setujui Akses Klinis</Button>
         <Button type="submit" name="decision" value="reject" variant="plain" aria-disabled={pending}>Tolak</Button>
       </div>
-      <Message state={state} />
+      <FormNotice answer={state} />
     </form>
   );
 }
@@ -46,7 +41,7 @@ export function EndSession({ sessionId, ctx, label }: { sessionId: string; ctx: 
       ) : (
         <Button type="button" variant="destructive" onClick={() => setConfirm(true)}>Akhiri Sesi</Button>
       )}
-      <Message state={state} />
+      <FormNotice answer={state} />
     </form>
   );
 }
@@ -61,7 +56,7 @@ export function DualIdentityDecision({ requestId, ctx, label }: { requestId: str
         <Button type="submit" name="decision" value="approve" variant="secondary" aria-disabled={pending}>Setujui</Button>
         <Button type="submit" name="decision" value="reject" variant="plain" aria-disabled={pending}>Tolak</Button>
       </div>
-      <Message state={state} />
+      <FormNotice answer={state} />
     </form>
   );
 }
@@ -85,7 +80,7 @@ export function RevokeDualIdentity({ requestId, ctx, label }: { requestId: strin
       ) : (
         <Button type="button" variant="destructive" onClick={() => setConfirm(true)}>Cabut</Button>
       )}
-      <Message state={state} />
+      <FormNotice answer={state} />
     </form>
   );
 }

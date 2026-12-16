@@ -6,6 +6,7 @@
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
+import { SubmitButton } from "../../../components/ui/submit-button";
 import type { Mark, Plan, SheetFact } from "../../../modules/clinical/exam/exam";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { ConfirmSubmit } from "../kasir/confirm";
@@ -24,19 +25,12 @@ import { FormInput } from "../../../components/ui/form-input";
 import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
 import { useTrackUnsaved, useUnsaved, useUnsavedRefusal } from "../../../components/ui/unsaved";
 import { formatQtyId } from "../../../modules/import/sheet";
+import { FormNotice } from "../../../components/ui/form-notice";
 
 const input = FIELD_INPUT;
 const hintCls = "m-0 text-xs text-muted-foreground";
 type Ids = { ctx: RenderedContext; visit: string; exam: string };
 
-function Notice({ s }: { s: ExamState }) {
-  return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
-    </>
-  );
-}
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
@@ -46,12 +40,12 @@ function Hidden({ ctx, visit, exam }: Ids) {
 }
 
 export function OpenExam({ ctx, visit, label }: { ctx: RenderedContext; visit: string; label: string }) {
-  const [s, act, pending] = useActionState<ExamState, FormData>(openAction, {});
+  const [s, act] = useActionState<ExamState, FormData>(openAction, {});
   return (
     <form action={act} key={`o${s.n ?? 0}`} aria-label={`Mulai pemeriksaan ${label}`} className="grid gap-1">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} />
-      <Button type="submit" size="lg" aria-disabled={pending} className="w-auto justify-self-start max-md:w-full">{pending ? "Membuka…" : "Mulai Pemeriksaan"}</Button>
-      <Notice s={s} />
+      <SubmitButton size="lg" className="w-auto justify-self-start max-md:w-full" pendingLabel="Membuka…">Mulai Pemeriksaan</SubmitButton>
+      <FormNotice answer={s} />
     </form>
   );
 }
@@ -80,7 +74,7 @@ export function VerifyFact({ ids, fact, label }: { ids: Ids; fact: SheetFact; la
           </div>
         </div>
       )}
-      <Notice s={s} />
+      <FormNotice answer={s} />
     </form>
   );
 }
@@ -92,7 +86,7 @@ type Exam = { subjective: string | null; objective: string | null; assessment: s
 // The draft form's id (soapFormId) lets Tanda Tangani wait for its unsaved edits and offer its Simpan (HYG-AUDIT-86).
 export const soapFormId = (exam: string) => `soap-${exam}`;
 export function SoapForm({ ids, exam, correct = false }: { ids: Ids; exam: Exam; correct?: boolean }) {
-  const [s, act, pending] = useActionState<ExamState, FormData>(correct ? correctAction : saveAction, {});
+  const [s, act] = useActionState<ExamState, FormData>(correct ? correctAction : saveAction, {});
   const [tpl, setTpl] = useState(exam.template_key ?? "");
   const id = useId();
   const formId = correct ? `${soapFormId(ids.exam)}-koreksi` : soapFormId(ids.exam);
@@ -178,8 +172,8 @@ export function SoapForm({ ids, exam, correct = false }: { ids: Ids; exam: Exam;
         </div>
       )}
       {correct && <TotpField id={id} hint={CORRECT_TOTP_HINT} />}
-      <Notice s={s} />
-      <Button type="submit" aria-disabled={pending} className="justify-self-start">{pending ? "Menyimpan…" : correct ? "Simpan Koreksi" : "Simpan Pemeriksaan"}</Button>
+      <FormNotice answer={s} />
+      <SubmitButton className="justify-self-start">{correct ? "Simpan Koreksi" : "Simpan Pemeriksaan"}</SubmitButton>
     </form>
   );
 }
@@ -235,11 +229,11 @@ export function StepUpSign({ action, label, hint, children, editor, ask }: {
         </div>
       )}
       <TotpField id={id} hint={hint} />
-      <Notice s={s} />
+      <FormNotice answer={s} />
       {ask && !waiting
         ? <ConfirmSubmit label="Tanda Tangani" ask={ask} pending={pending} variant="default" />
-        : <Button type="submit" size="lg" aria-disabled={pending || waiting} aria-describedby={waiting ? (refusal ? `${id}-u ${id}-r` : `${id}-u`) : undefined}
-            className="justify-self-start max-md:w-full">{pending ? "Menandatangani…" : "Tanda Tangani"}</Button>}
+        : <SubmitButton size="lg" aria-disabled={waiting} aria-describedby={waiting ? (refusal ? `${id}-u ${id}-r` : `${id}-u`) : undefined}
+            className="justify-self-start max-md:w-full" pendingLabel="Menandatangani…">Tanda Tangani</SubmitButton>}
     </form>
   );
 }
@@ -281,7 +275,7 @@ export function AddendumForm({ ids }: { ids: Ids }) {
           placeholder="Contoh: kode diagnosis perlu diperjelas" className={input} />
       </div>
       <TotpField id={id} hint="Adendum ditandatangani dengan kode autentikator seperti rekam medis; boleh kosong bila Anda memverifikasi dalam 5 menit terakhir." />
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <ConfirmSubmit label="Tambah Adendum" variant="default" pending={pending}
         ask="Adendum tersimpan permanen dan tidak dapat diubah atau dihapus. Tambahkan sekarang?" />
     </form>
@@ -410,7 +404,7 @@ export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Ma
                   </div>
                 </>
               )}
-              <Notice s={s} />
+              <FormNotice answer={s} />
               <Button type="submit" variant="secondary" aria-disabled={pending}>Tambah Titik</Button>
             </form>
           )}
@@ -441,7 +435,7 @@ export function NewPlan({ ids }: { ids: Ids }) {
         <input id={`${id}-t`} name="title" required minLength={3} maxLength={160} className={input} placeholder="mis. Program Jerawat" /></div>
       <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-c`} className="font-semibold">Kondisi</label>
         <input id={`${id}-c`} name="condition" required minLength={3} maxLength={200} placeholder="Contoh: Jerawat inflamasi sedang" className={input} /></div>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" variant="secondary" aria-disabled={pending}>Buat Rencana</Button>
     </form>
   );
@@ -509,7 +503,7 @@ function AddItem({ ids, plan, catalog, next }: { ids: Ids; plan: string; catalog
         </div>
         <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-n`}>Catatan (opsional)</label>
           <input id={`${id}-n`} name="note" maxLength={500} defaultValue={s.values?.note} placeholder="Tambahkan catatan (opsional)" className={input} /></div>
-        <Notice s={s} />
+        <FormNotice answer={s} />
         <Button type="submit" variant="secondary" aria-disabled={pending}>Tambah ke Rencana</Button>
       </form>
     </details>
@@ -535,7 +529,7 @@ function ClosePlan({ ids, plan, title }: { ids: Ids; plan: string; title: string
       {stopping ? (
         <>
           <p className="m-0 basis-full text-sm">{`Hentikan ${title}? Rencana yang dihentikan tidak dapat dilanjutkan.`}</p>
-          <Button type="submit" name="state" value="stopped" variant="destructive" aria-disabled={pending}>{pending ? "Menghentikan…" : "Ya, Hentikan"}</Button>
+          <SubmitButton name="state" value="stopped" variant="destructive" pendingLabel="Menghentikan…">Ya, Hentikan</SubmitButton>
           <Button type="button" variant="outline" onClick={() => setStopping(false)}>Batal</Button>
         </>
       ) : (
@@ -544,7 +538,7 @@ function ClosePlan({ ids, plan, title }: { ids: Ids; plan: string; title: string
           <Button type="button" variant="destructive" onClick={() => setStopping(true)}>Hentikan Rencana</Button>
         </>
       )}
-      <Notice s={s} />
+      <FormNotice answer={s} />
     </form>
   );
 }
@@ -553,7 +547,7 @@ function ClosePlan({ ids, plan, title }: { ids: Ids; plan: string; title: string
 // the patient takes, with their quantity, as the visit's selection. Packages are bought at the Kasir (not selectable).
 // The key survives an unknown outcome (the action keeps n and returns the chosen rows), and rotates after an answer.
 export function SendToKasir({ ctx, visit, plans }: { ctx: RenderedContext; visit: string; plans: Plan[] }) {
-  const [s, act, pending] = useActionState<RxState, FormData>(sendToKasirAction, {});
+  const [s, act] = useActionState<RxState, FormData>(sendToKasirAction, {});
   const id = useId();
   const v = s.values;
   const rows = plans.flatMap((p) => p.items.map((i) => ({ plan: p.title, ...i })));
@@ -582,8 +576,8 @@ export function SendToKasir({ ctx, visit, plans }: { ctx: RenderedContext; visit
           );
         })}
       </ul>
-      <Notice s={s} />
-      <Button type="submit" aria-disabled={pending} className="justify-self-start max-md:w-full">{pending ? "Mengirim…" : "Konfirmasi & Kirim ke Kasir"}</Button>
+      <FormNotice answer={s} />
+      <SubmitButton className="justify-self-start max-md:w-full" pendingLabel="Mengirim…">Konfirmasi & Kirim ke Kasir</SubmitButton>
     </form>
   );
 }

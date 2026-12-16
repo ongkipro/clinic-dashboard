@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
+import { SubmitButton } from "../../../components/ui/submit-button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { cancelRequestAction, createRequestAction, decideRequestAction, decideSubstitutionAction, type RequestFormState } from "./actions";
 import type { PendingSubstitution } from "../../../modules/packages/packages";
@@ -13,22 +14,18 @@ import { formatDose, KIND_LABEL, roleLabel, UNIT_LABEL, when } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
-import { RefusalAlert } from "../../../components/ui/refusal-alert";
 import { ConfirmSubmit } from "../kasir/confirm";
+import { FormNotice } from "../../../components/ui/form-notice";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground";
 
 // `consent`: the reader may open Persetujuan Tindakan (doctor or nurse, persetujuan-tindakan/data.ts READERS); others would land
 // on a permission page, so they get no link (HYG-AUDIT-42).
-function Notice({ s, consent = false }: { s: RequestFormState; consent?: boolean }) {
-  return (
-    <>
-      <RefusalAlert state={s} className="m-0 text-[var(--danger)]" />
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
-      {consent && s.consentOpened && <Link href={`/persetujuan-tindakan/${s.consentOpened}`} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Buka Persetujuan Tindakan</Link>}
-    </>
-  );
+function ConsentLink({ s, consent }: { s: RequestFormState; consent: boolean }) {
+  return consent && s.consentOpened
+    ? <Link href={`/persetujuan-tindakan/${s.consentOpened}`} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Buka Persetujuan Tindakan</Link>
+    : null;
 }
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
@@ -42,7 +39,7 @@ export function DecideForm({ ctx, request, visit, prominent, open, label, consen
   const [s, act, pending] = useActionState<RequestFormState, FormData>(decideRequestAction, {});
   const [declining, setDeclining] = useState(false);
   const id = useId();
-  if (!open) return <Notice s={{ ok: s.ok, consentOpened: s.consentOpened }} consent={consent} />;
+  if (!open) return <>{s.ok ? <FormNotice answer={s} /> : null}<ConsentLink s={s} consent={consent} /></>;
   return (
     <form action={act} key={`d${s.n ?? 0}`} aria-label={`Putuskan ${label}`} className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="request" value={request} /><input type="hidden" name="visit" value={visit} />
@@ -52,7 +49,8 @@ export function DecideForm({ ctx, request, visit, prominent, open, label, consen
           <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} placeholder="Tulis alasan penolakan" className={input} />
         </div>
       )}
-      <Notice s={s} consent={consent} />
+      <FormNotice answer={s} />
+      <ConsentLink s={s} consent={consent} />
       <div className="flex min-w-0 flex-wrap gap-2">
         {!declining && <Button type="submit" name="decision" value="approve" size={prominent ? "lg" : "default"} variant={prominent ? "default" : "plain"} aria-disabled={pending}>Setujui</Button>}
         {declining
@@ -71,11 +69,11 @@ export const cancelQuestion = (what: string) => `Batalkan permintaan ${what}? Pe
 // Batalkan Permintaan asks first, naming the request kind and patient (HYG-AUDIT-42; the kasir ConfirmSubmit).
 export function CancelForm({ ctx, request, open, what }: { ctx: RenderedContext; request: string; open: boolean; what: string }) {
   const [s, act, pending] = useActionState<RequestFormState, FormData>(cancelRequestAction, {});
-  if (!open) return <Notice s={{ ok: s.ok }} />;
+  if (!open) return s.ok ? <FormNotice answer={s} /> : null;
   return (
     <form action={act} key={`c${s.n ?? 0}`} aria-label="Batalkan permintaan" className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="request" value={request} />
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <ConfirmSubmit label="Batalkan Permintaan" variant="secondary" pending={pending}
         ask={cancelQuestion(what)} />
     </form>
@@ -87,7 +85,7 @@ export type PlanChoice = { visit_id: string; plan_id: string; label: string; ite
 export function NewRequestForm({ ctx, plans, catalog, preset, canDose }: {
   ctx: RenderedContext; plans: PlanChoice[]; catalog: { catalog_version_id: string; name: string }[]; preset: string | null; canDose: boolean;
 }) {
-  const [s, act, pending] = useActionState<RequestFormState, FormData>(createRequestAction, {});
+  const [s, act] = useActionState<RequestFormState, FormData>(createRequestAction, {});
   const [pick, setPick] = useState(preset ?? plans[0]?.plan_id ?? "");
   // defaultChecked, not checked (HYG-AUDIT-96): React resets a form after every action, and a refusal now keeps it mounted;
   // React keeps defaultChecked in step with the state, so that reset restores the choice instead of the mount-time one.
@@ -165,9 +163,9 @@ export function NewRequestForm({ ctx, plans, catalog, preset, canDose }: {
         <label htmlFor={`${id}-r`} className="font-semibold">Alasan</label>
         <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} placeholder="Tulis alasan permintaan" className={input} />
       </div>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       {s.id && <Link href={`/permintaan/${s.id}`} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Lihat permintaan</Link>}
-      <Button type="submit" size="lg" aria-disabled={pending || plans.length === 0}>{pending ? "Mengirim…" : "Kirim Permintaan"}</Button>
+      <SubmitButton size="lg" aria-disabled={plans.length === 0} pendingLabel="Mengirim…">Kirim Permintaan</SubmitButton>
     </form>
   );
 }
@@ -189,7 +187,7 @@ export function SubstitutionSection({ ctx, rows }: { ctx: RenderedContext; rows:
   return (
     <section aria-labelledby={`${id}-h`} className="grid min-w-0 gap-3">
       <h2 id={`${id}-h`} className="m-0 text-lg font-semibold">Tukar Sesi Paket</h2>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <ul aria-label="Tukar Sesi Paket" className="m-0 grid min-w-0 list-none gap-3 p-0">
         {rows.map((r) => (
           <li key={r.id} className="grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">

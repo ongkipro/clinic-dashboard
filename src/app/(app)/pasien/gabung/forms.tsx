@@ -10,20 +10,13 @@ import type { RenderedContext } from "../../../../modules/org/context/context";
 import { findAction, type FindState, mergeAction, type MergeState, unmergeAction } from "./actions";
 import { REASON_MAX, REASON_MIN } from "./model";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
+import { FormNotice } from "../../../../components/ui/form-notice";
 
 const input = FIELD_INPUT;
 const muted = "m-0 text-sm text-muted-foreground";
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
-}
-function Notice({ s }: { s: { error?: string; ok?: string } }) {
-  return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
-    </>
-  );
 }
 
 export function Find({ ctx, side, other }: { ctx: RenderedContext; side: "a" | "b"; other: string | null }) {
@@ -38,7 +31,7 @@ export function Find({ ctx, side, other }: { ctx: RenderedContext; side: "a" | "
         <input id={id} name="q" defaultValue={s.q ?? ""} className={`${input} flex-[1_1_14rem]`} placeholder="Nama, No. RM atau nomor HP" autoComplete="off" />
         <Button type="submit" variant="secondary" aria-disabled={pending}>Cari</Button>
       </form>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       {s.rows && (s.rows.length === 0 ? <p className={muted}>Tidak ada pasien yang cocok.</p> : (
         <ul aria-label={`Hasil pencarian ${side.toUpperCase()}`} className="m-0 grid list-none gap-1 p-0">
           {s.rows.map((r) => (
@@ -76,7 +69,7 @@ export function MergeForm({ ctx, a, b }: { ctx: RenderedContext; a: { id: string
         <span>Alasan penggabungan</span>
         <textarea id={id} name="reason" required minLength={REASON_MIN} maxLength={REASON_MAX} rows={3} placeholder="Tulis alasan penggabungan data ganda" className={`${input} py-2`} />
       </label>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <Button type="submit" aria-disabled={pending} className="justify-self-start">Gabungkan</Button>
     </form>
   );
@@ -97,7 +90,7 @@ export function Unmerge({ ctx, mergeId, label, pair }: { ctx: RenderedContext; m
           <Button type="submit" variant="destructive" aria-disabled={pending} className="justify-self-start">Batalkan Penggabungan</Button>
         </form>
       )}
-      <Notice s={s} />
+      <FormNotice answer={s} />
     </div>
   );
 }

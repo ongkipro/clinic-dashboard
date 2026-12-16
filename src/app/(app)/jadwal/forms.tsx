@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
+import { Field } from "../../../components/ui/field";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import {
   cancelAction, confirmAction, createAction, type FindState, findPatientAction, type JadwalState, noShowAction, rescheduleAction, type SlotState, slotsAction,
@@ -20,6 +21,7 @@ import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { ConfirmSubmit } from "../kasir/confirm";
+import { FormNotice } from "../../../components/ui/form-notice";
 
 type Performer = { id: string; name: string };
 export type DpRule = { dp_booking: boolean; batas_ubah: number };
@@ -28,23 +30,6 @@ const input = FIELD_INPUT;
 const hintCls = "text-xs text-muted-foreground";
 const rupiah = (n: number) => `Rp${new Intl.NumberFormat("id-ID").format(n)}`;
 
-function Notice({ s }: { s: { error?: string; ok?: string } }) {
-  return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 text-[var(--success)]">{s.ok}</p>}
-    </>
-  );
-}
-function Field({ label, children }: { label: string; children: (id: string) => React.ReactNode }) {
-  const id = useId();
-  return (
-    <div className="grid min-w-0 content-start gap-1">
-      <label htmlFor={id} className="font-semibold">{label}</label>
-      {children(id)}
-    </div>
-  );
-}
 // One idempotency key per mounted form (the form remounts after each answer via key={state.n}).
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
@@ -60,9 +45,9 @@ export function FindPatient({ ctx, onPick }: { ctx: RenderedContext; onPick: (p:
     <div className="grid min-w-0 gap-2">
       <form action={act} aria-label="Cari pasien" className="@container grid min-w-0 gap-2" key={s.n ?? 0}>
         <ContextFields ctx={ctx} />
-        <Field label="Cari pasien">{(id) => <input id={id} className={input} name="q" autoComplete="off" placeholder="Nama, No. RM, atau HP" />}</Field>
+        <Field label="Cari pasien">{(c) => <input {...c} className={input} name="q" autoComplete="off" placeholder="Nama, No. RM, atau HP" />}</Field>
         <div><Button type="submit" variant="secondary" aria-disabled={pending}>Cari</Button></div>
-        <Notice s={s} />
+        <FormNotice answer={s} />
       </form>
       {s.matches && (s.matches.length === 0
         ? <p className="m-0">Tidak ada pasien yang cocok.</p>
@@ -96,10 +81,10 @@ function SlotPicker({ ctx, branch, tz, version, staff, date, target, onFull }: {
         <input type="hidden" name="version" value={version} />
         <input type="hidden" name="tz" value={tz} />
         {staff && <input type="hidden" name="staff" value={staff} />}
-        <Field label="Tanggal">{(id) => <FormDatePicker id={id} name="date" value={day} onChange={(e) => setDay(e.target.value)} />}</Field>
+        <Field label="Tanggal">{(c) => <FormDatePicker {...c} name="date" value={day} onChange={(e) => setDay(e.target.value)} />}</Field>
         <div><Button type="submit" variant="secondary" aria-disabled={pending || !version}>Lihat slot</Button></div>
       </form>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       {s.slots && (s.slots.length === 0
         ? (
           <div className="grid min-w-0 gap-2">
@@ -140,7 +125,7 @@ function WaitlistOffer({ ctx, branch, patient, item }: { ctx: RenderedContext; b
       <ContextFields ctx={ctx} /><Key />
       <input type="hidden" name="branch" value={branch} /><input type="hidden" name="patient" value={patient.id} /><input type="hidden" name="item" value={item} />
       <div><Button type="submit" variant="outline" aria-disabled={pending}>Masukkan ke Daftar Tunggu</Button></div>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       {s.ok && <Link href={`/jadwal/tunggu?cabang=${branch}`} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Buka Daftar Tunggu</Link>}
     </form>
   );
@@ -169,16 +154,16 @@ export function NewAppointment({ ctx, branch, tz, date, services, performers, pa
           <>
             <div className="grid min-w-0 gap-3 @[40rem]:grid-cols-2 items-start">
               <Field label="Layanan">
-                {(id) => (
-                  <FormCombobox id={id} value={version} onChange={(e) => setVersion(e.target.value)} searchPlaceholder="Cari layanan…">
+                {(c) => (
+                  <FormCombobox {...c} value={version} onChange={(e) => setVersion(e.target.value)} searchPlaceholder="Cari layanan…">
                     {services.map((x) => <option key={x.versionId} value={x.versionId}>{x.name}</option>)}
                   </FormCombobox>
                 )}
               </Field>
               {performers.length > 0 && (
                 <Field label="Tenaga">
-                  {(id) => (
-                    <FormSelect id={id} value={staff} onChange={(e) => setStaff(e.target.value)}>
+                  {(c) => (
+                    <FormSelect {...c} value={staff} onChange={(e) => setStaff(e.target.value)}>
                       <option value="">Siapa saja</option>
                       {performers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                     </FormSelect>
@@ -195,14 +180,14 @@ export function NewAppointment({ ctx, branch, tz, date, services, performers, pa
               <input type="hidden" name="version" value={version} />
               <input type="hidden" name="patient" value={picked?.id ?? ""} />
               <Field label="Saluran">
-                {(id) => (
-                  <FormSelect id={id} name="channel" defaultValue={s.values?.channel ?? "walk_in"}>
+                {(c) => (
+                  <FormSelect {...c} name="channel" defaultValue={s.values?.channel ?? "walk_in"}>
                     {Object.entries(CHANNEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                   </FormSelect>
                 )}
               </Field>
-              <Field label="Catatan (opsional)">{(id) => <input id={id} className={input} name="note" defaultValue={s.values?.note ?? ""} placeholder="Tambahkan catatan (opsional)" />}</Field>
-              <Notice s={s} />
+              <Field label="Catatan (opsional)">{(c) => <input {...c} className={input} name="note" defaultValue={s.values?.note ?? ""} placeholder="Tambahkan catatan (opsional)" />}</Field>
+              <FormNotice answer={s} />
               <div><Button type="submit" aria-disabled={pending || !picked}>Simpan Janji</Button></div>
             </form>
           </>
@@ -254,7 +239,7 @@ export function RowActions({ ctx, branch, tz, id, versionId, performerId, perfor
         <Button type="button" variant="plain" className={`${inline} text-[var(--danger)] hover:bg-danger-soft`} aria-expanded={open === "batal"} onClick={() => setOpen(open === "batal" ? "" : "batal")}>Batalkan</Button>
       </div>
       {!noShowReady && <p className={hintCls}>Tidak Datang tersedia mulai {noShowLabel}.</p>}
-      <Notice s={c} /><Notice s={n} />
+      <FormNotice answer={c} /><FormNotice answer={n} />
       {open === "batal" && (
         <form action={actX} key={`x${x.n ?? 0}`} aria-label={`Batalkan ${label}`} className="grid min-w-0 gap-3 rounded-[var(--radius-field)] border border-[var(--separator)] p-3">
           <ContextFields ctx={ctx} /><Key /><input type="hidden" name="id" value={id} />
@@ -296,8 +281,8 @@ export function RowActions({ ctx, branch, tz, id, versionId, performerId, perfor
               ) : <p className="m-0 text-sm">DP yang ditahan (bila ada) masuk saldo pasien.</p>}
             </>
           )}
-          <Field label={cause === "klinik" ? "Alasan (kendala klinik, tercatat)" : "Alasan pembatalan"}>{(fid) => <input id={fid} className={input} name="reason" maxLength={500} defaultValue={x.values?.reason ?? ""} placeholder={cause === "klinik" ? "Contoh: dokter berhalangan" : "Tulis alasan pembatalan"} />}</Field>
-          <Notice s={x} />
+          <Field label={cause === "klinik" ? "Alasan (kendala klinik, tercatat)" : "Alasan pembatalan"}>{(c) => <input {...c} className={input} name="reason" maxLength={500} defaultValue={x.values?.reason ?? ""} placeholder={cause === "klinik" ? "Contoh: dokter berhalangan" : "Tulis alasan pembatalan"} />}</Field>
+          <FormNotice answer={x} />
           <div className="flex flex-wrap gap-2">
             <Button type="submit" variant="destructive" aria-disabled={pX || !cause}>{cause === "klinik" && dpWay === "refund" && held ? "Batalkan & Kembalikan DP" : "Batalkan Janji"}</Button>
             <Button type="button" variant="secondary" onClick={() => setOpen("")}>Batal</Button>
@@ -309,8 +294,8 @@ export function RowActions({ ctx, branch, tz, id, versionId, performerId, perfor
           {/* The appointment keeps its performer unless another is chosen here (appointment_reschedule re-picks only when none is sent). */}
           {performers.length > 0 && (
             <Field label="Tenaga">
-              {(fid) => (
-                <FormSelect id={fid} value={staff} onChange={(e) => setStaff(e.target.value)}>
+              {(c) => (
+                <FormSelect {...c} value={staff} onChange={(e) => setStaff(e.target.value)}>
                   {!performers.some((p) => p.id === performerId) && <option value={performerId}>Tenaga saat ini</option>}
                   {performers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                   <option value="">Siapa saja</option>
@@ -321,7 +306,7 @@ export function RowActions({ ctx, branch, tz, id, versionId, performerId, perfor
           <SlotPicker key={staff} ctx={ctx} branch={branch} tz={tz} version={versionId} staff={staff || undefined} date={date} target={target} />
           <form id={target} action={actR} key={`r${r.n ?? 0}`} aria-label={`Ubah jadwal ${label}`} className="grid min-w-0 gap-2">
             <ContextFields ctx={ctx} /><Key /><input type="hidden" name="id" value={id} />
-            <Notice s={r} />
+            <FormNotice answer={r} />
             <div><Button type="submit" variant="secondary" aria-disabled={pR}>Simpan Jadwal Baru</Button></div>
           </form>
         </div>
@@ -349,13 +334,13 @@ export function WaitlistAdd({ ctx, branch, services, search }: { ctx: RenderedCo
           <ContextFields ctx={ctx} /><Key />
           <input type="hidden" name="branch" value={branch} /><input type="hidden" name="patient" value={picked.id} />
           <Field label="Layanan">
-            {(id) => (
-              <FormCombobox id={id} name="item" value={item} onChange={(e) => setItem(e.target.value)} searchPlaceholder="Cari layanan…">
+            {(c) => (
+              <FormCombobox {...c} name="item" value={item} onChange={(e) => setItem(e.target.value)} searchPlaceholder="Cari layanan…">
                 {services.map((x) => <option key={x.itemId} value={x.itemId}>{x.name}</option>)}
               </FormCombobox>
             )}
           </Field>
-          <Notice s={s} />
+          <FormNotice answer={s} />
           <div><Button type="submit" aria-disabled={pending}>Masukkan ke Daftar Tunggu</Button></div>
         </form>
       )}
@@ -393,8 +378,8 @@ export function WaitlistRowActions({ ctx, entry, label, offered, bookings, bookH
           ) : (
             <>
               <Field label="Janji pasien untuk layanan ini">
-                {(fid) => (
-                  <FormSelect id={fid} name="booked" defaultValue={bookings[0].id}>
+                {(c) => (
+                  <FormSelect {...c} name="booked" defaultValue={bookings[0].id}>
                     {bookings.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
                   </FormSelect>
                 )}
@@ -417,7 +402,7 @@ export function WaitlistRowActions({ ctx, entry, label, offered, bookings, bookH
           </div>
         </form>
       )}
-      <Notice s={o} /><Notice s={x} />
+      <FormNotice answer={o} /><FormNotice answer={x} />
     </div>
   );
 }

@@ -5,6 +5,7 @@
 import { useActionState, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
+import { SubmitButton } from "../../../components/ui/submit-button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { requestExportAction, type ExportActionState } from "./actions";
 import { downloadHref } from "./model";
@@ -21,7 +22,7 @@ function Key() {
 }
 
 export function StartExportForm({ ctx }: { ctx: RenderedContext }) {
-  const [state, action, pending] = useActionState<ExportActionState, FormData>(requestExportAction, {});
+  const [state, action] = useActionState<ExportActionState, FormData>(requestExportAction, {});
 
   return (
     <form action={action} className="grid min-w-0 gap-3">
@@ -50,9 +51,7 @@ export function StartExportForm({ ctx }: { ctx: RenderedContext }) {
         <span className="text-xs font-normal text-muted-foreground">Dari aplikasi autentikator di ponsel Anda.</span>
       </label>
       <div>
-        <Button type="submit" disabled={pending} className="w-full min-[700px]:w-auto">
-          {pending ? "Meminta ekspor..." : "Mulai Ekspor"}
-        </Button>
+        <SubmitButton pendingLabel="Meminta ekspor…" className="w-full min-[700px]:w-auto">Mulai Ekspor</SubmitButton>
       </div>
     </form>
   );

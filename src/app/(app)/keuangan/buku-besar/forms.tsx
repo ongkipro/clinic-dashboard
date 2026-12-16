@@ -10,22 +10,14 @@ import { FormSelect, FormCombobox } from "../../../../components/ui/form-select"
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { FormDatePicker, FormMonthPicker } from "../../../../components/ui/form-date";
 import { FormInput } from "../../../../components/ui/form-input";
-import { RefusalAlert } from "../../../../components/ui/refusal-alert";
 import { ConfirmSubmit } from "../../kasir/confirm";
+import { FormNotice } from "../../../../components/ui/form-notice";
 
 const input = FIELD_INPUT;
 
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
-}
-function Result({ s }: { s: FormState }) {
-  return (
-    <>
-      <RefusalAlert state={s} />
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
-    </>
-  );
 }
 
 export function ManualJournalForm({ ctx, accounts, branches, today }: {
@@ -78,7 +70,7 @@ export function ManualJournalForm({ ctx, accounts, branches, today }: {
             </div>
           ))}
         </fieldset>
-        <Result s={s} />
+        <FormNotice answer={s} />
         <Button type="submit" aria-disabled={pending} className="justify-self-start">Simpan Jurnal</Button>
       </form>
     </section>
@@ -100,7 +92,7 @@ export function LockPeriodForm({ ctx, maxPeriod }: { ctx: RenderedContext; maxPe
         <ConfirmSubmit label="Kunci Periode" variant="secondary" pending={pending}
           ask={(f) => `Kunci ${longMonth(String(f.get("period") ?? ""))}? Periode yang dikunci tidak dapat dibuka lagi.`} />
       </div>
-      <Result s={s} />
+      <FormNotice answer={s} />
     </form>
   );
 }

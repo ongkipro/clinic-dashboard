@@ -5,24 +5,18 @@
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
+import { SubmitButton } from "../../../components/ui/submit-button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { captureAction, type ConsentFormState, reviewAction, withdrawAction } from "./actions";
 import { RELATION_LABEL } from "./labels";
 import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
+import { FormNotice } from "../../../components/ui/form-notice";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground";
 
-function Notice({ s }: { s: ConsentFormState }) {
-  return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
-    </>
-  );
-}
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
@@ -90,7 +84,7 @@ export function CaptureForm({ ctx, visit, plan, hash, guardianRequired, consente
 }) {
   const [s, act, pending] = useActionState<ConsentFormState, FormData>(captureAction, {});
   // The "consent matches the plan" line is shown under the plan's badge on the page.
-  if (consented) return <Notice s={{ ok: s.ok }} />;
+  if (consented) return s.ok ? <FormNotice answer={s} /> : null;
   return <CaptureFields s={s} act={act} pending={pending} ctx={ctx} visit={visit} plan={plan} hash={hash} guardianRequired={guardianRequired} />;
 }
 
@@ -141,8 +135,8 @@ function SignAndSubmit({ s, pending }: { s: ConsentFormState; pending: boolean }
     <>
       <input type="hidden" name="signature" value={sig} />
       <SignaturePad onChange={setSig} disabled={pending} />
-      <Notice s={s} />
-      <Button type="submit" size="lg" aria-disabled={pending || !sig}>{pending ? "Menyimpan…" : "Tanda Tangani"}</Button>
+      <FormNotice answer={s} />
+      <SubmitButton size="lg" aria-disabled={!sig}>Tanda Tangani</SubmitButton>
     </>
   );
 }
@@ -151,7 +145,7 @@ function SignAndSubmit({ s, pending }: { s: ConsentFormState; pending: boolean }
 export function WithdrawForm({ ctx, visit, consent }: { ctx: RenderedContext; visit: string; consent: string | null }) {
   const [s, act, pending] = useActionState<ConsentFormState, FormData>(withdrawAction, {});
   const id = useId();
-  if (!consent) return <Notice s={{ ok: s.ok }} />;
+  if (!consent) return s.ok ? <FormNotice answer={s} /> : null;
   return (
     <details className="min-w-0">
       <summary className="flex min-h-[44px] cursor-pointer items-center text-[var(--danger)]">Tarik Persetujuan</summary>
@@ -159,7 +153,7 @@ export function WithdrawForm({ ctx, visit, consent }: { ctx: RenderedContext; vi
         <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} /><input type="hidden" name="consent" value={consent} />
         <label htmlFor={`${id}-r`}>Alasan penarikan</label>
         <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} placeholder="Tulis alasan penarikan persetujuan" className={input} />
-        <Notice s={s} />
+        <FormNotice answer={s} />
         <Button type="submit" variant="destructive" aria-disabled={pending}>Tarik Persetujuan</Button>
       </form>
     </details>
@@ -179,7 +173,7 @@ export function ReviewForm({ ctx, visit, exam, item, name }: { ctx: RenderedCont
         <Button type="submit" name="decision" value="cleared" variant="secondary" aria-disabled={pending}>Aman Dilakukan</Button>
         <Button type="submit" name="decision" value="blocked" variant="destructive" aria-disabled={pending}>Tahan</Button>
       </div>
-      <Notice s={s} />
+      <FormNotice answer={s} />
     </form>
   );
 }

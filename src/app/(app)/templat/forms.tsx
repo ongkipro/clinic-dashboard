@@ -6,6 +6,8 @@ import Link from "next/link";
 import { useActionState, useId, useRef, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
+import { SubmitButton } from "../../../components/ui/submit-button";
+import { FormNotice } from "../../../components/ui/form-notice";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { CORRECT_TOTP_HINT, StepUpSign, TotpField } from "../pemeriksaan/forms";
 import { useTrackUnsaved } from "../../../components/ui/unsaved";
@@ -18,14 +20,6 @@ const input = FIELD_INPUT;
 const area = `${FIELD_TEXTAREA} min-h-[240px] font-mono text-sm`;
 const hint = "m-0 text-xs text-muted-foreground";
 
-function Notice({ s }: { s: DocFormState }) {
-  return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
-    </>
-  );
-}
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
@@ -55,7 +49,7 @@ export function TemplateForm({ ctx, template, kinds, body, paper, kind, required
   ctx: RenderedContext; template: string | null; kinds: string[]; body: string; paper: string; kind: string | null;
   required: string[]; allowed: string[]; used: boolean;
 }) {
-  const [s, act, pending] = useActionState<DocFormState, FormData>(saveTemplateAction, {});
+  const [s, act] = useActionState<DocFormState, FormData>(saveTemplateAction, {});
   const [k, setK] = useState(kind ?? kinds[0]);
   const id = useId();
   return (
@@ -97,24 +91,24 @@ export function TemplateForm({ ctx, template, kinds, body, paper, kind, required
         <p className={hint}>Gunakan isian seperti {"{{pasien.nama}}"}; jangan menulis data pasien langsung.</p>
       </div>
       {required.length > 0 && <Placeholders required={required} allowed={allowed} />}
-      <Notice s={s} />
+      <FormNotice answer={s} />
       {!template && s.id && <Link href={`/templat/dokumen/${s.id}`} className="inline-flex min-h-[44px] items-center font-semibold text-[var(--tint)]">Buka templat</Link>}
       {/* Content width on desktop, full width on phones; a new template is saved as itself ("Simpan Templat"), later edits as a version. */}
-      <Button type="submit" size="lg" aria-disabled={pending} className="justify-self-start max-md:w-full">{pending ? "Menyimpan…" : template ? "Simpan Versi" : "Simpan Templat"}</Button>
+      <SubmitButton size="lg" className="justify-self-start max-md:w-full">{template ? "Simpan Versi" : "Simpan Templat"}</SubmitButton>
     </form>
   );
 }
 
 export function RetireForm({ ctx, template, active }: { ctx: RenderedContext; template: string; active: boolean }) {
   const [s, act, pending] = useActionState<DocFormState, FormData>(retireTemplateAction, {});
-  if (!active) return <Notice s={{ ok: s.ok }} />;
+  if (!active) return s.ok ? <FormNotice answer={s} /> : null;
   return (
     <details className="min-w-0">
       <summary className="flex min-h-[44px] cursor-pointer items-center text-[var(--danger)]">Pensiunkan Templat</summary>
       <form action={act} key={`r${s.n ?? 0}`} aria-label="Pensiunkan templat" className="grid min-w-0 gap-2 pt-2">
         <ContextFields ctx={ctx} /><Key /><input type="hidden" name="template" value={template} />
         <p className={hint}>Templat tidak dapat dipakai untuk surat baru. Surat dan versi yang sudah ada tetap tersimpan.</p>
-        <Notice s={s} />
+        <FormNotice answer={s} />
         <Button type="submit" variant="destructive" aria-disabled={pending}>Pensiunkan</Button>
       </form>
     </details>
@@ -125,7 +119,7 @@ export type LetterVisit = { visit_id: string; label: string; disabled: boolean }
 export function NewLetterForm({ ctx, visits, templates, preset }: {
   ctx: RenderedContext; visits: LetterVisit[]; templates: { version_id: string; label: string }[]; preset: string | null;
 }) {
-  const [s, act, pending] = useActionState<DocFormState, FormData>(createLetterAction, {});
+  const [s, act] = useActionState<DocFormState, FormData>(createLetterAction, {});
   const id = useId();
   return (
     <form action={act} key={`c${s.n ?? 0}`} aria-label="Buat surat" className="grid min-w-0 gap-3">
@@ -144,9 +138,9 @@ export function NewLetterForm({ ctx, visits, templates, preset }: {
           {templates.map((t) => <option key={t.version_id} value={t.version_id}>{t.label}</option>)}
         </FormCombobox>
       </div>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       {s.id && <Link href={`/templat/surat/${s.id}`} className="inline-flex min-h-[44px] items-center font-semibold text-[var(--tint)]">Buka draf surat</Link>}
-      <Button type="submit" size="lg" aria-disabled={pending || visits.length === 0 || templates.length === 0} className="justify-self-start max-md:w-full">{pending ? "Membuat…" : "Buat Surat"}</Button>
+      <SubmitButton size="lg" aria-disabled={visits.length === 0 || templates.length === 0} className="justify-self-start max-md:w-full" pendingLabel="Membuat…">Buat Surat</SubmitButton>
     </form>
   );
 }
@@ -155,7 +149,7 @@ export function NewLetterForm({ ctx, visits, templates, preset }: {
 // Tangani wait for its unsaved edits and offer Simpan Draf (HYG-AUDIT-86).
 const letterFormId = (letter: string, mode: "draft" | "correct") => `surat-${letter}${mode === "correct" ? "-koreksi" : ""}`;
 export function LetterBodyForm({ ctx, letter, body, mode }: { ctx: RenderedContext; letter: string; body: string; mode: "draft" | "correct" }) {
-  const [s, act, pending] = useActionState<DocFormState, FormData>(mode === "draft" ? saveLetterAction : correctLetterAction, {});
+  const [s, act] = useActionState<DocFormState, FormData>(mode === "draft" ? saveLetterAction : correctLetterAction, {});
   const id = useId();
   const ref = useRef<HTMLFormElement>(null);
   useTrackUnsaved(letterFormId(letter, mode), ref, s);
@@ -173,8 +167,8 @@ export function LetterBodyForm({ ctx, letter, body, mode }: { ctx: RenderedConte
         </div>
       )}
       {mode === "correct" && <TotpField id={id} hint={CORRECT_TOTP_HINT} />}
-      <Notice s={s} />
-      <Button type="submit" variant={mode === "draft" ? "secondary" : "default"} aria-disabled={pending}>{pending ? "Menyimpan…" : mode === "draft" ? "Simpan Draf" : "Simpan Koreksi"}</Button>
+      <FormNotice answer={s} />
+      <SubmitButton variant={mode === "draft" ? "secondary" : "default"}>{mode === "draft" ? "Simpan Draf" : "Simpan Koreksi"}</SubmitButton>
     </form>
   );
 }

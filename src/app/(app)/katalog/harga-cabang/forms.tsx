@@ -2,9 +2,10 @@
 // Harga Cabang forms (UX-25, PR-42, T-035): the Owner's price form (branch, a price or "kembali ke
 // harga normal", the date it applies from in the branch's timezone, reason) and Batalkan for a
 // scheduled change. The database decides; the form only collects the input.
-import { useActionState, useId, useState } from "react";
+import { useActionState, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
+import { Field } from "../../../../components/ui/field";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { cancelPriceAction, type HargaState, setPriceAction } from "./actions";
 import { FormSelect } from "../../../../components/ui/form-select";
@@ -14,18 +15,6 @@ import { FormInput } from "../../../../components/ui/form-input";
 import { ConfirmSubmit } from "../../kasir/confirm";
 
 const input = FIELD_INPUT;
-const hintCls = "text-xs text-muted-foreground";
-
-function Field({ label, hint, children }: { label: string; hint?: string; children: (id: string, hintId?: string) => React.ReactNode }) {
-  const id = useId();
-  return (
-    <div className="grid min-w-0 content-start gap-1">
-      <label htmlFor={id} className="font-semibold">{label}</label>
-      {children(id, hint ? `${id}-h` : undefined)}
-      {hint && <span id={`${id}-h`} className={hintCls}>{hint}</span>}
-    </div>
-  );
-}
 
 type Props = { ctx: RenderedContext; itemId: string; branches: { id: string; name: string; timezone: string }[]; today: Record<string, string> };
 
@@ -50,8 +39,8 @@ function PriceFields({ ctx, itemId, branches, today, state, action, pending }: P
       <ContextFields ctx={ctx} />
       <input type="hidden" name="item" value={itemId} />
       <Field label="Cabang">
-        {(id) => (
-          <FormSelect id={id} name="branch" value={branch} onChange={(e) => setBranch(e.target.value)}>
+        {(c) => (
+          <FormSelect {...c} name="branch" value={branch} onChange={(e) => setBranch(e.target.value)}>
             {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </FormSelect>
         )}
@@ -68,15 +57,15 @@ function PriceFields({ ctx, itemId, branches, today, state, action, pending }: P
         </label>
       </fieldset>
       {mode === "price" && (
-        <Field label="Harga cabang (Rp)" hint="Minimal Rp1. Harga gratis hanya lewat diskon atau pembebasan.">
-          {(id, h) => <FormInput id={id} aria-describedby={h} lock="digits" name="price" defaultValue={v.price ?? ""} placeholder="Contoh: 350000" />}
+        <Field label="Harga cabang (Rp)" help="Minimal Rp1. Harga gratis hanya lewat diskon atau pembebasan.">
+          {(c) => <FormInput {...c} lock="digits" name="price" defaultValue={v.price ?? ""} placeholder="Contoh: 350000" />}
         </Field>
       )}
-      <Field label="Berlaku mulai" hint={`Tanggal di zona waktu cabang (${branches.find((b) => b.id === branch)?.timezone.replace("Asia/", "") ?? ""}). Hari ini berarti langsung berlaku.`}>
-        {(id, h) => <FormDatePicker id={id} aria-describedby={h} name="from" min={today[branch]} defaultValue={v.from ?? today[branch] ?? ""} key={branch}  />}
+      <Field label="Berlaku mulai" help={`Tanggal di zona waktu cabang (${branches.find((b) => b.id === branch)?.timezone.replace("Asia/", "") ?? ""}). Hari ini berarti langsung berlaku.`}>
+        {(c) => <FormDatePicker {...c} name="from" min={today[branch]} defaultValue={v.from ?? today[branch] ?? ""} key={branch}  />}
       </Field>
       <Field label="Alasan">
-        {(id) => <input id={id} className={input} name="reason" defaultValue={v.reason ?? ""} placeholder="Tulis alasan perubahan harga" />}
+        {(c) => <input {...c} className={input} name="reason" defaultValue={v.reason ?? ""} placeholder="Tulis alasan perubahan harga" />}
       </Field>
       {state.error && <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>}
       {state.ok && <p role="status" className="m-0 text-[var(--success)]">{state.ok}</p>}

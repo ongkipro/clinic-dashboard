@@ -5,6 +5,7 @@
 import { startTransition, useActionState, useEffect, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
+import { FileInput } from "../../../components/ui/file-input";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { extension, preparePhoto } from "../pemeriksaan/_media/encode";
 import { uploadSiteMediaAction, type SitusActionState } from "./actions";
@@ -66,15 +67,8 @@ function MediaRow({ ctx, kind, current }: { ctx: RenderedContext; kind: "hero" |
         <span className="text-[0.8125rem] text-[var(--label-2)]">{current ? "Terpasang" : "Belum ada"}</span>
       </div>
       <label htmlFor={`${id}-f`} className="sr-only">{`Pilih berkas ${c.title}`}</label>
-      <input
-        id={`${id}-f`}
-        name="pick"
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        aria-describedby={`${id}-h`}
-        onChange={(e) => void choose(e.currentTarget.files?.[0])}
-        className="min-h-[var(--target)] w-full min-w-0 text-[0.875rem] file:mr-3 file:min-h-[var(--target)] file:rounded-[var(--radius-field)] file:border-0 file:bg-[var(--surface-2)] file:px-3 file:font-medium"
-      />
+      <FileInput id={`${id}-f`} name="pick" accept="image/jpeg,image/png,image/webp" aria-describedby={`${id}-h`}
+        onChange={(e) => void choose(e.currentTarget.files?.[0])} />
       <p id={`${id}-h`} className="m-0 text-[0.8125rem] text-[var(--label-2)] [overflow-wrap:anywhere]">{c.hint}</p>
       {busy && <p role="status" className="m-0 text-[0.8125rem] text-[var(--label-2)]">Menyiapkan gambar…</p>}
       {err && <p role="alert" className="m-0 text-[0.875rem] text-[var(--danger)]">{err}</p>}
