@@ -35,6 +35,7 @@ import {
 import { assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { bindResidencyContext } from "../../src/modules/platform/residency";
 import { createHarness, testPool } from "../rls/harness";
+import { expectLedgerRewriteUnchanged } from "../accounting/ledger-rewrite";
 
 async function withExecTx<T>(pool: pg.Pool, fn: (db: pg.ClientBase) => Promise<T>): Promise<T> {
   const client = await pool.connect();
@@ -2047,5 +2048,10 @@ describe("T-128 opening-data import real-DB contract (PR-85, DATA-58, Option 1A 
     for (const marker of [markerName, markerPhone, markerNik]) {
       expect(bindPgLogs).not.toContain(marker);
     }
+  });
+
+  it("HYG-AUDIT-108 (0186): the rewritten ledger readers return the rows of the 0174 / 0131 bodies for every fixture tenant", async () => {
+    const r = await expectLedgerRewriteUnchanged(h.admin);
+    expect(r.ledger).toBeGreaterThan(0); // the opening-import facts
   });
 });

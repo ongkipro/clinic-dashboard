@@ -659,11 +659,11 @@ describe("functions (TEN-16)", () => {
     "vat_input_credit_record(text,jsonb)",
     "vat_payment_record(text,jsonb)",
     "gateway_settlement_record(text,jsonb)", // HYG-AUDIT-37 (0174): Setoran QRIS/EDC (finance; the actor lock first)
-    // T-107 (PR-33, UX-60): the dashboard readers (the actor lock first; on read, no table).
+    // T-107 (PR-33, UX-60): the dashboard readers (dashboard_actor: the actor on the wall clock, without the lock since 0186; on read, no table).
     "dashboard_kpi(text,date,date,uuid,boolean)",
     "dashboard_home(uuid)",
     "recon_report(date,date,uuid)", // T-108 (PR-34): the Rekon reader (owner, finance, auditor; the actor lock first; read only, no table)
-    // T-116 (PR-95, 0130): the K20–K27 report readers (dashboard_actor guard: the actor lock first; facts only, no table).
+    // T-116 (PR-95, 0130): the K20–K27 report readers (dashboard_actor guard, as above; facts only, no table).
     "report_k20(date,date,uuid)",
     "report_k21(date,uuid)",
     "report_k22(date,uuid,integer)",

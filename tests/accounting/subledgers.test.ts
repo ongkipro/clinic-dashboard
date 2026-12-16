@@ -36,6 +36,7 @@ import { changeSetting } from "../../src/modules/settings/settings";
 import { recordPayment, reversePayable } from "../../src/modules/purchasing/payables/payables";
 import { saveSupplier } from "../../src/modules/purchasing/suppliers/suppliers";
 import { createHarness, type Harness, testPool } from "../rls/harness";
+import { expectLedgerRewriteUnchanged } from "./ledger-rewrite";
 import { stepUpForTests } from "../support/step-up";
 
 process.env.DEPLOY_ENV = "local";
@@ -1190,5 +1191,18 @@ describe("exports, readers and roles", () => {
     expect(L(r2, "patient_balance").closing).toBe(L(r1, "patient_balance").closing);
     const all = await roll(FIN, wib(-300 * 86_400_000), today());
     for (const [l, r] of Object.entries(all.ledgers)) expect(r.opening + Object.values(r.terms).reduce((x, y) => x + y, 0), l).toBe(r.closing);
+  });
+});
+
+// Last, so every fixture above is in place.
+describe("HYG-AUDIT-108 ledger rewrite", () => {
+  it("HYG-AUDIT-108 (0186): the rewritten ledger readers return the rows of the 0174 / 0131 bodies for every fixture tenant", async () => {
+    const r = await expectLedgerRewriteUnchanged(h.admin);
+    expect(r.ledger).toBeGreaterThan(0);
+    expect(r.k2).toBeGreaterThan(0);
+    // the rewritten treatment and consultation arms, and both edits, are reached here
+    expect(r.sources.treatment_execution).toBeGreaterThan(0);
+    expect(r.sources.consultation_fee).toBeGreaterThan(0);
+    expect(r).toMatchObject({ returned: true, edge: true });
   });
 });

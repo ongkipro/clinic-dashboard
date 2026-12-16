@@ -50,6 +50,7 @@ import { confirmSelection } from "../../src/modules/pharmacy/pharmacy";
 import { finishTreatment, startTreatment } from "../../src/modules/treatment/treatment";
 import { runOutboxBatch } from "../../src/workers/outbox";
 import { createHarness, type Harness, testPool } from "../rls/harness";
+import { expectLedgerRewriteUnchanged } from "./ledger-rewrite";
 import { stepUpForTests } from "../support/step-up";
 
 process.env.DEPLOY_ENV = "local";
@@ -1941,5 +1942,12 @@ describe("T-105 r9: ledger report — cash flow attribution, booked period, bran
     expect((await rep("2026-10-01", "2026-10-31", R.b1)).balanced).toBe(false);
     expect((await rep("2026-10-01", "2026-10-31", R.b2)).balanced).toBe(false);
     expect((await h.admin.query(`select count(*)::int c from journal_lines l join ledger_accounts a on a.id = l.account_id where l.tenant_id = $1 and a.key = 'inter_branch_clearing'`, [R.tenantId])).rows[0].c).toBe(0);
+  });
+
+  it("HYG-AUDIT-108 (0186): the rewritten ledger readers return the rows of the 0174 / 0131 bodies for every fixture tenant", async () => {
+    const r = await expectLedgerRewriteUnchanged(h.admin);
+    expect(r.ledger).toBeGreaterThan(0);
+    // a counter sale's hand-over (its invoice line stored: 0186's counter arm) is reached here
+    expect(r.sources.dispensing).toBeGreaterThan(0);
   });
 });

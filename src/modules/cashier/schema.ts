@@ -68,6 +68,7 @@ export const invoices = pgTable(
     unique("invoices_number_key").on(t.tenantId, t.number),
     foreignKey({ name: "invoices_void_approval_fk", columns: [t.tenantId, t.voidApprovalId], foreignColumns: [approvals.tenantId, approvals.id] }).onDelete("restrict"),
     index("invoices_branch_idx").on(t.tenantId, t.branchId, t.state, t.issuedAt),
+    index("invoices_visit_idx").on(t.tenantId, t.visitId), // 0186 (HYG-AUDIT-108): the sub-ledger joins a delivery to its visit's invoices
     check("invoices_check", sql`${t.state} in (${inList(PATIENT_INVOICE_STATES)}) and ${KEY(t.commandKey)}
       and ${t.soldBranchId} = ${t.branchId}
       and (${t.visitId} is null or ${t.patientId} is not null) and (not ${t.counter} or ${t.visitId} is null)

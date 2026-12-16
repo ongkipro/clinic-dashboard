@@ -83,6 +83,7 @@ import { setHours } from "../../../src/modules/org/branches/branches";
 import { bootstrapVendor } from "../../../src/modules/vendor/staff/staff";
 import { VENDOR_GROUP_ROLE } from "../../../src/db/rls/context";
 import { createHarness, type Harness, testPool } from "../../../tests/rls/harness";
+import { expectLedgerRewriteUnchanged } from "../../accounting/ledger-rewrite";
 import { dbWibDay, type WibAnchor, wibAnchor } from "./wib-anchor";
 
 process.env.DEPLOY_ENV = "local"; // synthetic data (MIG-2)
@@ -1104,4 +1105,16 @@ describe("M8 journeys on the fixture month — final run (aa8603bb)", () => {
   });
 
   it.todo("T-102 TD-31 (owner gate): SATUSEHAT practitioner path decided — the J3/J6 SATUSEHAT steps of the walkthrough run on recorded fixtures");
+});
+
+// Last, so every fixture above is in place.
+describe("HYG-AUDIT-108 ledger rewrite", () => {
+  it("HYG-AUDIT-108 (0186): the rewritten ledger readers return the rows of the 0174 / 0131 bodies for every fixture tenant", async () => {
+    const r = await expectLedgerRewriteUnchanged(h.admin);
+    expect(r.ledger).toBeGreaterThan(0);
+    // the visit hand-overs (J6 and G-Q4: a visit's dispensing stores no invoice line, the ledger infers it), treatments, the
+    // consultation fee, and both edits
+    expect(r.sources).toMatchObject({ "dispensing:visit": expect.any(Number), treatment_execution: expect.any(Number), consultation_fee: expect.any(Number) });
+    expect(r).toMatchObject({ returned: true, edge: true });
+  });
 });

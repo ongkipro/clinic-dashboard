@@ -32,6 +32,7 @@ import { changeSetting } from "../../src/modules/settings/settings";
 import { setTaxProfile } from "../../src/modules/tax/tax";
 import { finishTreatment, startTreatment } from "../../src/modules/treatment/treatment";
 import { createHarness, type Harness, testPool } from "../rls/harness";
+import { expectLedgerRewriteUnchanged } from "../accounting/ledger-rewrite";
 import { stepUpForTests } from "../support/step-up";
 
 process.env.DEPLOY_ENV = "local";
@@ -451,5 +452,17 @@ describe("HYG-023: no-ops and the stated limit", () => {
     expect(await why(as(FO, (db) => db.query(`select vat_line_deliver($1, gen_random_uuid(), 1, 1, now(), null)`, [A.tenantId])))).toMatch(/permission denied/);
     const c = await as(BFO, (db) => db.query(`select count(*)::int c from vat_events`).then((r) => r.rows[0].c, () => -1));
     expect([0, -1]).toContain(c);
+  });
+});
+
+// Last, so every fixture above is in place.
+describe("HYG-AUDIT-108 ledger rewrite", () => {
+  it("HYG-AUDIT-108 (0186): the rewritten ledger readers return the rows of the 0174 / 0131 bodies for every fixture tenant", async () => {
+    const r = await expectLedgerRewriteUnchanged(h.admin);
+    expect(r.ledger).toBeGreaterThan(0);
+    // a visit product handed before its invoice (the inferred-line arm) and a 20:00 UTC delivery are reached here
+    expect(r.sources["dispensing:visit"]).toBeGreaterThan(0);
+    expect(r.sources.treatment_execution).toBeGreaterThan(0);
+    expect(r.edge).toBe(true);
   });
 });

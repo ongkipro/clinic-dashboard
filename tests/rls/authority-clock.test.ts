@@ -468,20 +468,7 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["staff_target_set", async () => ["select staff_target_set('k-0000000102', $1, '2026-01', '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["owner"]],
     ["target_mine", async () => ["select target_mine(null)", []], ["bc"]],
     ["target_list", async () => ["select target_list(null, null)", []], ["owner"]],
-    // T-107 (PR-33): the dashboard readers take the actor lock first.
-    ["dashboard_kpi", async () => ["select dashboard_kpi('k1', current_date, current_date, null, false)", []], ["owner"]],
-    ["dashboard_home", async () => ["select dashboard_home(null)", []], ["facility_head"]], // a branch role: person() assigns the branch
-    // T-116 (PR-95, 0130): the K20–K27 report readers take the actor lock first (dashboard_actor → tenant_actor_lock). Each case uses a role the
-    // reader admits AND this harness can bind (person() gives non-owner/admin/finance roles a branch, which the level-3 check refuses for
-    // marketing / central_cs / auditor); the role lists themselves are tested in tests/reporting/reports.test.ts.
-    ["report_k20", async () => ["select report_k20(current_date, current_date, null)", []], ["owner"]],
-    ["report_k21", async () => ["select report_k21(current_date, null)", []], ["finance"]],
-    ["report_k22", async () => ["select report_k22(current_date, null, 10)", []], ["owner"]],
-    ["report_k23", async () => ["select report_k23(current_date, current_date, null)", []], ["manager"]],
-    ["report_k24", async () => ["select report_k24(current_date, current_date, null)", []], ["pharmacist"]],
-    ["report_k25", async () => ["select report_k25(current_date, current_date, null)", []], ["manager"]],
-    ["report_k26", async () => ["select report_k26(current_date, current_date, null)", []], ["finance"]],
-    ["report_k27", async () => ["select report_k27(current_date, current_date, null)", []], ["manager"]],
+    // T-107 / T-116 dashboard and report readers: 2.17 (HYG-AUDIT-108, 0186: wall clock, no staff_access lock).
     // T-087: the commission writers and readers take the actor lock first.
     ["commission_rule_create", async () => ["select commission_rule_create('k-0000000097', '{}'::jsonb)", []], ["finance"]],
     ["commission_rule_version", async () => ["select commission_rule_version('k-0000000098', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["finance"]],
@@ -654,6 +641,54 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     expect(e.message).toContain(TAL);
     await tx.done();
   });
+});
+
+describe("2.17 the dashboard and report readers judge the actor on the wall clock without the staff_access lock (HYG-AUDIT-108)", () => {
+  // drizzle/0186: dashboard_actor takes approval_actor (0048, "no lock (readers call it)") instead of tenant_actor_lock, so a page of readers
+  // no longer holds the lock every clinic writer of the tenant needs, and no reader waits behind a writer. An actor ended before the call
+  // is still refused: approval_actor reads the memberships on the wall clock, with its own message (no "tenant_actor_lock:" prefix).
+  const cases: [string, (t: T, me: P) => Promise<[string, unknown[]]>, Role[]][] = [
+    ["dashboard_kpi", async () => ["select dashboard_kpi('k1', current_date, current_date, null, false)", []], ["owner"]],
+    ["dashboard_home", async () => ["select dashboard_home(null)", []], ["facility_head"]], // a branch role: person() assigns the branch
+    ["report_k20", async () => ["select report_k20(current_date, current_date, null)", []], ["owner"]],
+    ["report_k21", async () => ["select report_k21(current_date, null)", []], ["finance"]],
+    ["report_k22", async () => ["select report_k22(current_date, null, 10)", []], ["owner"]],
+    ["report_k23", async () => ["select report_k23(current_date, current_date, null)", []], ["manager"]],
+    ["report_k24", async () => ["select report_k24(current_date, current_date, null)", []], ["pharmacist"]],
+    ["report_k25", async () => ["select report_k25(current_date, current_date, null)", []], ["manager"]],
+    ["report_k26", async () => ["select report_k26(current_date, current_date, null)", []], ["finance"]],
+    ["report_k27", async () => ["select report_k27(current_date, current_date, null)", []], ["manager"]],
+  ];
+  for (const [name, call, roles] of cases) {
+    it(`${name}: an actor ended after the transaction started is refused without the lock`, async () => {
+      const t = await tenant();
+      const ender = await person(t, ["owner"]);
+      const me = await person(t, roles, t.branch);
+      const [sql, args] = await call(t, me);
+      const tx = await bound(me);
+      await endMembership(ender, me);
+      const e = await errOf(tx.q(sql, args));
+      await tx.done();
+      expect(e).toMatchObject({ code: "42501" });
+      expect(e.message).toContain("ERR_FORBIDDEN: bound context is not an active membership with that role and branch");
+      expect(e.message).not.toContain("tenant_actor_lock");
+    });
+    it(`${name}: answers while a writer holds staff_access`, async () => {
+      const t = await tenant();
+      const ender = await person(t, ["owner"]);
+      const other = await person(t, ["nurse"], t.branch);
+      const me = await person(t, roles, t.branch);
+      const [sql, args] = await call(t, me);
+      // staff_end_membership takes the tenant's staff_access lock (tenant_actor_lock) and keeps it until its transaction ends
+      const holder = await endMembership(ender, other, { commit: false });
+      const tx = await bound(me);
+      await tx.q("set local lock_timeout = '2s'");
+      const e = await errOf(tx.q(sql, args));
+      await tx.done();
+      await holder.done();
+      expect(e).toEqual({ code: "ok", message: "" });
+    });
+  }
 });
 
 describe("2.2 a writer that waited on staff_access while the actor was ended is refused", () => {

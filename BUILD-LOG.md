@@ -2447,3 +2447,78 @@ review; no migration and no decision row. Wave 33 is on `main` `cdc0aaf2` (PR #3
   PR #38 is not merged red: its commit goes to `main` with this wave's PR, whose CI runs on the fixed lockfile. Checks:
   recorded in the run (install from the lockfile, audit, typecheck, lint, docs, `codemap --check`, and sharp loaded through
   next, which resolves semver 7.8.6).
+
+## 2026-12-16 — wave 44: K2, K5 and K7 made fast, and `dashboard_actor`'s readers without the writers' lock (`HYG-AUDIT-108`, R3)
+- Found on the local demo (2026-12-15): Ringkasan Owner was slow to open. Measured again on that database on 2026-12-16 (one
+  synthetic clinic of 782 visits and 911 invoice lines, as its owner, before 0186): the summary's 28 KPI reads, in its
+  loader's order and windows in one transaction, took 103 s; for a 7-day window K2 took 8.7 s, K5 15.7 s and K7 8.1 s, K9
+  1.0 s, K15 0.7 s, every other KPI 0.45 s or less, and `dashboard_home` 69 ms.
+- Cause: `subledger_movements` (0174) spent 10.1 of its 10.8 s in the performance CTE, which scanned all 911 lines once for
+  each of 736 treatment executions and called `package_plan_service` for each line without a plan item. K2 and K7 filter
+  `kpi_k2_facts`, which read the whole ledger for every day ever recorded; K5 read the ledger twice (amounts, then
+  `incomplete`). Every reader also took the tenant's exclusive `staff_access` lock through `dashboard_actor`, and the
+  summary makes its 28 KPI reads in one transaction (`READS.summary` in `ringkasan/owner/load.ts`).
+- Migration 0186, no table or figure changes:
+  1. `subledger_performance(tenant, from, to)`: the delivered values of a time window (treatment, product, consultation),
+     joined on the visit through a new `invoices (tenant_id, visit_id)` index; `package_execution_covered` becomes two
+     anti-joins (its OR over an array read every session per execution).
+  2. `subledger_movements`: the 0174 body, with the performance arm through 1, joins where it scanned every line per VAT
+     movement or session, and the local day derived once at the end (the 27 arms' days were checked to be the local day of
+     their own instant and branch before the rewrite replaced them).
+  3. `kpi_k2_facts(tenant, from, to)`: a coarse instant window (one day either side, any time zone), then the exact local
+     day; without dates it is the old call, which `digest_facts` keeps using (it reads every day for one: HYG-AUDIT-109).
+     `dashboard_kpi` passes the window for K2 and K7 and reads the movements once for K5. JIT is off on these readers
+     (`SET jit = off`), so a short read pays no JIT compilation.
+  4. `dashboard_actor` takes `approval_actor` instead of `tenant_actor_lock` (DEC-220).
+- Same rows: on the demo database (5 tenants) the old and new ledger, K2 facts and five K2 windows are equal row for row
+  (EXCEPT ALL both ways), and K2, K5 and K7 for 1, 7 and 31 days, consolidated and per branch with drill rows, return the
+  same JSON apart from `as_of`. Times on the largest tenant, old to new: the sub-ledger 8.4 s to 41 ms; three calls each of
+  K2 25.8 s to 58 ms, K5 54.7 s to 370 ms, K7 37.1 s to 145 ms; the summary's 28 reads 103 s to 0.5 s.
+- At 40 times that volume (a scratch copy: 31,280 visits and 179,946 ledger rows on one tenant, about 104 days at NFR-2's
+  300 visits a day; NFR-2 names no history depth), with 0186: the sub-ledger 3.7 s; K2 118 ms for one day and 1.9 s for 31;
+  K7 0.7 s and 1.9 s; `dashboard_home` 36 ms. Still over two seconds there: K5 2.6 to 2.8 s (it reads the whole ledger by
+  definition); two readers this migration does not touch, K11 31 to 43 s (for each first visit it scans every visit for a
+  second one) and K9 168 s for one day (a branch-price and a selection subquery per plan item); and the owner summary's 28
+  reads, 12.7 s in all (K5 2.0 s, K17 1.1 s, K4 0.9 s, each K1, K2 and K3 read 0.1 to 0.6 s). So the dashboard is not yet
+  within NFR-2's two seconds: `HYG-AUDIT-109`.
+- The review (R3, round 1) found the rows equal to 0174 for every input a writer can produce, and one input that was not: an
+  instant at +infinity, which `< p_to` dropped where the 0174 arm had no bound. No writer stores one (they use
+  `clock_timestamp()`), and the bound now admits it when `p_to` is infinity. It also found the slow KPI misnamed (K9, not
+  K8), the migration header claiming every read under two seconds, the index missing from the Drizzle schema, a duplicate
+  test number, and a check that could pass without reaching the rewritten arms; all fixed. The second round found the M8
+  check expecting a counter-sale hand-over that fixture does not have (a visit's dispensing stores no invoice line, 0087's
+  check), no fixture reaching the counter arm, the edit helper's `catch` taking every error, and documents claiming more
+  than shown; all fixed (the ledger fixture now runs the check on its counter sale). The third round found the heading
+  claiming NFR-2, which the 40-times figures refute, the copy called "about the NFR-2 size", two `ARCHITECTURE.md` passages
+  that 0186 makes untrue (the file was added to the run's paths and the passages rewritten), and three small
+  inconsistencies, all fixed; the demo timings were measured again (the 2026-12-15 figures had no saved output). The fourth
+  round found two of those rewrites still too wide (K7's cost parts are not windowed; only the ten `dashboard_actor` readers
+  leave the lock) and row 109 unclear on its history depth, its statistic, its pages and an index's schema declaration; all
+  fixed. The fifth round found row 109's row comparison narrowed to windowed readers, its exempt readers unnamed, and the
+  reads' time called NFR-2, which is a page measure; all fixed. The sixth round found the reason given for the two named
+  exceptions untrue (K4 and K17 also need every row up to the period's end, and K5's other ledgers have stored stocks) and
+  the M9 probe said to time every page; the exception became a rule with recorded evidence. The seventh round found that
+  rule open (which reader misses a page's budget was undefined, and a reader could be recorded before it was made to compute
+  only the rows it uses); fixed by dropping the exception: a page that cannot fit without a stored balance stops the task
+  for that decision. Older, not changed here (`HYG-AUDIT-110`): the interrupted-VAT reconstruction carried over from 0174
+  rounds where its writer truncates, and the drill rows' ORDER BY is not total (a K5 settlement and its VAT row tie), so the
+  demo's JSON comparison held for that data's tie order. `approval_actor` (0048) is STABLE but reads `clock_timestamp()`;
+  `dashboard_actor` is VOLATILE, so each call still reads the wall clock.
+- Tests. `tests/accounting/ledger-rewrite.ts` reads the 0174 and 0131 bodies from their migration files, creates them under
+  another name in a rolled-back transaction, and compares them with the new readers for every fixture tenant of the ledger,
+  accounting, VAT-delivery, opening-import and M8 suites: the ledger, the K2 facts of every day, the one-day window of every
+  day with K2 facts and of the days either side, and the all-days window (EXCEPT ALL both ways). Then, in the same
+  transaction, two edits reach what the fixtures do not, and both comparisons run again: an execution put in a package
+  session's `returned_execution_ids` (the arm 0186 writes as an anti-join), which must remove that execution's row from the
+  old body's ledger, and a delivery moved to 20:00 UTC, whose local day must then differ from its UTC day. An edit a
+  constraint refuses is reported as not run; any other error fails. Each file asserts the arms it reaches (more than zero
+  rows of each, and the edits that ran), so a fixture that stops reaching one fails: the ledger fixture a counter sale's
+  hand-over; the accounting fixture treatments, the consultation fee and both edits; VAT delivery a visit product handed
+  before its invoice (the ledger infers its line), treatments and the time edit; M8 two visit hand-overs, treatments, the
+  consultation fee and both edits; the opening import its opening facts. `tests/rls/authority-clock.test.ts` 2.17 moves the
+  ten dashboard and report readers out of the "actor lock first" group: each refuses an actor ended before the call with
+  `approval_actor`'s message (no `tenant_actor_lock:` prefix) and answers under a 2 s `lock_timeout` while another
+  transaction holds `staff_access` (an open `staff_end_membership`). Checks (in the run): install from the lockfile,
+  typecheck, lint, docs, `codemap --check`, these test files with `tests/rls/rls.test.ts` and `tests/db/expand-only.test.ts`
+  (`targeted`), and the unit suite. `codemap --changed 4a568ef2` named seven entries to re-read (cashier, finance, tax,
+  import, `drizzle`, `tests/rls`, `tests/milestones`); none needed a change.
