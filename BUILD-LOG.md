@@ -2392,7 +2392,7 @@ review; no migration and no decision row. Wave 33 is on `main` `cdc0aaf2` (PR #3
   73-80; the unit suite 5,010 passed, 97 skipped, 5 todo, each time). The row's conditions need the same checks to pass on
   the final surface in this run's ledger, and the PR's CI runs the suite again before the merge.
 
-## 2026-12-16 — wave 43: a table of contents of the code, and the System map brought to the code (`HYG-AUDIT-107`, R2)
+## 2026-12-16 — wave 43: a table of contents of the code, and the System map brought to the code (`HYG-AUDIT-107`, R2; `HYG-AUDIT-112`, R2)
 
 - Owner request (2026-12-16): install the dotfiles `codemap` in this repository and bring the system map up to date. Every
   agent session started by scanning the tree to find where a feature lives, and `ARCHITECTURE.md` still described wave 22
@@ -2434,3 +2434,16 @@ review; no migration and no decision row. Wave 33 is on `main` `cdc0aaf2` (PR #3
 - Checks (in the run): `codemap --check` (256 tracked members, every eligible file under a member); `docs:check` with
   codemap installed, with a planted failing `codemap` first on `PATH` (fails after codemap's own error) and with no
   `codemap` on `PATH` (SKIP line, exit 0); lint.
+- `HYG-AUDIT-112` (R2, run `RUN-20261216T145117Z-59878c00`): PR #38's CI (`49812071334`: install, typecheck, lint,
+  migrations, the unit suite and the build passed) failed at `pnpm audit --prod`, so docs and the release image did not run,
+  on advisory GHSA-rfgr-cjwv-66j6 (node-semver ReDoS in range parsing, moderate) through semver 7.8.5 (next › sharp) and
+  6.3.1 (next › styled-jsx › @babel/core, and @babel/helper-compilation-targets); the same step fails for every branch until
+  the lockfile moves. `pnpm audit --fix=update`, run on a scratch copy of `package.json`, `pnpm-lock.yaml` and
+  `pnpm-workspace.yaml` and its lockfile copied in, moved both within their declared ranges to the patched 7.8.6 and 6.3.2:
+  14 lines of `pnpm-lock.yaml` (the two package entries with their integrity hashes, their two snapshot entries, and the
+  eight dependency lines that name them: @babel/core, @babel/helper-compilation-targets, eslint-plugin-import,
+  eslint-plugin-react and node-exports-info take 6.3.2; sharp, @typescript-eslint/typescript-estree and is-bun-module take
+  7.8.6), nothing else. The development-only esbuild advisory it also reports is outside `--prod` and unchanged. Wave 42's
+  PR #38 is not merged red: its commit goes to `main` with this wave's PR, whose CI runs on the fixed lockfile. Checks:
+  recorded in the run (install from the lockfile, audit, typecheck, lint, docs, `codemap --check`, and sharp loaded through
+  next, which resolves semver 7.8.6).
