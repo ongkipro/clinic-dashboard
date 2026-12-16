@@ -145,7 +145,7 @@ export function ListPage(p: ListPageProps) {
       {(p.search || p.exportHref || p.columns) && (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {p.search && (
-            <form role="search" action={p.search.action} className="flex min-w-0 flex-[1_1_16rem] max-w-md">
+            <form role="search" method="get" action={p.search.action} className="flex min-w-0 flex-[1_1_16rem] max-w-md">
               {Object.entries(p.search.keep ?? {}).map(([k, v]) => (
                 <input key={k} type="hidden" name={k} value={v} />
               ))}

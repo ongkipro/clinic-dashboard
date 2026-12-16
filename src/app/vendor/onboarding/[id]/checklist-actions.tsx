@@ -61,6 +61,7 @@ function Row({ tenantId, item, staff, editable }: { tenantId: string; item: Chec
       )}
       {editable && open && (
         <form
+          method="post"
           className={s.form}
           onSubmit={async (e) => {
             e.preventDefault();
@@ -137,6 +138,7 @@ export function GoLive({ tenantId, ready }: { tenantId: string; ready: boolean }
   }
   return (
     <form
+      method="post"
       className={s.fieldset}
       onSubmit={async (e) => {
         e.preventDefault();

@@ -103,6 +103,7 @@ export function TenantActions(p: { tenantId: string; state: string; hasOwner: bo
 function NewInvitation({ tenantId, busy, run }: { tenantId: string; busy: boolean; run: (a: string, b: unknown) => Promise<void> }) {
   return (
     <form
+      method="post"
       className={s.form}
       onSubmit={(e) => {
         e.preventDefault();
@@ -142,6 +143,7 @@ function OnboardingStart({ tenantId, enabled, busy, run }: { tenantId: string; e
   }
   return (
     <form
+      method="post"
       className={s.fieldset}
       onSubmit={(e) => {
         e.preventDefault();

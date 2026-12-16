@@ -85,6 +85,7 @@ export function LifecycleSection({ tenantId, state, roles, rows }: {
       )}
       {kind && (
         <form
+          method="post"
           className={s.fieldset}
           onSubmit={(e) => {
             e.preventDefault();

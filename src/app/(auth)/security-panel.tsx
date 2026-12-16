@@ -67,6 +67,7 @@ function PasswordSection({ base, email }: { base?: string; email: string }) {
         Kata Sandi
       </h2>
       <form
+        method="post"
         className={s.group}
         onSubmit={(e) => {
           e.preventDefault();
@@ -140,6 +141,7 @@ function TotpSection({ base, here, enrolPath, totpEnabled, totpRequired }: Omit<
         Memakai aplikasi autentikator.{totpRequired ? " Akun Anda wajib memakainya, jadi autentikator hanya bisa diganti, tidak dimatikan." : ""}
       </p>
       <form
+        method="post"
         className={s.group}
         aria-labelledby="kode-cadangan"
         onSubmit={(e) => {
@@ -198,6 +200,7 @@ function TotpSection({ base, here, enrolPath, totpEnabled, totpRequired }: Omit<
         </button>
       </form>
       <form
+        method="post"
         className={s.group}
         aria-labelledby="ganti-autentikator"
         onSubmit={(e) => {

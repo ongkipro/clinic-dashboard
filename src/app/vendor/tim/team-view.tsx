@@ -234,6 +234,7 @@ export function TeamView({ me, staff, invitations, done }: { me: string; staff: 
           Undang Anggota
         </h2>
         <form
+          method="post"
           className={s.form}
           onSubmit={(e) => {
             e.preventDefault();

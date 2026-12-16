@@ -42,6 +42,7 @@ export function OpenSessionForm({ tenants, kinds, tenantId }: {
   const groups = [...new Set(kinds.map((k) => k.class))];
   return (
     <form
+      method="post"
       className={s.form}
       aria-labelledby="ajukan-sesi"
       onSubmit={(e) => {
@@ -107,6 +108,7 @@ export function SessionRowActions({ sessionId, extended }: { sessionId: string; 
       )}
       {asking && (
         <form
+          method="post"
           className={s.fieldset}
           onSubmit={(e) => {
             e.preventDefault();

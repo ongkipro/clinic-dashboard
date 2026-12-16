@@ -26,7 +26,7 @@ export function VerifyForm({ base, home = "/", signIn = "/masuk" }: { base?: str
   }
 
   return (
-    <form className={s.group} onSubmit={onSubmit}>
+    <form method="post" className={s.group} onSubmit={onSubmit}>
       {error && (
         <p className={s.error} role="alert">
           {error}

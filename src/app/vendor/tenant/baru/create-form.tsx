@@ -69,7 +69,7 @@ export function CreateTenantForm() {
   const attrs = (id: keyof Errors) => ({ id, name: id, className: s.input, "aria-invalid": errors[id] ? true : undefined, "aria-describedby": errors[id] ? `${id}-error` : undefined });
 
   return (
-    <form className={s.form} onSubmit={submit} noValidate>
+    <form method="post" className={s.form} onSubmit={submit} noValidate>
       {error && (
         <p className={s.alert} role="alert">
           {error}

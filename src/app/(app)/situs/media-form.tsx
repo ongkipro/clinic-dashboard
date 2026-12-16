@@ -58,7 +58,7 @@ function MediaRow({ ctx, kind, current }: { ctx: RenderedContext; kind: "hero" |
   }
   const c = COPY[kind];
   return (
-    <form onSubmit={submit} aria-labelledby={`${id}-t`} className="grid min-w-0 gap-2 border-t border-[var(--separator)] pt-3 first-of-type:border-t-0 first-of-type:pt-0">
+    <form method="post" onSubmit={submit} aria-labelledby={`${id}-t`} className="grid min-w-0 gap-2 border-t border-[var(--separator)] pt-3 first-of-type:border-t-0 first-of-type:pt-0">
       <ContextFields ctx={ctx} />
       <input type="hidden" name="kind" value={kind} />
       <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">

@@ -74,7 +74,7 @@ export function AuditExportForm({ tenantId, from = null, to = null }: { tenantId
   }
 
   return (
-    <form className={s.form} onSubmit={onSubmit} aria-label="Ekspor CSV audit vendor">
+    <form method="post" className={s.form} onSubmit={onSubmit} aria-label="Ekspor CSV audit vendor">
       <h2 className={s.sectionTitle}>Ekspor CSV</h2>
       <div className={s.row2}>
         <div className={s.field}>

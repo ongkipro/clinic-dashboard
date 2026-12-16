@@ -2249,3 +2249,145 @@ review; no migration and no decision row. Wave 33 is on `main` `cdc0aaf2` (PR #3
   runner before the rebase.
 - `HYG-AUDIT-102` (R2, `RUN-20261215T075615Z-6909972f`): PR #37's CI `49489705035` failed one test of 5107, `tests/rls/pg-listener.test.ts` (HYG-015): the site and Ajukan Demo specs opened a raw `pg.Client` without an `error` listener. The wave 41 chains ran their named tests, not the whole suite, so CI was the first full run. Both specs now attach the listener and are exempt like the booking and stok specs. In every exempt browser spec, the exemption check now requires an `.on("error", …)` call on each raw client's variable name, read from the AST (matched by name within the file, not by scope). A listener in a comment or a string, on another object (the specs' `req.on("error")`), or a client never assigned does not count: the test's planted controls cover all four. The review asked for the AST in place of a substring count.
 - Open follow-ups: `HYG-AUDIT-90` (R3, migration `0186`), `-96` (R3, wave 35), `-97` (R3) and `-100` (R3).
+
+## 2026-12-15 — wave 42: a submit before hydration keeps its fields out of the URL (`HYG-AUDIT-105`, R3)
+
+- Found during the owner's local presentation on 2026-12-15: a scripted vendor sign-in stalled. It had clicked Masuk before
+  React hydrated, and the server-rendered sign-in was a bare `<form class=…>`, so the browser ran its own GET submit, which
+  puts every named field in the address: the address bar, the browser history, a reverse proxy's access log. (The `Referer` is
+  not a path: every app and vendor page sends `Referrer-Policy: no-referrer`.)
+- Scope, from an AST scan of every `<form>` tag in `src/**/*.tsx` on `08d12146`: 32 forms in 19 files declared neither
+  `method` nor `action`. The staff and vendor sign-in, Verifikasi, Aktifkan 2FA, the security panel and the vendor invitation
+  carry a password or a 2FA code; the vendor console forms carry an owner's name and email, billing amounts and reasons.
+- Fix: `method="post"` on the 32. After hydration nothing changes: 31 submit through an `onSubmit` whose first statement is
+  `preventDefault()`, and the read-only Otomasi scenario form (`otomasi/forms.tsx`) has only disabled fields and no submit
+  control. Before hydration a submit is a URL-encoded POST to the page's own URL, and the values stay in the body. The app
+  host answers it with the page again: Next.js runs no Server Action for a URL-encoded POST without `next-action`
+  (`next/dist/server/app-render/action-handler.js`, "We don't currently support URL encoded actions"). The vendor host
+  refuses it with its plain 404 (SEC-21: `src/proxy.ts` lets through GET and HEAD, its auth routes and the console API's JSON
+  POSTs only).
+- What the other forms do before hydration: a Server Action as `action` renders a POST; a client function renders a
+  `javascript:` URL with no method, and React replays the submit after hydration. Neither is a GET. A **string** `action`
+  without a method is one: the review found ListPage's search (`templates.tsx`) and Jual Cepat's product search, both meant
+  as GET and now explicit, and the SATUSEHAT NIK lookup form, whose type allowed a URL although production passes a
+  function; it takes a function only.
+- 19 GET forms in 16 files stay by design: filters and selections (branch, period, item, category, fund, package version,
+  booking steps, table columns, list searches, audit filters by row id). One of them is wrong: ListPage's search also serves
+  Paket & Saldo's patient search, which puts a name or No. RM in the URL (PR-76; on `main` since T-076): `HYG-AUDIT-106`.
+- An early submit is not kept: the staff sign-in shows again with empty fields, and a vendor sees the browser's page for a 404.
+  Accepted: the window is short, nothing leaks, and the two ways to keep it cost more than they give here. A submit button that
+  stays disabled until hydration flickers on every load; a function `action` (React's replay) also brings React's form reset,
+  which empties the email after a wrong password.
+- Checks. `tests/ui/form-method.test.ts` builds one TypeScript program over `src` (about 9 s) because `action={x}` reads the
+  same for a URL and a function. Every form must be `method="post"`, a function `action` (an index lookup can be undefined,
+  so it is not one; a function under `ACTION` or any other case is not one either, React drops it), or one of the listed GET
+  forms with its listed fields, so a new GET form, or a new field written in one, fails until someone reads the rule. A
+  field is a `name` written on a tag inside the form (written twice: `{name,name}`), a component tag without one
+  (`<FormDateRangePicker>`, which sends dari and sampai), a spread there (`{...}`) or raw HTML (`dangerouslySetInnerHTML`,
+  `{html}`). A tag named `form`, or whose type can be the string "form" (the literal, a union or an intersection holding it,
+  any string type, `any`, or a type parameter whose constraint can be), in any case (HTML lowercases tag names), counts as a
+  form. A JavaScript file under `src` fails: the compiler does not type-check JavaScript, so its types prove nothing. The
+  installed packages whose components render a `<form>` are next (next/form, which drops the method for a string action) and
+  radix-ui (its Form, from @radix-ui/react-form, and the Primitive of radix-ui/internal and @radix-ui/react-primitive, which
+  renders any element): a file under `src` the compiler can read (every `.ts`, `.tsx`, `.js`, `.jsx` and their `.m` / `.c`
+  forms, a dot-directory such as `app/.well-known`, a `.min.js` and a file or directory linked in included) that imports,
+  re-exports, `import()`s or `require()`s a module the compiler resolves to one of their form files (by name when it does
+  not resolve), radix-ui's Form or all of radix-ui fails, as do an unlisted `form="…"` attribute, a spread on the form,
+  `formMethod`, a string `formAction`, and a form's `method` or `action` or a button's `formAction` written twice (attribute
+  names in any case: HTML ignores it, and which of the two counts depends on how React writes the pair). Not claimed: a form
+  built or changed outside JSX (`createElement`, `cloneElement`); a field inside JSX that a call or a variable returns; what
+  a component inside a GET form renders (the test names what each sends, nothing checks it: a hidden phone field added
+  inside the booking's `HiddenContext` would pass); a `formMethod`, `formAction` or `form` carried by a spread; the fields a
+  caller passes through ListPage's `search` or the report view's `keep`; a type that is wrong about a value (a cast, a
+  non-null assertion, a suppressed type error such as `@ts-expect-error`, a type a package declares); a module name that is
+  not a string literal; a module loaded through another name (an alias of `require`, `createRequire`); what code outside
+  `src` renders or passes to a component in `src` (it is not read, and a JavaScript file there is not type-checked); what a
+  listed field holds (the list pins its name, not an input's type or what is typed in it); a form package installed after
+  this test. 82 planted controls, in a program with the repository's compiler options (without strictNullChecks
+  `f | undefined` reads as a function, and React renders `action={undefined}` as a bare form), and a small repository
+  written to a temporary directory (a page of each kind, one in a dot-directory, a `.min.js`, a page and a directory linked
+  in from outside `src` with a dangling link and a loop, a JavaScript page with neither JSX nor a form module, a page with a
+  GET form, an override and a linked field, a module of each other kind, and two `@radix-ui` packages; nothing else resolves
+  there, so it also tests the name rules, and each module read says whether its file or its name judged it), which the guard
+  judges as it judges `src`. On the base it lists 35 forms: the 32, and the 3 with a string or string-typed `action`.
+  `tests/ui/form-method.spec.ts` (seed `vendor-team.seed.ts`) turns JavaScript off, fills both sign-ins with synthetic
+  values, clicks Masuk, and checks the request the browser sent: a POST to the page's own address with no query, both values
+  in the body, answered 200 (app) and 404 with `x-host-policy: refused` (vendor). On the unfixed base 14 of its 17 flows
+  fail: no declared method, a GET, both values in the address and none in a body, and the vendor host does not refuse it.
+- The first version of the spec read `APP_URL`, which `scripts/ui-run.sh` gives to the server only (a spec gets `BASE_URL`), so
+  it would have failed on the base and the fix alike; and it recorded the method as text, which the judge never fails (only a
+  `false` does), and read `page.url()`, which on the vendor 404 is the browser's own error page. The review caught all three.
+- The second review found the field lists too narrow: they held only the `name`s written inside each form, so 10 of the 19
+  GET forms sent more than listed (a date range's dari and sampai through `<FormDateRangePicker>`, the booking context
+  through `<HiddenContext>`), and a picker added that way would have passed; a form drawn by a component (next/form) was not
+  seen at all. Both are closed as above. The third review found three more ways past it: a tag typed as a union that holds
+  "form", a form module re-exported or loaded with `import()`, and a field rendered inside a component of a GET form. The
+  first two are closed; the third is in the not-claimed list. It also read that five of the 32 forms mount only after client
+  state, so the early-submit window never existed for them (the row now says so), and that a Server Action form submitted
+  before hydration is probably refused by Next.js under `no-referrer` (`Origin: null`): HYG-AUDIT-106's spec checks one. The
+  fourth review found that the module rule matched names, not modules (`radix-ui/form`, `next/dist/client/form` and a `.ts`
+  barrel re-exporting next/form passed), and that a tag typed by a type parameter (`as ?? "div"` with
+  `T extends ElementType`) or `any`, ``import(`next/form`)`` and `require()` passed too. The scan now reads the `.ts` files
+  as well, judges a module by the file the compiler resolves, and follows a type parameter's constraint. The fifth review
+  found two form files still unnamed (`next/dist/client/app-dir/form`, which Next maps next/form to in the App Router, and
+  radix-ui/internal's `Primitive.form`), `.js` / `.jsx` pages unread, and two gaps missing from the list (the report view's
+  `keep`, a computed module name); the scan now reads the JavaScript files too and names both files, and the list holds the
+  rest. The sixth review found three rules without a control (the esm build of the app-dir form, @radix-ui/react-primitive,
+  the JavaScript files), the scan reading only the files the include matches (a page importing a file in a dot-directory or
+  a `.min.js` hid that file's form), and this row marked Done while the unit suite had not passed; the scan now reads every
+  file of `src` the program loads, each of those rules has a control, an index lookup counts as possibly undefined
+  (`noUncheckedIndexedAccess`), and the list took two more gaps (a module loaded through another name; what a JavaScript
+  file passes to a typed component, closed after the tenth review). The seventh review found a page in a dot-directory
+  unread (Next builds `app/.well-known/change-password/page.tsx`; the include `src/**/*` skips it), 8 of its 51 mutants
+  surviving (the `@radix-ui/react-*` file rule, parts of the name rule, radix-ui's name fallback, `[cm]?` in next's file
+  rule, the cache key), the resolution cache shared across programs, and a lowercase `formmethod` in a `.jsx` file passing.
+  The scan now walks every file under `src`, resolves through one TypeScript resolution cache per program, compares
+  attribute names in any case, and next's file rule drops `[cm]?` (next ships no `.mjs` or `.cjs` form file); the temporary
+  repository holds the cases that resolve only there. The eighth review found an attribute the scan reads written twice in a
+  `.jsx` file passing (`<form method="post" METHOD="get">` renders with `METHOD="get"` first, and HTML keeps the first), a
+  page linked into `src` unread (the walk skipped symbolic links; Next's route discovery follows them), and the control of
+  the `@radix-ui` file rule passing with a resolution cache shared across programs. Such an element is now unproven (a field
+  listed as `{name,name}`, a button an override), the walk follows links and reads each directory once, and each module read
+  is marked by what judged it, its file or its name. The ninth review found a function under `ACTION` counted as a function
+  action (React drops it: `<Tag ACTION={signIn}>` with an `any` tag renders a bare form, also in a `.tsx` file), and a tag
+  name compared in its own case (`<fOrm>` in a `.jsx` file renders a form). A function action now counts only under the
+  exact name `action`, tag names and literal types are compared in lower case, JSX in a JavaScript file fails (which closes
+  the JavaScript-only cases of the seventh to ninth reviews at once), and raw HTML inside a form is listed as a field. The
+  tenth review found that a JavaScript file can still pass a URL without JSX (`createElement(F, { action: "/masuk" })` to a
+  component whose `action` is typed as a function), and a suppressed type error (`@ts-expect-error` above
+  `<F action="/masuk" />`) passing; and four narrowings of the rules that no control caught. Every JavaScript file under
+  `src` now fails (none is there), which replaces the rule the first narrowing weakened; a wrong type of any kind is listed
+  as not claimed; and the other three narrowings have controls (a method in upper case, `formMethod` and `formAction` on a
+  component, a lower-case member tag). The eleventh review found a clone that changes a form's method passing
+  (`cloneElement(<form method="post">…</form>, { method: "get" })` scans as a POST), now named in the not-claimed list with
+  `createElement`, and narrowings no control caught: an override only on a self-closing tag or only from a literal
+  `formMethod`, fields skipped in an attribute's JSX or among a component's children, raw HTML only on an intrinsic tag, the
+  JavaScript rule only for a file with JSX or a form-module read, and any of the guard's assertions over `src` (none of
+  their lists has an entry there). Each now has a control, and the guard's judgment is one function, run on `src` and on the
+  temporary repository alike. A sweep then narrowed every rule of the scan to one tag shape (opening or self-closing), one
+  tag kind (intrinsic or component) and, where the rule reads a value, one value kind (a literal or an expression), and made
+  the two traversals skip a condition, an attribute's JSX, a fragment or a nested element (77 mutants). The controls now
+  cover each case (among them a spread, a function `action` and a pair on a component form; a pair of `formAction` or of
+  `name` on an opening component tag; a field, a form and a button behind a condition, in an attribute's JSX and in a
+  fragment; a `form="…"` from an expression), and each of the 77 fails the test. Each rule added after the third review has
+  a control that fails when the rule is removed (checked by mutation). Of 193 mutants run on the final test (the eighth
+  review's, updated for the new code, those of the rules the eighth to eleventh reviews added, and the sweep) 187 fail it;
+  the 6 that pass narrow the radix-ui patterns to what radix-ui 1.8.1 never reaches (TypeScript resolves it to
+  `dist/*.d.mts` only, and its one form export is `Form`), or share one resolution cache across programs (TypeScript keys
+  that cache by directory, and the programs share their resolution options).
+- Checks (ledger run `RUN-20261215T130958Z-915bc6a7`). On the surface of the second review's changes, typecheck, lint, the
+  static test with the SATUSEHAT lookup unit test, docs and the JavaScript-off spec passed. Of the five browser specs over
+  the screens whose forms changed, vendor, vendor team and vendor billing passed, and two failed. Auth screens failed on two
+  console 401s, which its deliberate wrong password and wrong code log and the judge has counted since wave 26
+  (`HYG-AUDIT-73`); it failed the same way on the base `08d12146`, and it now expects exactly those two. Tenant provisioning
+  failed once: the accept action's redirect changed the address before the accept form left the page, so
+  `getByLabel("Kata sandi")` also matched its fields; it passed on the base and in two more runs on this surface (scratch
+  runs, not in the ledger), and it now waits for that form to go. The unit and integration suite: 5,007 passed, and two
+  tests of `tests/dec117/dec117-regressions.test.ts` (Row 2a P2, Row 12 P2) hit the 60 s test timeout; that file alone then
+  passed 11 of 11. The later reviews changed only `form-method.test.ts`, those two specs and these documents. On the surface
+  of the sixth review's changes typecheck, lint, the static test, docs, the JavaScript-off spec, auth screens and tenant
+  provisioning passed, and the unit suite passed 5,007 tests but failed one file: in `tests/reporting/nav-routes.test.ts`
+  three tests passed, and the `beforeAll` of its three database tests ran out of its own 60 s limit (the suite's is 300 s).
+  On the surfaces of the seventh, eighth and ninth reviews' changes all eight checks passed (ledger lines 57-64, 65-72 and
+  73-80; the unit suite 5,010 passed, 97 skipped, 5 todo, each time). The row's conditions need the same checks to pass on
+  the final surface in this run's ledger, and the PR's CI runs the suite again before the merge.

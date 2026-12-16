@@ -68,7 +68,7 @@ function ScenarioFields({ value, disabled }: { value: Record<string, unknown>; d
 
 export function ScenarioForm({ ctx, value, mode }: { ctx: RenderedContext; value: Record<string, unknown>; mode: "change" | "propose" | "read" }) {
   const [s, act, pending] = useActionState<OtomasiState, FormData>(mode === "propose" ? proposeScenarioAction : saveScenarioAction, {});
-  if (mode === "read") return <form aria-label="Skenario otomasi" className="grid w-full max-w-3xl min-w-0 gap-3"><ScenarioFields value={value} disabled /></form>;
+  if (mode === "read") return <form method="post" aria-label="Skenario otomasi" className="grid w-full max-w-3xl min-w-0 gap-3"><ScenarioFields value={value} disabled /></form>;
   return (
     <form action={act} key={`s${s.n ?? 0}`} aria-label="Skenario otomasi" className="grid w-full max-w-3xl min-w-0 gap-3">
       <ContextFields ctx={ctx} />{mode === "propose" && <Key />}

@@ -29,7 +29,7 @@ export function SignInForm({ base, home = "/", verify = "/verifikasi" }: { base?
   }
 
   return (
-    <form className={s.group} onSubmit={onSubmit} noValidate={false}>
+    <form method="post" className={s.group} onSubmit={onSubmit} noValidate={false}>
       {error && (
         <p className={s.error} role="alert">
           {error}

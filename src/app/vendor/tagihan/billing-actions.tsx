@@ -35,7 +35,7 @@ export function FeeChangeForm({ tenantId, minMonth }: { tenantId: string; minMon
   const [err, setErr] = useState<string>();
   const busy = useState(false);
   return (
-    <form className={s.form} aria-label="Ajukan perubahan biaya" onSubmit={(e) => {
+    <form method="post" className={s.form} aria-label="Ajukan perubahan biaya" onSubmit={(e) => {
       e.preventDefault();
       const f = new FormData(e.currentTarget);
       void run(go, "billing-request", { tenantId, kind: "server_fee_change", amountRupiah: Number(f.get("amount")), effectiveMonth: String(f.get("month")), reason: String(f.get("reason")) },
@@ -61,7 +61,7 @@ export function WaiverForm({ tenantId, invoices }: { tenantId: string; invoices:
   const [err, setErr] = useState<string>();
   const busy = useState(false);
   return (
-    <form className={s.form} aria-label="Ajukan pembebasan atau kredit" onSubmit={(e) => {
+    <form method="post" className={s.form} aria-label="Ajukan pembebasan atau kredit" onSubmit={(e) => {
       e.preventDefault();
       const f = new FormData(e.currentTarget);
       void run(go, "billing-request", { tenantId, kind: "invoice_waiver", invoiceId: String(f.get("invoice")), amountRupiah: Number(f.get("amount")), reason: String(f.get("reason")) },
@@ -123,7 +123,7 @@ export function NoteForm({ attemptId }: { attemptId: string }) {
   const [err, setErr] = useState<string>();
   const busy = useState(false);
   return (
-    <form className={s.form} aria-label="Catat referensi dukungan" onSubmit={(e) => {
+    <form method="post" className={s.form} aria-label="Catat referensi dukungan" onSubmit={(e) => {
       e.preventDefault();
       const f = new FormData(e.currentTarget);
       void run(go, "billing-note", { attemptId, evidenceRef: String(f.get("ref")), reason: String(f.get("reason")) }, setErr, busy, "Referensi dukungan dicatat.");

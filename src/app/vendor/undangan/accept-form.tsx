@@ -37,7 +37,7 @@ export function MemberAcceptForm({ token, email }: { token: string; email: strin
   }
 
   return (
-    <form className={s.form} onSubmit={submit}>
+    <form method="post" className={s.form} onSubmit={submit}>
       {error && (
         <p className={s.alert} role="alert">
           {error}

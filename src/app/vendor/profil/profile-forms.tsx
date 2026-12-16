@@ -83,6 +83,7 @@ export function ProfileForm({ values, placeholders, storage }: { values: Profile
   const byKind = new Map(storage.map((l) => [l.kind, l]));
   return (
     <form
+      method="post"
       className={s.form}
       aria-labelledby="ubah-profil"
       onSubmit={(e) => {
@@ -150,6 +151,7 @@ export function IpEnforcementForm({ on, count }: { on: boolean; count: number })
   const { busy, run, feedback } = useRun();
   return (
     <form
+      method="post"
       className={s.form}
       aria-labelledby="akses-jaringan"
       onSubmit={(e) => {
@@ -211,6 +213,7 @@ export function IpAllowlistEditor({ ranges, on }: { ranges: AllowlistRange[]; on
         </ul>
       )}
       <form
+        method="post"
         className={s.fieldset}
         aria-label="Tambah rentang alamat"
         onSubmit={(e) => {
@@ -243,6 +246,7 @@ export function ResidencyForm() {
   const { busy, run, setError, feedback } = useRun();
   return (
     <form
+      method="post"
       className={s.form}
       aria-labelledby="catat-pendapat"
       onSubmit={async (e) => {
@@ -326,6 +330,7 @@ export function EvidenceRow({ e }: { e: EvidenceView }) {
       </dl>
       {e.state === "submitted" && !e.mine && (
         <form
+          method="post"
           ref={decideForm}
           className={s.fieldset}
           // Round 2 (REVIEW-W12 m1): Enter in the reason field never decides; both decisions are two-step buttons below.
@@ -379,6 +384,7 @@ export function EvidenceRow({ e }: { e: EvidenceView }) {
         />
       )}
       <form
+        method="post"
         className={s.fieldset}
         onSubmit={async (x) => {
           x.preventDefault();

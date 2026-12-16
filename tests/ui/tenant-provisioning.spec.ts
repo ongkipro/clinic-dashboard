@@ -187,6 +187,9 @@ async function run() {
     await own.p.getByLabel(/Ulangi/).fill(OWNER_PASSPHRASE);
     await own.p.getByRole("button", { name: /Terima|Buat Akun|Simpan/ }).first().click();
     await own.p.waitForURL(/\/masuk\?undangan=diterima$/);
+    // The accept action's redirect is a client navigation: the address can change before the accept form has left the page
+    // (once in three runs getByLabel("Kata sandi") also matched its fields), so wait until it has gone.
+    await own.p.getByLabel(/Ulangi/).waitFor({ state: "detached" });
     await own.p.getByLabel("Email").fill(seed.ownerEmail);
     await own.p.getByLabel("Kata sandi").fill(OWNER_PASSPHRASE);
     await own.p.getByRole("button", { name: "Masuk" }).click();

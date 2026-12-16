@@ -61,13 +61,23 @@ try {
   // Flow: sign in (no TOTP enrolled, role gate is T-007) → enrol → sign out → sign in → verify.
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await ctx.newPage();
-  page.on("console", (m) => m.type() === "error" && report.console.push(`flow ${m.text()}`));
+  // The wrong password and the wrong code are answered 401, which the browser logs as a console error: each of those two
+  // attempts may log exactly one (a flow below checks it was logged), every other console error fails the run.
+  let allow401 = 0;
+  page.on("console", (m) => {
+    if (m.type() !== "error") return;
+    if (allow401 > 0 && m.text().includes("status of 401")) allow401 -= 1;
+    else report.console.push(`flow ${m.text()}`);
+  });
   await page.goto(BASE + "/masuk");
   await page.getByLabel("Email").fill(EMAIL);
   await page.getByLabel("Kata sandi").fill("salah salah salah 1");
+  allow401 = 1;
   await page.getByRole("button", { name: "Masuk" }).click();
   await alertIn(page, "Email atau kata sandi salah.").waitFor();
   report.flow.push(["wrong password", await page.locator("main").getByRole("alert").textContent()]);
+  report.flow.push(["wrong password answered 401", allow401 === 0]);
+  allow401 = 0;
   await page.screenshot({ path: `${OUT}/masuk-error-390.png` });
 
   await page.getByLabel("Kata sandi").fill(PASSPHRASE);
@@ -97,9 +107,12 @@ try {
   await page.waitForURL(BASE + "/verifikasi");
   report.flow.push(["second sign-in asks for code", page.url()]);
   await page.getByLabel("Kode 6 digit").fill("000000");
+  allow401 = 1;
   await page.getByRole("button", { name: "Verifikasi" }).click();
   await alertIn(page, "Kode tidak cocok").waitFor();
   report.flow.push(["wrong code", await page.locator("main").getByRole("alert").textContent()]);
+  report.flow.push(["wrong code answered 401", allow401 === 0]);
+  allow401 = 0;
   await page.getByLabel("Kode 6 digit").fill(totp(secret));
   await page.getByRole("button", { name: "Verifikasi" }).click();
   await page.waitForURL(BASE + "/");

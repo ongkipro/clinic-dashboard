@@ -1,6 +1,7 @@
 // UX-23 ▸ Nomor IHS Tenaga Kesehatan — the NIK lookup form and its status (T-102 increment 4, TD-31; HYG-free presentational slice).
 // Mounted by forms.tsx (LookupForm → lookupAction → requestPractitionerLookup, which seals the NIK) and page.tsx (status per staff member).
-// The form posts to a caller-supplied action; the NIK field is a password-style input with autocomplete off, never prefilled, and nothing
+// The form runs a caller-supplied function: a URL would make it a GET form with the NIK in the address (HYG-AUDIT-105). The NIK
+// field is a password-style input with autocomplete off, never prefilled, and nothing
 // here ever renders a NIK back — the status shows only the outcome words. Manual IHS entry (PractitionerForm) stays beside it.
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { ContextFields } from "../../../components/context-fields";
@@ -28,7 +29,7 @@ export function NikLookupStatus({ status }: { status: LookupStatus }) {
 
 // A plain server-compatible form (no client state): the action seals the NIK on arrival; a fresh key per render keeps the command idempotent.
 export function NikLookupForm({ action, ctx, cabang, staff, name, idempotencyKey, pending }: {
-  action: string | ((f: FormData) => void); ctx: RenderedContext; cabang: string; staff: string; name: string; idempotencyKey: string; pending?: boolean;
+  action: (f: FormData) => void; ctx: RenderedContext; cabang: string; staff: string; name: string; idempotencyKey: string; pending?: boolean;
 }) {
   return (
     <form action={action} aria-label={`Cari nomor IHS ${name} lewat NIK`} autoComplete="off" className="grid min-w-0 gap-2 min-[700px]:grid-cols-[minmax(0,1fr)_auto] min-[700px]:items-end">

@@ -61,7 +61,7 @@ export function TemplateSaveForm({ current = {} }: { current?: TemplateStart }) 
   }
 
   return (
-    <form className={s.form} onSubmit={onSubmit} aria-label="Simpan versi templat legal global">
+    <form method="post" className={s.form} onSubmit={onSubmit} aria-label="Simpan versi templat legal global">
       <div className={s.field}>
         <label className={s.label} htmlFor="tpl-kind">Jenis dokumen</label>
         <NativeSelect

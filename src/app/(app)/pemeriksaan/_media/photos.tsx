@@ -134,7 +134,7 @@ function UploadForm({ ctx, path, upload, angle, setAngle, act, pending, s }: {
     act(f);
   }
   return (
-    <form onSubmit={submit} aria-label="Ambil foto klinis" className="grid min-w-0 gap-3">
+    <form method="post" onSubmit={submit} aria-label="Ambil foto klinis" className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} />
       <div className="grid min-w-0 gap-1">
         <span id={`${id}-a`} className={FIELD_LABEL}>Sudut foto</span>

@@ -13,6 +13,7 @@ export function StateForm({ id, state }: { id: string; state: DemoState }) {
   const [error, setError] = useState<string>();
   return (
     <form
+      method="post"
       className={s.form}
       aria-labelledby="pengajuan-ubah"
       onSubmit={async (e) => {

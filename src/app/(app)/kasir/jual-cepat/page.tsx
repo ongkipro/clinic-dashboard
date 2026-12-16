@@ -28,7 +28,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     <ListPage as="section" title={`Jual Cepat · ${d.branch.name}`} filters={SEGMENTS("jual-cepat", d.role, keep)} state={{ kind: "rows" }}>
       {wide(d.role) && <BranchChips path="/kasir/jual-cepat" branches={d.branches} active={d.branch.id} />}
       {narrow && (
-        <form role="search" action="/kasir/jual-cepat" className="grid w-full max-w-3xl min-w-0 gap-1">
+        <form role="search" method="get" action="/kasir/jual-cepat" className="grid w-full max-w-3xl min-w-0 gap-1">
           {wide(d.role) && <input type="hidden" name="cabang" value={d.branch.id} />}
           <label htmlFor="jual-cepat-cari">Cari produk</label>
           <div className="flex min-w-0 flex-wrap items-start gap-2">

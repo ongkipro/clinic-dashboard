@@ -121,7 +121,7 @@ export function EnrolForm({ base, home = "/" }: { base?: string; home?: string }
 
   if (!setup) {
     return (
-      <form className={s.group} onSubmit={start}>
+      <form method="post" className={s.group} onSubmit={start}>
         <p className={s.step}>Langkah 1 dari 2 · Konfirmasi kata sandi</p>
         {alert}
         <div className={s.field}>
@@ -138,7 +138,7 @@ export function EnrolForm({ base, home = "/" }: { base?: string; home?: string }
   }
 
   return (
-    <form className={s.group} onSubmit={confirm}>
+    <form method="post" className={s.group} onSubmit={confirm}>
       <p className={s.step}>Langkah 2 dari 2 · Pasang autentikator</p>
       {alert}
       <div className={s.field}>

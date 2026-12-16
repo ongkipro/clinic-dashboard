@@ -212,7 +212,7 @@ describe("expiry is rechecked after the token wait (fresh clock; no disclosure a
 describe("UX-23 lookup form and status (never renders a NIK)", () => {
   const ctx = { t: T_A, r: "facility_head", b: "" };
   it("the NIK input is a password field, autocomplete off, never prefilled; no NIK in the markup", () => {
-    const out = renderToStaticMarkup(h(NikLookupForm, { action: "/satusehat", ctx, cabang: "b", staff: STAFF_1, name: "dr. Ayu", idempotencyKey: LOOKUP_1 }));
+    const out = renderToStaticMarkup(h(NikLookupForm, { action: () => {}, ctx, cabang: "b", staff: STAFF_1, name: "dr. Ayu", idempotencyKey: LOOKUP_1 }));
     const nikInput = /<input[^>]*name="nik"[^>]*>/.exec(out)?.[0] ?? "";
     expect(nikInput).toContain('type="password"');
     expect(nikInput).toMatch(/autocomplete="off"/i);
