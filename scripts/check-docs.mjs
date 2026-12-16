@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Repository documentation & contract gate (`pnpm docs:check`).
-// 1. Always verifies the public repo's docs pointer hub and extracted machine-readable test contracts.
+// 1. Always verifies the public repo's docs pointer hub, CODEMAP.md and extracted machine-readable test contracts
+//    (`codemap --check` too where codemap is installed).
 // 2. When the private companion docs repo (../clinic-dashboard-docs or DOCS_REPO_DIR) is present locally,
 //    also runs full spec <-> TASKS traceability, M9 evidence validation, and contract drift detection.
 import { execFileSync } from "node:child_process";
@@ -10,6 +11,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const REQUIRED = [
+  "CODEMAP.md",
   "docs/README.md",
   "tests/contracts/README.md",
   "tests/contracts/02-prd-contracts.md",
@@ -23,6 +25,15 @@ for (const rel of REQUIRED) {
     console.error(`FAIL docs:check — missing or empty: ${rel}`);
     process.exit(1);
   }
+}
+
+// CODEMAP.md is complete and current (every member of its coverage block linked, no broken link, every entry with a note).
+// `codemap` ships with the owner's dotfiles, not with this repository, so a machine without it (CI) skips the step.
+try {
+  execFileSync("codemap", ["--root", ROOT, "--check"], { stdio: "inherit" });
+} catch (error) {
+  if (error.code !== "ENOENT") process.exit(1);
+  console.log("SKIP codemap --check (codemap is not installed)");
 }
 
 const docsDir = resolve(process.env.DOCS_REPO_DIR ?? join(ROOT, "..", "clinic-dashboard-docs"));

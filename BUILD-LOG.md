@@ -2391,3 +2391,46 @@ review; no migration and no decision row. Wave 33 is on `main` `cdc0aaf2` (PR #3
   On the surfaces of the seventh, eighth and ninth reviews' changes all eight checks passed (ledger lines 57-64, 65-72 and
   73-80; the unit suite 5,010 passed, 97 skipped, 5 todo, each time). The row's conditions need the same checks to pass on
   the final surface in this run's ledger, and the PR's CI runs the suite again before the merge.
+
+## 2026-12-16 — wave 43: a table of contents of the code, and the System map brought to the code (`HYG-AUDIT-107`, R2)
+
+- Owner request (2026-12-16): install the dotfiles `codemap` in this repository and bring the system map up to date. Every
+  agent session started by scanning the tree to find where a feature lives, and `ARCHITECTURE.md` still described wave 22
+  (migrations to `0181`, "no UI" rows for screens that exist).
+- `CODEMAP.md` (root, the dotfiles format): a coverage block selects every top-level path, module, route group, worker,
+  script and test area (256 members); 152 entries link them with what they are for and the rule that holds there, in eight
+  sections (Quick find, Entry points, Features, Data, API, Jobs, Config, Tests). Routes carry the menu label and the English
+  word, so Indonesian and English queries both land; `codemap --find` ranks first: "where is commission calculated"
+  `drizzle/0102_commission.sql`, "refund" `src/modules/cashier/receivables/receivables.ts`, "rls tenant isolation"
+  `src/db/rls/context.ts`, "add migration" `src/db/migrate.ts`, "run a browser spec" `docs/ui-runs.md`, "retur barang"
+  `src/app/(app)/pembelian`, "tanda tangan rekam medis" `src/modules/clinical/records/records.ts`, "cari pasien"
+  `src/modules/patients/search/search.ts`, "sesi dukungan vendor" `src/modules/vendor/support`, "tutup kasir"
+  `src/app/(app)/kasir/tutup`.
+- `AGENTS.md` points to it ("search it before scanning: `codemap --find <terms>`") and asks, at the end of a task, that the
+  entries `codemap --changed <task base>` lists are re-read, every path it lists under `add` gets one, and `codemap --check`
+  passes. `pnpm docs:check` requires `CODEMAP.md` and runs `codemap --check` where the tool is installed; CI has no
+  dotfiles, so it prints a SKIP line there instead of failing.
+- `ARCHITECTURE.md` at `08d12146`: header, stack and data (wave 41, 186 migrations to `0185`, versions from `package.json`
+  and the `Dockerfile`); the System map diagram gains the site host and its one write, Turnstile, the AutoLaris mock and the
+  executor pool; corrected against the code: the recovery token travels in the URL fragment (`src/auth/recovery.ts`), the
+  vendor support-session screen opens, extends and ends sessions, a late RME correction is a signed addendum or a new letter
+  (0169), and depots, materials, suppliers, additions, WABA, the complaint flag, follow-ups and outbound have screens. Each
+  corrected row cites its file. The list-to-link rewrite of the long location lists is not done (a later pass).
+- Found while checking, not changed here: a rollback across a release that added a migration likely stops at the previous
+  image's `migrate` step (`HYG-AUDIT-113`, Ready); neither Compose file passes `SITE_HOST`; `/keuangan/ringkasan` still
+  shows the settlement as unavailable (it does not read the 0174 facts); some file headers still say "not built" or "the
+  worker dispatches WhatsApp".
+- Independent review (the ledger rated the diff R2, above the declared R1): round 1 CHANGES REQUIRED: one false statement
+  (an object's data key is per object, wrapped by the KEK ring, not per tenant) and nineteen that said more than the code
+  (vendor console exceptions, operator policies, isolation exemptions, the invoice and DP refunds, commission on a corrected
+  attribution, the message cap, the campaign gate, zeros in report breakdowns, a visit closing after Piutang, lead
+  conversion on part payment, the NIK in the new-patient form, the worker's object-store calls, rollback, HSTS on the
+  booking host, the link token, providers without a mock adapter, the guiding-BC authority, "Belum terpantau", the recharts
+  version), and "sesi dukungan vendor" landed on the console route; each was rewritten against the cited code, and support
+  sessions got their own entry. Round 2 CHANGES REQUIRED: the new cap sentence was wrong the other way (every automation
+  scenario is capped; of the Otomasi messages, only the H-1 and same-day reminders are not), the object-store entry still
+  said per-tenant keys, lead conversion is a staff step, no page reads through a support session yet, and Kasir › Paket &
+  Saldo still reads `?cari=`; each fixed against the code. Later rounds: in the run.
+- Checks (in the run): `codemap --check` (256 tracked members, every eligible file under a member); `docs:check` with
+  codemap installed, with a planted failing `codemap` first on `PATH` (fails after codemap's own error) and with no
+  `codemap` on `PATH` (SKIP line, exit 0); lint.

@@ -20,6 +20,8 @@ Repository rules for AI coding agents. Canonical development documentation (spec
 6. `../clinic-dashboard-docs/spec/DECISION-REGISTER.md` — product decisions (P-, B-, A-, W-, S-, H-, D-); `DECISIONS.md` (this repo) indexes it and records repository decisions (DEC-*).
 7. `../clinic-dashboard-docs/spec/00-OVERVIEW.md` — one-page plain explanation for the owner.
 
+Where code lives (table of contents of the code): `CODEMAP.md`. Search it before scanning: `codemap --find <terms>`. `ARCHITECTURE.md` describes how the parts work together (System map) and the boundaries that hold.
+
 ## Non-negotiable rules
 
 - Tenant isolation: server-resolved tenant; RLS on; tenant in every key; add a cross-tenant negative test for every new endpoint, job and export.
@@ -62,7 +64,7 @@ R3 rules: see Non-negotiable rules above.
 2. `delivery-ledger start` before editing; change only the task's Allowed Paths (standing exceptions in `TASKS.md` Rules).
 3. Run the task's Done-when procedure and the layer commands above; record evidence with `delivery-ledger record` and `checkpoint`.
 4. R3/R4: independent review (`cross-cli`) before integration; UI: browser evidence at 390/820/1180/1440.
-5. Update `STATUS.md` (state, next task). Add a `DECISIONS.md` row for any decision that constrains later work; update `ARCHITECTURE.md` only with what the code now does.
+5. Update `STATUS.md` (state, next task). Add a `DECISIONS.md` row for any decision that constrains later work; update `ARCHITECTURE.md` only with what the code now does. `codemap --changed <task base>` entries are re-read and corrected, every path it lists under `add` has an entry, and `codemap --check` passes (`pnpm docs:check` runs it when `codemap` is installed).
 6. Never commit, push or deploy without an explicit instruction from the owner; deployment also needs `RELEASE.md` and `production-gate`.
 
 <!-- BEGIN:nextjs-agent-rules -->
