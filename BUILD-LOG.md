@@ -2561,3 +2561,12 @@ review; no migration and no decision row. Wave 33 is on `main` `cdc0aaf2` (PR #3
   is asserted (scope expansion, R2). Every wave's final chain runs the whole `pnpm test` (the wave 41 lesson) and caught it.
 - Open follow-ups: `HYG-AUDIT-103` (R3, the other controlled inputs), `-90` (R3, migration `0186`), `-97` and `-100` (R3); the
   BTN-15 bucket takes Tutup/Batal while an error shows (closing is safe after a refusal before the database).
+- Rebased onto wave 44 (`a3b545ab`) as `38e1d84b`. Conflicts: `TASKS.md` (row 103 now after row 102), `STATUS.md` (this
+  wave's line, the Next line), this file, `.delivery/current.json`, and `tests/rls/pg-listener.test.ts`, where wave 41
+  (HYG-AUDIT-102) had turned the listener check into a scan of each raw client in the exempt browser specs: the piutang spec
+  joins that list, so its client is checked by that scan instead of by a text match. Verified again in run
+  `RUN-20261216T183819Z-7c41c594`, each check a line of the run: typecheck, lint, the key, stale-context and form-reset
+  tests, docs, `codemap --check`, the unit suite, a build, the browser specs of the touched areas (the refusal spec among
+  them) and the four action-sweep shards. Wave 44 took migration `0186`, so the `-90` follow-up above takes the next free
+  number. Of the 19 entries `codemap --changed` names for this change, only the kasir entry states a key rule, and it still
+  holds.
