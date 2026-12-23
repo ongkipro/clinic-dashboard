@@ -286,7 +286,8 @@ describe("M6 exit: the test number end to end (recorded fixtures, mock ports)", 
     const sent = rec.sent.find((x) => x.template === "perawatan_anda")!;
     expect(sent.to).toBe(phone);
     expect(sent.params[2]).toMatch(/^\/aftercare\/[A-Za-z0-9_-]{43}$/);
-    expect(JSON.stringify(sent.params)).not.toMatch(/Facial|Glow|matahari/);
+    // without the random token: its letters can spell a treatment name
+    expect(JSON.stringify(sent.params).replace(sent.params[2].replace("/aftercare/", ""), "")).not.toMatch(/Facial|Glow|matahari/);
   });
 
   it("7 survey (PR-78): a score of 2 → a manager task; no review request (no outbound message)", async () => {
