@@ -191,8 +191,9 @@ describe("T-096 Scenario PR-70 (aftercare)", () => {
     expect(p.params[0]).toBe("Pasien Aftercare Sintetis");
     expect(p.params[1]).toBe("Klinik Cantik Sintetis – Kemang");
     expect(p.params[2]).toMatch(/^\/aftercare\/[A-Za-z0-9_-]{43}$/);
-    expect(JSON.stringify(p.params)).not.toMatch(/Facial|Glow|Peel|Konsultasi|matahari|pelembap/);
     const token = tokenOf(p.params);
+    // without the random token: its letters can spell a treatment name ("…buGlowXK…", CI 2026-12-23)
+    expect(JSON.stringify(p.params).replace(token, "")).not.toMatch(/Facial|Glow|Peel|Konsultasi|matahari|pelembap/);
     // only the hash is stored, 7 days from the claim
     const n1 = await notice(v);
     expect(n1.token_hash).toBe(hashOf(token));

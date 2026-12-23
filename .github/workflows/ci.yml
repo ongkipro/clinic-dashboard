@@ -20,7 +20,8 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # `pnpm test` alone takes 23-25 minutes, and over 28 on a slow runner (run 51228484032).
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:16.15-bookworm
