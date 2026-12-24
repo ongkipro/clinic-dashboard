@@ -1,7 +1,7 @@
 // Jalur Kunjungan (10 Component Contract: VisitTrack; DESIGN.md signature). One capsule on
 // every patient screen: ten independent visit steps as segments that fill in, each with
 // its word label, and the one blocking item written beneath. Each segment has a symbol
-// and an accessible name ("Langkah 4 dari 10: Dokter — menunggu"), so colour is never
+// and an accessible name ("Langkah 4 dari 10: Dokter, menunggu"), so colour is never
 // the only signal (UI-3). The layout follows the track's own width (container queries, in rem
 // so it follows the text size too), never the viewport: one row of ten from 44rem, two rows of
 // five below it; below 19rem even five 12 px labels collide, so the segments stay one row and
@@ -53,7 +53,7 @@ export type VisitTrackProps = (
 ) & { className?: string; summary?: boolean };
 
 export function stepLabel(step: VisitStep, state: StepState): string {
-  return `Langkah ${VISIT_STEPS.indexOf(step) + 1} dari ${VISIT_STEPS.length}: ${step} — ${STATE_WORD[state]}`;
+  return `Langkah ${VISIT_STEPS.indexOf(step) + 1} dari ${VISIT_STEPS.length}: ${step}, ${STATE_WORD[state]}`;
 }
 
 // The one step to name: the blocked one, else the one in progress, else the first not
@@ -94,22 +94,23 @@ export function VisitTrack({ states, blocker, className, summary }: VisitTrackPr
               className="grid min-w-0 justify-items-center gap-1"
             >
               <span className="sr-only">{stepLabel(step, state)}</span>
+              {/* Finished steps recede and the current one is the only solid step, so the eye lands on where the patient is. */}
               <span
                 aria-hidden="true"
                 data-slot="segment"
                 className={cn(
-                  "grid h-[18px] w-full place-items-center rounded-full",
-                  state === "selesai" && "bg-[var(--tint)] text-[var(--on-tint)]",
-                  state === "berjalan" && "bg-[var(--tint-soft)] text-[var(--tint)] outline outline-1 -outline-offset-1 outline-[var(--tint)]",
+                  "visit-step grid h-[18px] w-full place-items-center rounded-full",
+                  state === "selesai" && "bg-tint-done text-primary",
+                  state === "berjalan" && "bg-primary",
                   state === "terblokir" && "bg-[var(--danger-soft)] text-[var(--danger)] outline outline-1 -outline-offset-1 outline-[var(--danger)]",
                   state === "tidak_perlu" && "bg-transparent text-[var(--label-3)] outline outline-1 -outline-offset-1 outline-dashed outline-[var(--separator)]",
-                  state === "belum" && "bg-[var(--surface-2)]",
+                  state === "belum" && "bg-background outline outline-1 -outline-offset-1 outline-[var(--label-3)]",
                 )}
               >
                 {state === "selesai" && <Check data-symbol="selesai" className="size-3" strokeWidth={3} />}
                 {state === "terblokir" && <TriangleAlert data-symbol="terblokir" className="size-3" strokeWidth={2.5} />}
                 {state === "tidak_perlu" && <Minus data-symbol="tidak_perlu" className="size-3" strokeWidth={2.5} />}
-                {state === "berjalan" && <span data-symbol="berjalan" className="size-1.5 rounded-full bg-[var(--tint)]" />}
+                {state === "berjalan" && <span data-symbol="berjalan" className="size-1.5 rounded-full bg-primary-foreground" />}
               </span>
               <span
                 aria-hidden="true"
@@ -128,11 +129,12 @@ export function VisitTrack({ states, blocker, className, summary }: VisitTrackPr
       {/* Below 19rem the per-segment labels are hidden: the current step is written once instead
           (a visual line; the segments above keep their accessible names). */}
       <p aria-hidden="true" data-slot="visit-track-current" className="m-0 hidden text-xs leading-4 font-semibold text-[var(--label)] @max-[19rem]:block">
-        {current ? `${current.step} — ${STATE_WORD[current.state]}` : "Kunjungan selesai"}
+        {current ? `${current.step}: ${STATE_WORD[current.state]}` : "Kunjungan selesai"}
       </p>
       {blocker && (
-        <p className="m-0 text-sm leading-5 text-[var(--danger)]" data-slot="visit-track-blocker">
-          {blocker}
+        <p className="m-0 flex items-start gap-1.5 text-sm leading-5 text-[var(--danger)]" data-slot="visit-track-blocker">
+          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" strokeWidth={2} />
+          <span className="min-w-0">{blocker}</span>
         </p>
       )}
     </div>

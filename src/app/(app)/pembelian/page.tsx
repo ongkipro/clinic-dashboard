@@ -1,16 +1,18 @@
 // Pembelian (UX-52): /pembelian lands on the acting role's segment (finance: Utang; others: PO).
 import { redirect } from "next/navigation";
-import { PermissionState } from "../../../components/ui/states";
+import { Suspense } from "react";
+import { LoadingList, PermissionState } from "../../../components/ui/states";
 import { homeRole } from "./data";
+import { Main } from "./frame";
 import { HOME, READERS } from "./labels";
 
-export default async function PembelianPage() {
+async function Body() {
   const r = await homeRole();
   if (r.kind === "redirect") redirect(r.to);
   if (r.role && READERS.has(r.role)) redirect(HOME(r.role));
-  return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 gap-4">
-      <PermissionState object="pembelian" />
-    </main>
-  );
+  return <PermissionState title="Pembelian" object="pembelian" page="/pembelian/po" role={r.role ?? undefined} />;
+}
+
+export default function PembelianPage() {
+  return <Main><Suspense fallback={<LoadingList />}><Body /></Suspense></Main>;
 }

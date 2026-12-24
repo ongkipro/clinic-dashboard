@@ -3,19 +3,20 @@
 // three existing support-session entry points (vendor_console_support_open / _extend / _end): the database checks the role,
 // the step-up, the tenant, the scope and that only the opener extends (once) or ends. No inline style (SEC-21 CSP).
 import { useState } from "react";
+import { Disclosure } from "../../../components/ui/disclosure";
 import { NativeSelect } from "../../../components/ui/native-select";
+import { supportKindLabel } from "../../../modules/vendor/support/labels";
 import { ConfirmButton } from "../_lib/confirm-button";
 import { post } from "../_lib/post";
 import s from "../_lib/console.module.css";
 
+// In this order: what needs no approval first.
 const CLASS: Record<string, string> = {
   config: "Konfigurasi",
   money_total: "Total keuangan",
   personal: "Data pribadi (perlu persetujuan Owner)",
-  clinical: "Data klinis (perlu persetujuan Owner)",
+  clinical: "Isi medis layanan (perlu persetujuan Owner)",
 };
-// "public.catalog_items" → "catalog items": the table name as words.
-const kindLabel = (t: string) => t.replace(/^public\./, "").replaceAll("_", " ");
 
 function useRun() {
   const [busy, setBusy] = useState(false);
@@ -39,7 +40,10 @@ export function OpenSessionForm({ tenants, kinds, tenantId }: {
   tenantId: string | null;
 }) {
   const { busy, run, setError, alert } = useRun();
-  const groups = [...new Set(kinds.map((k) => k.class))];
+  const order = Object.keys(CLASS);
+  const groups = [...new Set(kinds.map((k) => k.class))].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  // Chosen per group: a closed group still says how much of it is asked for.
+  const [chosen, setChosen] = useState<Record<string, number>>({});
   return (
     <form
       method="post"
@@ -49,13 +53,12 @@ export function OpenSessionForm({ tenants, kinds, tenantId }: {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
         const scope = f.getAll("scope").map(String);
-        if (scope.length === 0) return setError("Pilih minimal satu jenis objek.");
+        if (scope.length === 0) return setError("Pilih minimal satu jenis data.");
         run("support-open", { tenantId: f.get("tenantId"), purpose: String(f.get("purpose") ?? "").trim(), scope, minutes: Number(f.get("minutes")) });
       }}
     >
       <h2 id="ajukan-sesi" className={s.sectionTitle}>Ajukan Sesi</h2>
-      <p className={s.help}>Sesi yang membaca data pribadi atau klinis menunggu persetujuan Owner klinik. Semua data yang dibaca tercatat.</p>
-      {alert}
+      <p className={s.help}>Sesi yang membaca data pribadi menunggu persetujuan Owner klinik. Semua data yang dibaca tercatat. Rekam medis, foto, persetujuan, dan chat pasien tidak dapat dibuka.</p>
       <div className={s.row2}>
         <div className={s.field}>
           <label className={s.label} htmlFor="s-tenant">Klinik</label>
@@ -79,16 +82,35 @@ export function OpenSessionForm({ tenants, kinds, tenantId }: {
         <input className={s.input} id="s-purpose" name="purpose" minLength={10} maxLength={500} placeholder="Contoh: Menelusuri laporan jadwal yang tidak tampil" required />
         <p className={s.help}>10–500 karakter. Owner klinik melihat tujuan ini.</p>
       </div>
-      {groups.map((g) => (
-        <fieldset className={s.fieldset} key={g}>
-          <legend className={s.legend}>{CLASS[g] ?? g}</legend>
-          {kinds.filter((k) => k.class === g).map((k) => (
-            <label className={s.check} key={k.table}>
-              <input type="checkbox" name="scope" value={k.table} /> {kindLabel(k.table)}
-            </label>
-          ))}
-        </fieldset>
-      ))}
+      <div className={s.field} role="group" aria-labelledby="s-scope">
+        <p className={s.boxText} id="s-scope"><span className={s.label}>Data yang perlu dibuka</span></p>
+        <p className={s.help}>Buka satu kelompok, lalu pilih hanya yang diperlukan.</p>
+        {groups.map((g) => {
+          const items = kinds.filter((k) => k.class === g).sort((a, b) => supportKindLabel(a.table).localeCompare(supportKindLabel(b.table), "id"));
+          const n = chosen[g] ?? 0;
+          return (
+            <Disclosure key={g} count={items.length} summary={`${CLASS[g] ?? g}${n > 0 ? ` · ${n} dipilih` : ""}`}>
+              <fieldset
+                className={s.fieldset}
+                onChange={(e) => {
+                  const now = e.currentTarget.querySelectorAll("input:checked").length;
+                  setChosen((c) => ({ ...c, [g]: now }));
+                }}
+              >
+                <legend className="sr-only">{CLASS[g] ?? g}</legend>
+                <div className={s.checkGrid}>
+                  {items.map((k) => (
+                    <label className={s.check} key={k.table}>
+                      <input type="checkbox" name="scope" value={k.table} /> {supportKindLabel(k.table)}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            </Disclosure>
+          );
+        })}
+      </div>
+      {alert}
       <div className={s.actions}>
         <button type="submit" className={s.primary} aria-disabled={busy}>{busy ? "Mengajukan…" : "Ajukan Sesi"}</button>
       </div>

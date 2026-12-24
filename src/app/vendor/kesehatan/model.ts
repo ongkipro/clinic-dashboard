@@ -23,8 +23,8 @@ export const PROVIDER_LABEL: Record<Provider, string> = {
 export const NOT_MEASURED = ["uptime", "worker_heartbeat", "backup_age", "error_rate"] as const;
 export type NotMeasuredKey = (typeof NOT_MEASURED)[number];
 export const NOT_MEASURED_COPY: Record<NotMeasuredKey, { label: string; why: string }> = {
-  uptime: { label: "Uptime", why: "Pemeriksaan uptime belum dipasang" },
-  worker_heartbeat: { label: "Detak worker", why: "Proses worker belum berjalan" },
+  uptime: { label: "Ketersediaan aplikasi", why: "Pemeriksaan otomatis belum dipasang" },
+  worker_heartbeat: { label: "Proses latar belakang", why: "Belum ada tanda proses berjalan" },
   backup_age: { label: "Umur backup", why: "Catatan backup belum tersedia" },
   error_rate: { label: "Tingkat error aplikasi", why: "Penghitung error aplikasi belum ada" },
 };
@@ -120,33 +120,42 @@ export function projectHealth(raw: unknown, opsIn: OpsInput = null): Projection 
 }
 
 // ── OBS-4 status per provider row ─────────────────────────────────────────────────────────────────────────────────────────────
-export type Tone = "ok" | "warning" | "alert" | "none";
+export type Tone = "ok" | "warning" | "alert" | "idle" | "none";
 export type Status = { tone: Tone; reasons: string[] };
 export function failureRate(row: ProviderRow): number | null {
   if (row.attempts1h.kind !== "count" || row.attempts1h.value === 0 || row.failed1h.kind !== "count") return null;
   return row.failed1h.value / row.attempts1h.value;
 }
-export function statusOf(row: ProviderRow): Status {
+// Nothing ran, nothing waits, nothing failed: no evidence that the service works, so never a green "Normal". The outbox reader has no
+// last activity; there the worker's heartbeat (`workerSeen`) is the evidence.
+const nil = (c: Count) => c.kind === "none" || c.value === 0;
+const idle = (row: ProviderRow, workerSeen: boolean) =>
+  (row.provider === "outbox" ? !workerSeen : row.lastActivity === null) && row.oldestSeconds === null
+  && [row.open, row.failed1h, row.failed24h, row.attempts1h, row.deadLetter].every(nil);
+export function statusOf(row: ProviderRow, workerSeen = true): Status {
   const reasons: string[] = [];
-  if (row.oldestSeconds !== null && row.oldestSeconds > OBS4.backlogSeconds) reasons.push(`Antrean tertua ${duration(row.oldestSeconds)} (> 15 menit)`);
+  if (row.oldestSeconds !== null && row.oldestSeconds > OBS4.backlogSeconds) reasons.push(`Antrean tertua ${duration(row.oldestSeconds)}, batasnya 15 menit`);
   const rate = failureRate(row);
-  if (row.provider === "satusehat" && rate !== null && rate > OBS4.satusehatFailureRate) reasons.push(`Gagal ${percent(rate)} dalam 1 jam (> 5%)`);
+  if (row.provider === "satusehat" && rate !== null && rate > OBS4.satusehatFailureRate) reasons.push(`Gagal ${percent(rate)} dalam 1 jam, batasnya 5%`);
   // the dead-letter stock is always named, also beside an alert (an old exhausted receipt is usually also the oldest open one)
-  const dead = row.deadLetter.kind === "count" && row.deadLetter.value > 0 ? [`${row.deadLetter.value} habis percobaan (surat mati)`] : [];
+  const dead = row.deadLetter.kind === "count" && row.deadLetter.value > 0 ? [`${row.deadLetter.value} gagal, percobaan habis`] : [];
   if (reasons.length) return { tone: "alert", reasons: [...reasons, ...dead] };
   const warn = [...dead];
   if (row.failed24h.kind === "count" && row.failed24h.value > 0) warn.push(`${row.failed24h.value} gagal dalam 24 jam`);
   if (warn.length) return { tone: "warning", reasons: warn };
   if (row.open.kind === "none" && row.failed24h.kind === "none") return { tone: "none", reasons: [] };
+  if (idle(row, workerSeen)) return { tone: "idle", reasons: [] };
   return { tone: "ok", reasons: [] };
 }
-export const needsAttention = (t: TenantHealth) => t.providers.some((p) => statusOf(p).tone === "alert" || statusOf(p).tone === "warning");
+const rowNeedsAttention = (p: ProviderRow) => ["alert", "warning"].includes(statusOf(p).tone);
+export const needsAttention = (t: TenantHealth) => t.providers.some(rowNeedsAttention);
 
 // GAP-04 reason codes (src/lib/observability/ops.ts) in the console's words.
 export const OPS_REASON: Record<string, string> = {
-  worker_never_seen: "Worker belum pernah berdetak", worker_stale: "Detak terakhir lewat batas", worker_job_errors: "Ada job worker yang gagal",
-  outbox_backlog: "Antrean event tertua lewat batas", outbox_dead_letter: "Ada event habis percobaan",
-  backup_missing: "Belum ada catatan backup", backup_stale: "Backup terakhir lewat batas", wal_archive_failing: "Arsip WAL sedang gagal",
+  worker_never_seen: "Belum ada tanda proses berjalan", worker_stale: "Tanda terakhir lewat batas", worker_job_errors: "Ada pekerjaan yang gagal",
+  outbox_backlog: "Antrean event tertua lewat batas", outbox_dead_letter: "Ada event yang gagal, percobaan habis",
+  backup_missing: "Belum ada catatan backup", backup_stale: "Backup terakhir lewat batas", wal_archive_failing: "Arsip database sedang gagal",
+  wal_gap_possible: "Arsip database mungkin tidak lengkap, perlu backup baru",
 };
 export const opsReasons = (c: Check) => c.reasons.map((r) => OPS_REASON[r] ?? OTHER);
 
@@ -154,10 +163,8 @@ export const opsReasons = (c: Check) => c.reasons.map((r) => OPS_REASON[r] ?? OT
 const nf = new Intl.NumberFormat("id-ID");
 const pf = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 });
 export const percent = (r: number) => `${pf.format(r * 100)}%`;
-export const showCount = (c: Count) => (c.kind === "count" ? nf.format(c.value) : "—");
-// r2 (review 1d2a370d #2): the outbox records no failure time, so its 1-hour and 24-hour failure counts are not measured — said so, not "—".
-export const UNMEASURED_FAILURES: readonly Provider[] = ["outbox"];
-export const showFailed = (p: Provider, c: Count) => (UNMEASURED_FAILURES.includes(p) ? "Tidak diukur" : showCount(c));
+// A count without a source is said, never 0 (the outbox records no failure time, the payment webhook has no queue).
+export const showCount = (c: Count) => (c.kind === "count" ? nf.format(c.value) : "Tidak diukur");
 export function duration(s: number): string {
   if (s < 60) return `${s} detik`;
   if (s < 3600) return `${Math.floor(s / 60)} menit`;
@@ -177,10 +184,11 @@ export function filterHref(f: Filter): string {
   const qs = new URLSearchParams({ ...(f.provider ? { penyedia: f.provider } : {}), ...(f.attention ? { perlu: "1" } : {}) }).toString();
   return qs ? `${ROUTE}?${qs}` : ROUTE;
 }
+// "Hanya yang perlu dicek" keeps only the rows that need it, not every row of a clinic that has one.
 export function visible(h: Health, f: Filter): TenantHealth[] {
   return h.tenants
-    .map((t) => ({ ...t, providers: f.provider ? t.providers.filter((p) => p.provider === f.provider) : t.providers }))
-    .filter((t) => !f.attention || needsAttention(t));
+    .map((t) => ({ ...t, providers: t.providers.filter((p) => (!f.provider || p.provider === f.provider) && (!f.attention || rowNeedsAttention(p))) }))
+    .filter((t) => t.providers.length > 0);
 }
 export type ViewState =
   | { kind: "permission" } | { kind: "error" } | { kind: "empty"; health: Health }

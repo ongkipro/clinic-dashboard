@@ -4,7 +4,8 @@
 // reserved on an open visit, bound to the execution that starts it, and redeemed only on a counted outcome (B-15).
 // Expiry or cancellation moves the paid-unused value to the patient balance; the unpaid remainder is cancelled.
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, date, foreignKey, index, integer, pgTable, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, date, foreignKey, index, integer, jsonb, pgTable, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { balanceEntries } from "../balance/schema";
 import { invoiceLines, invoices, receipts, receivables } from "../cashier/schema";
 import { catalogItems, catalogVersions, TAX_CATEGORIES } from "../catalog/schema";
 import { branches, staff, tenants } from "../org/schema";
@@ -13,7 +14,9 @@ import { treatmentExecutions } from "../treatment/schema";
 import { visits } from "../visits/schema";
 
 export const PACKAGE_STATES = ["active", "expired", "cancelled"] as const;
-export const SESSION_STATES = ["available", "reserved", "redeemed", "closed"] as const;
+export const SESSION_STATES = ["available", "reserved", "redeemed", "closed", "reversed"] as const;
+export const EXTENSION_KINDS = ["patient", "clinic", "medical", "restore"] as const;
+export const REVERSAL_STATES = ["requested", "denied", "confirmed", "rejected", "approved"] as const;
 export const SUBSTITUTION_STATES = ["pending", "approved", "declined"] as const;
 const inList = (xs: readonly string[]) => sql.raw(xs.map((x) => `'${x}'`).join(","));
 const KEY = (c: unknown) => sql`${c} ~ '^[A-Za-z0-9_.:-]{8,128}$'`;
@@ -73,6 +76,8 @@ export const packages = pgTable(
     vatReversedAt: timestamp("vat_reversed_at", { withTimezone: true }),
     // T-082 (PR-93, DATA-67): family sharing, snapshotted from the template (package_sharing) at the sale instant.
     sharingAllowed: boolean("sharing_allowed").notNull().default(false),
+    // P18 (0220): the expired package this one was restored from (its money is the balance that left with the restore, so it has no invoice).
+    restoredFromId: uuid("restored_from_id"),
     createdBy: uuid("created_by").notNull(),
     createdAs: text("created_as").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
@@ -89,14 +94,17 @@ export const packages = pgTable(
     unique("packages_tenant_id_id_key").on(t.tenantId, t.id),
     unique("packages_line_key").on(t.tenantId, t.invoiceLineId),
     index("packages_patient_idx").on(t.tenantId, t.patientId),
+    foreignKey({ name: "packages_restored_from_fk", columns: [t.tenantId, t.restoredFromId], foreignColumns: [t.tenantId, t.id] }).onDelete("restrict"),
+    uniqueIndex("packages_restored_from_key").on(t.tenantId, t.restoredFromId).where(sql`${t.restoredFromId} is not null`),
     index("packages_expiry_idx").on(t.state, t.validityEnd),
     check("packages_check", sql`${t.state} in (${inList(PACKAGE_STATES)}) and ${t.price} between 1 and ${sql.raw(MONEY)}
       and ${t.minDp} between 1 and ${t.price} and ${t.movedToBalance} between 0 and ${t.price}
       and ((${t.state} = 'active') = (${t.closedAt} is null))
       and (${t.state} = 'active' or ${t.closeReason} is not null and ${t.paidUnusedMoved} >= 0 and ${t.remainderCancelled} >= 0)
       and ${t.vatReversedAmount} >= 0 and ((${t.vatReversedAmount} > 0) = (${t.vatReversedAt} is not null))
-      and ((not ${t.isOpening} and ${t.invoiceId} is not null and ${t.invoiceLineId} is not null and ${t.openingBatchId} is null and ${t.openingHistoricalUsedCount} = 0)
-        or (${t.isOpening} and ${t.invoiceId} is null and ${t.invoiceLineId} is null and ${t.openingBatchId} is not null and ${t.openingHistoricalUsedCount} >= 0))`),
+      and ((not ${t.isOpening} and ${t.restoredFromId} is null and ${t.invoiceId} is not null and ${t.invoiceLineId} is not null and ${t.openingBatchId} is null and ${t.openingHistoricalUsedCount} = 0)
+        or (not ${t.isOpening} and ${t.restoredFromId} is not null and ${t.invoiceId} is null and ${t.invoiceLineId} is null and ${t.openingBatchId} is null and ${t.openingHistoricalUsedCount} = 0)
+        or (${t.isOpening} and ${t.restoredFromId} is null and ${t.invoiceId} is null and ${t.invoiceLineId} is null and ${t.openingBatchId} is not null and ${t.openingHistoricalUsedCount} >= 0))`),
   ],
 );
 
@@ -120,6 +128,9 @@ export const packageSessions = pgTable(
     reservedExecutionId: uuid("reserved_execution_id"),
     // T-082 (DATA-67): the treated patient (canonical) of a reserved or redeemed session — the owner or a beneficiary.
     beneficiaryPatientId: uuid("beneficiary_patient_id"),
+    // P18 (0222): counted on the wrong patient and corrected at this instant; the replacement session names the one it takes the place of.
+    reversedAt: timestamp("reversed_at", { withTimezone: true }),
+    replacesSessionId: uuid("replaces_session_id"),
     returnedExecutionIds: uuid("returned_execution_ids").array().notNull().default(sql`'{}'::uuid[]`),
     redeemedBranchId: uuid("redeemed_branch_id"),
     redeemedAt: timestamp("redeemed_at", { withTimezone: true }),
@@ -138,15 +149,20 @@ export const packageSessions = pgTable(
     unique("package_sessions_execution_key").on(t.tenantId, t.reservedExecutionId),
     foreignKey({ name: "package_sessions_beneficiary_fk", columns: [t.tenantId, t.beneficiaryPatientId], foreignColumns: [patients.tenantId, patients.id] }).onDelete("restrict"),
     index("package_sessions_beneficiary_idx").on(t.tenantId, t.beneficiaryPatientId).where(sql`${t.beneficiaryPatientId} is not null`),
+    foreignKey({ name: "package_sessions_replaces_fk", columns: [t.tenantId, t.replacesSessionId], foreignColumns: [t.tenantId, t.id] }).onDelete("restrict"),
+    uniqueIndex("package_sessions_replaces_key").on(t.tenantId, t.replacesSessionId).where(sql`${t.replacesSessionId} is not null`),
+    index("package_sessions_reversed_idx").on(t.tenantId, t.reversedAt).where(sql`${t.reversedAt} is not null`),
+    index("package_sessions_redeemed_idx").on(t.tenantId, t.redeemedAt), // 0187 (HYG-AUDIT-109)
     index("package_sessions_visit_idx").on(t.tenantId, t.reservedVisitId),
     check("package_sessions_check", sql`${t.state} in (${inList(SESSION_STATES)}) and ${t.seq} between 1 and 1000
       and ${t.allocatedValue} >= 0 and ${t.taxCategory} in (${inList(TAX_CATEGORIES)})
       and ${t.vatBase} >= 0 and ${t.vatAmount} >= 0 and ${t.vatBase} + ${t.vatAmount} = ${t.allocatedValue}
       and ${t.vatRecognisedAmount} between 0 and ${t.vatAmount} and ((${t.vatRecognisedAmount} > 0) = (${t.vatRecognisedAt} is not null))
-      and (${t.state} <> 'reserved' or ${t.reservedVisitId} is not null) and (${t.state} not in ('available','closed') or ${t.reservedVisitId} is null) and (${t.reservedExecutionId} is null or ${t.state} in ('reserved','redeemed'))
-      and ((${t.state} = 'redeemed') = (${t.redeemedAt} is not null)) and ((${t.state} = 'redeemed') = (${t.redeemedBranchId} is not null))
-      and (${t.state} <> 'redeemed' or ${t.reservedExecutionId} is not null) and ${t.version} >= 0`),
-    check("package_sessions_beneficiary_check", sql`(${t.state} in ('reserved','redeemed')) = (${t.beneficiaryPatientId} is not null)`),
+      and (${t.state} <> 'reserved' or ${t.reservedVisitId} is not null) and (${t.state} not in ('available','closed') or ${t.reservedVisitId} is null) and (${t.reservedExecutionId} is null or ${t.state} in ('reserved','redeemed','reversed'))
+      and ((${t.state} in ('redeemed','reversed')) = (${t.redeemedAt} is not null)) and ((${t.state} in ('redeemed','reversed')) = (${t.redeemedBranchId} is not null))
+      and ((${t.state} = 'reversed') = (${t.reversedAt} is not null))
+      and (${t.state} not in ('redeemed','reversed') or ${t.reservedExecutionId} is not null) and ${t.version} >= 0`),
+    check("package_sessions_beneficiary_check", sql`(${t.state} in ('reserved','redeemed','reversed')) = (${t.beneficiaryPatientId} is not null)`),
   ],
 );
 
@@ -363,3 +379,113 @@ export const instalmentRows = pgTable(
   ],
 );
 
+// Perpanjang and Pulihkan (P18, RULEBOOK nos. 34 and 36, SET-49; migration 0220): every change of a package's last day, insert-only.
+// patient: once per package; clinic: exactly the days lost (lost_from..lost_until), never the same day twice; medical: the owner, for a reason a
+// doctor recorded; restore: unused sessions of an expired package back as restored_package_id, paid from the balance (amount).
+export const packageExtensions = pgTable(
+  "package_extensions",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(), // the branch that sold the package
+    packageId: uuid("package_id").notNull(),
+    kind: text("kind", { enum: EXTENSION_KINDS }).notNull(),
+    days: integer("days").notNull(),
+    lostFrom: date("lost_from"),
+    lostUntil: date("lost_until"),
+    doctorStaffId: uuid("doctor_staff_id"),
+    oldEnd: timestamp("old_end", { withTimezone: true }).notNull(),
+    newEnd: timestamp("new_end", { withTimezone: true }).notNull(),
+    restoredPackageId: uuid("restored_package_id"),
+    amount: bigint("amount", { mode: "number" }),
+    reason: text("reason").notNull(),
+    commandKey: text("command_key").notNull(),
+    createdBy: uuid("created_by").notNull(),
+    createdAs: text("created_as").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "package_extensions_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "package_extensions_package_fk", columns: [t.tenantId, t.packageId], foreignColumns: [packages.tenantId, packages.id] }).onDelete("restrict"),
+    foreignKey({ name: "package_extensions_restored_fk", columns: [t.tenantId, t.restoredPackageId], foreignColumns: [packages.tenantId, packages.id] }).onDelete("restrict"),
+    foreignKey({ name: "package_extensions_doctor_fk", columns: [t.tenantId, t.doctorStaffId], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "package_extensions_by_fk", columns: [t.tenantId, t.createdBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("package_extensions_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("package_extensions_command_key").on(t.tenantId, t.commandKey),
+    index("package_extensions_package_idx").on(t.tenantId, t.packageId),
+    uniqueIndex("package_extensions_once_key").on(t.tenantId, t.packageId, t.kind).where(sql`${t.kind} in ('patient','restore')`),
+    check("package_extensions_check", sql`${t.kind} in (${inList(EXTENSION_KINDS)}) and ${t.days} between 1 and 1095
+      and ${t.newEnd} > ${t.oldEnd} and ${t.createdAs} in ('owner','manager')
+      and (${t.kind} in ('clinic','restore')) = (${t.lostFrom} is not null)
+      and (${t.lostFrom} is null) = (${t.lostUntil} is null)
+      and (${t.lostFrom} is null or ${t.days} = ${t.lostUntil} - ${t.lostFrom} + 1)
+      and (${t.kind} = 'medical') = (${t.doctorStaffId} is not null)
+      and (${t.kind} <> 'medical' or ${t.createdAs} = 'owner')
+      and (${t.kind} = 'restore') = (${t.restoredPackageId} is not null) and (${t.kind} = 'restore') = (${t.amount} is not null)
+      and (${t.amount} is null or ${t.amount} between 1 and ${sql.raw(MONEY)})
+      and length(btrim(${t.reason})) between 3 and 500 and ${KEY(t.commandKey)}`),
+  ],
+);
+
+// Sesi salah tercatat (P18, RULEBOOK no. 37, BILL-15; migration 0222): requested by the front office, answered in writing by the room, decided by
+// the owner, three different people. Approved: the session is 'reversed', and an open package gets a replacement, a closed one a balance entry.
+export const packageSessionReversals = pgTable(
+  "package_session_reversals",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(), // the branch that performed the session
+    packageId: uuid("package_id").notNull(),
+    sessionId: uuid("session_id").notNull(),
+    executionId: uuid("execution_id").notNull(),
+    state: text("state", { enum: REVERSAL_STATES }).notNull().default("requested"),
+    requestReason: text("request_reason").notNull(),
+    requestedBy: uuid("requested_by").notNull(),
+    requestedAs: text("requested_as").notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    commandKey: text("command_key").notNull(),
+    answerReason: text("answer_reason"),
+    // [{ line_id, quantity }]: whole units of the used batches the room says are still unopened
+    unopened: jsonb("unopened").notNull().default(sql`'[]'::jsonb`),
+    answeredBy: uuid("answered_by"),
+    answeredAs: text("answered_as"),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+    decisionReason: text("decision_reason"),
+    decidedBy: uuid("decided_by"),
+    decidedAs: text("decided_as"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    amount: bigint("amount", { mode: "number" }),
+    balanceEntryId: uuid("balance_entry_id"),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "package_session_reversals_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "package_session_reversals_package_fk", columns: [t.tenantId, t.packageId], foreignColumns: [packages.tenantId, packages.id] }).onDelete("restrict"),
+    foreignKey({ name: "package_session_reversals_session_fk", columns: [t.tenantId, t.sessionId], foreignColumns: [packageSessions.tenantId, packageSessions.id] }).onDelete("restrict"),
+    foreignKey({ name: "package_session_reversals_execution_fk", columns: [t.tenantId, t.executionId], foreignColumns: [treatmentExecutions.tenantId, treatmentExecutions.id] }).onDelete("restrict"),
+    foreignKey({ name: "package_session_reversals_requested_by_fk", columns: [t.tenantId, t.requestedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "package_session_reversals_answered_by_fk", columns: [t.tenantId, t.answeredBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "package_session_reversals_decided_by_fk", columns: [t.tenantId, t.decidedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "package_session_reversals_entry_fk", columns: [t.tenantId, t.balanceEntryId], foreignColumns: [balanceEntries.tenantId, balanceEntries.id] }).onDelete("restrict"),
+    unique("package_session_reversals_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("package_session_reversals_command_key").on(t.tenantId, t.commandKey),
+    uniqueIndex("package_session_reversals_open_key").on(t.tenantId, t.sessionId).where(sql`${t.state} in ('requested','confirmed','approved')`),
+    index("package_session_reversals_state_idx").on(t.tenantId, t.state, t.branchId),
+    check("package_session_reversals_check", sql`${t.state} in (${inList(REVERSAL_STATES)})
+      and ${t.requestedAs} in ('fo_cashier','manager') and length(btrim(${t.requestReason})) between 3 and 500
+      and ${KEY(t.commandKey)} and jsonb_typeof(${t.unopened}) = 'array'
+      and num_nonnulls(${t.answeredBy}, ${t.answeredAs}, ${t.answeredAt}, ${t.answerReason}) in (0, 4)
+      and (${t.state} = 'requested') = (${t.answeredAt} is null)
+      and (${t.answeredAs} is null or ${t.answeredAs} in ('doctor','nurse','therapist','facility_head'))
+      and (${t.answerReason} is null or length(btrim(${t.answerReason})) between 3 and 500)
+      and num_nonnulls(${t.decidedBy}, ${t.decidedAs}, ${t.decidedAt}) in (0, 3)
+      and (${t.state} in ('approved','rejected')) = (${t.decidedAt} is not null)
+      and (${t.decidedAs} is null or ${t.decidedAs} = 'owner')
+      and (${t.state} <> 'rejected' or length(btrim(${t.decisionReason})) between 3 and 500)
+      and (${t.state} = 'approved') = (${t.amount} is not null)
+      and (${t.state} = 'approved' or ${t.balanceEntryId} is null)
+      and ${t.requestedBy} is distinct from ${t.answeredBy} and ${t.requestedBy} is distinct from ${t.decidedBy}
+      and (${t.decidedBy} is null or ${t.decidedBy} <> ${t.answeredBy})`),
+  ],
+);

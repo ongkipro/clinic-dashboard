@@ -8,9 +8,11 @@
 //   pair, net zero);
 // - vat_cutovers / vat_cutover_openings (D-C1): the instant from which vat_events exist, and per object the VAT change before it that no
 //   dated fact explains (computed once, never recomputed).
+import { ledgerOpeningDrafts } from "./start/schema";
 import { sql } from "drizzle-orm";
 import { bigint, check, date, foreignKey, index, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { branches, staff, tenants } from "../org/schema";
+import { supplierInvoices } from "../purchasing/schema";
 
 const KEY = (c: unknown) => sql`${c} ~ '^[A-Za-z0-9_.:-]{8,128}$'`;
 const PERIOD = (c: unknown) => sql`${c} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`;
@@ -18,7 +20,7 @@ const MONEY = "1000000000000";
 export const VAT_OBJECT_KINDS = ["line", "package", "session", "deposit"] as const;
 export const VAT_EVENT_CAUSES = [
   "session_delivery", "receivable_convert", "interrupted", "package_close_line", "package_close_package", "package_sync_reversal", "deposit_apply",
-  "session_attribution", "line_delivery", "line_void",
+  "session_attribution", "line_delivery", "line_void", "deposit_correction",
 ] as const;
 const inList = (xs: readonly string[]) => sql.raw(xs.map((x) => `'${x}'`).join(","));
 
@@ -36,9 +38,12 @@ export const vatInputCredits = pgTable(
     recordedBy: uuid("recorded_by").notNull(),
     recordedAs: text("recorded_as").notNull(),
     recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    supplierInvoiceId: uuid("supplier_invoice_id"), // 0256: the supplier invoice it belongs to, when recorded from there
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "vat_input_credits_invoice_fk", columns: [t.tenantId, t.supplierInvoiceId], foreignColumns: [supplierInvoices.tenantId, supplierInvoices.id] }).onDelete("restrict"),
+    index("vat_input_credits_invoice_idx").on(t.tenantId, t.supplierInvoiceId).where(sql`${t.supplierInvoiceId} is not null`),
     foreignKey({ name: "vat_input_credits_recorded_by_fk", columns: [t.tenantId, t.recordedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
     unique("vat_input_credits_tenant_id_id_key").on(t.tenantId, t.id),
     unique("vat_input_credits_command_key").on(t.tenantId, t.commandKey),
@@ -139,7 +144,7 @@ export const vatCutoverOpenings = pgTable(
 // under; an entry is official only while approved posting_map_signoff evidence covers that exact version (Panel 2 G4, T-105) — until
 // then the books are a preview. Accounts carry stable keys and Indonesian labels, no numeric codes (G3); statements are generic by class,
 // not labelled SAK-compliant (G2).
-export const LEDGER_MAP_VERSION = "draft-11-2026-11-26-t128";
+export const LEDGER_MAP_VERSION = "draft-11-2026-12-24-p30";
 export const ACCOUNT_CLASSES = ["asset", "liability", "equity", "revenue", "expense"] as const;
 export const ENTRY_KINDS = ["auto", "manual", "reversal"] as const;
 
@@ -244,9 +249,9 @@ export const journalLines = pgTable(
   ],
 );
 
-// The tenant's decision that automatic posting under one map version is its official books (Panel 2 E1/E2: authority and retroactivity are
-// undecided). T-105 ships NO writer for this table (no definer, no grant, no page action): with no row every automatic entry is a preview,
-// and journal export stays refused even when posting_map_signoff evidence is approved — evidence alone activates and promotes nothing.
+// The official start of the books, once per tenant (0261, rulebook 77): written only by ledger_activate — the owner, from the first day of a month
+// (starts_on), after the accountant approved the posting map and the opening entry. With no row every automatic entry is a preview, and journal
+// export stays refused: evidence alone starts nothing. A row without starts_on can only come from a test or a repair by hand.
 export const ledgerActivations = pgTable(
   "ledger_activations",
   {
@@ -254,12 +259,21 @@ export const ledgerActivations = pgTable(
     tenantId: uuid("tenant_id").notNull(),
     mapVersion: text("map_version").notNull(),
     activatedAt: timestamp("activated_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    startsOn: date("starts_on"),
+    activatedBy: uuid("activated_by"),
+    openingDraftId: uuid("opening_draft_id"),
+    commandKey: text("command_key"),
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
     unique("ledger_activations_tenant_id_id_key").on(t.tenantId, t.id),
     unique("ledger_activations_tenant_key").on(t.tenantId),
+    foreignKey({ name: "ledger_activations_activated_by_fk", columns: [t.tenantId, t.activatedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "ledger_activations_opening_draft_fk", columns: [t.tenantId, t.openingDraftId], foreignColumns: [ledgerOpeningDrafts.tenantId, ledgerOpeningDrafts.id] }).onDelete("restrict"),
     check("ledger_activations_check", sql`length(btrim(${t.mapVersion})) between 1 and 80`),
+    check("ledger_activations_start_check", sql`(${t.startsOn} is null or extract(day from ${t.startsOn}) = 1)
+      and (${t.startsOn} is null) = (${t.activatedBy} is null) and (${t.startsOn} is null) = (${t.openingDraftId} is null)
+      and (${t.startsOn} is null) = (${t.commandKey} is null)`),
   ],
 );
 

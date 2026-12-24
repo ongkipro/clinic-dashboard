@@ -14,6 +14,10 @@ export const CATEGORY_LABEL: Record<string, string> = {
   body_treatment: "Perawatan tubuh",
   consultation: "Konsultasi",
 };
+// A caution about the category itself, shown where it is chosen and read; it blocks nothing (CLINICAL-32, provisional: FUTURE-CHANGES.md).
+export const CATEGORY_NOTE: Record<string, string> = {
+  threads: "Untuk klinik pratama, minta konfirmasi tertulis dinas kesehatan sebelum layanan tanam benang dibuka.",
+};
 export const ROOM_LABEL: Record<string, string> = { consultation: "Ruang konsultasi", treatment: "Ruang tindakan", pharmacy: "Ruang farmasi" };
 export const DEVICE_LABEL: Record<string, string> = {
   laser: "Laser",
@@ -34,3 +38,6 @@ export const MODE_LABEL: Record<string, string> = {
   none: "Tidak boleh",
 };
 export const resourceLabel = (kind: string, code: string) => (kind === "room" ? ROOM_LABEL[code] : DEVICE_LABEL[code]) ?? code;
+
+// Active, but no slot can be offered: nobody may perform it, or no branch has it on its list of services. The badge says "Aktif", so the page says so.
+export const notBookable = (x: { performers: number; offeredAt: readonly string[] }): ("staf" | "cabang")[] => [...(x.performers === 0 ? ["staf" as const] : []), ...(x.offeredAt.length === 0 ? ["cabang" as const] : [])];

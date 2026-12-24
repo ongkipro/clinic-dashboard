@@ -1,0 +1,123 @@
+/* The A4 document (print-document.tsx). Colours are the tokens; in print they turn black on white (tokens.css). */
+[data-print="a4"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  width: 100%;
+  max-width: 210mm;
+  padding: clamp(16px, 5vw, 15mm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-group);
+  background: var(--surface);
+  color: var(--label);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+[data-print="a4"] p {
+  margin: 0;
+}
+[data-print="a4"] > header {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--separator);
+}
+[data-print="a4"] [data-part="clinic"] {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+[data-print="a4"] > h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+[data-print="a4"] [data-part="content"] {
+  min-width: 0;
+  overflow-x: auto;
+}
+[data-print="a4"] table {
+  width: 100%;
+  border-collapse: collapse;
+  overflow-wrap: break-word; /* on a phone the table scrolls instead of cutting words */
+}
+[data-print="a4"] :is(th, td) {
+  padding: 6px 8px;
+  border: 1px solid var(--separator);
+  text-align: left;
+  vertical-align: top;
+}
+[data-print="a4"] :is(th, td)[data-number] {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+[data-print="a4"] [data-part="signatures"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 24px;
+  margin-top: 8px;
+}
+[data-print="a4"] [data-part="line"] {
+  margin-top: 20mm;
+  padding-top: 4px;
+  border-top: 1px solid var(--label);
+}
+[data-print="a4"] > footer {
+  padding-top: 8px;
+  border-top: 1px solid var(--separator);
+  color: var(--label-2);
+  font-size: 0.75rem;
+}
+
+@page a4 {
+  size: A4;
+  margin: 15mm;
+}
+@media print {
+  /* Only the document and the boxes around it stay; those give up their own layout, so the shell needs no rule of its own. */
+  :root:has([data-print="a4"]) body *:not(:has([data-print="a4"]), [data-print="a4"], [data-print="a4"] *) {
+    display: none !important;
+  }
+  :root:has([data-print="a4"]),
+  :root:has([data-print="a4"]) :has([data-print="a4"]) {
+    display: block !important;
+    /* Out of a dialog or a scroll box too: there only the first page would print, without the A4 page. */
+    position: static !important;
+    transform: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    width: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: #fff !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+  [data-print="a4"] {
+    page: a4;
+    display: block;
+    max-width: none;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    font-size: 10pt;
+  }
+  [data-print="a4"] > :not(:first-child) {
+    margin-top: 5mm;
+  }
+  [data-print="a4"] :is([data-part="content"], [data-slot="table-container"]) {
+    overflow: visible;
+  }
+  [data-print="a4"] td {
+    overflow-wrap: anywhere; /* paper cannot scroll: a long code wraps, nothing runs off the page; the headings keep the columns readable */
+  }
+  /* A long table repeats its head on each page and never splits a row; the signatures stay together. */
+  [data-print="a4"] thead {
+    display: table-header-group;
+  }
+  [data-print="a4"] :is(tr, [data-part="reason"], [data-part="signatures"], footer) {
+    break-inside: avoid;
+  }
+}

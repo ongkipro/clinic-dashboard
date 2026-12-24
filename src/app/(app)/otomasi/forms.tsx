@@ -1,87 +1,87 @@
 "use client";
 // Otomasi forms (UX-55; T-097). Every write form posts its rendered context (HYG-009 B2-1); marketing's proposal carries a fresh
-// idempotency key (remounted after every answer: n). The database and the settings writer decide authority and bounds (DEC-109).
+// idempotency key (remounted after every known answer: n). The database and the settings writer decide authority and bounds (DEC-109).
 import { useActionState, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
-import { Button } from "../../../components/ui/button";
+import { FormFoot, FormRow, FormSection } from "../../../components/templates/form-page";
+import { Field } from "../../../components/ui/field";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { cancelDraftAction, decideDraftAction, type OtomasiState, proposeScenarioAction, saveReminderAction, saveScenarioAction } from "./actions";
-import { SCENARIOS } from "./labels";
+import { HELP, SCENARIOS, SCENARIO_LABEL } from "./labels";
 import { FormTimePicker } from "../../../components/ui/form-date";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
+import { FormNotice } from "../../../components/ui/form-notice";
+import { SubmitButton } from "../../../components/ui/submit-button";
 
 const input = FIELD_INPUT;
-const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 
-function Notice({ s }: { s: OtomasiState }) {
-  return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
-    </>
-  );
-}
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
 }
 
-// The scenario table: an on/off and the days per scenario ("[7] hari setelah kunjungan"), the birthday band and the daily cap per patient.
-// Each band keeps its controls in a fixed column after the name (the form card is capped at 768 px).
-function ScenarioFields({ value, disabled }: { value: Record<string, unknown>; disabled: boolean }) {
-  const band = "grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 rounded-[var(--radius-field)] bg-[var(--bg-grouped)] p-3 @[36rem]:grid-cols-[minmax(0,1fr)_6rem_minmax(0,14rem)] @[36rem]:items-center";
-  return (
-    <div className="@container grid min-w-0 gap-2">
-      <ul className="m-0 grid list-none gap-2 p-0" aria-label="Skenario">
-        {SCENARIOS.map(([k, label, unit]) => (
-          <li key={k} className={band}>
-            <span className="font-semibold">{label}</span>
-            <label className="flex min-h-[var(--target)] items-center gap-2">
-              <input type="checkbox" name={`${k}_on`} aria-label={`${label} aktif`} defaultChecked={value[k] !== null && value[k] !== undefined} disabled={disabled} className="size-5" />
-              Aktif
-            </label>
-            <label className="flex min-w-0 items-center gap-2">
-              <span className="sr-only">{`${label}: jumlah hari`}</span>
-              <FormInput lock="digits" maxLength={2} name={k} defaultValue={typeof value[k] === "number" ? String(value[k]) : "1"} placeholder="1" disabled={disabled}
-                aria-describedby={`${k}-u`} className="w-16 shrink-0" />
-              <span id={`${k}-u`} className={hint}>{unit}</span>
-            </label>
-          </li>
-        ))}
-        <li className={band}>
-          <span className="grid gap-0.5"><span className="font-semibold">Ucapan ulang tahun</span><span className={hint}>Hanya pasien dengan persetujuan pemasaran.</span></span>
-          <label className="flex min-h-[var(--target)] items-center gap-2">
-            <input type="checkbox" name="ulang_tahun" aria-label="Ucapan ulang tahun aktif" defaultChecked={value.ulang_tahun === true} disabled={disabled} className="size-5" />
-            Aktif
-          </label>
-          <span className={hint}>pada hari ulang tahun</span>
-        </li>
-      </ul>
-      <label className="grid max-w-xs gap-1">
-        Batas pesan otomatis per pasien per hari
-        <FormInput lock="digits" maxLength={1} name="batas_harian" defaultValue={String(value.batas_harian ?? 2)} placeholder="2" disabled={disabled} className="w-16" />
-      </label>
-    </div>
+// One row per scenario, as Volum's notification settings: the name at the left, "Aktif" and the days at the right ("[7] hari setelah
+// kunjungan"), then the birthday and the daily cap per patient.
+// `typed`: what a refused form sent, shown again instead of the saved value (an unchecked box is absent from it).
+function scenarioRows({ value, typed, disabled }: { value: Record<string, unknown>; typed?: Record<string, string>; disabled: boolean }) {
+  const line = "flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2";
+  const active = (name: string, label: string, on: boolean) => (
+    <label className="flex min-h-[var(--target)] min-w-20 items-center gap-2 text-sm">
+      <input type="checkbox" name={name} aria-label={`${label} aktif`} defaultChecked={typed ? typed[name] === "on" : on} disabled={disabled} className="size-5 accent-primary" />
+      Aktif
+    </label>
   );
+  return [
+    ...SCENARIOS.map(([k, label, unit]) => (
+      <FormRow key={k} label={label} help={HELP[k]}>
+        <div className={line}>
+          {active(`${k}_on`, label, value[k] !== null && value[k] !== undefined)}
+          <label className="flex min-w-0 flex-[1_1_15rem] flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="sr-only">{`${label}: jumlah hari`}</span>
+            <FormInput lock="digits" maxLength={2} name={k} defaultValue={typed ? typed[k] ?? "" : typeof value[k] === "number" ? String(value[k]) : "1"} placeholder="1" disabled={disabled}
+              aria-describedby={`${k}-u`} className="w-16 shrink-0" />
+            <span id={`${k}-u`} className="text-sm text-muted-foreground">{unit}</span>
+          </label>
+        </div>
+      </FormRow>
+    )),
+    <FormRow key="ulang_tahun" label="Ucapan ulang tahun" help={HELP.ulang_tahun}>
+      <div className={line}>{active("ulang_tahun", "Ucapan ulang tahun", value.ulang_tahun === true)}<span className="flex-[1_1_15rem] text-sm text-muted-foreground">pada hari ulang tahun</span></div>
+    </FormRow>,
+    // rulebook 189: the same link for everyone, never by score. No switch of its own: the approved template turns it on
+    <FormRow key="ulasan" label={SCENARIO_LABEL.ulasan} help="Promo. Tautan yang sama untuk semua, tidak melihat nilai survei.">
+      <p className="m-0 text-sm text-muted-foreground">3 hari setelah kunjungan, paling banyak sekali dalam 12 bulan. Aktif setelah templatnya disetujui.</p>
+    </FormRow>,
+    <Field key="batas_harian" label="Batas pesan otomatis per pasien per hari">
+      {(f) => <FormInput {...f} lock="digits" maxLength={1} name="batas_harian" defaultValue={typed ? typed.batas_harian ?? "" : String(value.batas_harian ?? 2)} placeholder="2" disabled={disabled} className="w-16" />}
+    </Field>,
+  ];
 }
 
 export function ScenarioForm({ ctx, value, mode }: { ctx: RenderedContext; value: Record<string, unknown>; mode: "change" | "propose" | "read" }) {
   const [s, act, pending] = useActionState<OtomasiState, FormData>(mode === "propose" ? proposeScenarioAction : saveScenarioAction, {});
-  if (mode === "read") return <form method="post" aria-label="Skenario otomasi" className="grid w-full max-w-3xl min-w-0 gap-3"><ScenarioFields value={value} disabled /></form>;
+  const head = { title: "Skenario Otomasi", description: "Isi pesan netral, tanpa nama tindakan. Promo hanya untuk pasien 18 tahun ke atas yang setuju, pukul 07.00 sampai 21.00 waktu cabang." };
+  if (mode === "read") return <form method="post" aria-label="Skenario otomasi" className="min-w-0"><FormSection {...head}>{scenarioRows({ value, disabled: true })}</FormSection></form>;
   return (
-    <form action={act} key={`s${s.n ?? 0}`} aria-label="Skenario otomasi" className="grid w-full max-w-3xl min-w-0 gap-3">
+    <form action={act} key={`s${s.n ?? 0}`} aria-label="Skenario otomasi" className="min-w-0">
       <ContextFields ctx={ctx} />{mode === "propose" && <Key />}
-      <ScenarioFields value={value} disabled={false} />
-      <label className="grid gap-1">
-        {mode === "propose" ? "Alasan usulan" : "Alasan perubahan"}
-        <input name="reason" required minLength={3} maxLength={500} placeholder={mode === "propose" ? "Tulis alasan usulan" : "Tulis alasan perubahan"} className={input} />
-      </label>
-      <Notice s={s} />
-      <div className="flex min-w-0 flex-wrap gap-2">
-        <Button type="submit" aria-disabled={pending}>{mode === "propose" ? "Ajukan" : "Simpan"}</Button>
-        {mode === "change" && <Button type="submit" name="restore" value="1" variant="plain" aria-disabled={pending}>Kembalikan ke bawaan</Button>}
-      </div>
+      <FormSection {...head} foot={
+        <div className="grid min-w-0 gap-3">
+          <FormNotice answer={s} />
+          <FormFoot note={mode === "propose" ? "Usulan berlaku setelah disetujui Admin Pusat." : undefined}>
+            {/* named, so only the pressed one of the two shows that it is sending. Simpan is first in the form, so Enter in a field
+                saves and never restores */}
+            <SubmitButton name="restore" value="0" pendingLabel={mode === "propose" ? "Mengajukan…" : undefined} aria-disabled={pending} className="order-last">{mode === "propose" ? "Ajukan" : "Simpan"}</SubmitButton>
+            {mode === "change" && <SubmitButton name="restore" value="1" variant="outline" aria-disabled={pending}>Kembalikan ke bawaan</SubmitButton>}
+          </FormFoot>
+        </div>
+      }>
+        {scenarioRows({ value, typed: s.values, disabled: false })}
+        <Field label={mode === "propose" ? "Alasan usulan" : "Alasan perubahan"}>
+          {(f) => <input {...f} name="reason" required minLength={3} maxLength={500} defaultValue={s.values?.reason} placeholder="Tulis alasan singkat" className={input} />}
+        </Field>
+      </FormSection>
     </form>
   );
 }
@@ -92,19 +92,16 @@ export function DraftDecision({ ctx, draft, mode }: { ctx: RenderedContext; draf
     <form action={act} key={`d${s.n ?? 0}`} aria-label={mode === "decide" ? "Keputusan usulan" : "Tarik usulan"} className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><input type="hidden" name="draft" value={draft} />
       {mode === "decide" && (
-        <label className="grid gap-1">
-          Alasan (wajib untuk menolak)
-          <input name="reason" maxLength={500} placeholder="Tulis alasan keputusan (wajib bila menolak)" className={input} />
-        </label>
+        <Field label="Alasan (wajib untuk menolak)">{(f) => <input {...f} name="reason" maxLength={500} defaultValue={s.values?.reason} placeholder="Tulis alasan singkat" className={input} />}</Field>
       )}
-      <Notice s={s} />
+      <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         {mode === "decide" ? (
           <>
-            <Button type="submit" name="approve" value="1" variant="secondary" aria-disabled={pending}>Setujui</Button>
-            <Button type="submit" name="approve" value="0" variant="plain" aria-disabled={pending}>Tolak</Button>
+            <SubmitButton name="approve" value="1" variant="outline" aria-disabled={pending}>Setujui</SubmitButton>
+            <SubmitButton name="approve" value="0" variant="ghost" aria-disabled={pending}>Tolak</SubmitButton>
           </>
-        ) : <Button type="submit" variant="plain" aria-disabled={pending}>Tarik Usulan</Button>}
+        ) : <SubmitButton variant="outline" aria-disabled={pending}>Tarik Usulan</SubmitButton>}
       </div>
     </form>
   );
@@ -114,20 +111,20 @@ export function ReminderForm({ ctx, branch, branchName, value, canChange }: { ct
   value: { h1: string; sebelum: number }; canChange: boolean }) {
   const [s, act, pending] = useActionState<OtomasiState, FormData>(saveReminderAction, {});
   return (
-    <form action={act} key={`r${branch}${s.n ?? 0}`} aria-label={`Pengingat ${branchName}`} className="grid min-w-0 gap-3 rounded-[var(--radius-field)] bg-[var(--bg-grouped)] p-3">
+    <form action={act} key={`r${branch}${s.n ?? 0}`} aria-label={`Pengingat ${branchName}`} className="min-w-0">
       <ContextFields ctx={ctx} /><input type="hidden" name="branch" value={branch} />
-      <h3 className="m-0 text-sm font-semibold">{branchName}</h3>
-      <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
-        <label className="grid gap-1">H-1 pukul<FormTimePicker name="h1" min="07:00" max="21:00" defaultValue={value.h1} disabled={!canChange} /></label>
-        <label className="grid gap-1">Hari H, jam sebelum janji<FormInput lock="digits" maxLength={2} name="sebelum" defaultValue={String(value.sebelum)} placeholder="2" disabled={!canChange} /></label>
-      </div>
-      {canChange && (
-        <>
-          <label className="grid gap-1">Alasan perubahan<input name="reason" required minLength={3} maxLength={500} placeholder="Tulis alasan perubahan pengingat" className={input} /></label>
-          <Notice s={s} />
-          <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">Simpan</Button>
-        </>
-      )}
+      <FormSection stacked title={branchName} foot={canChange && (
+        <div className="grid min-w-0 gap-3">
+          <FormNotice answer={s} />
+          <FormFoot><SubmitButton variant="outline" aria-disabled={pending}>Simpan</SubmitButton></FormFoot>
+        </div>
+      )}>
+        <div className="grid min-w-0 items-start gap-4 min-[480px]:grid-cols-2">
+          <Field label="H-1 pukul">{(f) => <FormTimePicker {...f} name="h1" min="07:00" max="21:00" defaultValue={s.values?.h1 ?? value.h1} disabled={!canChange} />}</Field>
+          <Field label="Hari H, jam sebelum janji">{(f) => <FormInput {...f} lock="digits" maxLength={2} name="sebelum" defaultValue={s.values?.sebelum ?? String(value.sebelum)} placeholder="2" disabled={!canChange} />}</Field>
+        </div>
+        {canChange && <Field label="Alasan perubahan">{(f) => <input {...f} name="reason" required minLength={3} maxLength={500} defaultValue={s.values?.reason} placeholder="Tulis alasan singkat" className={input} />}</Field>}
+      </FormSection>
     </form>
   );
 }

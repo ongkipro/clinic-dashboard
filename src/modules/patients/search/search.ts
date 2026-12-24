@@ -73,3 +73,25 @@ export const deleteSegment = (db: pg.ClientBase, key: string, id: string) =>
 // Marketing's view (TEN-18, DEC-052): consented contacts only, the phone masked here so the raw number
 // never reaches the page (plan r1 P2-2).
 export const maskPhone = (p: string | null) => (p ? `${p.slice(0, 3)}${"•".repeat(Math.max(p.length - 7, 0))}${p.slice(-4)}` : null);
+
+// PLAN 21 (PR-76): the shell's patient search. A tagihan number (INV-<branch>-YYYYMM-NNNN, with or without "INV-"; the branch code as branch_create
+// takes it, 0058: 2 to 16 letters, digits or dashes) finds its patient at a
+// branch the caller may see (patient_search_invoice, 0202); anything else is the Daftar Pasien search. Counted once either way; a rate-limited
+// search is a value (above). The text goes to the database as an argument only.
+export type FoundPatient = { id: string; mrn: string; fullName: string; birthYear: number; maskedPhone: string | null; branch: string; invoice: { number: string; total: number | null } | null };
+const INVOICE = /^(?:INV-)?([A-Z0-9][A-Z0-9-]{1,15}-20\d{2}(?:0[1-9]|1[0-2])-\d{4,8})$/i;
+export async function findPatients(db: pg.ClientBase, query: string): Promise<{ ok: true; rows: FoundPatient[]; more: boolean } | { ok: false; code: "ERR_RATE_LIMITED" }> {
+  const number = INVOICE.exec(query.trim())?.[1];
+  if (!number) {
+    const page = await searchPatients(db, query);
+    if (!page.ok) return page;
+    return { ok: true, more: page.more || page.rows.length > 8,
+      rows: page.rows.slice(0, 8).map((r) => ({ id: r.id, mrn: r.mrn, fullName: r.fullName, birthYear: r.birthYear, maskedPhone: r.maskedPhone, branch: r.registeredBranch, invoice: null })) };
+  }
+  const r = (await call(() => db.query(`select patient_search_invoice($1) as r`, [`INV-${number}`]))).rows[0].r as { ok: boolean; rows?: Record<string, unknown>[] };
+  if (!r.ok) return { ok: false, code: "ERR_RATE_LIMITED" };
+  return { ok: true, more: false, rows: (r.rows ?? []).map((x) => ({
+    id: x.id as string, mrn: x.mrn as string, fullName: x.full_name as string, birthYear: x.birth_year as number, maskedPhone: (x.masked_phone as string | undefined) ?? null,
+    branch: x.registered_branch as string, invoice: { number: x.invoice as string, total: x.invoice_total == null ? null : Number(x.invoice_total) },
+  })) };
+}

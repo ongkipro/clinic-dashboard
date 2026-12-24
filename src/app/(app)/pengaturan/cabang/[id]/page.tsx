@@ -1,206 +1,261 @@
-// Cabang detail (UX-2, PR-2, T-036): sections Identitas, Jam Buka, Libur, Ruang & Alat, Layanan Tersedia,
-// WhatsApp, Lokasi & Peta, Situs and Izin (SET-46), each with its own Simpan. Owner and Admin Pusat
+// Cabang detail (UX-2, PR-2, T-036), in the column of Pengaturan (../../frame.tsx): five tabs (?bagian=) over the sections Identitas, Nomor WhatsApp, Lokasi & Peta, Situs, Jam Buka,
+// Libur, Ruang, Alat, Layanan Tersedia and Izin (SET-46), each with its own Simpan, and Riwayat for the Owner. Owner and Admin Pusat
 // change every section; the manager changes Jam, Libur and Ruang & Alat of their own branch and reads
-// the rest. The UX-2 blocked copy shows while the licence data is incomplete.
+// the rest. The UX-2 blocked copy shows while the branch has no SATUSEHAT organisation ID.
 import { TriangleAlert } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
-import { DetailPage } from "../../../../../components/templates/templates";
-import { LoadingList, PermissionState } from "../../../../../components/ui/states";
+import { DataTable } from "../../../../../components/templates/data-table";
+import { FormRow, FormSection } from "../../../../../components/templates/form-page";
+import { PersonCell } from "../../../../../components/templates/person";
+import { PageTitle } from "../../../../../components/templates/templates";
+import type { Role } from "../../../../../auth/policy";
+import { LinkTabs } from "../../../../../components/ui/link-tabs";
+import { LoadingList } from "../../../../../components/ui/states";
+import { Button } from "../../../../../components/ui/button";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
-import { licenceComplete } from "../../../../../modules/org/branches/branches";
-import { loadBranch } from "../data";
+import { formatPhone } from "../../../../../lib/phone";
+import { type Interval, licenceComplete } from "../../../../../modules/org/branches/branches";
+import { PengaturanFrame, PengaturanRefused } from "../../frame";
+import { type DetailData, loadBranch } from "../data";
 import { ActiveToggle, AddClosureForm, DeviceForm, HoursForm, ProfileForm, RemoveClosure, RoomForm, ServicesForm } from "../forms";
-import { DAYS, DEVICE_LABEL, ROOM_LABEL, TZ_LABEL } from "../labels";
+import { ABOUT, DAYS, DEVICE_LABEL, ROOM_LABEL, TABS, type TabId, TZ_LABEL } from "../labels";
+import { OpenSection } from "./open-section";
+import { ResponsibleNote } from "./responsible-note";
 
 export const metadata: Metadata = { title: "Cabang — Clinic Dashboard" };
 const muted = "m-0 text-sm text-muted-foreground";
+const LIST = "m-0 grid list-none divide-y divide-border p-0";
+const ITEM = "flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0";
+const Empty = () => <span className="text-muted-foreground">Belum diisi</span>;
+const factRows = (rows: [string, string | null | undefined][]) => rows.map(([k, v]) => <FormRow key={k} label={k}><p className="m-0 text-sm [overflow-wrap:anywhere]">{v || <Empty />}</p></FormRow>);
 
-function Facts({ rows }: { rows: [string, string][] }) {
-  return (
-    <dl className="@container m-0 grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 @[30rem]:grid-cols-[minmax(0,11rem)_minmax(0,1fr)] @[30rem]:gap-y-2">
-      {rows.map(([k, v]) => (
-        <div key={k} className="contents">
-          <dt className="text-[var(--label-2)]">{k}</dt>
-          <dd className="m-0 min-w-0 [overflow-wrap:anywhere]">{v}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
 const localDate = (d: Date | null, tz: string) => (d ? new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(d) : "");
 const dayLabel = (d: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
 
-async function Body({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  const p = await loadBranch(id);
-  if (p.kind === "redirect") redirect(p.to);
-  if (p.kind === "forbidden") return <PermissionState object="data cabang" />;
-  if (p.kind === "not-found") notFound();
+type Data = Extract<DetailData, { kind: "ok" }>;
+
+function HoursTable({ hours }: { hours: Interval[] }) {
+  return (
+    <table className="w-full border-collapse text-sm">
+      <caption className="sr-only">Jam buka per hari</caption>
+      <tbody className="divide-y divide-border">
+        {[1, 2, 3, 4, 5, 6, 0].map((d) => {
+          const open = hours.filter((h) => h.weekday === d);
+          return (
+            <tr key={d}>
+              <th scope="row" className="w-2/5 py-2 pr-4 text-left align-top font-medium @min-[36rem]:w-[35.5%]">{DAYS[d]}</th>
+              <td className="py-2 tabular-nums">{open.length ? open.map((h) => `${h.opens}–${h.closes}`.replaceAll(":", ".")).join(", ") : <span className="text-muted-foreground">Tutup</span>}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+// Only the cards of the open tab.
+function cardsOf(tab: TabId, p: Data): React.ReactNode {
   const b = p.branch;
   const tz = b.timezone;
-  const profile = (section: "identitas" | "kontak" | "lokasi" | "situs" | "izin", read: [string, string][]) =>
-    p.full
-      ? <ProfileForm ctx={p.ctx} branch={b.id} section={section} staff={p.staff} initial={{
+  const profile = (section: "identitas" | "kontak" | "lokasi" | "situs" | "izin", title: string, facts: [string, string | null | undefined][], description?: string, startOpen = false) => {
+    const read = factRows(facts);
+    return p.full
+      ? <ProfileForm title={title} description={description} ctx={p.ctx} branch={b.id} section={section} staff={p.staff} read={read} startOpen={startOpen} initial={{
           name: b.name, timezone: b.timezone, address: b.address ?? "", whatsapp_number: b.whatsappNumber ?? "", map_url: b.mapUrl ?? "",
           publish_from: localDate(b.publishFrom, tz), publish_until: localDate(b.publishUntil, tz), licence_number: b.licenceNumber ?? "", nib: b.nib ?? "",
           facility_code: b.facilityCode ?? "", satusehat_org_id: b.satusehatOrgId ?? "", responsible_staff_id: b.responsibleStaffId ?? "",
         }} />
-      : <Facts rows={read} />;
-  const sections = [
-    { id: "identitas", label: "Identitas", content: profile("identitas", [["Nama", b.name], ["Kode", b.code], ["Zona waktu", TZ_LABEL[tz]], ["Alamat", b.address ?? "—"]]) },
-    {
-      id: "jam", label: "Jam Buka",
-      content: <HoursForm ctx={p.ctx} branch={b.id} initial={p.hours} />,
-    },
-    {
-      id: "libur", label: "Libur & Tutup Khusus",
-      content: (
-        <div className="grid min-w-0 gap-4">
-          {p.closures.length === 0
-            ? <p className="m-0">Belum ada libur terjadwal.</p>
-            : (
-              <ul aria-label="Libur terjadwal" className="m-0 grid list-none gap-3 p-0">
-                {p.closures.map((c) => {
-                  const label = `${dayLabel(c.date)}${c.from ? ` ${c.from}–${c.until}` : ""}`;
-                  return (
-                    <li key={c.id} className="grid min-w-0 content-start gap-1">
-                      <span className="font-semibold">{label}{c.from ? "" : " · sehari penuh"}</span>
-                      <p className={`${muted} [overflow-wrap:anywhere]`}>{c.reason}</p>
-                      <RemoveClosure ctx={p.ctx} branch={b.id} id={c.id} label={label} />
-                    </li>
-                  );
-                })}
+      : <FormSection title={title} description={description}>{read}</FormSection>;
+  };
+  switch (tab) {
+    case "profil": {
+      const from = localDate(b.publishFrom, tz);
+      const until = localDate(b.publishUntil, tz);
+      return (
+        <>
+          {profile("identitas", "Identitas", [["Nama cabang", b.name], ["Kode", b.code], ["Zona waktu", TZ_LABEL[tz]], ["Alamat", b.address]])}
+          {profile("kontak", "Nomor WhatsApp", [["Nomor", b.whatsappNumber && formatPhone(b.whatsappNumber)]])}
+          {profile("lokasi", "Lokasi & Peta", [["Tautan peta", b.mapUrl]])}
+          {profile("situs", "Situs", [["Tayang mulai", from && dayLabel(from)], ["Tayang sampai", until ? dayLabel(until) : from && "Tanpa batas"]],
+            from ? "Halaman cabang ini tampil di situs klinik pada rentang tanggal ini." : "Halaman cabang ini belum tampil di situs klinik karena tanggal mulai belum diisi.")}
+        </>
+      );
+    }
+    case "jam":
+      return (
+        <>
+          <HoursForm ctx={p.ctx} branch={b.id} initial={p.hours} read={<div><HoursTable hours={p.hours} /></div>} />
+          <FormSection title="Libur & Tutup Khusus" description={`Hari ini di cabang: ${DAYS[new Date(`${p.today}T12:00:00Z`).getUTCDay()]}, ${dayLabel(p.today)}.`}>
+            {p.closures.length === 0
+              ? <p className="m-0 text-sm text-muted-foreground">Belum ada libur terjadwal.</p>
+              : (
+                <ul aria-label="Libur terjadwal" className={LIST}>
+                  {p.closures.map((c) => {
+                    const label = `${dayLabel(c.date)}${c.from ? ` ${c.from}–${c.until}`.replaceAll(":", ".") : ""}`;
+                    return (
+                      <li key={c.id} className={ITEM}>
+                        <div className="grid min-w-0 flex-[1_1_12rem] gap-0.5">
+                          <span className="text-sm font-medium">{label}{c.from ? "" : " · sehari penuh"}</span>
+                          <p className={`${muted} [overflow-wrap:anywhere]`}>{c.reason}</p>
+                        </div>
+                        <RemoveClosure ctx={p.ctx} branch={b.id} id={c.id} label={label} />
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            <FormRow label="Tambah libur" help="Untuk hari libur, renovasi atau tutup lebih awal.">
+              <AddClosureForm ctx={p.ctx} branch={b.id} today={p.today} />
+            </FormRow>
+          </FormSection>
+        </>
+      );
+    case "ruang":
+      return (
+        <>
+          <FormSection title="Ruang" description="Ruang yang aktif dipakai saat menjadwalkan janji temu." action={<RoomForm ctx={p.ctx} branch={b.id} />}>
+            {p.rooms.length === 0 ? <p className="m-0 text-sm text-muted-foreground">Belum ada ruang.</p> : (
+              <ul aria-label="Ruang" className={LIST}>
+                {p.rooms.map((r) => (
+                  <Resource key={r.id} name={r.name} detail={[ROOM_LABEL[r.kind], r.satusehatLocationId && `ID lokasi SATUSEHAT ${r.satusehatLocationId}`].filter(Boolean).join(" · ")} active={r.active}>
+                    <RoomForm ctx={p.ctx} branch={b.id} room={r} />
+                    <ActiveToggle ctx={p.ctx} branch={b.id} id={r.id} what="room" active={r.active} name={r.name} />
+                  </Resource>
+                ))}
               </ul>
             )}
-          <AddClosureForm ctx={p.ctx} branch={b.id} today={p.today} />
-        </div>
-      ),
-    },
-    {
-      id: "ruang", label: "Ruang & Alat",
-      content: (
-        <div className="grid min-w-0 gap-5">
-          <div className="grid min-w-0 gap-3">
-            <h3 className="m-0 text-sm font-semibold">Ruang</h3>
-            {p.rooms.length === 0 && <p className="m-0">Belum ada ruang.</p>}
-            {p.rooms.map((r) => (
-              <div key={r.id} className="grid min-w-0 gap-2 rounded-[var(--radius-field)] border border-[var(--separator)] p-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold [overflow-wrap:anywhere]">{r.name}</span>
-                  <span className={muted}>{ROOM_LABEL[r.kind]}</span>
-                  {!r.active && <StatusBadge tone="neutral">Nonaktif</StatusBadge>}
-                </div>
-                <RoomForm ctx={p.ctx} branch={b.id} room={r} />
-                <ActiveToggle ctx={p.ctx} branch={b.id} id={r.id} what="room" active={r.active} name={r.name} />
-              </div>
-            ))}
-            {/* The add form gets its own frame and heading so it never reads as a further, unnamed room. */}
-            <div className="grid min-w-0 gap-2 rounded-[var(--radius-field)] border border-dashed border-[var(--separator)] p-3">
-              <h4 className="m-0 text-sm font-semibold">Tambah ruang</h4>
-              <RoomForm ctx={p.ctx} branch={b.id} />
-            </div>
-          </div>
-          <div className="grid min-w-0 gap-3">
-            <h3 className="m-0 text-sm font-semibold">Alat</h3>
-            {p.devices.length === 0 && <p className="m-0">Belum ada alat.</p>}
-            {p.devices.map((d) => (
-              <div key={d.id} className="grid min-w-0 gap-2 rounded-[var(--radius-field)] border border-[var(--separator)] p-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold [overflow-wrap:anywhere]">{d.label}</span>
-                  <span className={muted}>{DEVICE_LABEL[d.type]}</span>
-                  {!d.active && <StatusBadge tone="neutral">Nonaktif</StatusBadge>}
-                </div>
-                <DeviceForm ctx={p.ctx} branch={b.id} device={d} />
-                <ActiveToggle ctx={p.ctx} branch={b.id} id={d.id} what="device" active={d.active} name={d.label} />
-              </div>
-            ))}
-            <div className="grid min-w-0 gap-2 rounded-[var(--radius-field)] border border-dashed border-[var(--separator)] p-3">
-              <h4 className="m-0 text-sm font-semibold">Tambah alat</h4>
-              <DeviceForm ctx={p.ctx} branch={b.id} />
-            </div>
+          </FormSection>
+          <FormSection title="Alat" description="Alat yang aktif dipakai saat menjadwalkan janji temu." action={<DeviceForm ctx={p.ctx} branch={b.id} />}>
+            {p.devices.length === 0 ? <p className="m-0 text-sm text-muted-foreground">Belum ada alat.</p> : (
+              <ul aria-label="Alat" className={LIST}>
+                {p.devices.map((d) => (
+                  <Resource key={d.id} name={d.label} detail={DEVICE_LABEL[d.type]} active={d.active}>
+                    <DeviceForm ctx={p.ctx} branch={b.id} device={d} />
+                    <ActiveToggle ctx={p.ctx} branch={b.id} id={d.id} what="device" active={d.active} name={d.label} />
+                  </Resource>
+                ))}
+              </ul>
+            )}
             {/* F2-11 (c): the maintenance schedule of each device is kept in Logbook › Kalibrasi & Perawatan. */}
             {p.devices.length > 0 && LOGBOOK_READERS.has(p.role) && (
-              <Link href="/logbook?tab=calibration" className="inline-flex min-h-[var(--target)] items-center self-start text-sm font-semibold text-primary">
-                Jadwal kalibrasi dan perawatan alat di Logbook
-              </Link>
+              <FormRow label="Kalibrasi dan perawatan" help="Jadwal setiap alat dicatat di Logbook.">
+                <div className="@min-[36rem]:text-right"><Button asChild variant="outline"><Link href="/logbook?tab=calibration" className="no-underline">Buka Logbook</Link></Button></div>
+              </FormRow>
             )}
-          </div>
-        </div>
-      ),
-    },
-    {
-      id: "layanan", label: "Layanan Tersedia",
-      content: p.full
-        ? (
-          <div className="grid min-w-0 gap-2">
-            {p.services.length === 0 && <p className="m-0">Belum ada layanan yang ditawarkan di cabang ini. Pilih layanan agar bisa dipesan.</p>}
-            <ServicesForm ctx={p.ctx} branch={b.id} catalog={p.catalog} chosen={p.services} />
-          </div>
-        )
-        : <p className="m-0">{p.services.length ? `${p.services.length} layanan ditawarkan di cabang ini.` : "Belum ada layanan yang ditawarkan di cabang ini."}</p>,
-    },
-    { id: "whatsapp", label: "Nomor WhatsApp", content: profile("kontak", [["WhatsApp", b.whatsappNumber ?? "—"]]) },
-    { id: "lokasi", label: "Lokasi & Peta", content: profile("lokasi", [["Tautan peta", b.mapUrl ?? "—"]]) },
-    {
-      id: "situs", label: "Situs",
-      content: (
-        <div className="grid min-w-0 gap-3">
-          <p className={muted}>Halaman cabang ini tampil di situs klinik pada rentang tanggal ini.</p>
-          {profile("situs", [["Tayang mulai", localDate(b.publishFrom, tz) || "—"], ["Tayang sampai", localDate(b.publishUntil, tz) || "—"]])}
-        </div>
-      ),
-    },
-    {
-      id: "izin", label: "Izin",
-      content: profile("izin", [["Nomor izin", b.licenceNumber ?? "—"], ["NIB", b.nib ?? "—"], ["Kode fasyankes", b.facilityCode ?? "—"], ["ID SATUSEHAT", b.satusehatOrgId ?? "—"]]),
-    },
-  ];
-  const gaps = [!b.licenceNumber && "nomor izin", !b.nib && "NIB", !b.responsibleStaffId && "penanggung jawab", !b.satusehatOrgId && "ID SATUSEHAT"].filter(Boolean);
+          </FormSection>
+        </>
+      );
+    case "layanan":
+      return p.full
+        ? <ServicesForm ctx={p.ctx} branch={b.id} catalog={p.catalog} chosen={p.services} />
+        : <FormSection title="Layanan Tersedia"><p className="m-0 text-sm">{p.services.length ? `${p.services.length} layanan ditawarkan di cabang ini.` : "Belum ada layanan yang ditawarkan di cabang ini."}</p></FormSection>;
+    case "izin":
+      // Incomplete: filling it in is why the reader came, so the form is open.
+      return profile("izin", "Izin", [["Nomor izin", b.licenceNumber], ["NIB", b.nib], ["Kode fasyankes", b.facilityCode], ["ID organisasi SATUSEHAT", b.satusehatOrgId],
+        ["Penanggung jawab", b.responsibleStaffId && (p.staff.find((s) => s.id === b.responsibleStaffId)?.name ?? (p.full ? "Staf yang dipilih tidak ditemukan" : "Sudah dipilih"))]],
+      "Izin dan penanggung jawab klinik di cabang ini.", !licenceComplete(b));
+    case "riwayat":
+      return (
+        <FormSection stacked title="Perubahan Terakhir" description={p.history?.length ? `Menampilkan ${p.history.length} perubahan terakhir pada data cabang ini.` : undefined}>
+          {!p.history?.length ? <p className="m-0 text-sm text-muted-foreground">Belum ada riwayat.</p> : (
+            <div>
+              <DataTable caption="Riwayat perubahan" from="32em" rows={p.history} columns={[
+                { id: "apa", label: "Perubahan", cell: (h) => SECTION_LABEL[h.section] ?? "Data cabang diubah" },
+                { id: "oleh", label: "Oleh", cell: (h) => (h.by ? <PersonCell name={h.by} /> : "Tidak tercatat") },
+                { id: "waktu", label: "Waktu", cell: (h) => `${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: tz }).format(new Date(h.at))} ${TZ_LABEL[tz].split(" ")[0]}` },
+              ]} />
+            </div>
+          )}
+        </FormSection>
+      );
+  }
+}
+
+// The sections of Pengaturan that open on a tab of a branch (../jam, ../ruang).
+// On a wide page the cards of these tabs stand in pairs; one form or a short table keeps its reading width.
+const BODY: Partial<Record<TabId, "pair">> = { profil: "pair", jam: "pair", ruang: "pair" };
+const SECTION_OF: Partial<Record<TabId, string>> = { jam: "jam-operasional", ruang: "ruang-alat" };
+const READ_ONLY = new Set<TabId>(["profil", "layanan", "izin"]); // for the manager
+
+function Resource({ name, detail, active, children }: { name: string; detail: string; active: boolean; children: React.ReactNode }) {
   return (
-    <DetailPage
-      title={b.name}
-      subtitle={`Cabang · ${b.code} · ${TZ_LABEL[tz]}`}
-      status={licenceComplete(b) ? { tone: "success", label: "Data izin lengkap" } : { tone: "warning", label: "Data izin belum lengkap" }}
-      sections={sections}
-      timeline={p.history?.map((h) => ({ at: h.at, label: `${SECTION_LABEL[h.section] ?? "Data cabang"} diubah`, detail: h.by ? `oleh ${h.by}` : undefined }))}
-    >
-      {/* One warning row (icon + words) naming what is missing and where it is filled; the UX-2 copy stays verbatim. */}
-      {!licenceComplete(b) && (
-        <div role="note" className="flex min-w-0 items-start gap-2 rounded-lg border border-warning/30 bg-warning-soft/55 px-3 py-2 text-sm">
-          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
-          <p className="m-0 min-w-0 [overflow-wrap:anywhere]">
-            <span className="font-semibold text-[var(--warning)]">Cabang belum punya kredensial SATUSEHAT</span>
-            {` · belum diisi: ${gaps.join(", ")}. `}
-            {p.full && <a href="#izin" className="font-semibold text-primary">Lengkapi di bagian Izin</a>}
-          </p>
-        </div>
-      )}
-      {/* The section jump list is hidden below 700 px by the template; give compact screens the same anchors. */}
-      <nav aria-label="Bagian (ponsel)" className="flex min-w-0 gap-1 overflow-x-auto min-[700px]:hidden">
-        {sections.map((s) => (
-          <a key={s.id} href={`#${s.id}`} className="inline-flex min-h-[var(--target)] shrink-0 items-center rounded-md border border-border bg-muted/60 px-3 text-sm font-medium text-muted-foreground no-underline">
-            {s.label}
-          </a>
-        ))}
-      </nav>
-      <p className={muted}>Hari ini di cabang: {dayLabel(p.today)} ({DAYS[new Date(`${p.today}T12:00:00Z`).getUTCDay()]}).</p>
-    </DetailPage>
+    <li className={ITEM}>
+      <div className="grid min-w-0 flex-[1_1_12rem] gap-0.5">
+        <span className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{name}</span>
+          {!active && <StatusBadge tone="neutral">Nonaktif</StatusBadge>}
+        </span>
+        <span className={`${muted} [overflow-wrap:anywhere]`}>{detail}</span>
+      </div>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">{children}</div>
+    </li>
   );
 }
 
-// branch_changed sections (0058) as words for the Riwayat panel.
+async function Body({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ bagian?: string | string[] }> }) {
+  const { id } = await params;
+  const { bagian } = await searchParams;
+  const p = await loadBranch(id);
+  if (p.kind === "redirect") redirect(p.to);
+  if (p.kind === "forbidden") return (
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <PageTitle title="Data Cabang" subtitle={ABOUT} />
+      <PengaturanRefused object="data cabang" page="/pengaturan/cabang/jam" role={p.role} />
+    </main>
+  );
+  if (p.kind === "not-found") notFound();
+  const b = p.branch;
+  const tabs = TABS.filter((t) => t.id !== "riwayat" || p.history !== null);
+  const tab: TabId = tabs.find((t) => t.id === bagian)?.id ?? "profil";
+  const href = (t: TabId) => `/pengaturan/cabang/${b.id}${t === "profil" ? "" : `?bagian=${t}`}`;
+  const chosen = p.staff.find((s) => s.id === b.responsibleStaffId);
+  const gaps = [!b.licenceNumber && "nomor izin", !b.nib && "NIB", !b.responsibleStaffId && "penanggung jawab", !b.satusehatOrgId && "ID SATUSEHAT"].filter(Boolean);
+  return (
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <PageTitle
+        back={{ label: "Data Cabang", href: "/pengaturan/cabang" }}
+        title={b.name}
+        subtitle={`Cabang · ${b.code} · ${TZ_LABEL[b.timezone]}`}
+        status={licenceComplete(b) ? { tone: "success", label: "Data izin lengkap" } : undefined}
+      />
+      <OpenSection tab={tab} />
+      <PengaturanFrame role={p.role as Role} active={SECTION_OF[tab] ?? "data-cabang"} body={BODY[tab]}>
+        {/* One notice (icon + words) naming what is missing and where it is filled; the UX-2 copy stays verbatim. */}
+        {gaps.length > 0 && (
+          <div role="note" className="flex min-w-0 items-start gap-2 rounded-lg border border-warning/30 bg-warning-soft/55 px-3 py-2 text-sm">
+            <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+            <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-4 gap-y-1">
+              <p className="m-0 min-w-0 flex-[1_1_16rem] [overflow-wrap:anywhere]">
+                <span className="font-semibold text-[var(--warning)]">{b.satusehatOrgId ? "Data izin belum lengkap" : "Cabang belum punya kredensial SATUSEHAT"}</span>
+                {`. Belum diisi: ${gaps.join(", ")}. Wajib sebelum layanan klinis berjalan.${p.full ? "" : " Diisi oleh Owner atau Admin Pusat."}`}
+              </p>
+              {p.full && tab !== "izin" && <Link href={href("izin")} className="-my-2 inline-flex min-h-[var(--target)] items-center py-2 font-semibold text-primary hover:underline">Lengkapi di bagian Izin</Link>}
+            </div>
+          </div>
+        )}
+        {p.full && b.responsibleStaffId && (!chosen || chosen.unfit) && <ResponsibleNote name={chosen?.name ?? null} href={tab === "izin" ? null : href("izin")} />}
+        <LinkTabs as="nav" label="Bagian cabang" items={tabs.map((t) => ({ label: t.label, href: href(t.id), active: t.id === tab }))} />
+        {!p.full && READ_ONLY.has(tab) && <p className={muted}>Bagian ini hanya bisa diubah oleh Owner atau Admin Pusat.</p>}
+        {cardsOf(tab, p)}
+      </PengaturanFrame>
+    </main>
+  );
+}
+
+// branch_changed sections (0058) as words for the Riwayat tab.
 const SECTION_LABEL: Record<string, string> = {
-  created: "Cabang dibuat", profile: "Profil cabang", hours: "Jam buka", closures: "Libur & tutup khusus", rooms: "Ruang", devices: "Alat", services: "Layanan tersedia",
+  created: "Cabang dibuat", profile: "Profil cabang diubah", hours: "Jam buka diubah", closures: "Libur dan tutup khusus diubah", rooms: "Ruang diubah", devices: "Alat diubah",
+  services: "Layanan tersedia diubah",
 };
 const LOGBOOK_READERS = new Set(["doctor", "nurse", "therapist", "manager", "facility_head", "owner", "admin_pusat", "auditor"]);
 
-export default function Page({ params }: { params: Promise<{ id: string }> }) {
+export default function Page({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ bagian?: string | string[] }> }) {
   return (
     <Suspense fallback={<LoadingList label="Memuat cabang" />}>
-      <Body params={params} />
+      <Body params={params} searchParams={searchParams} />
     </Suspense>
   );
 }

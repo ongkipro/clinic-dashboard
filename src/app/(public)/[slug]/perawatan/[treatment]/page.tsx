@@ -11,7 +11,17 @@ import {
   toTreatmentJsonLd,
   toTreatmentMeta,
 } from "../../../../../modules/public-site";
-import { loadPublicSite, NEUTRAL_NOT_FOUND_META, PublicShell, safeJsonLd } from "../../_shared";
+import {
+  Crumbs,
+  loadPublicSite,
+  NEUTRAL_NOT_FOUND_META,
+  PublicShell,
+  safeJsonLd,
+  siteButton,
+  siteCard,
+  siteRows,
+  WITH_BAR,
+} from "../../_shared";
 import { bookingHref, whatsappLink } from "../../booking/model";
 
 // UX-51 <title> "{Perawatan} — {Klinik} {Kota}": the city only when every branch offering the treatment shares one. The
@@ -63,6 +73,8 @@ export default async function TreatmentDetailPage({
   const base = `/${dto.slug}`;
   const branchNameBySlug = new Map(dto.branches.map((b) => [b.slug, b.name]));
   const defaultBranchSlug = item.branchSlugs.length === 1 ? item.branchSlugs[0] : null;
+  // Without a published price the Tarif card says so once; a branch row then names the branch only.
+  const priced = item.branchTariffs.some((bt) => bt.tariff.kind === "amount");
   const waNumber =
     dto.branches.find((b) => item.branchSlugs.includes(b.slug) && b.whatsapp)?.whatsapp ??
     dto.branches.find((b) => b.whatsapp)?.whatsapp ??
@@ -87,19 +99,12 @@ export default async function TreatmentDetailPage({
         dangerouslySetInnerHTML={{ __html: safeJsonLd(ld) }}
       />
 
-      <article className="grid max-w-[760px] gap-6">
-        <nav aria-label="Breadcrumb" className="text-[0.875rem] text-[var(--label-2)]">
-          <a href={`${base}/perawatan`} className="inline-flex min-h-[var(--target)] items-center text-[var(--tint)] no-underline hover:underline">
-            Perawatan
-          </a>
-          <span aria-hidden="true"> / </span>
-          <span>{item.name}</span>
-        </nav>
-
-        <header className="grid gap-3">
-          <h1 className="m-0 text-[2rem] font-bold tracking-tight">{item.name}</h1>
+      <article className="grid gap-6 min-[1000px]:grid-cols-2 min-[1000px]:items-start">
+        <header className="grid gap-2 min-[1000px]:col-span-2">
+          <Crumbs href={`${base}/perawatan`} parent="Perawatan" name={item.name} />
+          <h1 className="m-0 text-[2rem] font-bold tracking-tight [overflow-wrap:anywhere]">{item.name}</h1>
           <p className="m-0 text-[1.0625rem] leading-relaxed text-[var(--label-2)]">{item.purpose}</p>
-          <div className="flex flex-wrap gap-3 pt-1">
+          <div className={`flex flex-wrap gap-3 pt-2 ${WITH_BAR}`}>
             {item.bookable && (
               <a
                 href={bookingHref(dto.slug, {
@@ -107,7 +112,7 @@ export default async function TreatmentDetailPage({
                   treatment: item.slug,
                   branch: defaultBranchSlug,
                 })}
-                className="inline-flex min-h-[var(--target)] items-center rounded-full bg-[var(--tint)] px-5 text-[0.9375rem] font-semibold text-white no-underline"
+                className={siteButton("default")}
               >
                 Buat Janji
               </a>
@@ -117,7 +122,7 @@ export default async function TreatmentDetailPage({
                 href={treatmentWa.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-[var(--target)] items-center rounded-full border border-[var(--separator)] bg-[var(--surface)] px-5 text-[0.9375rem] font-semibold text-[var(--label)] no-underline"
+                className={siteButton("outline")}
               >
                 {treatmentWa.label}
               </a>
@@ -125,121 +130,127 @@ export default async function TreatmentDetailPage({
           </div>
         </header>
 
-        {item.heroPhoto && (
-          <figure className="m-0 grid gap-2">
-            <div className="overflow-hidden rounded-[var(--radius-group)] bg-[var(--surface-2)]">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={item.heroPhoto}
-                alt={item.heroAlt ?? item.name}
-                className="aspect-[3/2] w-full object-cover"
-              />
-            </div>
-            {item.caption && (
-              <figcaption className="text-[0.875rem] text-[var(--label-2)]">{item.caption}</figcaption>
-            )}
-          </figure>
-        )}
-
-        {/* UX-51 order: who performs it, duration, downtime, sessions and interval, contraindications, then the tariff. */}
-        <section className="grid gap-3 rounded-[var(--radius-group)] bg-[var(--bg-grouped)] p-5">
-          <h2 className="m-0 text-[1.125rem] font-semibold">Ringkasan Tindakan</h2>
-          <dl className="m-0 grid gap-3 text-[0.9375rem] min-[700px]:grid-cols-2">
-            <div>
-              <dt className="text-[0.8125rem] text-[var(--label-2)]">Dilakukan oleh</dt>
-              <dd className="m-0 font-medium">{item.performedBy}</dd>
-            </div>
-            {item.duration && (
-              <div>
-                <dt className="text-[0.8125rem] text-[var(--label-2)]">Estimasi durasi</dt>
-                <dd className="m-0 font-medium">{item.duration}</dd>
+        <div className="grid min-w-0 gap-6">
+          {item.heroPhoto && (
+            <figure className="m-0 grid gap-2">
+              <div className="overflow-hidden rounded-[var(--radius-group)] bg-[var(--surface-2)]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={item.heroPhoto}
+                  alt={item.heroAlt ?? item.name}
+                  className="aspect-[3/2] w-full object-cover"
+                />
               </div>
-            )}
-            {item.downtime && (
-              <div>
-                <dt className="text-[0.8125rem] text-[var(--label-2)]">Masa pemulihan</dt>
-                <dd className="m-0 font-medium">{item.downtime}</dd>
-              </div>
-            )}
-            {item.sessions && (
-              <div>
-                <dt className="text-[0.8125rem] text-[var(--label-2)]">Rangkaian sesi</dt>
-                <dd className="m-0 font-medium">{item.sessions}</dd>
-              </div>
-            )}
-          </dl>
-        </section>
-
-        {item.contraindications && (
-          <section className="grid gap-2 rounded-[var(--radius-group)] border border-[var(--separator)] bg-[var(--surface)] p-5">
-            <h2 className="m-0 text-[1.125rem] font-semibold">Perhatian &amp; Kontraindikasi</h2>
-            <p className="m-0 text-[0.9375rem] leading-relaxed text-[var(--label-2)]">{item.contraindications}</p>
-          </section>
-        )}
-
-        <section className="grid gap-1 rounded-[var(--radius-group)] bg-[var(--bg-grouped)] p-5 text-[0.9375rem]">
-          <h2 className="m-0 text-[1.125rem] font-semibold">Tarif</h2>
-          <p className="m-0 font-medium">{item.tariff.text}</p>
-          {item.tariff.kind === "amount" && item.tariff.note && (
-            <p className="m-0 text-[0.8125rem] text-[var(--label-2)]">{item.tariff.note}</p>
+              {item.caption && (
+                <figcaption className="text-[0.875rem] text-[var(--label-2)]">{item.caption}</figcaption>
+              )}
+            </figure>
           )}
-        </section>
 
-        {item.branchTariffs.length > 0 && (
-          <section className="grid gap-3">
-            <h2 className="m-0 text-[1.125rem] font-semibold">Tersedia di Cabang</h2>
-            <ul className="m-0 grid list-none gap-2.5 p-0">
-              {item.branchTariffs.map((bt) => (
-                <li
-                  key={bt.branchSlug}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-group)] border border-[var(--separator)] bg-[var(--surface)] px-4 py-3 text-[0.9375rem]"
-                >
-                  <a
-                    href={`${base}/cabang/${bt.branchSlug}`}
-                    className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)] no-underline hover:underline"
+          {/* UX-51 order: who performs it, duration, downtime, sessions and interval, contraindications, then the tariff. */}
+          <section className={siteCard}>
+            <h2 className="m-0 text-[1.125rem] font-semibold">Ringkasan Tindakan</h2>
+            <dl className="m-0 grid gap-3 text-[0.9375rem] min-[700px]:grid-cols-2">
+              <div>
+                <dt className="text-[0.8125rem] text-[var(--label-2)]">Dilakukan oleh</dt>
+                <dd className="m-0 font-medium">{item.performedBy}</dd>
+              </div>
+              {item.duration && (
+                <div>
+                  <dt className="text-[0.8125rem] text-[var(--label-2)]">Estimasi durasi</dt>
+                  <dd className="m-0 font-medium">{item.duration}</dd>
+                </div>
+              )}
+              {item.downtime && (
+                <div>
+                  <dt className="text-[0.8125rem] text-[var(--label-2)]">Masa pemulihan</dt>
+                  <dd className="m-0 font-medium">{item.downtime}</dd>
+                </div>
+              )}
+              {item.sessions && (
+                <div>
+                  <dt className="text-[0.8125rem] text-[var(--label-2)]">Rangkaian sesi</dt>
+                  <dd className="m-0 font-medium">{item.sessions}</dd>
+                </div>
+              )}
+            </dl>
+          </section>
+
+          {item.contraindications && (
+            <section className={siteCard}>
+              <h2 className="m-0 text-[1.125rem] font-semibold">Perhatian &amp; Kontraindikasi</h2>
+              <p className="m-0 text-[0.9375rem] leading-relaxed text-[var(--label-2)]">{item.contraindications}</p>
+            </section>
+          )}
+        </div>
+
+        <div className="grid min-w-0 gap-6">
+          <section className={`${siteCard} text-[0.9375rem]`}>
+            <h2 className="m-0 text-[1.125rem] font-semibold">Tarif</h2>
+            <p className="m-0 font-medium">{item.tariff.text}</p>
+            {item.tariff.kind === "amount" && item.tariff.note && (
+              <p className="m-0 text-[0.8125rem] text-[var(--label-2)]">{item.tariff.note}</p>
+            )}
+          </section>
+
+          {item.branchTariffs.length > 0 && (
+            <section className={siteCard}>
+              <h2 className="m-0 text-[1.125rem] font-semibold">Tersedia di Cabang</h2>
+              <ul className={siteRows}>
+                {item.branchTariffs.map((bt) => (
+                  <li
+                    key={bt.branchSlug}
+                    className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2 text-[0.9375rem]"
                   >
-                    {branchNameBySlug.get(bt.branchSlug) ?? bt.branchSlug}
-                  </a>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span className="text-[var(--label-2)]">{bt.tariff.text}</span>
-                    {item.bookable && (
+                    {/* The price stands under the name, so every row keeps the same shape on a phone, whatever the length of the name. */}
+                    <div className="grid min-w-0">
+                      <a
+                        href={`${base}/cabang/${bt.branchSlug}`}
+                        className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)] no-underline [overflow-wrap:anywhere] hover:underline"
+                      >
+                        {branchNameBySlug.get(bt.branchSlug) ?? bt.branchSlug}
+                      </a>
+                      {priced && <span className="text-[var(--label-2)]">{bt.tariff.text}</span>}
+                    </div>
+                    {item.bookable && item.branchTariffs.length > 1 && (
                       <a
                         href={bookingHref(dto.slug, {
                           page: "perawatan",
                           treatment: item.slug,
                           branch: bt.branchSlug,
                         })}
-                        className="inline-flex min-h-[var(--target)] items-center rounded-full bg-[var(--surface-2)] px-3.5 text-[0.875rem] font-semibold text-[var(--label)] no-underline"
+                        aria-label={`Buat Janji di ${branchNameBySlug.get(bt.branchSlug) ?? bt.branchSlug}`}
+                        className={siteButton("outline", "px-4")}
                       >
                         Buat Janji
                       </a>
                     )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
-        {doctors.length > 0 && (
-          <section className="grid gap-3">
-            <h2 className="m-0 text-[1.125rem] font-semibold">Dokter</h2>
-            <p className="m-0 text-[0.9375rem] text-[var(--label-2)]">Praktik di cabang yang menyediakan perawatan ini.</p>
-            <ul className="m-0 grid list-none gap-2.5 p-0">
-              {doctors.map((d) => (
-                <li
-                  key={d.slug}
-                  className="grid gap-0.5 rounded-[var(--radius-group)] border border-[var(--separator)] bg-[var(--surface)] px-4 py-3 text-[0.9375rem]"
-                >
-                  <a href={`${base}/dokter/${d.slug}`} className="font-semibold text-[var(--tint)] no-underline hover:underline">
-                    {d.name}
-                  </a>
-                  {d.title && <span className="text-[0.875rem] text-[var(--label-2)]">{d.title}</span>}
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
+          {doctors.length > 0 && (
+            <section className={siteCard}>
+              <h2 className="m-0 text-[1.125rem] font-semibold">Dokter</h2>
+              <p className="m-0 text-[0.9375rem] text-[var(--label-2)]">Praktik di cabang yang menyediakan perawatan ini.</p>
+              <ul className={siteRows}>
+                {doctors.map((d) => (
+                  <li
+                    key={d.slug}
+                    className="grid gap-0.5 py-2 text-[0.9375rem]"
+                  >
+                    <a href={`${base}/dokter/${d.slug}`} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)] no-underline hover:underline">
+                      {d.name}
+                    </a>
+                    {d.title && <span className="text-[0.875rem] text-[var(--label-2)]">{d.title}</span>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
       </article>
     </PublicShell>
   );

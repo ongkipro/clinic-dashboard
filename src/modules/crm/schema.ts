@@ -22,7 +22,7 @@ import { visits } from "../visits/schema";
 
 export const LEAD_STAGES = ["new", "contacted", "booked", "arrived", "converted", "lost"] as const;
 export const LEAD_SOURCES = ["whatsapp", "walk_in", "phone", "instagram", "tiktok", "website", "referral", "ads", "other"] as const;
-export const LEAD_LOST_REASONS = ["harga", "jadwal", "lokasi", "tidak_merespons", "memilih_klinik_lain", "tidak_cocok", "duplikat", "lainnya"] as const;
+export const LEAD_LOST_REASONS = ["harga", "jadwal", "lokasi", "tidak_merespons", "memilih_klinik_lain", "tidak_cocok", "duplikat", "lainnya", "minta_dihapus"] as const; // minta_dihapus: only by contact_clearing_decide (0228)
 export const LEAD_EVENT_KINDS = ["created", "stage_changed", "reopened", "assigned", "routed", "patient_matched"] as const;
 export const CAMPAIGN_CHANNELS = ["whatsapp", "instagram", "tiktok", "website", "referral", "ads", "event", "other"] as const;
 const inList = (xs: readonly string[]) => sql.raw(xs.map((x) => `'${x}'`).join(","));
@@ -113,6 +113,7 @@ export const leads = pgTable(
     stage: text("stage", { enum: LEAD_STAGES }).notNull().default("new"),
     lostReason: text("lost_reason", { enum: LEAD_LOST_REASONS }),
     lostNote: text("lost_note"),
+    clearingId: uuid("clearing_id"), // contact_clearings (0228): name, phone and note are gone; the row never changes again
     firstResponseAt: timestamp("first_response_at", { withTimezone: true }),
     contactedAt: timestamp("contacted_at", { withTimezone: true }),
     bookedAt: timestamp("booked_at", { withTimezone: true }),
@@ -134,6 +135,7 @@ export const leads = pgTable(
     uniqueIndex("leads_open_conversation_key").on(t.tenantId, t.conversationId).where(sql`${t.conversationId} is not null and ${t.stage} not in ('converted','lost')`),
     uniqueIndex("leads_open_patient_key").on(t.tenantId, t.patientId).where(sql`${t.patientId} is not null and ${t.stage} not in ('converted','lost')`),
     index("leads_stage_idx").on(t.tenantId, t.branchId, t.stage),
+    index("leads_created_idx").on(t.tenantId, t.createdAt), // 0187 (HYG-AUDIT-109)
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.campaignId], foreignColumns: [campaigns.tenantId, campaigns.id] }).onDelete("restrict"),
@@ -151,7 +153,8 @@ export const leads = pgTable(
       and ((${t.stage} = 'converted') = (${t.convertedInvoiceId} is not null and ${t.convertedAt} is not null))
       and ((${t.stage} = 'lost') = (${t.lostReason} is not null and ${t.lostAt} is not null))
       and (${t.lostReason} is null or ${t.lostReason} in (${inList(LEAD_LOST_REASONS)}))
-      and (${t.lostReason} is distinct from 'lainnya' or ${t.lostNote} is not null)
+      and (${t.lostReason} is distinct from 'lainnya' or ${t.lostNote} is not null or ${t.clearingId} is not null)
+      and (${t.lostReason} is distinct from 'minta_dihapus' or ${t.clearingId} is not null)
       and (${t.lostNote} is null or length(btrim(${t.lostNote})) between 3 and 500)
       and ((${t.assigneeStaffId} is null) = (${t.assignedAt} is null))
       and ((${t.contactNameEnc} is null) = (${t.contactNameDekRef} is null))
@@ -264,6 +267,8 @@ export const followups = pgTable(
 // outbound queue by the unbound reminder scan; the patient's Konfirmasi confirms the appointment, Ubah Jadwal opens a CS follow-up. A reply is
 // recorded once and is final. Ids and codes only (the reply text stays sealed in messages, W-10).
 export const REMINDER_KINDS = ["h1", "same_day"] as const;
+// auto_h<k>: the answer row of a pengingat scenario message (H-k), written when the patient replies (0193, HYG-AUDIT-118)
+export type ReminderKind = (typeof REMINDER_KINDS)[number] | `auto_h${number}`;
 export const REMINDER_REPLIES = ["confirm", "reschedule"] as const;
 
 export const appointmentReminders = pgTable(
@@ -274,7 +279,7 @@ export const appointmentReminders = pgTable(
     branchId: uuid("branch_id").notNull(),
     appointmentId: uuid("appointment_id").notNull(),
     patientId: uuid("patient_id").notNull(),
-    kind: text("kind", { enum: REMINDER_KINDS }).notNull(),
+    kind: text("kind").$type<ReminderKind>().notNull(),
     outboundId: uuid("outbound_id").notNull(),
     dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
     reply: text("reply", { enum: REMINDER_REPLIES }),
@@ -295,7 +300,7 @@ export const appointmentReminders = pgTable(
     foreignKey({ columns: [t.tenantId, t.outboundId], foreignColumns: [outboundMessages.tenantId, outboundMessages.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.replyMessageId], foreignColumns: [messages.tenantId, messages.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.followupId], foreignColumns: [followups.tenantId, followups.id] }).onDelete("restrict"),
-    check("appointment_reminders_check", sql`${t.kind} in (${inList(REMINDER_KINDS)})
+    check("appointment_reminders_check", sql`(${t.kind} in (${inList(REMINDER_KINDS)}) or ${t.kind} ~ '^auto_h[0-9]{1,2}$')
       and (${t.reply} is null or ${t.reply} in (${inList(REMINDER_REPLIES)}))
       and ((${t.reply} is null) = (${t.replyMessageId} is null)) and ((${t.reply} is null) = (${t.repliedAt} is null))
       and ((${t.followupId} is not null) = (${t.reply} is not distinct from 'reschedule'))`),
@@ -365,7 +370,7 @@ export const aftercareOtpSends = pgTable(
   ],
 );
 
-export const AUTOMATION_SCENARIOS = ["pengingat", "aftercare", "kepuasan", "rencana", "belum_jadwal", "isi_ulang", "ulang_tahun"] as const;
+export const AUTOMATION_SCENARIOS = ["pengingat", "aftercare", "kepuasan", "rencana", "belum_jadwal", "isi_ulang", "ulang_tahun", "ulasan"] as const;
 export const AUTOMATION_SOURCES = ["appointment", "visit", "dispensing", "patient"] as const;
 export const AUTOMATION_SKIPS = ["cap_horizon_exceeded", "no_consent", "patient_phone_required", "number_not_sending", "template_not_usable", "template_missing"] as const;
 export const AUTOMATION_DRAFT_STATES = ["pending", "approved", "rejected", "cancelled"] as const;
@@ -440,7 +445,7 @@ export const automationScenarioDrafts = pgTable(
 );
 
 // T-098 (PR-78, plan r1 §2; DEC-110): one satisfaction survey per closed visit. Score 1–5 only — no free text (no clinical content).
-// review_eligible = score >= 4 (no send in T-098); a score <= 2 links the manager's survey_low follow-up.
+// review_eligible is kept for old rows and is false for every new survey (0243, rule 189: a review never depends on a score); a score <= 2 links the manager's survey_low follow-up.
 export const SURVEY_RECORDERS = ["owner", "central_cs", "manager"] as const;
 export const surveys = pgTable(
   "surveys",
@@ -469,7 +474,7 @@ export const surveys = pgTable(
     foreignKey({ columns: [t.tenantId, t.patientId], foreignColumns: [patients.tenantId, patients.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.followupId], foreignColumns: [followups.tenantId, followups.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.recordedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
-    check("surveys_check", sql`${t.score} between 1 and 5 and ${t.reviewEligible} = (${t.score} >= 4)
+    check("surveys_check", sql`${t.score} between 1 and 5 and (not ${t.reviewEligible} or ${t.score} >= 4)
       and ((${t.followupId} is not null) = (${t.score} <= 2))
       and ${t.commandKey} ~ '^[A-Za-z0-9_.:-]{8,128}$' and ${t.recordedAs} in (${inList(SURVEY_RECORDERS)})`),
   ],

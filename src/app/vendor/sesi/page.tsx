@@ -8,10 +8,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { PintuKhususScene } from "../../../components/art/scenes";
 import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
 import { listSessions } from "../../../modules/vendor/support/support";
 import { call, type Caller, consoleGate, vendorPool } from "../_lib/server";
-import { ConsoleShell, mayOpen, PermissionState, RefusedScreen, tenantParam } from "../_lib/shell";
+import { ConsoleShell, ListEmpty, mayOpen, PermissionState, RefusedScreen, tenantParam } from "../_lib/shell";
 import type { TenantRow } from "../tenant/tenant-list";
 import { projectRows, type Row } from "./model";
 import { OpenSessionForm, SessionRowActions } from "./session-actions";
@@ -57,7 +58,7 @@ async function read(caller: Caller, tenantId: string | null): Promise<Read> {
 const at = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 const when = (iso: string) => `${at.format(new Date(iso))} WIB`;
 const deadline = (r: Row) => (r.endsAt ? when(r.endsAt) : r.state === "pending_approval" ? "Setelah disetujui" : "Belum ditetapkan");
-const kinds = (n: number) => `${n} jenis objek`;
+const kinds = (n: number) => `${n} jenis data`;
 const NO_NAME = "Belum ada nama badan usaha";
 
 function Head() {
@@ -91,7 +92,7 @@ function Sessions({ rows, names }: { rows: Row[]; names: Map<string, string | nu
             <tr>
               <th scope="col">Klinik</th>
               <th scope="col">Status</th>
-              <th scope="col">Lingkup</th>
+              <th scope="col">Data yang dibuka</th>
               <th scope="col">Diajukan</th>
               <th scope="col">Batas waktu</th>
               <th scope="col"><span className="sr-only">Tindakan</span></th>
@@ -117,10 +118,12 @@ function Sessions({ rows, names }: { rows: Row[]; names: Map<string, string | nu
       <ul className={s.cards} aria-label="Daftar sesi dukungan">
         {rows.map((r) => (
           <li key={r.id} className={s.card} data-session={r.id} data-state={r.state}>
-            <p className={s.cardTitle}>{clinic(r)}</p>
-            <p className={s.boxText}>{badge(r)}</p>
+            <div className={s.rowHead}>
+              <p className={s.cardTitle}>{clinic(r)}</p>
+              <div className="shrink-0">{badge(r)}</div>
+            </div>
             <dl className={s.pairs}>
-              <div><dt>Lingkup</dt><dd>{kinds(r.kinds)}</dd></div>
+              <div><dt>Data yang dibuka</dt><dd>{kinds(r.kinds)}</dd></div>
               <div><dt>Diajukan</dt><dd>{when(r.requestedAt)}</dd></div>
               <div><dt>Batas waktu</dt><dd>{deadline(r)}</dd></div>
             </dl>
@@ -139,13 +142,14 @@ export default async function SesiPage({ searchParams }: { searchParams: Promise
   if (gate.kind === "enrol-totp") redirect("/vendor/aktifkan-2fa");
   if (gate.kind === "refused") return <RefusedScreen reason={gate.reason} />;
   const shell = (body: React.ReactNode) => <ConsoleShell user={gate.user} current={HREF}>{body}</ConsoleShell>;
-  if (!mayOpen(gate.user.roles, HREF)) return shell(<PermissionState title={TITLE} href={HREF} />);
+  const denied = () => shell(<PermissionState title={TITLE} href={HREF} art={<PintuKhususScene />} />);
+  if (!mayOpen(gate.user.roles, HREF)) return denied();
   const tenant = tenantParam((await searchParams).tenant);
   if (tenant.kind === "invalid") notFound();
   const tenantId = tenant.kind === "tenant" ? tenant.id : null;
   const r = await read(gate.caller, tenantId);
   if (r.kind === "not-found") notFound();
-  if (r.kind === "permission") return shell(<PermissionState title={TITLE} href={HREF} />);
+  if (r.kind === "permission") return denied();
   if (r.kind === "error") {
     return shell(
       <div className={s.page}>
@@ -181,11 +185,12 @@ export default async function SesiPage({ searchParams }: { searchParams: Promise
         />
       </section>
       {r.rows.length === 0 ? (
-        <div className={s.box} role="status" data-state={tenantId ? "filtered-empty" : "empty"}>
-          <p className={s.boxMuted}>{tenantId ? "Tidak ada sesi dukungan untuk klinik ini." : "Belum ada sesi dukungan."}</p>
-        </div>
+        <ListEmpty filtered={Boolean(tenantId)} title={tenantId ? "Tidak ada sesi dukungan untuk klinik ini." : "Belum ada sesi dukungan."} />
       ) : (
-        <Sessions rows={r.rows} names={r.names} />
+        <section className={s.section} aria-labelledby="daftar">
+          <h2 id="daftar" className={s.sectionTitle}>Daftar sesi dukungan</h2>
+          <Sessions rows={r.rows} names={r.names} />
+        </section>
       )}
     </div>,
   );

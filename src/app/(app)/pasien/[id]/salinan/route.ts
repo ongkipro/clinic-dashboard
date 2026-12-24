@@ -18,6 +18,7 @@ const COPY: Record<string, [number, string]> = {
   ERR_TENANT_SUSPENDED: [409, "Klinik sedang tidak dapat membuat salinan rekam medis."],
   ERR_IDEMPOTENCY_CONFLICT: [409, "Permintaan ini sudah dikirim dengan alasan lain. Muat ulang halaman."],
   ERR_INVALID_INPUT: [400, "Tulis alasan permintaan salinan (3–300 huruf)."],
+  CONSENT_DATE: [400, "Isi tanggal pasien menyetujui: tidak lebih dari hari ini dan tidak sebelum kunjungan pertamanya."],
   ERR_VERSION_CONFLICT: [409, STALE_CONTEXT],
 };
 const refuse = (code: string, fallback?: [number, string]) => {
@@ -55,10 +56,16 @@ export async function POST(req: Request, ctx: RouteContext<"/pasien/[id]/salinan
   if (staleContext(fd, rc.active.context)) return refuse("ERR_VERSION_CONFLICT");
   const key = typeof fd.get("key") === "string" ? (fd.get("key") as string) : "";
   const reason = typeof fd.get("reason") === "string" ? (fd.get("reason") as string).trim() : "";
+  // ACCESS-02: records of the other branches only with the patient's consent and its date; the database checks the date again.
+  const all = fd.get("all_branches") === "1";
+  const consentedOn = all && typeof fd.get("consented_on") === "string" ? (fd.get("consented_on") as string).trim() : null;
   if (!UUID.test(key)) return refuse("ERR_VERSION_CONFLICT");
   if (reason.length < 3 || reason.length > 300) return refuse("ERR_INVALID_INPUT");
+  // A real day: 2026-02-31 matches the pattern and would fail inside the database as an unknown error.
+  const realDay = /^\d{4}-\d{2}-\d{2}$/.test(consentedOn ?? "") && new Date(`${consentedOn}T00:00:00Z`).toJSON()?.slice(0, 10) === consentedOn;
+  if (all && !realDay) return refuse("CONSENT_DATE");
   try {
-    const out = await withTenantContext(await appPool(), rc.active.context, (db) => requestRecordCopy(db, key, id, reason));
+    const out = await withTenantContext(await appPool(), rc.active.context, (db) => requestRecordCopy(db, key, id, reason, consentedOn));
     return new Response(new Uint8Array(out.pdf), {
       headers: {
         ...NO_STORE,
@@ -69,7 +76,7 @@ export async function POST(req: Request, ctx: RouteContext<"/pasien/[id]/salinan
     });
   } catch (e) {
     if (e instanceof GoLiveBlockedError) return refuse("ERR_FORBIDDEN", [403, "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap)."]);
-    if (e instanceof CommandError) return refuse(e.code);
+    if (e instanceof CommandError) return refuse(all && e.code === "ERR_INVALID_INPUT" ? "CONSENT_DATE" : e.code);
     console.error("salinan-rekam-medis: failed", { error: e instanceof Error ? e.name : "unknown" });
     return Response.json({ error: "ERR_INTERNAL", message: "Salinan belum pasti dibuat. Kirim ulang untuk memastikan." }, { status: 500, headers: NO_STORE });
   }

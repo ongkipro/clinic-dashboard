@@ -3,7 +3,7 @@
 // (t109/SOL-PREWIRE-DECISION.md): a part this screen cannot prove is `unavailable` with its reason — never a partial sum, never Rp0, never a guess —
 // and a link is given only to a built destination that explains the value.
 import { SOURCE } from "../../lead/labels";
-import { type Dims, k17ForBranch, k17Owed, k4Card, type KpiPayload } from "./consume";
+import { type Dims, k17ForBranch, k17Owed, k17StaffDebt, k4Card, type KpiPayload } from "./consume";
 import { type Amount, type FunnelSources, type K9Detail, type K9Window, type K9Windows, LEAGUE_KEYS, type LeagueKey, type LeagueRow, type OwnerSummaryData, type Ratio } from "./model";
 import { type PeriodKind, type Periods, type Win, weekLabel } from "./period";
 
@@ -31,6 +31,8 @@ export const k8 = (p: KpiPayload | null, b: string): Ratio => (p ? ratio(at(p, b
 export const k16 = (p: KpiPayload | null, b: string): Ratio => (p ? ratio(at(p, b, "with_product"), at(p, b, "treatment_visit")) : { state: "unavailable", reason: "Pembacaan belum tersedia" });
 export const k11 = (p: KpiPayload | null, b: string): Ratio => (p ? ratio(at(p, b, "second_visit"), at(p, b, "new")) : { state: "unavailable", reason: "Pembacaan belum tersedia" });
 export const k12 = (p: KpiPayload | null, b: string): Ratio => (p ? ratio(at(p, b, "no_show") + at(p, b, "late_cancel"), at(p, b, "booked")) : { state: "unavailable", reason: "Pembacaan belum tersedia" });
+// What a branch calls its own cancellation leaves K12, so the count of it stands beside the rate: relabelling cannot improve a branch unseen.
+const k12Clinic = (p: KpiPayload | null, b: string): { k12Clinic?: number } => (p ? { k12Clinic: at(p, b, "clinic_cause") + at(p, b, "doctor_decision") } : {});
 
 // K9 Rencana dipilih (decision 4): selected ÷ recommended, count and value, with an explicit 30 / 60 / 90-day window. The league's single cell is
 // the 30-day COUNT ratio, labelled as such by the view; the three windows are returned whole for the detail. A zero denominator has no rate.
@@ -67,11 +69,12 @@ export function k7(p: KpiPayload | null, b: string): LeagueRow["k7"] {
 
 // Destinations that EXIST on main (checked against the tree), are readable by the owner, AND show the same population as the figure (Sol decision 5). Everything else
 // has no link and is recorded in the System Map delta as the outstanding drill-down contract:
-//   K6, K13 detail, the mix, the league's per-KPI rows — no built page holds K6 or the mix; K13's report (Laporan Marketing) admits the owner since HYG-AUDIT-30 but is not linked yet;
+//   K6, the mix, the league's per-KPI rows — no built page holds them; K13's report (Laporan Marketing) admits the owner since HYG-AUDIT-30 but is not linked yet;
 //   K4  — /piutang lists patient receivables only; K4 also holds the unpaid lines of closed visits, which no built page lists (it would explain part of the figure);
 //   K17 on a branch — /komisi lists the whole clinic's batches, not one branch's;
-//   K18 — /stok/item is not in the owner's menu (nav "PH PU AP"); Laporan Stok admits the owner since HYG-AUDIT-30 but is not linked yet;
-//   K13 — /lead is not in the owner's menu (nav "CS BC MK").
+//   K18 — /stok/item is not in the owner's menu (nav "PH PU AP"); the card has no link, as decided for this list (tests/reporting/pr-33a.test.ts pins it). Its below-minimum count
+//         does have one: the "Perlu ditangani" item opens Laporan Stok (attention.ts LINK);
+//   K13 — /lead lists the leads open NOW, not the period's funnel, so the funnel has no link; the "Perlu ditangani" item for overdue leads opens it (attention.ts LINK).
 // Linked: K5 → /keuangan/kewajiban (owner in the nav; takes ?cabang=), K17 consolidated → /komisi (owner in the nav; clinic-wide batches),
 //   K1 / K2 / K3 → /laporan/penjualan (T-116; nav "O F M"; holds exactly K1, K2, K3 from the same dashboard_kpi reader), for the card's own window
 //   (?dari=&sampai=: the report's free range, so a week-to-date is not widened to the month) and, on a branch page, its ?cabang=.
@@ -90,7 +93,7 @@ export type LeagueInputs = { k1: KpiPayload | null; k2: KpiPayload | null; k7: K
   k11: KpiPayload | null; k12: KpiPayload | null; k16: KpiPayload | null; k17: KpiPayload | null };
 export function leagueRow(branch: { id: string; name: string }, i: LeagueInputs, href: string): LeagueRow {
   return { branchId: branch.id, name: branch.name, href, k1: flowAt(i.k1, branch.id), k2: flowAt(i.k2, branch.id), k7: k7(i.k7, branch.id), k8: k8(i.k8, branch.id), k9: k9League(i.k9, branch.id), k9Detail: k9Detail(i.k9, branch.id),
-    k10: k10(i.k10, branch.id), k11: k11(i.k11, branch.id), k12: k12(i.k12, branch.id), k16: k16(i.k16, branch.id),
+    k10: k10(i.k10, branch.id), k11: k11(i.k11, branch.id), k12: k12(i.k12, branch.id), ...k12Clinic(i.k12, branch.id), k16: k16(i.k16, branch.id),
     k17: i.k17 ? k17ForBranch(i.k17, branch.id) : unavailable("Pembacaan belum tersedia") };
 }
 
@@ -155,12 +158,12 @@ export function ownerSummary(i: SummaryInputs): OwnerSummaryData {
     k4: withHref(c4, h.k4),
     k5: withHref({ amount: c5.amount, packageExpiry30: c5.expiry }, h.k5),
     k6: withHref({ amount: scoped(i.k6, b) }, h.k6),
-    k17: withHref({ amount: b ? (i.k17 ? k17ForBranch(i.k17, b) : unavailable("Pembacaan belum tersedia")) : i.k17 ? k17Owed(i.k17) : unavailable("Pembacaan belum tersedia") }, h.k17),
+    k17: withHref({ ...(!b && k17StaffDebt(i.k17) > 0 ? { staffDebt: k17StaffDebt(i.k17) } : {}), amount: b ? (i.k17 ? k17ForBranch(i.k17, b) : unavailable("Pembacaan belum tersedia")) : i.k17 ? k17Owed(i.k17) : unavailable("Pembacaan belum tersedia") }, h.k17),
     k18: withHref(k18(i.k18, b), h.k18),
     trend,
     // Treatment mix needs verified treatment / category attribution; the reader splits K2 / K7 into treatment / product / consultation / session, which is
     // NOT a category mix. No invented mapping (Sol decision 3).
-    mix: { state: "unavailable", reason: "Rincian per kategori perawatan belum tersedia: pembacaan hanya memisahkan perawatan, produk, konsultasi dan sesi paket" },
+    mix: { state: "unavailable", reason: "data layanan belum dipisah per kategori perawatan" },
     funnel,
   };
 }

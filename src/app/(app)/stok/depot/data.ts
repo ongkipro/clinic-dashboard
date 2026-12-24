@@ -12,7 +12,7 @@ import { READERS } from "../labels";
 
 export const DEPOT_WRITERS = ["pharmacist", "purchasing"]; // depot_create / depot_transfer (0078)
 export type DepotData =
-  | { kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "no-branch" }
+  | { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" }
   | { kind: "ok"; ctx: RenderedContext; role: string; stock: StockContext; branch: { id: string; name: string }; depots: DepotRow[]; details: DepotDetail[]; write: boolean;
     rooms: { id: string; name: string }[] };
 
@@ -20,7 +20,7 @@ export async function loadDepots(cabang?: string): Promise<DepotData> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
   const c = rc.kind === "ok" ? rc.active.context : null;
-  if (!c || !READERS.has(c.actingRole)) return { kind: "forbidden" };
+  if (!c || !READERS.has(c.actingRole)) return { kind: "forbidden", role: c?.actingRole };
   if ((c.actingRole === "manager" || c.actingRole === "pharmacist") && !c.activeBranchId) return { kind: "no-branch" };
   try {
     return await withTenantContext(await appPool(), c, async (db) => {

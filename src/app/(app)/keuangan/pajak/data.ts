@@ -5,11 +5,12 @@ import type pg from "pg";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
 import { coretaxStatus, type CoretaxStatus, isPeriod } from "../../../../modules/accounting/coretax/coretax";
+import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { getTaxProfile, type TaxProfile } from "../../../../modules/tax/tax";
 
 export const READERS = new Set(["owner", "finance", "auditor"]);
-export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "bad-period" };
+export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "bad-period" };
 
 export const thisMonth = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" }).slice(0, 7);
 // The default month is the previous one (a tax month is reported after it ends); an invalid or future month falls back to it.
@@ -38,15 +39,15 @@ async function profileOf(db: pg.ClientBase): Promise<TaxProfile | null> {
   }
 }
 
-export async function loadPajak(p: string): Promise<NotOk | { kind: "ok"; role: string; s: CoretaxStatus; profile: TaxProfile | null }> {
+export async function loadPajak(p: string): Promise<NotOk | { kind: "ok"; role: string; ctx: RenderedContext; s: CoretaxStatus; profile: TaxProfile | null }> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
   const c = rc.kind === "ok" ? rc.active.context : null;
-  if (!c || !READERS.has(c.actingRole)) return { kind: "forbidden" };
+  if (!c || !READERS.has(c.actingRole)) return { kind: "forbidden", role: c?.actingRole };
   try {
-    return await withTenantContext(await appPool(), c, async (db) => ({ kind: "ok" as const, role: c.actingRole, s: await coretaxStatus(db, p), profile: await profileOf(db) }));
+    return await withTenantContext(await appPool(), c, async (db) => ({ kind: "ok" as const, role: c.actingRole, ctx: renderedContext(c), s: await coretaxStatus(db, p), profile: await profileOf(db) }));
   } catch (e) {
-    if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden" };
+    if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden", role: c.actingRole };
     if (e instanceof CommandError && e.code === "ERR_INVALID_INPUT") return { kind: "bad-period" };
     throw e;
   }

@@ -2,7 +2,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { loadPublicSite, NEUTRAL_NOT_FOUND_META, PublicShell } from "../_shared";
+import { LegalPage, loadPublicSite, NEUTRAL_NOT_FOUND_META } from "../_shared";
 
 // Blocking dynamic route so unknown/unpublished/revoked tenants return a real HTTP 404 (not streamed 200).
 export const instant = false;
@@ -33,15 +33,5 @@ export default async function TermsPage({
   const resolved = await loadPublicSite(slug);
   if (resolved.state !== "published") notFound();
 
-  const page = resolved.dto.legalPages["syarat-ketentuan"];
-  return (
-    <PublicShell site={resolved.dto} active="legal" cta={{ page: null }}>
-      <article className="grid max-w-[720px] gap-4">
-        <h1 className="m-0 text-[2rem] font-bold tracking-tight">Syarat &amp; Ketentuan</h1>
-        <div className="grid gap-3 whitespace-pre-line text-[0.9375rem] leading-relaxed text-[var(--label-2)]">
-          {page.body}
-        </div>
-      </article>
-    </PublicShell>
-  );
+  return <LegalPage site={resolved.dto} kind="syarat-ketentuan" title="Syarat & Ketentuan" />;
 }

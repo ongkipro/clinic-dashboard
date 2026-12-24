@@ -7,7 +7,7 @@ import { AUDIT_INTERNAL_TITLE } from "./labels";
 
 export default function AuditInternalError({ retry }: { error: unknown; retry: () => void }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <PageTitle title={AUDIT_INTERNAL_TITLE} />
       <ErrorState message="Data audit internal belum dapat ditampilkan. Tidak ada data yang berubah." onRetry={retry} />
     </main>

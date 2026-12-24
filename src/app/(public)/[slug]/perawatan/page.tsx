@@ -49,7 +49,7 @@ export default async function TreatmentsListPage({
   const cards = dto.treatments.filter((t) => chosen === null || t.category === chosen).map(toTreatmentCard);
   const chip = (active: boolean) =>
     active
-      ? "inline-flex min-h-[var(--target)] items-center rounded-full bg-[var(--tint-soft)] px-3.5 text-[0.875rem] font-semibold text-[var(--tint)] no-underline"
+      ? "inline-flex min-h-[var(--target)] items-center rounded-full border border-[var(--tint)] bg-tint-select px-3.5 text-[0.875rem] font-semibold text-tint-active no-underline"
       : "inline-flex min-h-[var(--target)] items-center rounded-full border border-[var(--separator)] bg-[var(--surface)] px-3.5 text-[0.875rem] font-medium text-[var(--label)] no-underline hover:border-[var(--tint)]";
 
   return (

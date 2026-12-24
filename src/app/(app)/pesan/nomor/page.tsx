@@ -1,72 +1,81 @@
-// Pesan › Nomor (UX-17, 19:223; T-090 over T-089's module): the WABA's onboarding state, Meta business verification, the portfolio limit
+// Nomor WhatsApp, "WhatsApp" under Pengaturan in the Admin Pusat menu and the Nomor tab of Pesan (UX-17, 19:223; T-090 over T-089's module): the WABA's onboarding state, Meta business verification, the portfolio limit
 // and the daily outbound budget (SET-21), and each number with its branch, display name and quality. Read-only here for every reader;
 // onboarding commands stay in the WABA module (Embedded Signup needs the live adapter, DEC-082). No token or PIN is ever shown.
+import { FileText } from "lucide-react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import type { Role } from "../../../../auth/policy";
+import { PesanSepiScene } from "../../../../components/art/scenes";
+import { FormRow, FormSection } from "../../../../components/templates/form-page";
+import { ItemCell } from "../../../../components/templates/person";
+import { TableOrRows, WorkRow } from "../../../../components/templates/rows";
 import { ListPage, PageTitle } from "../../../../components/templates/templates";
-import { LinkTabs } from "../../../../components/ui/link-tabs";
-import { BlockedState, LoadingList } from "../../../../components/ui/states";
+import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
-import { loadNumbers } from "../data";
-import { NUMBER_STATE, SEGMENTS, WABA_STATE } from "../labels";
+import { formatPhone } from "../../../../lib/phone";
+import { loadNumbers, NUMBER_READERS } from "../data";
+import { NUMBER_STATE, sections, WABA_STATE } from "../labels";
 
 export const metadata: Metadata = { title: "Nomor WhatsApp — Clinic Dashboard" };
 const TITLE = "Nomor WhatsApp";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
-const panel = "grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const value = "m-0 text-sm tabular-nums [overflow-wrap:anywhere]";
+const ABOUT = "Akun dan nomor WhatsApp yang dipakai klinik.";
+const QUALITY: Record<string, string> = { green: "Baik", yellow: "Sedang", red: "Rendah" };
 const VERIFY: Record<string, string> = { unverified: "Belum diverifikasi", pending: "Sedang diverifikasi", verified: "Terverifikasi" };
 
 async function Body() {
   const d = await loadNumbers();
   if (d.kind === "redirect") redirect(d.to);
-  if (d.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "nomor WhatsApp" }} />;
+  // no `page`: the menu gives this page to fewer roles than may read it, so a list of roles from there would be wrong
+  if (d.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "nomor WhatsApp", roles: [...NUMBER_READERS] as Role[], role: d.role }} />;
   if (d.kind !== "ok") return <ListPage as="section" title={TITLE} state={{ kind: "error", message: "Nomor WhatsApp belum bisa dimuat.", retryHref: "/pesan/nomor" }} />;
   const w = d.d.waba;
-  const segs = SEGMENTS(d.role, "nomor");
+  const { tabs, tabsLabel, secondary } = sections(d.role, "nomor");
+  const head = { as: "section", title: TITLE, subtitle: ABOUT, tabs, tabsLabel, secondary: secondary?.map((x) => ({ ...x, icon: <FileText aria-hidden="true" /> })) } as const;
+  // Owner and Admin Pusat arrange the connection with the KlinikMu team; every other reader asks them.
+  const arranges = d.role === "owner" || d.role === "admin_pusat";
+  // Onboarding (Embedded Signup) is not in the clinic UI (DEC-082): the connection is set up with the KlinikMu team, never by a role here.
   if (!w) {
-    // Onboarding (Embedded Signup) is not in the clinic UI (DEC-082): the connection is set up with the KlinikMu team, never by a role here.
-    return (
-      <ListPage as="section" title={TITLE} state={{ kind: "rows" }}>
-        {segs.length > 1 && <LinkTabs as="nav" label="Bagian Pesan" ariaCurrent="page" items={segs} />}
-        <div className="max-w-3xl"><BlockedState reason="WhatsApp Business belum terhubung" unblock="Hubungi tim KlinikMu untuk menghubungkan nomor WhatsApp Business klinik" /></div>
-      </ListPage>
-    );
+    return <ListPage {...head} state={{ kind: "empty", art: <PesanSepiScene />,
+      message: `WhatsApp klinik belum terhubung. ${arranges ? "Hubungi tim KlinikMu" : "Minta Owner atau Admin Pusat"} untuk menghubungkan nomor WhatsApp klinik.` }} />;
   }
+  type N = (typeof d.d.numbers)[number];
+  const stateOf = (n: N) => { const [label, tone] = NUMBER_STATE[n.state] ?? NUMBER_STATE.number_registered; return <StatusBadge tone={tone}>{label}</StatusBadge>; };
+  const purpose = (n: N) => n.branch_id ? "Nomor cabang" : "Nomor brand (semua cabang)";
+  const quality = (n: N) => QUALITY[n.quality_rating ?? ""] ?? "Belum dinilai";
+  const also = "Tetap dipakai di aplikasi WhatsApp Business";
   return (
-    <ListPage as="section" title={TITLE} state={{ kind: "rows" }}>
-      {segs.length > 1 && <LinkTabs as="nav" label="Bagian Pesan" ariaCurrent="page" items={segs} />}
-      <section aria-label="Akun WhatsApp Business" className={panel}>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h2 className="m-0 text-base font-semibold text-foreground">Akun WhatsApp Business</h2>
-          <StatusBadge tone={w.state === "active" ? "success" : w.state === "revoked" ? "locked" : "warning"}>{WABA_STATE[w.state] ?? w.state}</StatusBadge>
-        </div>
-        <p className={muted}>{`Verifikasi bisnis Meta: ${VERIFY[w.business_verification_status] ?? w.business_verification_status}`}</p>
-        <p className={muted}>{`Batas pesan Meta ${w.portfolio_messaging_limit.toLocaleString("id-ID")} kontak per 24 jam · Batas kirim harian klinik ${w.daily_outbound_budget.toLocaleString("id-ID")}`}</p>
-        {w.state === "verification_required" && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--warning-soft)] px-3 py-2">Selesaikan verifikasi bisnis Meta untuk menambah lebih dari 2 nomor WhatsApp.</p>}
-        {w.onboarding_channel === "bsp_fallback" && <p className={muted}>Terhubung melalui mitra BSP; akan dipindahkan ke Cloud API.</p>}
-      </section>
-      <ul aria-label="Nomor" className="m-0 grid min-w-0 list-none gap-2 p-0">
-        {d.d.numbers.map((n) => (
-          <li key={n.id} className={panel}>
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <p className="m-0 min-w-0 font-semibold [overflow-wrap:anywhere]">{n.display_name}</p>
-              <StatusBadge tone={(NUMBER_STATE[n.state] ?? NUMBER_STATE.number_registered)[1]}>{(NUMBER_STATE[n.state] ?? NUMBER_STATE.number_registered)[0]}</StatusBadge>
-            </div>
-            <p className={muted}>{[n.phone_number, n.branch_id ? "Nomor cabang" : "Nomor brand (semua cabang)", n.is_coexistence ? "Tetap dipakai di aplikasi WhatsApp Business" : null,
-              `Kualitas ${n.quality_rating === "green" ? "baik" : n.quality_rating === "yellow" ? "sedang" : n.quality_rating === "red" ? "rendah" : "belum dinilai"}`].filter(Boolean).join(" · ")}</p>
-          </li>
-        ))}
-      </ul>
-      {d.d.numbers.length === 0 && <p className={muted}>Belum ada nomor terdaftar.</p>}
+    <ListPage end="form" {...head} state={{ kind: "rows" }}>
+      <FormSection title="Akun WhatsApp Business" action={<StatusBadge tone={w.state === "active" ? "success" : w.state === "revoked" ? "locked" : "warning"}>{WABA_STATE[w.state] ?? w.state}</StatusBadge>}
+        description={w.onboarding_channel === "bsp_fallback" ? "Terhubung lewat mitra WhatsApp. Nanti dipindahkan ke sambungan langsung dengan Meta." : undefined}>
+        <FormRow label="Verifikasi bisnis Meta" help={w.state === "verification_required" ? `Sekarang klinik hanya bisa memakai 2 nomor WhatsApp. Untuk menambah nomor, ${arranges ? "selesaikan verifikasi bisnis di akun Meta klinik." : "minta Owner atau Admin Pusat menyelesaikan verifikasi bisnis Meta."}` : undefined}>
+          <p className={value}>{VERIFY[w.business_verification_status] ?? w.business_verification_status}</p>
+        </FormRow>
+        <FormRow label="Batas pesan Meta"><p className={value}>{`${w.portfolio_messaging_limit.toLocaleString("id-ID")} kontak per 24 jam`}</p></FormRow>
+        <FormRow label="Batas kirim harian klinik"><p className={value}>{`${w.daily_outbound_budget.toLocaleString("id-ID")} pesan`}</p></FormRow>
+      </FormSection>
+      <FormSection stacked title="Nomor yang terdaftar">
+        {d.d.numbers.length === 0 ? <p className={muted}>Belum ada nomor terdaftar.</p> : (
+          <TableOrRows<N> label="Nomor" rows={d.d.numbers} rowKey={(n) => n.id}
+            columns={[
+              { id: "nama", label: "Nama tampil", cell: (n) => <ItemCell name={n.display_name} code={formatPhone(n.phone_number)} /> },
+              { id: "pakai", label: "Dipakai untuk", cell: (n) => <span className="grid"><span>{purpose(n)}</span>{n.is_coexistence && <span className="text-xs text-muted-foreground">{also}</span>}</span> },
+              { id: "kualitas", label: "Kualitas", cell: quality },
+              { id: "status", label: "Status", cell: stateOf },
+            ]}
+            row={(n) => <WorkRow key={n.id} name={n.display_name} badge={stateOf(n)} detail={[formatPhone(n.phone_number), purpose(n), n.is_coexistence ? also : null, `Kualitas ${quality(n).toLowerCase()}`].filter(Boolean).join(" · ")} />} />
+        )}
+      </FormSection>
     </ListPage>
   );
 }
 
 export default function NomorPage() {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <Suspense fallback={<><PageTitle title={TITLE} /><LoadingList rows={3} label="Memuat nomor" /></>}>
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <Suspense fallback={<><PageTitle title={TITLE} subtitle={ABOUT} /><LoadingList rows={3} label="Memuat nomor" /></>}>
         <Body />
       </Suspense>
     </main>

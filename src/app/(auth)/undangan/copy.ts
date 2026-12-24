@@ -1,3 +1,5 @@
 // One neutral answer for every unusable invitation (unknown, used, cancelled or expired). A plain module: a "use server" module may
 // export only async functions.
-export const GONE = "Undangan sudah tidak berlaku. Minta undangan baru ke klinik Anda.";
+export const GONE_WHAT = "Undangan sudah tidak berlaku.";
+export const GONE_ASK = "Minta undangan baru ke klinik Anda.";
+export const GONE = `${GONE_WHAT} ${GONE_ASK}`;

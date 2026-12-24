@@ -14,11 +14,15 @@ export async function loadKampanye() {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect" as const, to: rc.to };
   const c = rc.kind === "ok" ? rc.active.context : null;
-  if (!c || !PAGE_ROLES.has(c.actingRole)) return { kind: "forbidden" as const };
+  if (!c || !PAGE_ROLES.has(c.actingRole)) return { kind: "forbidden" as const, role: c?.actingRole };
   try {
-    return await withTenantContext(await appPool(), c, async (db) => ({ kind: "ok" as const, d: { ...(await campaignWorkspace(db)), ctx: renderedContext(c) } satisfies Kampanye }));
+    return await withTenantContext(await appPool(), c, async (db) => {
+      const w = await campaignWorkspace(db);
+      // the review request goes out only from the daily scan, the same for everyone (rulebook 189; 0246 refuses it in the queue)
+      return { kind: "ok" as const, d: { ...w, templates: w.templates.filter((t) => t.name !== "ajakan_ulasan"), ctx: renderedContext(c) } satisfies Kampanye };
+    });
   } catch (e) {
-    if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden" as const };
+    if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden" as const, role: c.actingRole };
     throw e;
   }
 }

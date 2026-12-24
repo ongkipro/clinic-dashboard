@@ -1,20 +1,16 @@
 // Ekspor (Keuangan) hub, pure (19 §2.12 "Sub-ledger CSV, komisi per penerima, jurnal (setelah posting map ditandatangani)", UX-22 ▸ Ekspor;
 // HYG-NAV-2). The exports exist as route handlers; this module names them with their gate status. The database is the gate (each route
 // refuses and audits); the hub only explains what is open.
-import { EXPORT_KINDS, type ExportKind, LEDGERS } from "../../../../modules/accounting/subledgers/subledgers";
+import { type AnyLedger, EXPORT_KINDS, type ExportKind } from "../../../../modules/accounting/subledgers/subledgers";
 import { LEDGER } from "../kewajiban/labels";
+import type { Period } from "../period";
 
 export const SET_LABEL: Record<string, string> = {
   payments: "Pembayaran", invoice_lines: "Baris tagihan", commissions: "Komisi", stock: "Mutasi stok",
 };
-export const exportLabel = (k: ExportKind) => ((LEDGERS as readonly string[]).includes(k) ? LEDGER[k as (typeof LEDGERS)[number]] : SET_LABEL[k] ?? k);
+export const exportLabel = (k: ExportKind) => (SET_LABEL[k] ?? LEDGER[k as AnyLedger] ?? k);
 
-export type Period = { from: string; to: string };
-// The current calendar month up to today (local day given by the caller).
-export function monthToDate(today: string): Period {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) throw new RangeError("date");
-  return { from: `${today.slice(0, 7)}-01`, to: today };
-}
+// Every download carries the period the page shows (UX4C-06).
 export const subledgerHref = (k: ExportKind, p: Period) => `/keuangan/kewajiban/ekspor?${new URLSearchParams({ jenis: k, dari: p.from, sampai: p.to })}`;
 export const journalHref = (p: Period) => `/keuangan/buku-besar/ekspor?${new URLSearchParams({ dari: p.from, sampai: p.to })}`;
 export const batchHref = (id: string) => `/komisi/batch/${id}/ekspor`;
@@ -27,13 +23,18 @@ export function journalGate(s: { map_signed: boolean; activated: boolean } | nul
     return { kind: "blocked", reason: "Ekspor jurnal terkunci sampai pemetaan akun disetujui akuntan", unblock: "Owner mengunggah persetujuan akuntan di Kepatuhan",
       href: "/kepatuhan/posting_map_signoff" };
   }
-  // No in-app activation exists (ledger_activations has no writer: open gate G-ACT), so the copy names who decides, not a button.
   if (!s.activated) {
     return { kind: "blocked", reason: "Ekspor jurnal terkunci: buku besar belum diaktifkan",
-      unblock: "Aktivasi buku besar diputuskan owner bersama vendor (gerbang G-ACT); belum ada tombol aktivasi di aplikasi" };
+      unblock: "Owner memulai buku resmi setelah saldo awal disetujui akuntan", href: "/keuangan/buku-besar/mulai" };
   }
   return { kind: "open" };
 }
 // Commission batches export per recipient once submitted (pending approval, approved or paid; 0102).
 export const exportableBatch = (state: string) => state !== "draft";
 export const ALL_KINDS = EXPORT_KINDS;
+export const EXPORT_GROUPS: { label: string; kinds: ExportKind[] }[] = [
+  { label: "Pembayaran, kas dan bank", kinds: ["payments", "cash_bank", "gateway_clearing", "inter_branch"] },
+  { label: "Tagihan dan piutang", kinds: ["invoice_lines", "receivables"] },
+  { label: "Kewajiban ke pasien", kinds: ["paid_not_delivered", "package_liability", "patient_balance", "booking_dp"] },
+  { label: "Komisi, pajak dan stok", kinds: ["commissions", "commission_payable", "staff_receivable", "vat", "stock"] },
+];

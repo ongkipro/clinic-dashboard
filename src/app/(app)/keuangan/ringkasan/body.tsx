@@ -15,6 +15,6 @@ export async function financeBody(searchParams: Promise<SearchParams>) {
   const r = await loadFinancePage({ dari: one(sp.dari), sampai: one(sp.sampai), cabang: one(sp.cabang) });
   if (r.kind === "redirect") redirect(r.to);
   if (r.kind === "not-found") notFound(); // another tenant's branch id (TEN-1)
-  if (r.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "ringkasan keuangan" }} />;
+  if (r.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "ringkasan keuangan", page: "/keuangan/ringkasan" }} />;
   return <FinanceSummary as="section" {...r.props} />;
 }

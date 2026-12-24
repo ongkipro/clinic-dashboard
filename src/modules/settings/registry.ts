@@ -114,7 +114,7 @@ export const SETTINGS: SettingDef[] = [
     default: { dp_booking: false, batas_ubah: 24 }, source: { kind: "decision", ref: "CD-06" }, note: "Nilai per layanan diatur di Master Layanan.",
   },
   {
-    key: "SET-11", group: "uang", label: "Penyetuju refund tunai", scope: "tenant", changers: ["owner"], drafts: AP_TO_OWNER,
+    key: "SET-11", group: "uang", label: "Penyetuju refund uang", scope: "tenant", changers: ["owner"], drafts: AP_TO_OWNER,
     kind: "value", spec: { t: "enum", of: [{ v: "owner", l: "Owner" }, { v: "owner_manager", l: "Owner + Manajer" }] }, default: "owner", source: { kind: "decision", ref: "CD-08" },
   },
   {
@@ -161,16 +161,16 @@ export const SETTINGS: SettingDef[] = [
   {
     key: "SET-49", group: "uang", label: "Perpanjangan paket oleh manajer", scope: "tenant", changers: ["owner"], drafts: AP_TO_OWNER,
     kind: "value", spec: I(0, 90, "hari"), default: 90, source: { kind: "decision", ref: "19 §5 SET-49" }, note: "Paling banyak satu kali per paket; 0 = tidak diizinkan.",
-    hidden: "package extension by a manager: no extension command exists yet",
   },
 
   { key: "SET-39", group: "pajak", label: "Status PKP dan tanggal efektif; kategori pajak per item; pembulatan", scope: "tenant", changers: ["owner"], drafts: [], kind: "ref", defaultText: "Non-PKP sampai ada bukti; pembulatan ke rupiah", boundsText: "PKP perlu catatan saran pajak (PR-24); tarif PPN tetap", href: "/kepatuhan", owner: "Register Kepatuhan" },
 
-  { key: "SET-15", group: "jadwal", label: "Lepas slot bila terlambat", scope: "branch", changers: ["manager"], drafts: [], kind: "value", spec: O(I(5, 60, "menit")), default: null, source: { kind: "decision", ref: "CD-09, D-05" }, note: "Hanya melepas slot; sesi tidak pernah dipotong karena terlambat (BILL-24)." },
+  { key: "SET-15", group: "jadwal", label: "Lepas slot bila terlambat", scope: "branch", changers: ["manager"], drafts: [], kind: "value", spec: O(I(5, 60, "menit")), default: null, source: { kind: "decision", ref: "CD-09, D-05" }, note: "From this time the front office may release the slot (0277, empty: 15 minutes); a session is never deducted for lateness (BILL-24)." },
   {
     key: "SET-16", group: "jadwal", label: "Booking online: horizon, batas H-, DP pasien baru", scope: "branch", changers: ["admin_pusat"], drafts: [],
     kind: "value", spec: obj([["horizon", "Horizon", I(1, 90, "hari")], ["batas", "Batas sebelum jadwal", I(0, 48, "jam")], ["dp_pasien_baru", "DP wajib pasien baru", { t: "bool" }]]),
     default: { horizon: 30, batas: 2, dp_pasien_baru: false }, source: P25, note: "Layanan yang bisa dibooking online ditandai di Master Layanan.",
+    held: { fields: ["dp_pasien_baru"], label: "Booking online: horizon, batas H-", why: "who pays a DP is chosen per service since P08 (0277, Master Layanan)" },
   },
   { key: "SET-17", group: "jadwal", label: "Tahan slot saat bayar DP", scope: "tenant", changers: ["admin_pusat"], drafts: [], kind: "value", spec: I(5, 30, "menit"), default: 10, source: { kind: "research", ref: "§10.3" } },
   { key: "SET-38", group: "jadwal", label: "Peringatan pasien menunggu", scope: "branch", changers: ["manager"], drafts: [], kind: "value", spec: I(5, 120, "menit"), default: 20, source: P25 },
@@ -185,6 +185,7 @@ export const SETTINGS: SettingDef[] = [
       ["orientasi", "Orientasi TV", { t: "enum", of: [{ v: "landscape", l: "Mendatar" }, { v: "portrait", l: "Tegak" }] }],
     ]),
     default: { prefiks_loket: "A", prefiks_ruang: "B", suara: false, orientasi: "landscape" }, source: P25, note: "Layar antrean tidak pernah menampilkan nama pasien.",
+    held: { fields: ["prefiks_ruang"], label: "Prefiks nomor, panggilan suara, orientasi TV", why: "rooms have no queue numbers of their own yet" },
   },
 
   {
@@ -239,9 +240,9 @@ export const SETTINGS: SettingDef[] = [
     spec: obj([
       ["nilai_tinggi", "Hitung item nilai tinggi", { t: "enum", of: [{ v: "harian", l: "Harian" }, { v: "mingguan", l: "Mingguan" }, { v: "bulanan", l: "Bulanan" }] }],
       ["lainnya", "Hitung item lain", { t: "enum", of: [{ v: "harian", l: "Harian" }, { v: "mingguan", l: "Mingguan" }, { v: "bulanan", l: "Bulanan" }] }],
-      ["kedaluwarsa", "Peringatan hampir kedaluwarsa", I(7, 180, "hari")],
+      ["kedaluwarsa", "Peringatan hampir kedaluwarsa", I(90, 180, "hari")],
     ]),
-    default: { nilai_tinggi: "mingguan", lainnya: "bulanan", kedaluwarsa: 30 }, source: { kind: "decision", ref: "CD-22, K18" }, note: "Vial terbuka dan toksin selalu dihitung harian (CD-22).",
+    default: { nilai_tinggi: "mingguan", lainnya: "bulanan", kedaluwarsa: 180 }, source: { kind: "decision", ref: "CD-22, K18, STOCK-08" }, note: "Vial terbuka dan toksin selalu dihitung harian (CD-22).",
   },
 
   // DEC-138 (2): note templates are platform-managed in Release 1 (read-only row, no href).
@@ -255,7 +256,7 @@ export const SETTINGS: SettingDef[] = [
   { key: "SET-30", group: "klinis", label: "Matriks delegasi", scope: "tenant", changers: ["facility_head", "owner"], drafts: [], note: "Penanggung jawab klinik dan owner, dua orang berbeda.", kind: "ref", defaultText: "Matriks bawaan RG-16 (CD-16)", boundsText: "Hanya lebih sempit dari tabel hukum; tidak pernah melewati cek kredensial", href: "/layanan", owner: "Master Layanan › Staf & Delegasi" },
   {
     key: "SET-31", group: "klinis", label: "Target respons keluhan klinis (triase)", scope: "tenant", changers: ["facility_head"], drafts: [],
-    kind: "value", spec: obj([["merah", "Merah", I(5, 60, "menit")], ["kuning", "Kuning", I(30, 240, "menit")], ["hijau", "Hijau", I(4, 24, "jam kerja")]], [["merah", "kuning"]]),
+    kind: "value", spec: obj([["merah", "Merah", I(5, 15, "menit")], ["kuning", "Kuning", I(30, 240, "menit")], ["hijau", "Hijau", I(4, 24, "jam kerja")]], [["merah", "kuning"]]),
     default: { merah: 15, kuning: 120, hijau: 8 }, source: { kind: "decision", ref: "CD-33" },
   },
   { key: "SET-31.layanan", group: "klinis", label: "Target respons keluhan layanan", scope: "tenant", changers: ["owner"], drafts: [], kind: "value", spec: I(1, 24, "jam kerja"), default: 8, source: { kind: "decision", ref: "CD-40" }, note: "Bagian layanan dari SET-31: 19 §5 memberi owner bagian ini (DEC-026)." },

@@ -1,40 +1,47 @@
 // Jadwal Staf (UX-33, PR-48, T-043): the week of one branch for Owner, Admin Pusat and the manager.
-// Sections: branch and week navigation with a role filter; the branch's hours and closures for the week;
-// the week grid (Simpan Jadwal); Cuti & Izin (add, cancel). Other roles see the permission state.
+// Sections: branch and week navigation with a role filter; the week grid (Simpan Jadwal); the branch's hours and closures for the week;
+// Cuti & Izin (add, cancel). Other roles see the permission state.
+import { cn } from "cn";
+import { CalendarSearch, Clock, Plus, Printer } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { PageTitle } from "../../../components/templates/templates";
+import { DashboardCell, DashboardGrid } from "../../../components/dashboard/page";
+import { BranchSelect } from "../../../components/shell/branch-select";
+import { FormSection } from "../../../components/templates/form-page";
+import { WorkRow } from "../../../components/templates/rows";
+import { ListPage, PageTitle, RowList } from "../../../components/templates/templates";
 import { buttonVariants } from "../../../components/ui/button";
-import { LinkTabs } from "../../../components/ui/link-tabs";
-import { EmptyState, LoadingList, PermissionState } from "../../../components/ui/states";
+import { EmptyState } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
+import { DateSteps } from "../jadwal/daftar/view";
+import { FilterSelect } from "../jadwal/filter-select";
 import { mondayOf, loadJadwal, ROSTER_ROLES } from "./data";
+import { isDate } from "../jadwal/janji-text";
 import { AddLeaveForm, CancelLeave, WeekForm } from "./forms";
 import { DAY_SHORT, dayLabel, LEAVE_LABEL, ROLE_LABEL } from "./labels";
 
 export const metadata: Metadata = { title: "Jadwal Staf — Clinic Dashboard" };
-type Q = { cabang?: string; minggu?: string; peran?: string };
+type Q = { cabang?: string; minggu?: string; peran?: string; staf?: string; dari?: string; sampai?: string }; // staf, dari, sampai: from Janji Terdampak, to fill Catat cuti
 const muted = "m-0 text-xs text-muted-foreground";
+const HEAD = { title: "Jadwal Staf", subtitle: "Jam kerja, cuti, dan izin staf cabang per minggu." };
+const small = cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline");
 const shift = (d: string, n: number) => {
   const x = new Date(`${d}T12:00:00Z`);
   x.setUTCDate(x.getUTCDate() + n);
   return x.toISOString().slice(0, 10);
 };
 
-function Shell({ children }: { children: React.ReactNode }) {
-  return <main className="mx-auto grid w-full max-w-[1280px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">{children}</main>;
-}
-
 async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const q = await searchParams;
   const p = await loadJadwal(q);
   if (p.kind === "redirect") redirect(p.to);
-  if (p.kind === "forbidden") return <Shell><PageTitle title="Jadwal Staf" /><PermissionState object="jadwal staf" /></Shell>;
-  if (p.kind === "no-branch") return <Shell><PageTitle title="Jadwal Staf" /><EmptyState message="Belum ada cabang yang dapat Anda atur." /></Shell>;
+  if (p.kind === "forbidden") return <ListPage {...HEAD} state={{ kind: "permission", object: "jadwal staf", page: "/jadwal-staf", role: p.role }} />;
+  if (p.kind === "no-branch") return <ListPage {...HEAD} state={{ kind: "blocked", reason: "Belum ada cabang aktif", unblock: "Pilih cabang di Saya › Ganti Cabang" }} />;
   const role = (ROSTER_ROLES as readonly string[]).includes(q.peran ?? "") ? q.peran! : "";
   const staff = role ? p.staff.filter((s) => s.roles.includes(role as never)) : p.staff;
+  const away = p.staff.some((s) => s.id === q.staf) && isDate(q.dari) && q.dari >= p.today ? { staff: q.staf!, from: q.dari, to: isDate(q.sampai) ? q.sampai : q.dari } : undefined;
   const href = (o: Partial<Q>) => {
     const u = new URLSearchParams({ cabang: p.branch.id, minggu: p.week, ...(role ? { peran: role } : {}), ...o });
     for (const [k, v] of [...u.entries()]) if (!v) u.delete(k);
@@ -46,97 +53,87 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const sameEveryDay = hours.every(([, h]) => h === hours[0][1]);
   const active = p.leave.filter((l) => !l.cancelledAt);
   const name = (id: string) => p.staff.find((s) => s.id === id)?.name ?? "Staf";
+  // One row above the grid: its title, "Salin Minggu Lalu" (part of the form, so the form places the row) and the print link.
+  const gridTitle = <h2 id="kisi" className="m-0 text-base font-semibold text-foreground">Jadwal kerja</h2>;
+  const print = <Link className={small} href={`/jadwal-staf/cetak?${new URLSearchParams({ cabang: p.branch.id, minggu: p.week })}`}><Printer aria-hidden="true" />Cetak Jadwal Dokter</Link>;
   return (
-    <Shell>
-      <PageTitle title="Jadwal Staf" />
-      <nav aria-label="Pilih cabang, minggu dan peran" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-[var(--radius-group)] border border-border bg-card p-3.5 shadow-xs">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          {p.branches.length > 1 && (
-            <LinkTabs
-              label="Cabang"
-              items={p.branches.map((b) => ({ label: b.name, href: href({ cabang: b.id }), active: b.id === p.branch.id }))}
-            />
-          )}
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <Link className={`${buttonVariants({ variant: "outline", size: "sm" })} min-w-[var(--target)] no-underline`} href={href({ minggu: shift(p.week, -7) })} aria-label="Minggu sebelumnya">‹<span className="max-md:sr-only"> Minggu sebelumnya</span></Link>
-            <span className="px-2 text-sm font-semibold text-foreground">{dayLabel(p.days[0])} – {dayLabel(p.days[6])}</span>
-            <Link className={`${buttonVariants({ variant: "outline", size: "sm" })} min-w-[var(--target)] no-underline`} href={href({ minggu: shift(p.week, 7) })} aria-label="Minggu berikutnya"><span className="max-md:sr-only">Minggu berikutnya </span>›</Link>
-            {p.week !== mondayOf(p.today) && <Link className={`${buttonVariants({ variant: "secondary", size: "sm" })} no-underline`} href={href({ minggu: "" })}>Minggu ini</Link>}
-          </div>
-        </div>
-        <div className="min-w-0 border-t border-border pt-2.5">
-          <LinkTabs
-            label="Peran"
-            variant="pills"
-            items={[
-              { label: "Semua peran", href: href({ peran: "" }), active: !role },
-              ...ROSTER_ROLES.map((r) => ({ label: ROLE_LABEL[r], href: href({ peran: r }), active: role === r })),
-            ]}
-          />
-        </div>
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <PageTitle {...HEAD} />
+      <nav aria-label="Pilih cabang, minggu dan peran" className="flex min-w-0 flex-wrap items-center gap-2">
+        <DateSteps prev={href({ minggu: shift(p.week, -7) })} next={href({ minggu: shift(p.week, 7) })} today={p.week === mondayOf(p.today) ? undefined : href({ minggu: "" })}>
+          {`${dayLabel(p.days[0])} – ${dayLabel(p.days[6])}`}
+        </DateSteps>
+        <BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path="/jadwal-staf" keep={{ minggu: p.week, peran: role }} />
+        <FilterSelect label="Peran" items={[
+          { label: "Semua", href: href({ peran: "" }), active: !role },
+          ...ROSTER_ROLES.map((r) => ({ label: ROLE_LABEL[r], href: href({ peran: r }), active: role === r })),
+        ]} />
       </nav>
 
-      <section aria-labelledby="jam-cabang" className="grid min-w-0 gap-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="jam-cabang" className="m-0 text-base font-semibold text-foreground">Jam buka & libur {p.branch.name}</h2>
-          <Link className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]" href={`/pengaturan/cabang/${p.branch.id}#jam`}>Ubah jam buka dan libur cabang ›</Link>
-        </div>
-        {sameEveryDay ? (
-          <p className="m-0 text-sm text-foreground">{`Setiap hari ${hours[0][1]}${p.closures.length === 0 ? " · tidak ada libur minggu ini" : ""}`}</p>
-        ) : (
-          <dl className="m-0 grid min-w-0 grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2">
-            {hours.map(([d, h]) => (
-              <div key={d} className="rounded-lg border border-border bg-card p-3 shadow-xs">
-                <dt className={muted}>{d}</dt>
-                <dd className="tabular m-0 mt-0.5 text-sm font-semibold text-foreground [overflow-wrap:anywhere]">{h}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-        {!sameEveryDay && p.closures.length === 0 && <p className={muted}>Tidak ada libur minggu ini.</p>}
-        {p.closures.length > 0 && (
-          <ul aria-label="Libur minggu ini" className="m-0 flex list-none flex-wrap gap-2 p-0">
-            {p.closures.map((c) => <li key={c.id}><StatusBadge tone="warning">{`${dayLabel(c.date)}${c.from ? ` ${c.from}–${c.until}` : ""}: ${c.reason}`}</StatusBadge></li>)}
-          </ul>
-        )}
-      </section>
-
-      <section aria-labelledby="kisi" className="grid min-w-0 gap-2">
-        <h2 id="kisi" className="m-0 text-base font-semibold text-foreground">Jadwal kerja</h2>
-        {p.staff.length === 0
-          ? <EmptyState message="Belum ada staf yang ditugaskan di cabang ini." />
-          : staff.length === 0
-            ? <EmptyState message={`Tidak ada staf dengan peran ${ROLE_LABEL[role]} di cabang ini.`} />
-            : <WeekForm key={`${p.branch.id}-${p.week}-${role}`} ctx={p.ctx} branch={p.branch.id} week={p.week} days={p.days} today={p.today} staff={staff} shifts={p.shifts} leave={p.leave} />}
-      </section>
-
-      <section aria-labelledby="cuti" className="grid min-w-0 gap-3">
-        <h2 id="cuti" className="m-0 text-base font-semibold text-foreground">Cuti & izin</h2>
-        {active.length === 0
-          ? <p className="m-0">Tidak ada staf yang cuti atau izin minggu ini.</p>
-          : (
-            <ul aria-label="Cuti dan izin minggu ini" className="m-0 grid list-none gap-3 p-0">
-              {active.map((l) => {
-                const label = `${LEAVE_LABEL[l.kind]} ${name(l.staffId)} ${dayLabel(l.from)}${l.to !== l.from ? ` – ${dayLabel(l.to)}` : ""}`;
-                return (
-                  <li key={l.id} className="@container grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-border bg-card p-3 shadow-xs">
-                    <span className="font-semibold [overflow-wrap:anywhere]">{label}</span>
-                    <p className={`${muted} [overflow-wrap:anywhere]`}>{l.reason}</p>
-                    {l.from >= p.today && <CancelLeave ctx={p.ctx} id={l.id} label={label} />}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        <div className="rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs"><AddLeaveForm ctx={p.ctx} branch={p.branch.id} staff={p.staff} today={p.today} /></div>
-      </section>
-    </Shell>
+      {/* ADAPTIVE.md 4.10: the week first; the branch's hours and who is away beside each other under it, on a wide screen beside it. */}
+      <DashboardGrid>
+        <DashboardCell span={{ t3: 12, t5: 8 }}>
+          <section aria-labelledby="kisi" className="grid min-w-0 gap-2">
+            {(p.staff.length === 0 || staff.length === 0) && <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">{gridTitle}{print}</div>}
+            {p.staff.length === 0
+              ? <EmptyState message="Belum ada staf yang ditugaskan di cabang ini." />
+              : staff.length === 0
+                ? <EmptyState message={`Tidak ada staf dengan peran ${ROLE_LABEL[role]} di cabang ini.`} />
+                : <WeekForm key={`${p.branch.id}-${p.week}-${role}`} ctx={p.ctx} branch={p.branch.id} week={p.week} days={p.days} today={p.today} staff={staff} shifts={p.shifts} previous={p.previous} closures={p.closures} leave={p.leave} title={gridTitle} print={print} />}
+          </section>
+        </DashboardCell>
+        <DashboardCell span={{ t3: 12, t5: 4 }}>
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4 @t2/page:@max-t5/page:grid-cols-2">
+          <FormSection stacked={!sameEveryDay || p.closures.length > 0} title={`Jam buka & libur ${p.branch.name}`} action={<Link className={small} href={`/pengaturan/cabang/${p.branch.id}#jam`}><Clock aria-hidden="true" />Ubah jam buka dan libur cabang</Link>}
+            description={sameEveryDay ? `Setiap hari ${hours[0][1]}${p.closures.length === 0 ? " · tidak ada libur minggu ini" : ""}` : undefined}>
+            {!sameEveryDay && (
+              <dl className="m-0 grid min-w-0 grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2">
+                {hours.map(([d, h]) => (
+                  <div key={d} className="rounded-lg border border-border p-3">
+                    <dt className={muted}>{d}</dt>
+                    <dd className="tabular m-0 mt-0.5 text-sm font-semibold text-foreground [overflow-wrap:anywhere]">{h}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            {!sameEveryDay && p.closures.length === 0 && <p className={muted}>Tidak ada libur minggu ini.</p>}
+            {p.closures.length > 0 && (
+              <ul aria-label="Libur minggu ini" className="m-0 flex list-none flex-wrap gap-2 p-0">
+                {p.closures.map((c) => <li key={c.id}><StatusBadge tone="warning">{`${dayLabel(c.date)}${c.from ? ` ${c.from}–${c.until}` : ""}: ${c.reason}`}</StatusBadge></li>)}
+              </ul>
+            )}
+          </FormSection>
+          <FormSection id="cuti" stacked title="Cuti & izin" description={active.length === 0 ? "Tidak ada staf yang cuti atau izin minggu ini." : "Staf yang tidak hadir minggu ini."}
+            action={<Link className={small} href={`/jadwal/terdampak?cabang=${p.branch.id}`}><CalendarSearch aria-hidden="true" />Lihat janji yang terdampak</Link>}>
+            {active.length > 0 && (
+              <RowList label="Cuti dan izin minggu ini">
+                {active.map((l) => {
+                  const days = `${dayLabel(l.from)}${l.to !== l.from ? ` – ${dayLabel(l.to)}` : ""}`;
+                  const s = p.staff.find((x) => x.id === l.staffId);
+                  return (
+                    <WorkRow key={l.id} person name={name(l.staffId)} badge={<StatusBadge tone="warning">{LEAVE_LABEL[l.kind]}</StatusBadge>} detail={`${s ? `${s.roles.map((r) => ROLE_LABEL[r]).join(", ")} · ` : ""}${days} · ${l.reason}`}
+                      more={l.from >= p.today && <CancelLeave ctx={p.ctx} id={l.id} label={`${LEAVE_LABEL[l.kind]} ${name(l.staffId)} ${days}`} />} />
+                  );
+                })}
+              </RowList>
+            )}
+            {p.staff.length > 0 && (
+              <details id="catat-cuti" open={away !== undefined || undefined} className="min-w-0 scroll-mt-20">
+                <summary className={cn(small, "w-fit cursor-pointer list-none [&::-webkit-details-marker]:hidden")}><Plus aria-hidden="true" />Catat cuti atau izin</summary>
+                <div className="mt-4 max-w-3xl"><AddLeaveForm ctx={p.ctx} branch={p.branch.id} staff={p.staff} today={p.today} start={away} /></div>
+              </details>
+            )}
+          </FormSection>
+          </div>
+        </DashboardCell>
+      </DashboardGrid>
+    </main>
   );
 }
 
 export default function Page({ searchParams }: { searchParams: Promise<Q> }) {
   return (
-    <Suspense fallback={<Shell><PageTitle title="Jadwal Staf" /><LoadingList label="Memuat jadwal staf" /></Shell>}>
+    <Suspense fallback={<ListPage {...HEAD} state={{ kind: "loading" }} />}>
       <Body searchParams={searchParams} />
     </Suspense>
   );

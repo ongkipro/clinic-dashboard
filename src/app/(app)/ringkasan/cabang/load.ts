@@ -1,5 +1,5 @@
-// Ringkasan Cabang (UX-21, PR-33b; T-110): the page-data core. It reads ONE branch through readBranchSummary (existing granted readers with
-// their own authority) and resolves the view state with the slice-1 model (resolveView). No `server-only`: data.ts gates the role first; this
+// Ringkasan Cabang (UX-21, PR-33b; T-110): the page-data core. It reads ONE branch through readBranchToday and readBranchSummary (existing
+// granted readers with their own authority) and resolves the view state with the slice-1 model (resolveView). No `server-only`: data.ts gates the role first; this
 // core is what the isolation case runs as another tenant's manager.
 // Roles (nav row "/ringkasan/cabang" = M O AP, Panel 2 decision 2): manager → UX-21 for the active branch; owner and admin_pusat are routed
 // elsewhere (owner → T-109's UX-37 Cabang, admin_pusat → the built branch settings /pengaturan/cabang, where it sees and changes every branch)
@@ -11,6 +11,8 @@ import { NAV } from "../../../../components/shell/nav";
 import { CommandError } from "../../../../lib/command";
 import { type Filter, parseFilter, resolveView, type ViewState } from "./model";
 import { readBranchSummary } from "./reader";
+import { part } from "../part";
+import { readBranchToday, transferDifferencesAt } from "./today";
 
 export const PATH = "/ringkasan/cabang";
 // Panel 2 decision 2 routing intents (targets not on main yet; applied at mount, never here)
@@ -40,9 +42,13 @@ export async function cabangIn(db: pg.ClientBase, role: Role, activeBranchId: st
       await db.query("release savepoint ringkasan_cabang_page");
       return { kind: "ok", filter, state: resolveView({ viewer, filter, read: { ok: false } }) };
     }
+    if (!branches.some((b) => b.id === activeBranchId)) throw new CommandError("ERR_NOT_FOUND"); // another tenant's branch (TEN-1)
+    // first the counts that take no staff_access lock, then the summary, whose last four reads take it (DEC-220)
+    const now = await readBranchToday(db, activeBranchId);
     const raw = await readBranchSummary(db, activeBranchId, role);
+    const transferDifferences = await part(db, () => transferDifferencesAt(db, activeBranchId));
     await db.query("release savepoint ringkasan_cabang_page");
-    return { kind: "ok", filter, state: resolveView({ viewer, filter, read: { ok: true, raw } }) };
+    return { kind: "ok", filter, state: resolveView({ viewer, filter, read: { ok: true, raw, now: { ...now, transferDifferences } } }) };
   } catch (e) {
     await db.query("rollback to savepoint ringkasan_cabang_page");
     if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") return { kind: "not-found" };

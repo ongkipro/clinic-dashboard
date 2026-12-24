@@ -23,7 +23,7 @@
 
 export const METRICS = ["k1", "k2", "receivables"] as const;
 export type Metric = (typeof METRICS)[number];
-export const METRIC_LABEL: Record<Metric, string> = { k1: "Uang masuk (K1)", k2: "Layanan selesai (K2)", receivables: "Piutang" };
+export const METRIC_LABEL: Record<Metric, string> = { k1: "Uang masuk", k2: "Layanan selesai", receivables: "Piutang" };
 
 export type Ref = { kind: string; id: string; label: string }; // label: receipt / invoice / document number shown to finance
 export type Fact = { metric: Metric; ref: Ref; day: string; branchId: string; amount: number };

@@ -4,6 +4,8 @@
 // the account's memberships, recorded (org_actions) and then stored for this device.
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import type { Role } from "../../../auth/policy";
+import { switchTarget } from "../../../components/shell/switch-target";
 import { ContextSwitchError, serializeSelection, STALE_CONTEXT, staleContext, type SwitchRequest, switchContext } from "./context";
 import { appPool, CONTEXT_COOKIE, requestContext } from "./store";
 
@@ -37,5 +39,6 @@ export async function switchAction(_prev: SwitchState, form: FormData): Promise<
     path: "/",
     maxAge: 60 * 60 * 24 * 180,
   });
-  redirect("/saya");
+  // The header's branch switch sends the page it was used on (`from`); every other switch ends on Saya.
+  redirect(req.kind === "branch" && form.has("from") ? switchTarget(next.role as Role, form.get("from")) : "/saya");
 }

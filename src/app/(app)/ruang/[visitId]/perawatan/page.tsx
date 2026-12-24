@@ -1,0 +1,54 @@
+// Cetak Perawatan di Rumah (/ruang/[visitId]/perawatan, GAPS N04 (6)): the aftercare text of each finished treatment of the visit, as the clinical reviewer
+// approved it with the service, on one sheet for the patient. No note, no material and no finding. treatment_record writes the audit row.
+import type { Metadata } from "next";
+import { notFound, redirect } from "next/navigation";
+import { Suspense } from "react";
+import type { Role } from "../../../../../auth/policy";
+import { PrintButton } from "../../../../../components/print/print-button";
+import { PrintDocument } from "../../../../../components/print/print-document";
+import { ListPage } from "../../../../../components/templates/templates";
+import { LoadingList, PermissionState } from "../../../../../components/ui/states";
+import { requestContext } from "../../../../../modules/org/context/store";
+import { READERS } from "../../labels";
+import { NoBranch } from "../../no-branch";
+import { loadRecord } from "../../record-sections";
+import { controlForPatient, moment } from "../../record-text";
+
+export const metadata: Metadata = { title: "Perawatan di Rumah — Clinic Dashboard", robots: { index: false, follow: false } };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+type Props = { params: Promise<{ visitId: string }> };
+
+async function Body({ params }: Props) {
+  const { visitId } = await params;
+  const rc = await requestContext();
+  if (rc.kind === "redirect") redirect(rc.to);
+  const role = rc.kind === "ok" ? rc.active.context.actingRole : undefined;
+  if (!role || !READERS.has(role)) return <PermissionState object="cetakan perawatan di rumah" roles={[...READERS] as Role[]} role={role} />;
+  if (rc.kind === "ok" && !rc.active.context.activeBranchId) return <NoBranch title="Perawatan di Rumah" />;
+  const d = UUID.test(visitId) ? await loadRecord(visitId) : null;
+  if (!d) notFound();
+  const items = d.items.filter((i) => i.aftercare);
+  const back = { label: "Ceklis Tindakan", href: `/ruang/${visitId}` };
+  const head = { title: "Perawatan di Rumah", subtitle: "Untuk dibawa pasien pulang. Jelaskan isinya sebelum pasien pergi.", back };
+  if (items.length === 0) return <ListPage as="section" {...head} state={{ kind: "empty", message: "Tindakan ini belum punya petunjuk perawatan. Isinya ditulis di Master Layanan.", action: "Kembali ke Ceklis Tindakan", actionHref: back.href }} />;
+  return (
+    <ListPage as="section" {...head} state={{ kind: "rows" }} actionSlot={<PrintButton />}>
+      <PrintDocument clinic={d.clinic} branch={d.branch} address={d.address} title="Perawatan di Rumah" printedBy={d.reader} printedAt={moment(new Date().toISOString(), d.timezone)}>
+        <table><tbody>
+          <tr><th scope="row">Pasien</th><td>{`${d.patient}, ${d.mrn}`}</td></tr>
+          {items.map((i) => (
+            <tr key={i.execution_id}><th scope="row">{`${i.name}, ${moment(i.finished_at, d.timezone)}`}</th><td className="whitespace-pre-wrap [overflow-wrap:anywhere]">{[i.aftercare, controlForPatient(i.control, d.timezone)].filter(Boolean).join("\n\n")}</td></tr>
+          ))}
+        </tbody></table>
+      </PrintDocument>
+    </ListPage>
+  );
+}
+
+export default function PerawatanPage(p: Props) {
+  return (
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <Suspense fallback={<LoadingList rows={4} />}><Body {...p} /></Suspense>
+    </main>
+  );
+}

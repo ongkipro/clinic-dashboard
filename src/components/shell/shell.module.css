@@ -1,10 +1,12 @@
-/* Clinic shell (Hybrid shadcn/ui Admin Dashboard, PR-86, NAV-1–NAV-3, UI-11, UI-14).
-   Compact (< 700 px): slim top bar + content + glass bottom tab bar.
-   Regular (>= 700 px): collapsible 256 px / 48 px icon-rail sidebar + 64 px top header.
-   Tokens only; light only. */
+/* Clinic shell (PR-86, NAV-1–NAV-3, UI-11, UI-14), laid out like Volum Admin.
+   Compact (< 700 px): 56 px top bar + content + glass bottom tab bar.
+   Regular (>= 700 px): the sidebar (256 px or a 48 px icon rail; below 1180 px always the rail) on the grey frame, and a white content
+   panel with its own 56 px header.
+   Tokens only; light only. The chip, the tiles and the way a layer opens are the shared classes of styles/layer.css (.chip-track, .tile,
+   .overlay-…); here stands only where they sit. A rule here is unlayered and wins over them, so .row and .tabPlate set no fill at rest. */
 .shell {
   min-height: 100dvh;
-  background: var(--bg-grouped);
+  background: var(--bg);
   color: var(--label);
 }
 .skip {
@@ -20,19 +22,31 @@
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-field);
 }
-.srOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+.shell :focus-visible,
+.sheet :focus-visible,
+.palette :focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: 2px;
+}
+/* Full-width rows and rail icons stand near an edge that clips. */
+:is(.sidebar, .sheet) :focus-visible {
+  outline-offset: 0;
+}
+.shell [data-slot="date-input"]:focus-visible,
+.shell [data-slot="month-input"]:focus-visible,
+.shell [data-slot="datetime-input"]:focus-visible,
+.shell [data-slot="time-input"]:focus-visible,
+.palette [data-slot="command-input"]:focus-visible {
+  outline: none;
 }
 
+/* Content panel. */
 .main {
   min-width: 0;
   display: flex;
   flex-direction: column;
   min-height: 100dvh;
+  background: var(--bg);
 }
 .content {
   flex: 1;
@@ -41,102 +55,334 @@
   padding-bottom: calc(76px + env(safe-area-inset-bottom));
   outline: none;
 }
+/* The page starts where the header's content starts, also when the panel is wider than the page container. */
+.content > :is(main, [data-slot="page-tabs"]) {
+  margin-inline: 0 auto;
+}
+/* Compact: room for the page's fixed primary action (PageTitle, 60 px up) after the last row; it grows with the text size. The
+   min-width: 700px block below replaces the padding, where the action sits in the header again. */
+@media (max-width: 699.98px) {
+  .content:has([data-slot="page-primary"] > *) {
+    padding-bottom: calc(60px + 4.75rem + env(safe-area-inset-bottom));
+  }
+}
 
-/* Top bar: crisp 56-64 px header, context leading, global actions trailing. */
+/* Header: 56 px at every text size (table heads stick below it, templates/data-table.tsx). White at rest; once the page moves under it
+   shell.tsx adds .bar-glass and data-scrolled. */
 .topbar {
   position: sticky;
   top: 0;
   z-index: 30;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
+  gap: var(--space-1);
   min-height: 56px;
-  padding: max(env(safe-area-inset-top), var(--space-2)) var(--space-4) var(--space-2);
-  background: var(--surface);
-  border-top: 0;
+  padding: env(safe-area-inset-top) var(--space-2) 0;
   border-bottom: 1px solid var(--border);
 }
-.topLeft {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  flex: 1 1 auto;
+.topbar:not([data-scrolled]) {
+  background: var(--bg);
 }
-.context {
-  display: grid;
-  min-width: 0;
-  gap: 1px;
+/* Homes and summaries: one light behind the header, the title and the tabs, gone before the first card (paint only, so nothing traps a
+   fixed child of the page). */
+.main[data-light] {
+  background: linear-gradient(color-mix(in srgb, var(--bg) 0%, transparent) 20%, var(--bg)) 0 0 / 100% 11rem no-repeat, var(--glow) 0 0 / 100% 11rem no-repeat, var(--bg);
 }
-.contextRow {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  flex-wrap: wrap;
+.main[data-light] .topbar:not([data-scrolled]) {
+  border-color: transparent;
+  background: none;
 }
-.branch,
-.branchStatic {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: var(--target);
-  padding: 0 10px;
-  border-radius: var(--radius-field);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--label);
-  text-decoration: none;
-  font-size: 0.875rem;
-  font-weight: 600;
-  min-width: 0;
-  max-width: 100%;
+.topbar[data-scrolled] {
+  border-top: 0;
+  box-shadow: var(--shadow-control);
 }
-.branch {
-  color: var(--tint);
-  transition: background-color var(--dur-press), border-color var(--dur-press);
-}
-.branch:hover {
-  background: var(--tint-soft);
-  border-color: color-mix(in srgb, var(--tint) 35%, transparent);
-}
-.branch svg,
-.branchStatic svg {
-  width: 0.95rem;
-  height: 0.95rem;
+.divider {
+  width: 1px;
+  height: min(1rem, 24px);
   flex: none;
+  background: var(--border);
 }
-.branchName {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+  margin-left: auto;
 }
-/* Compact: the words all branches share are not drawn, so the chip shows what tells the branches
-   apart ("Kemang", "Semua"); they stay inline text, so the chip's text and the link's name keep
-   the full branch name. */
-@media (max-width: 699.98px) {
-  .compactHidden {
-    font-size: 0;
+/* Ghost, round: header icons, pins and close buttons. */
+.iconButton {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--target);
+  min-height: var(--target);
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--label);
+  cursor: pointer;
+  flex: none;
+  transition: background-color var(--dur-press);
+}
+@media (hover: hover) {
+  .iconButton:hover {
+    background: var(--sidebar-hover);
   }
 }
-.crumbSep {
-  display: none;
-  color: var(--label-3);
-  width: 0.9rem;
-  height: 0.9rem;
-  flex: none;
+.iconButton:is(:active, [data-state="open"]) {
+  background: var(--pressed);
+  transition-duration: 0s;
 }
-.crumbText {
+/* Icons and marks grow with the text up to a cap that fits the 56 px header and the 48 px rail. */
+.iconButton > svg {
+  width: min(1rem, 24px);
+  height: min(1rem, 24px);
+}
+.regularOnly,
+.menuBeside {
   display: none;
+}
+/* Critical count on a header icon (DESIGN.md --badge, white text 6.12:1). */
+.countBadge {
+  position: absolute;
+  top: calc(50% - min(0.9375rem, 20px));
+  left: 50%;
+  min-width: min(1rem, 20px);
+  height: min(1rem, 20px);
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--badge);
+  color: #fff;
+  font-size: min(0.75rem, 14px);
+  font-weight: 600;
+  line-height: min(1rem, 20px);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+/* The room between the header's left and right controls. */
+.branchBox {
+  flex: 1;
+  min-width: 0;
+  container: branch / inline-size;
+}
+.branch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  min-width: 0;
+  min-height: var(--target);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-field);
+  background: transparent;
+  color: var(--label);
+  font: inherit;
   font-size: 0.875rem;
   font-weight: 500;
-  color: var(--label-2);
+  text-align: left;
+}
+button.branch {
+  cursor: pointer;
+  transition: background-color var(--dur-press);
+}
+@media (hover: hover) {
+  button.branch:hover {
+    background: var(--sidebar-hover);
+  }
+}
+button.branch:is(:active, [data-state="open"], [aria-busy="true"]) {
+  background: var(--pressed);
+  transition-duration: 0s;
+}
+.branchMark {
+  display: inline-grid;
+  place-items: center;
+  width: min(1.5rem, 36px);
+  height: min(1.5rem, 36px);
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--on-tint);
+  font-size: min(0.75rem, 18px);
+  font-weight: 600;
+  flex: none;
+}
+.branchMark svg {
+  width: min(0.875rem, 21px);
+  height: min(0.875rem, 21px);
+  color: inherit;
+}
+.branchName {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.roleLine {
+.branchShort {
+  display: none;
+}
+.branchItem {
+  gap: var(--space-2);
+}
+.branchItem .branchName {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.updown {
+  width: min(0.875rem, 21px);
+  height: min(0.875rem, 21px);
+  flex: none;
+  color: var(--label-2);
+}
+.switchError {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: var(--space-4);
+  right: var(--space-4);
+  z-index: 1;
+  width: fit-content;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-field);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 0.875rem;
+}
+/* Compact: the circle stands for the branch, with its own word beside it where 128 px are free (more with larger text); the whole name
+   stays in the button's name and in the text. */
+@media (max-width: 699.98px) {
+  .topbar .branchName {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  @container branch (min-width: 8rem) {
+    .branchShort {
+      display: block;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+}
+
+/* Bottom tab bar (compact < 700 px). */
+.tabbar {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 40;
+  display: grid;
+  /* A longer word takes its room from the shorter ones, so two labels never touch at 320 px. */
+  grid-template-columns: repeat(5, minmax(min-content, 1fr));
+  padding: 2px 4px env(safe-area-inset-bottom);
+  /* On the white bar the chip is the pale accent, without a shadow. */
+  --surface: var(--tint-soft);
+  --e-chip: 0 0 #0000;
+  --chip-radius: var(--radius-capsule);
+}
+.tab {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  min-height: 50px;
+  min-width: 0;
+  padding: 4px 3px;
+  border: 0;
+  background: transparent;
+  color: var(--label-2);
+  text-decoration: none;
+  font: inherit;
+  cursor: pointer;
+}
+.tab,
+.tabPlate {
+  transition: color var(--t-hover), background-color var(--t-hover);
+}
+/* At large text the bar grows as far as five words fit beside each other and the page's fixed action (60 px up) stays clear of it. */
+.tabPlate {
+  position: relative;
+  z-index: 1;
+  display: block;
+  padding: 3px 14px;
+  border-radius: var(--radius-capsule);
+}
+.tab svg {
+  display: block;
+  width: min(1.25rem, 24px);
+  height: min(1.25rem, 24px);
+}
+.tab:has([data-here]),
+.tabPlate[data-here] {
+  color: var(--tint-ink);
+}
+.tab:active .tabPlate:not([data-here]) {
+  background: var(--tint-select-hover);
+  transition-duration: 0s;
+}
+.tabLabel {
+  font-size: max(12px, min(0.75rem, 14px, 3.6vw));
+  line-height: 1.182;
+  font-weight: 500;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* Sidebar: head, scrolling list, foot. The phone's Menu drawer uses the same parts. */
+.sidebar {
+  display: none;
+}
+.sideHead {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-4) var(--space-2);
+  flex: none;
+}
+.brandRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 var(--space-2);
+}
+.brandMark {
+  display: inline-grid;
+  place-items: center;
+  width: min(2rem, 44px);
+  height: min(2rem, 44px);
+  border-radius: var(--radius-field);
+  background: linear-gradient(150deg, var(--s-main) 40%, var(--s-care)); /* the one mark in two hues */
+  color: var(--on-tint);
+  font-size: min(0.75rem, 18px);
+  font-weight: 600;
+  flex: none;
+}
+.brandText,
+.footMeta {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  text-align: left;
+}
+.brand {
+  font-weight: 600;
+  font-size: 0.875rem;
+  line-height: 1.25;
+  /* Two lines: legal names are long and their last word tells clinics apart. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.brandSub,
+.footRole {
   font-size: 0.75rem;
   line-height: 1.3;
   color: var(--label-2);
@@ -144,126 +390,51 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Compact: the top bar keeps the branch (the scope of every number on the page) readable; the
-   clinic · name · role line stays in the accessibility tree for PR-84 and shows from 700 px (the
-   same three facts are in Menu ▸ Saya). */
-@media (max-width: 699.98px) {
-  .roleLine {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-}
-.actions {
+.sideSearch {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: none;
-}
-.collapseBtn {
-  display: none;
-}
-.iconButton {
-  position: relative;
-  display: inline-grid;
-  place-items: center;
-  min-width: var(--target);
-  min-height: var(--target);
-  border: 1px solid transparent;
-  border-radius: var(--radius-field);
-  background: transparent;
-  color: var(--label-2);
-  cursor: pointer;
-  flex: none;
-  transition: background-color var(--dur-press), color var(--dur-press);
-}
-.iconButton:hover {
-  background: var(--surface-2);
-  color: var(--label);
-}
-.iconButton svg {
-  width: 1.125rem;
-  height: 1.125rem;
-}
-/* Critical count on a header icon (DESIGN.md --badge, white text 5.38:1). */
-.countBadge {
-  position: absolute;
-  top: 2px;
-  right: 0;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: var(--badge);
-  color: #fff;
-  font-size: 0.75rem;
-  font-weight: 700;
-  line-height: 16px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
-}
-.avatarCircle {
-  display: inline-grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 999px;
-  background: var(--tint-soft);
-  color: var(--tint);
-  font-size: 0.75rem;
-  font-weight: 700;
-  flex: none;
-}
-.searchSlot {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  min-width: var(--target);
-  min-height: var(--target);
-  padding: 0 10px;
+  width: 100%;
+  min-height: min(2rem, 48px);
+  padding: 0 5px 0 7px;
   border: 1px solid var(--border);
   border-radius: var(--radius-field);
-  background: var(--bg-grouped);
+  background: var(--bg);
   color: var(--label-2);
   font: inherit;
   font-size: 0.875rem;
+  text-align: left;
   cursor: pointer;
   transition: background-color var(--dur-press), border-color var(--dur-press);
 }
-.searchSlot:hover {
-  background: var(--surface-2);
-  color: var(--label);
+@media (hover: hover) {
+  .sideSearch:hover {
+    border-color: var(--control-border);
+  }
 }
-.searchSlot svg {
-  width: 0.95rem;
-  height: 0.95rem;
+.sideSearch:active {
+  background: var(--pressed);
+  transition-duration: 0s;
+}
+.sideSearch svg {
+  width: min(1rem, 24px);
+  height: min(1rem, 24px);
   flex: none;
 }
-/* Compact: only the icon shows, but the words stay in the accessibility tree (visually hidden,
-   never display:none), so the button keeps its name "Cari halaman, pasien atau aksi" (H-05). */
-.searchText {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
 .kbd {
-  display: none;
+  display: inline-flex;
+  align-items: center;
+  height: min(1.25rem, 32px);
+  margin-left: auto;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-2);
   font: inherit;
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 500;
+  line-height: 1;
   white-space: nowrap;
-  padding: 1px 5px;
-  border-radius: 4px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--label-2);
 }
 /* Off Apple platforms the hint names the Ctrl key; the ⌘K text stays in the markup. */
 .kbd[data-ctrl] {
@@ -273,313 +444,265 @@
   content: "Ctrl K";
   font-size: 0.75rem;
 }
-.shell :focus-visible,
-.sheet :focus-visible,
-.palette :focus-visible {
-  outline: 2px solid var(--tint);
-  outline-offset: 2px;
+/* As an icon the search keeps its words for assistive technology (H-05). */
+.headSearch .searchText {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
-.shell [data-slot="date-input"]:focus-visible,
-.shell [data-slot="month-input"]:focus-visible,
-.shell [data-slot="datetime-input"]:focus-visible,
-.shell [data-slot="time-input"]:focus-visible,
-.shell [data-slot="command-input"]:focus-visible {
-  outline: none;
-}
-
-/* Bottom tab bar (compact < 700 px). */
-.tabbar {
-  position: fixed;
-  inset: auto 0 0 0;
-  z-index: 40;
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  padding: 2px 4px env(safe-area-inset-bottom);
-}
-.tab {
-  display: grid;
-  justify-items: center;
-  align-content: center;
-  gap: 2px;
-  min-height: 50px;
-  min-width: 0;
-  padding: 4px 2px;
-  border: 0;
-  background: transparent;
-  color: var(--label-2);
-  text-decoration: none;
-  font: inherit;
-  cursor: pointer;
-}
-/* Tab bars keep a fixed size at large text (HIG); labels never break inside a word. */
-.tab svg {
-  width: 22px;
-  height: 22px;
-}
-.tab[aria-current="page"],
-.tab[data-active="true"] {
-  color: var(--tint);
-}
-.tabLabel {
-  font-size: 11px;
-  line-height: 13px;
-  font-weight: 600;
-  text-align: center;
-  overflow-wrap: normal;
-  word-break: keep-all;
-  hyphens: none;
-  max-width: 100%;
-}
-
-/* Sidebar (regular >= 700 px, collapsible 256 px <-> 48 px icon rail). */
-.sidebar {
+.headSearch .kbd {
   display: none;
-}
-.brandRow {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 64px;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--border);
-  flex: none;
-}
-.brandIcon {
-  width: 18px;
-  height: 18px;
-  color: var(--tint);
-  flex: none;
-}
-.brandText {
-  min-width: 0;
-  display: grid;
-  gap: 1px;
-}
-.brand {
-  font-weight: 700;
-  font-size: 0.875rem;
-  line-height: 1.25;
-  color: var(--label);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.brandSub {
-  font-size: 0.75rem;
-  line-height: 1.2;
-  color: var(--label-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .treeScroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 10px 8px 16px;
+  scroll-padding-block: var(--space-2); /* a row brought into view keeps its shadow off the edge */
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
 }
 .tree {
   display: grid;
-  gap: 4px;
+  gap: var(--space-2);
 }
-.group {
+.tree,
+.loose {
+  --chip-radius: var(--radius-field);
+}
+/* The rows move, not the page: the chip stays on its row (shell.tsx still). */
+.tree[data-still]::before {
+  transition: none;
+}
+.section {
   display: grid;
-  gap: 1px;
+  gap: 4px;
+  padding: var(--space-2) var(--space-4);
 }
-.groupDivider {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-}
-.groupHead {
+.sectionLabel {
   display: flex;
   align-items: center;
-  gap: 8px;
-  width: 100%;
   min-height: 32px;
-  padding: 4px 10px;
+  margin: 0 0 -4px;
+  padding: 0 var(--space-2);
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--label-2);
+}
+.group {
+  min-width: 0;
+}
+.loose {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* The pages of a group: a line from the middle of the group's tile, no icons, the words nearly under the group's word. */
+.pages {
+  display: grid;
+  gap: 1px;
+  margin: 0 0 0 calc(3px + min(0.75rem, 16px));
+  padding: 2px 0 2px 8px;
+  border-left: 1px solid color-mix(in oklab, var(--tint) 30%, transparent);
+  list-style: none;
+}
+.row {
+  position: relative;
+  z-index: 1; /* above the chip on its way */
+  display: flex;
+  align-items: center;
+  gap: min(0.5rem, 12px);
+  width: 100%;
+  min-width: 0;
+  min-height: min(2rem, 48px);
+  padding: 4px var(--space-2) 4px 4px;
   border: 0;
   border-radius: var(--radius-field);
-  background: transparent;
   color: var(--label);
   font: inherit;
-  font-size: 0.75rem;
-  font-weight: 600;
+  font-size: 0.875rem;
+  line-height: 1.25;
+  font-weight: 400;
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
   transition: background-color var(--dur-press);
 }
-.groupHead:hover {
-  background: var(--bg-grouped);
+@media (hover: hover) {
+  .row:not([data-here]):hover {
+    background: var(--tint-soft);
+  }
 }
-.groupHead span {
+.row:not([data-here]):is(:active, [data-state="open"]) {
+  background: var(--pressed);
+  transition-duration: 0s;
+}
+.row[data-here] {
+  font-weight: 500;
+}
+/* While another page is on its way the tile of the open one is pale again: one place at a time. */
+.row[aria-current]:not([data-here], :hover, :focus-visible, :active) > [data-slot="tile"] {
+  color: var(--c);
+}
+.row[aria-current]:not([data-here], :hover, :focus-visible, :active) > [data-slot="tile"]::before {
+  opacity: 0;
+}
+.rowLabel {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.groupIcon {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  color: var(--label-2);
-}
-.groupHead[data-active-group="true"] .groupIcon {
-  color: var(--tint);
 }
 .chevron {
-  width: 14px;
-  height: 14px;
+  width: min(1rem, 24px);
+  height: min(1rem, 24px);
   flex: none;
-  color: var(--label-3);
-  transition: transform var(--dur-press);
-}
-.chevron[data-open="false"] {
-  transform: rotate(-90deg);
-}
-.pages {
-  list-style: none;
-  margin: 0;
-  padding: 2px 0 4px;
-  display: grid;
-  gap: 1px;
-}
-.pageLink {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 32px;
-  flex: 1;
-  min-width: 0;
-  padding: 4px 10px 4px 34px;
-  border-radius: var(--radius-field);
   color: var(--label-2);
-  font-size: 0.875rem;
-  font-weight: 500;
-  text-decoration: none;
-  overflow-wrap: anywhere;
-  transition: background-color var(--dur-press), color var(--dur-press);
 }
-.pageLink:hover {
-  background: var(--bg-grouped);
-  color: var(--label);
+.chevron[data-open="true"] {
+  rotate: 90deg;
 }
-.pageLink[aria-current="page"] {
-  background: var(--tint-soft);
-  color: var(--tint);
-  font-weight: 600;
+/* What waits inside a closed group is a dot, not a sum of different things; the number is in the button's name. Two heads with a chevron
+   and a full badge would also wrap. */
+button.row [data-count-slot] {
+  min-width: 8px;
 }
-.sidebarFooter {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-top: 1px solid var(--border);
-  background: var(--surface);
-  flex: none;
-}
-.footerMeta {
+button.row [data-menu-count] {
+  width: 8px;
   min-width: 0;
-  flex: 1;
-  display: grid;
+  height: 8px;
+  padding: 0;
+  border: 0;
+  background: var(--tint);
+  font-size: 0;
 }
-.footerName {
-  margin: 0;
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--label);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* "Booking Online Masuk" and the room of a count stand on one line of 256 px. */
+.pages .row {
+  gap: 4px;
+  padding: 4px 4px 4px var(--space-2);
 }
-.footerRole {
-  margin: 0;
-  font-size: 0.75rem;
-  color: var(--label-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.pages [data-count-slot] {
+  min-width: min(2.125rem, 44px);
+}
+.pages [data-menu-count] {
+  padding-inline: 4px;
 }
 .signOut {
-  width: 100%;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  font-size: 0.875rem;
-  font-weight: 500;
   color: var(--danger);
-  text-align: left;
-  cursor: pointer;
 }
 .signOutError {
-  margin: 0 var(--space-3) var(--space-2);
+  margin: 0 var(--space-2) var(--space-2);
   color: var(--danger);
   font-size: 0.75rem;
 }
-.listTitle {
-  margin: var(--space-3) var(--space-3) var(--space-1);
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--label-2);
+.sideFoot {
+  margin: 0 var(--space-2);
+  padding: var(--space-2);
+  border-top: 1px solid var(--sidebar-border);
+  flex: none;
 }
-.pinRow {
+.footUser {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 48px;
+  padding: 6px var(--space-2);
+  border: 0;
+  border-radius: var(--radius-field);
+  background: transparent;
+  color: var(--label);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--dur-press);
 }
-.pinRow .pageLink {
-  padding-left: var(--space-3);
+@media (hover: hover) {
+  .footUser:hover {
+    background: var(--tint-soft);
+  }
 }
-.empty {
-  margin: var(--space-4);
+.footUser:is(:active, [data-state="open"]) {
+  background: var(--pressed);
+  transition-duration: 0s;
+}
+.footName {
   font-size: 0.875rem;
-  color: var(--label-2);
+  font-weight: 600;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
-/* Sheets: Menu (compact, full height) and Command Palette (⌘K). */
+/* The Menu below 1180 px: a drawer from the left over the page, as the sidebar. */
 .overlay {
   position: fixed;
   inset: 0;
   z-index: 50;
-  background: rgb(0 0 0 / 0.25);
 }
 .sheet {
   position: fixed;
-  inset: max(env(safe-area-inset-top), 12px) 0 0 0;
+  inset: 0 auto 0 0;
   z-index: 51;
+  width: min(18rem, calc(100vw - 48px));
   display: flex;
   flex-direction: column;
-  background: var(--bg-grouped);
-  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
-  padding-bottom: env(safe-area-inset-bottom);
-  box-shadow: 0 -4px 24px rgb(0 0 0 / 0.14);
-  animation: sheet-in var(--dur-sheet) var(--ease-sheet);
-}
-.sheet .groupHead,
-.sheet .pageLink {
-  min-height: 44px;
-  font-size: 1rem;
+  background: linear-gradient(var(--rail), var(--frame-2));
+  color: var(--label);
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  box-shadow: var(--shadow-overlay);
 }
 .sheetHead {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-3) var(--space-4) 0;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-1) 0 var(--space-2);
 }
-.sheetTitle {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 700;
+/* On a tablet the drawer lies over the page: its X is a touch target there too. */
+.sheetHead .iconButton {
+  min-width: var(--target);
+  min-height: var(--target);
 }
 .sheetBody {
   overflow-y: auto;
   flex: 1;
-  padding-bottom: var(--space-6);
+  min-height: 0;
+}
+.sheet .row {
+  min-height: max(44px, min(2rem, 48px));
+}
+.sheet .brand {
+  display: block; /* the whole name at every text size */
+}
+.sheet .sideFoot {
+  margin: 0; /* the person stands under the clinic's mark and the icons */
+}
+.sheet .section {
+  gap: 0;
+  padding-inline: var(--space-2);
+}
+.sheet .sectionLabel {
+  margin: 0;
+}
+.sheet .loose {
+  gap: 0;
+}
+.pinRow {
+  display: flex;
+  align-items: center;
 }
 .searchField {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin: var(--space-3) var(--space-4);
-  padding: 0 var(--space-3);
+  margin: var(--space-2) var(--space-3);
+  padding: 0 var(--space-2);
   min-height: 44px;
   border: 1px solid var(--control-border);
   border-radius: var(--radius-field);
@@ -587,8 +710,8 @@
   color: var(--label-2);
 }
 .searchField svg {
-  width: 1rem;
-  height: 1rem;
+  width: min(1rem, 24px);
+  height: min(1rem, 24px);
   flex: none;
 }
 .searchField input {
@@ -600,44 +723,59 @@
   font: inherit;
   font-size: 1rem;
   color: var(--label);
-  outline: none;
 }
 .searchField:focus-within {
   border-color: var(--tint);
   outline: 2px solid color-mix(in srgb, var(--tint) 35%, transparent);
 }
-.searchField input:focus-visible {
-  outline: none;
+.empty {
+  margin: var(--space-4);
+  font-size: 0.875rem;
+  color: var(--label-2);
 }
+
+/* Command palette (⌘K). It hangs from a fixed line, so it does not jump while the list gets shorter. */
 .palette {
   position: fixed;
   z-index: 51;
-  left: 50%;
-  top: 12vh;
-  transform: translateX(-50%);
-  width: min(580px, calc(100vw - 2 * var(--space-4)));
+  inset-inline: 0;
+  top: max(12vh, calc(50vh - 170px));
+  margin-inline: auto;
+  transform-origin: 50% 0;
+  width: min(512px, calc(100vw - 2 * var(--space-4)));
   max-height: 74vh;
   display: flex;
   flex-direction: column;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: 0 16px 48px rgb(0 0 0 / 0.16);
+  border-radius: var(--radius-group);
+  box-shadow: var(--shadow-overlay);
   overflow: hidden;
 }
-@keyframes sheet-in {
-  from { transform: translateY(100%); }
-  to { transform: none; }
+.iconButton.paletteClose {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 44px;
+  min-height: 44px;
 }
-@media (prefers-reduced-motion: reduce) {
-  .sheet { animation: none; }
-  .chevron { transition: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .chevron { transition: rotate var(--t-menu) var(--spring); }
+}
+@media (max-width: 699.98px) and (max-height: 520px) {
+  .palette { top: 8px; max-height: calc(100dvh - 16px); }
 }
 
 @media (min-width: 700px) {
   .shell {
+    /* 256 px at normal text; large text widens it (to a quarter of the window), so a menu word is not broken. */
+    --side: max(256px, min(16rem, 26vw));
+    --gutter: 0px; /* on both sides of the rail */
+    --head-search: none; /* the sidebar has it */
     display: grid;
-    grid-template-columns: 256px minmax(0, 1fr);
+    grid-template-columns: calc(var(--side) + 2 * var(--gutter)) minmax(0, 1fr);
+    background: linear-gradient(var(--rail), var(--frame-2)) fixed;
   }
   .sidebar {
     display: flex;
@@ -645,151 +783,212 @@
     position: sticky;
     top: 0;
     height: 100dvh;
-    width: 256px;
-    background: var(--surface);
-    border-right: 1px solid var(--border);
+    width: var(--side);
+    margin-inline: var(--gutter);
+    container-type: inline-size;
     overflow: hidden;
   }
-}
-
-/* The 48 px icon rail: the user's choice at any regular width, or a page's focus mode (NAV-7,
-   <FocusMode />) below 1440 px. The two blocks below are the same rules; keep them equal. */
-@media (min-width: 700px) {
-  .shell[data-collapsed="true"] {
-    grid-template-columns: 48px minmax(0, 1fr);
-  }
-  .shell[data-collapsed="true"] .sidebar {
-    width: 48px;
-  }
-  .shell[data-collapsed="true"] .brandRow {
-    justify-content: center;
-    padding: 0;
-  }
-  .shell[data-collapsed="true"] .brandText,
-  .shell[data-collapsed="true"] .groupHead span,
-  .shell[data-collapsed="true"] .chevron,
-  .shell[data-collapsed="true"] .pages,
-  .shell[data-collapsed="true"] .footerMeta {
-    display: none;
-  }
-  .shell[data-collapsed="true"] .treeScroll {
-    padding: 8px 6px;
-  }
-  .shell[data-collapsed="true"] .groupHead {
-    justify-content: center;
-    padding: 0;
-    width: 36px;
-    height: 36px;
-    min-height: 36px;
-  }
-  .shell[data-collapsed="true"] .sidebarFooter {
-    justify-content: center;
-    padding: 10px 6px;
-  }
-}
-@media (min-width: 700px) and (max-width: 1439.98px) {
-  .shell[data-collapsed="auto"]:has([data-shell-focus]) {
-    grid-template-columns: 48px minmax(0, 1fr);
-  }
-  .shell[data-collapsed="auto"]:has([data-shell-focus]) .sidebar {
-    width: 48px;
-  }
-  .shell[data-collapsed="auto"]:has([data-shell-focus]) .brandRow {
-    justify-content: center;
-    padding: 0;
-  }
-  .shell[data-collapsed="auto"]:has([data-shell-focus]) .brandText,
-  .shell[data-collapsed="auto"]:has([data-shell-focus]) .groupHead span,
-  .shell[data-collapsed="auto"]:has([data-shell-focus]) .chevron,
-  .shell[data-collapsed="auto"]:has([data-shell-focus]) .pages,
-  .shell[data-collapsed="auto"]:has([data-shell-focus]) .footerMeta {
-    display: none;
-  }
-  .shell[data-collapsed="auto"]:has([data-shell-focus]) .treeScroll {
-    padding: 8px 6px;
-  }
-  .shell[data-collapsed="auto"]:has([data-shell-focus]) .groupHead {
-    justify-content: center;
-    padding: 0;
-    width: 36px;
-    height: 36px;
-    min-height: 36px;
-  }
-  .shell[data-collapsed="auto"]:has([data-shell-focus]) .sidebarFooter {
-    justify-content: center;
-    padding: 10px 6px;
-  }
-}
-
-@media (min-width: 700px) {
-  .tabbar {
-    display: none;
+  .main {
+    margin: 8px 8px 8px var(--gutter);
+    min-height: calc(100dvh - 16px);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-panel);
   }
   .topbar {
-    min-height: 64px;
-    height: 64px;
-    padding: 0 var(--space-6);
+    container: bar / inline-size;
+    gap: var(--space-2);
+    /* On a very wide window the header ends where the page ends (160em, src/app/(app)/layout.tsx). */
+    padding-inline: var(--space-6) max(var(--space-6), 100% - 160em - var(--space-6));
   }
-  .collapseBtn {
-    display: inline-grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-field);
-    background: var(--surface);
-    color: var(--label-2);
-    cursor: pointer;
-    flex: none;
-    transition: background-color var(--dur-press), color var(--dur-press);
+  .main[data-light] {
+    background-size: 100% 15rem, 100% 15rem, auto;
   }
-  .collapseBtn:hover {
-    background: var(--bg-grouped);
-    color: var(--label);
+  .topbar:not([data-scrolled]) {
+    border-radius: var(--radius-panel) var(--radius-panel) 0 0;
   }
-  .collapseBtn svg {
-    width: 16px;
-    height: 16px;
-  }
+  /* The page's own width decides its arrangement (tiers t2 to t6, tokens.css; ADAPTIVE.md 1). This is the only container named "page";
+     on a phone there is none, so every /page class is off there. */
   .content {
+    container: page / inline-size;
     padding: var(--space-6);
   }
   .iconButton {
-    min-width: 32px;
-    min-height: 32px;
-    width: 32px;
-    height: 32px;
+    min-width: 36px;
+    min-height: 36px;
   }
-  .searchSlot {
+  .branch {
     min-height: 32px;
-    height: 32px;
-    min-width: 170px;
-    justify-content: space-between;
   }
-  .searchText {
+  .regularOnly {
+    display: inline-grid;
+  }
+  .tabbar {
+    display: none;
+  }
+  .headSearch {
+    display: var(--head-search);
+  }
+}
+@media (min-width: 1180px) {
+  .menuBeside {
+    display: inline-grid;
+  }
+  .menuOver {
+    display: none;
+  }
+}
+/* Beside the rail a header with room (t3) shows the search as the field the open sidebar has, not only its icon. */
+@container bar (min-width: 60em) {
+  .headSearch {
+    grid-template-columns: auto 1fr auto;
+    justify-items: start;
+    gap: 6px;
+    width: 15em;
+    min-height: min(2rem, 48px);
+    margin-right: var(--space-1);
+    padding: 0 5px 0 7px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-field);
+    background: var(--bg);
+    color: var(--label-2);
+    font: inherit;
+    font-size: 0.875rem;
+  }
+  .headSearch .searchText {
     position: static;
     width: auto;
     height: auto;
-    overflow: visible;
     clip-path: none;
   }
-  .kbd {
-    display: inline-block;
-  }
-  .countBadge {
-    top: -6px;
-    right: -6px;
-  }
-  /* The 44 px chip is the compact touch target (H-06); the desktop header keeps 32 px. */
-  .branch,
-  .branchStatic {
-    min-height: 32px;
+  .headSearch .kbd {
+    display: inline-flex;
   }
 }
 
-@media (min-width: 1024px) {
-  .crumbSep,
-  .crumbText {
-    display: inline-block;
+/* The 48 px icon rail, by data-collapsed (shell.tsx): the user's choice ("true") at any regular width; below 1180 px always, whatever was
+   chosen on a wider window, because 256 px of menu would take the page's second column (the button opens the drawer over the page there);
+   and on a focus-mode page (NAV-7, <FocusMode />) below 1440 px, also when the user opened the menu on another page ("open"). Only the
+   width is set here; what the rail shows follows from the width. */
+@media (min-width: 700px) {
+  .shell[data-collapsed="true"] {
+    --side: 48px;
+    --gutter: 8px;
+    --head-search: inline-grid;
+  }
+}
+@media (min-width: 700px) and (max-width: 1179.98px) {
+  .shell {
+    --side: 48px;
+    --gutter: 8px;
+    --head-search: inline-grid;
+  }
+}
+@media (min-width: 700px) and (max-width: 1439.98px) {
+  .shell:is([data-collapsed="auto"], [data-collapsed="open"]):has([data-shell-focus]) {
+    --side: 48px;
+    --gutter: 8px;
+    --head-search: inline-grid;
+  }
+}
+@container (max-width: 100px) {
+  /* The header shows the search beside the rail. */
+  .sideSearch {
+    display: none;
+  }
+  .brandMark,
+  .footUser [data-slot="avatar"] {
+    width: 32px;
+    height: 32px;
+    font-size: min(0.75rem, 14px);
+  }
+  .sideHead {
+    justify-items: center;
+    padding: var(--space-2) 0;
+    gap: var(--space-2);
+  }
+  .brandRow {
+    padding: 0;
+  }
+  .brandText,
+  .chevron,
+  .pages,
+  .updown {
+    display: none;
+  }
+  /* The words stay the name of what they stand in; only the icon is drawn. */
+  .sectionLabel,
+  .rowLabel,
+  .footMeta {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .treeScroll {
+    scrollbar-width: none;
+  }
+  .section {
+    padding-inline: 0;
+  }
+  .row,
+  .footUser {
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    min-height: 32px;
+    margin-inline: auto;
+    padding: 0;
+  }
+  /* Counts sit on the icon, as dots. */
+  .row [data-count-slot] {
+    position: absolute;
+    top: 4px;
+    right: 5px;
+    min-width: 0;
+  }
+  .row [data-menu-count] {
+    width: 8px;
+    min-width: 0;
+    height: 8px;
+    padding: 0;
+    border: 0;
+    background: var(--tint);
+    font-size: 0;
+    outline: 2px solid var(--rail);
+  }
+  .row[data-here] [data-menu-count] {
+    outline-color: var(--surface);
+  }
+  .sideFoot {
+    margin: 0;
+    padding: var(--space-2) 0;
+  }
+}
+
+/* A phone on its side, or a page enlarged a lot: the bar scrolls away instead of taking a sixth of the height. */
+@media (max-height: 480px) {
+  .topbar {
+    position: static;
+  }
+}
+/* Fills disappear in forced colours: the panel and the marks get an edge, as the chip and the tiles do in layer.css. */
+@media (forced-colors: active) {
+  .main,
+  .brandMark,
+  .branchMark {
+    border: 1px solid CanvasText;
+  }
+}
+@media print {
+  .main {
+    margin: 0;
+    border-radius: 0;
+    background: var(--bg);
+    box-shadow: none;
   }
 }

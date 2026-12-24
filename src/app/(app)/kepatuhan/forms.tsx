@@ -3,88 +3,102 @@
 // prominent action; Tolak and Cabut ask for a reason first.
 import { ContextFields } from "../../../components/context-fields";
 import type { RenderedContext } from "../../../modules/org/context/context";
+import { Upload } from "lucide-react";
 import { useActionState, useState } from "react";
+import { FormFoot } from "../../../components/templates/form-page";
 import { Button } from "../../../components/ui/button";
+import { FileInput } from "../../../components/ui/file-input";
+import { Field } from "../../../components/ui/field";
+import { SubmitButton } from "../../../components/ui/submit-button";
 import { decideAction, type EvidenceState, uploadAction } from "./actions";
-import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
+import { FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormInput } from "../../../components/ui/form-input";
+import { FormNotice } from "../../../components/ui/form-notice";
 
-const input = FIELD_INPUT;
+const NONE: EvidenceState = {};
+const stay = (e: React.FormEvent) => e.preventDefault(); // onReset: what was typed or chosen survives a refusal; a date picker hears the reset anyway, so its value is kept in state
+const focusFirst = (el: HTMLFormElement | null) => el?.querySelector<HTMLElement>("input:not([type=hidden])")?.focus();
+const focusSelf = (el: HTMLElement | null) => el?.focus();
 
-function Message({ state }: { state: EvidenceState }) {
-  if (state.error) return <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>;
-  if (state.ok) return <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{state.ok}</p>;
-  return null;
-}
-
-// `prominent`: the view's one tinted action while the item has no evidence yet (otherwise Tandai Disetujui is).
+// `prominent`: the view's one filled button while no file waits for a decision (otherwise Tandai Disetujui is).
+// The form closes when the file is stored; its answer then stands beside the button. `told`: the last answer already seen.
 export function UploadForm({ obligationKey, ctx, prominent }: { obligationKey: string; ctx: RenderedContext; prominent: boolean }) {
-  const [state, action, pending] = useActionState<EvidenceState, FormData>(uploadAction, {});
-  const [open, setOpen] = useState(false);
-  if (!open) return <Button type="button" variant={prominent ? "default" : "secondary"} onClick={() => setOpen(true)} className="justify-self-start max-md:w-full">Unggah Bukti</Button>;
+  const [state, action] = useActionState<EvidenceState, FormData>(uploadAction, NONE);
+  const [opened, setOpened] = useState<boolean | null>(null); // null: not used yet, so the button takes no focus
+  const [told, setTold] = useState(state);
+  const [date, setDate] = useState("");
+  const news = state === told ? NONE : state;
+  const toggle = (to: boolean) => { setOpened(to); setTold(state); setDate(""); };
+  if (!opened || news.ok) {
+    return (
+      <div className="grid min-w-0 gap-3">
+        <FormNotice answer={news.ok ? news : NONE} />
+        <Button ref={opened === null ? undefined : focusSelf} type="button" variant={prominent ? "default" : "outline"} onClick={() => toggle(true)} className="justify-self-start max-md:w-full"><Upload aria-hidden="true" />Unggah Bukti</Button>
+      </div>
+    );
+  }
   return (
-    <form action={action} className="grid min-w-0 gap-4">
+    <form ref={focusFirst} action={action} onReset={stay} aria-label="Unggah bukti" className="grid min-w-0 gap-4">
       <input type="hidden" name="key" value={obligationKey} />
       <ContextFields ctx={ctx} />
-      <label className="grid min-w-0 content-start gap-1">
-        <span className="font-semibold">Bukti (PDF, PNG atau JPEG, maks. 5 MB)</span>
-        <input className={`${input} py-2`} type="file" name="file" accept="application/pdf,image/png,image/jpeg" required />
-      </label>
-      <label className="grid min-w-0 content-start gap-1">
-        <span className="font-semibold">Disusun oleh</span>
-        <FormInput lock="letters" name="expert" required minLength={2} maxLength={120} placeholder="Nama konsultan, akuntan atau penasihat" />
-      </label>
-      <label className="grid min-w-0 content-start gap-1">
-        <span className="font-semibold">Tanggal dokumen</span>
-        <FormDatePicker name="date" required  />
-      </label>
-      <Message state={state} />
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={pending}>{pending ? "Mengunggah…" : "Unggah"}</Button>
-        <Button type="button" variant="plain" onClick={() => setOpen(false)}>Batal</Button>
+      <Field label="Bukti (PDF, PNG atau JPEG, maks. 5 MB)">
+        {(c) => <FileInput {...c} name="file" accept="application/pdf,image/png,image/jpeg" required />}
+      </Field>
+      <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] items-start gap-4">
+        <Field label="Disusun oleh">
+          {(c) => <FormInput {...c} lock="letters" name="expert" required minLength={2} maxLength={120} placeholder="Nama konsultan, akuntan atau penasihat" />}
+        </Field>
+        <Field label="Tanggal dokumen">{(c) => <FormDatePicker {...c} name="date" value={date} onValueChange={setDate} required />}</Field>
       </div>
+      <FormNotice answer={news} />
+      <FormFoot>
+        <Button type="button" variant="ghost" onClick={() => toggle(false)}>Batal</Button>
+        <SubmitButton pendingLabel="Mengunggah…">Unggah</SubmitButton>
+      </FormFoot>
     </form>
   );
 }
 
 export function DecideForm({ obligationKey, itemId, fileId, approved, ctx }: { obligationKey: string; itemId: string; fileId: string; approved: boolean; ctx: RenderedContext }) {
-  const [state, action, pending] = useActionState<EvidenceState, FormData>(decideAction, {});
-  const [mode, setMode] = useState<"none" | "rejected" | "revoked">("none");
+  const [state, action] = useActionState<EvidenceState, FormData>(decideAction, NONE);
+  const [valid, setValid] = useState("");
+  const [mode, setMode] = useState<null | "none" | "rejected" | "revoked">(null); // null: not used yet; "none": cancelled, so the button takes the focus back
+  const [told, setTold] = useState(state);
+  const turn = (to: "none" | "rejected" | "revoked") => { setMode(to); setTold(state); };
+  const asking = mode === "rejected" || mode === "revoked";
+  const back = mode === "none" ? focusSelf : undefined;
   return (
-    <form action={action} className="grid min-w-0 gap-3">
+    <form action={action} onReset={stay} aria-label="Keputusan bukti" className="grid min-w-0 gap-3">
       <input type="hidden" name="key" value={obligationKey} />
       <ContextFields ctx={ctx} />
       <input type="hidden" name="item" value={itemId} />
       <input type="hidden" name="file" value={fileId} />
-      {mode !== "none" && (
-        <label className="grid min-w-0 max-w-xl gap-1">
-          <span className="text-sm font-medium text-foreground">{mode === "rejected" ? "Alasan penolakan" : "Alasan pencabutan"}</span>
-          <textarea name="reason" required minLength={3} maxLength={500} rows={3} placeholder={mode === "rejected" ? "Tulis alasan penolakan" : "Tulis alasan pencabutan"} className={FIELD_TEXTAREA} />
-        </label>
+      {asking && (
+        <Field label={mode === "rejected" ? "Alasan penolakan" : "Alasan pencabutan"}>
+          {(c) => <textarea {...c} ref={focusSelf} name="reason" required minLength={3} maxLength={500} rows={3} placeholder={mode === "rejected" ? "Tulis alasan penolakan" : "Tulis alasan pencabutan"} className={FIELD_TEXTAREA} />}
+        </Field>
       )}
-      {mode === "none" && !approved && (
-        <label className="grid min-w-0 content-start gap-1">
-          <span className="font-semibold">Berlaku sampai (opsional)</span>
-          <FormDatePicker name="valid" aria-describedby={`${itemId}-valid`}  />
-          <span id={`${itemId}-valid`} className="text-xs text-[var(--label-2)]">Kosongkan untuk masa berlaku bawaan kewajiban ini.</span>
-        </label>
+      {!asking && !approved && (
+        <Field label="Berlaku sampai" optional help="Boleh dikosongkan. Bila kewajiban ini punya masa berlaku standar, tanggal yang kosong atau lebih jauh mengikuti batas standar itu.">
+          {(c) => <FormDatePicker {...c} name="valid" value={valid} onValueChange={setValid} />}
+        </Field>
       )}
-      <Message state={state} />
+      <FormNotice answer={state === told ? NONE : state} />
       <div className="flex flex-wrap gap-2">
-        {mode === "none" ? (
+        {!asking ? (
           approved ? (
-            <Button type="button" variant="destructive" onClick={() => setMode("revoked")}>Cabut Persetujuan</Button>
+            <Button ref={back} type="button" variant="destructive" onClick={() => turn("revoked")}>Cabut Persetujuan</Button>
           ) : (
             <>
-              <Button type="submit" name="decision" value="approved" disabled={pending}>{pending ? "Menyimpan…" : "Tandai Disetujui"}</Button>
-              <Button type="button" variant="plain" onClick={() => setMode("rejected")}>Tolak</Button>
+              <SubmitButton name="decision" value="approved">Tandai Disetujui</SubmitButton>
+              <Button ref={back} type="button" variant="outline" onClick={() => turn("rejected")}>Tolak</Button>
             </>
           )
         ) : (
           <>
-            <Button type="submit" name="decision" value={mode} variant="destructive" disabled={pending}>{mode === "rejected" ? "Tolak" : "Cabut"}</Button>
-            <Button type="button" variant="plain" onClick={() => setMode("none")}>Batal</Button>
+            <SubmitButton name="decision" value={mode} variant="destructive">{mode === "rejected" ? "Tolak" : "Cabut"}</SubmitButton>
+            <Button type="button" variant="ghost" onClick={() => turn("none")}>Batal</Button>
           </>
         )}
       </div>

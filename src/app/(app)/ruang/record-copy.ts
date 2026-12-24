@@ -1,0 +1,13 @@
+// Why a note, a room or a control visit was not saved (reason codes of 0238), in words. Shared by the room's actions.
+export const STEP_UP = "Kode autentikator salah atau belum diisi. Bila akun Anda belum punya autentikator, pasang dulu di Profil & Keamanan. Catatan tetap ada di isian ini.";
+export const NOTE_REASONS: Record<string, string> = {
+  body: "Tulis catatan tindakan, 3 sampai 4000 huruf.", reason: "Tulis alasannya, 3 sampai 500 huruf.",
+  step_up_required: STEP_UP, second_factor_required: "Pasang autentikator di Profil & Keamanan sebelum menandatangani.",
+  performer_only: "Hanya pelaksana tindakan yang dapat menandatangani catatan ini.", not_your_treatment: "Catatan ditulis oleh pelaksana, asisten, atau yang menyelesaikan tindakan.",
+  note_signed: "Catatan ini sudah ditandatangani. Muat ulang halaman, lalu pakai Koreksi atau Adendum.", not_signed: "Catatan pertama belum ditandatangani. Muat ulang halaman.",
+  not_finished: "Selesaikan tindakan lebih dulu.", stale_version: "Catatan sudah berubah di layar lain. Muat ulang halaman.",
+  note_changed: "Catatan ini baru saja diubah orang lain. Salin tulisan Anda, muat ulang halaman, lalu gabungkan.", no_change: "Isi koreksi sama dengan catatan sekarang.",
+  correction_window_closed: "Batas koreksi sudah lewat. Muat ulang halaman, lalu tulis Adendum.",
+  visit_closed: "Kunjungan sudah ditutup.", "room not found": "Ruang itu tidak aktif di cabang ini. Pilih ruang lain.", "staff not found": "Petugas itu tidak bertugas di cabang ini. Pilih petugas lain.",
+  wanted_on: "Pilih tanggal mulai besok, paling lama satu tahun.", control_open: "Permintaan kontrol untuk tindakan ini sudah dikirim.", control_closed: "Permintaan ini sudah selesai. Muat ulang halaman.",
+};

@@ -1,12 +1,7 @@
 "use client";
-// Error state of Piutang & Refund (10 State Copy Patterns: message + "Coba Lagi"); a change just sent may have been saved, so the copy says so (HYG-AUDIT-95).
-import { ErrorState } from "../../../components/ui/states";
+// The error of the list or of one receivable beside it: the other one stays (10 State Copy Patterns: message + "Coba Lagi"); a change just sent may have been saved, so the copy says so (HYG-AUDIT-95).
+import { PageError } from "../../../components/templates/page-error";
 
 export default function PiutangError({ retry }: { error: unknown; retry: () => void }) {
-  return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <h1 className="m-0 text-2xl font-bold leading-8 tracking-[-0.02em] text-foreground">Piutang &amp; Refund</h1>
-      <ErrorState message="Data piutang belum bisa dimuat. Perubahan yang baru Anda kirim mungkin sudah tersimpan; periksa setelah Coba Lagi sebelum mengulangnya." onRetry={retry} />
-    </main>
-  );
+  return <PageError title="Piutang & Refund" message="Data piutang belum bisa dimuat. Perubahan yang baru Anda kirim mungkin sudah tersimpan; periksa setelah Coba Lagi sebelum mengulangnya." onRetry={retry} />;
 }

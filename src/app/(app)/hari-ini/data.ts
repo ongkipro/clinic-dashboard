@@ -5,11 +5,16 @@
 import "server-only";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { lateArrivals } from "../../../modules/cashier/deposits/holds";
+import { kasirQueue } from "../../../modules/cashier/kasir/kasir";
 import { type Branch, listBranches } from "../../../modules/org/branches/branches";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
-import { queueBoard } from "../../../modules/visits/queue/queue";
-import { type Today, today } from "../../../modules/visits/visits";
+import { listOf, queueBoard, type Ticket } from "../../../modules/visits/queue/queue";
+import { type ArrivalFacts, arrivalFactsOrNull, closingOpen, type Today, today } from "../../../modules/visits/visits";
+import { READERS as KASIR_READERS } from "../kasir/labels";
+import { READERS as PACKAGE_READERS } from "../kasir/paket-saldo/data";
+import { packageSale } from "../kasir/visit-next";
 
 export const BOARD = ["owner", "admin_pusat", "manager", "fo_cashier"];
 
@@ -17,7 +22,7 @@ export type HariIniData =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden" }
   | { kind: "no-branch" }
-  | { kind: "ok"; ctx: RenderedContext; branches: Branch[]; branch: Branch; board: Today; numbers: Record<string, string> };
+  | { kind: "ok"; ctx: RenderedContext; branches: Branch[]; branch: Branch; board: Today; numbers: Record<string, { number: string; list: string }>; facts: ArrivalFacts | null; late: Record<string, Date>; sales: Record<string, string>; undone: string[]; openPack: boolean };
 
 export async function loadHariIni(q: { cabang?: string }): Promise<HariIniData> {
   const rc = await requestContext();
@@ -34,15 +39,43 @@ export async function loadHariIni(q: { cabang?: string }): Promise<HariIniData> 
     const board = await today(db, branch.id);
     // The numbers under a SAVEPOINT: queue_board refuses a manager or FO looking at a branch other than its active one; the board then
     // shows without numbers (never without the board). A failure that is not a refusal is logged by reader name only.
-    let numbers: Record<string, string> = {};
+    let tickets: Ticket[] = [];
     await db.query("savepoint hari_ini_queue");
     try {
-      numbers = Object.fromEntries((await queueBoard(db, branch.id)).tickets.map((t) => [t.visitId, t.number]));
+      tickets = (await queueBoard(db, branch.id)).tickets;
       await db.query("release savepoint hari_ini_queue");
     } catch (e) {
       await db.query("rollback to savepoint hari_ini_queue");
       if (!(e instanceof CommandError)) console.error("hari-ini: queue reader failed", { error: e instanceof Error ? e.name : "unknown" });
     }
-    return { kind: "ok" as const, ctx: renderedContext(c), branches, branch, board, numbers };
+    const facts = await arrivalFactsOrNull(db, branch.id);
+    // with the list of Antrean each number stands in, for the link of Panggil
+    const numbers = Object.fromEntries(tickets.map((t) => [t.visitId, { number: t.number, list: listOf(t, facts?.visits[t.visitId]?.servedAt) }]));
+    // Chosen with the BC and not sold yet: the visit's link to Jual Paket. Optional as the numbers above.
+    let sales: Record<string, string> = {};
+    if (KASIR_READERS.has(c.actingRole)) {
+      await db.query("savepoint hari_ini_sales");
+      try {
+        sales = Object.fromEntries(((await kasirQueue(db, branch.id)).packages ?? []).filter((x) => x.patient).map((x) => [x.visit_id, packageSale(x)]));
+        await db.query("release savepoint hari_ini_sales");
+      } catch (e) {
+        await db.query("rollback to savepoint hari_ini_sales");
+        if (!(e instanceof CommandError)) console.error("hari-ini: package reader failed", { error: e instanceof Error ? e.name : "unknown" });
+      }
+    }
+    // Paid here and not done yet: the row waits for the treatment and does not offer Tutup Kunjungan as its next step.
+    // lazy: one read per visit that is paid and not treated; one reader for the branch if a day has many.
+    const undone: string[] = [];
+    await db.query("savepoint hari_ini_undone");
+    try {
+      for (const v of board.visits)
+        if (!v.closedAt && v.payment === "done" && v.treatment === "not_started" && (await closingOpen(db, v.id)).undone.length > 0) undone.push(v.id);
+      await db.query("release savepoint hari_ini_undone");
+    } catch (e) {
+      await db.query("rollback to savepoint hari_ini_undone");
+      if (!(e instanceof CommandError)) console.error("hari-ini: undone reader failed", { error: e instanceof Error ? e.name : "unknown" });
+    }
+    const late = await lateArrivals(db, board.arrivals.map((a) => a.id));
+    return { kind: "ok" as const, ctx: renderedContext(c), branches, branch, board, numbers, facts, late, sales, undone, openPack: PACKAGE_READERS.has(c.actingRole) };
   });
 }

@@ -1,48 +1,51 @@
 // Pembelian ▸ Retur (UX-52, 19:145): the returns to suppliers at a branch (reason, batch, credit note state for cost
-// readers); Retur ke Pemasok over the batches each supplier delivered (T-066 writer).
+// readers); Retur ke Pemasok has a page of its own, or a line here says why it cannot open.
+import { Undo2 } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
+import { RakKosongScene } from "../../../../components/art/scenes";
+import { BranchSelect } from "../../../../components/shell/branch-select";
+import { type DataColumn, DataTable } from "../../../../components/templates/data-table";
+import { ItemCell } from "../../../../components/templates/person";
 import { ListPage } from "../../../../components/templates/templates";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { loadReturns } from "../data";
-import { ReturnForm } from "../forms";
-import { BranchChips, Main, NotOkState, branchQ, wideRole } from "../frame";
-import { canSee, date, qty, RETURN_REASON, rp, SEGMENTS } from "../labels";
+import { factLink, listQ, Main, muted, NotOkState, Saved } from "../frame";
+import { canSee, CREDIT_STATE, date, NO_RETURN, qty, RETURN_REASON, rp, SEGMENTS } from "../labels";
 
 export const metadata: Metadata = { title: "Retur — Pembelian — Clinic Dashboard" };
-const EXP: Record<string, string> = { expected: "Nota kredit ditunggu", received: "Nota kredit diterima", written_off: "Dihapusbukukan" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
   const d = await loadReturns(typeof q.cabang === "string" ? q.cabang : undefined);
-  if (d.kind !== "ok") return <NotOkState d={d} title="Retur" />;
-  if (!canSee(d.p.role, "retur")) return <NotOkState d={{ kind: "forbidden" }} title="Retur" />;
+  if (d.kind !== "ok") return <NotOkState d={d} title="Retur" page="/pembelian/retur" />;
+  if (!canSee(d.p.role, "retur")) return <NotOkState d={{ kind: "forbidden", role: d.p.role }} title="Retur" page="/pembelian/retur" />;
+  const bq = listQ(d);
+  const names = new Map(d.p.branches.map((b) => [b.id, b.name]));
+  type Return = (typeof d.returns)[number];
+  const money: DataColumn<Return>[] = d.p.money ? [
+    { id: "nilai", label: "Nilai", numeric: true, cell: (r) => (r.value != null ? rp(r.value) : "Belum tersedia"), off: (r) => r.value == null },
+    { id: "kredit", label: "Nota kredit", cell: (r) => (r.expectation ? <StatusBadge tone={CREDIT_STATE[r.expectation.state].tone}>{CREDIT_STATE[r.expectation.state].label}</StatusBadge> : "Tidak ada"), off: (r) => !r.expectation },
+  ] : [];
   return (
-    <>
-      <ListPage as="section" title={`Retur · ${d.branch.name}`} filters={SEGMENTS(d.p.role, "retur", branchQ(d.p.role, d.branch.id))}
-        state={d.returns.length === 0 ? { kind: "empty", message: "Belum ada retur ke pemasok di cabang ini." } : { kind: "rows" }}>
-        <ul aria-label="Daftar retur" className="m-0 grid min-w-0 list-none gap-2 p-0">
-          {d.returns.map((r) => (
-            <li key={r.id} className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-              <span className="flex min-w-0 flex-wrap items-center gap-2">
-                <span className="font-semibold [overflow-wrap:anywhere]">{`${r.item} · ${qty(r.quantity)} ${r.unit}`}</span>
-                <StatusBadge tone="neutral">{RETURN_REASON[r.reason]}</StatusBadge>
-                {r.expectation && <StatusBadge tone={r.expectation.state === "expected" ? "warning" : "success"}>{EXP[r.expectation.state]}</StatusBadge>}
-              </span>
-              <span className="text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]">
-                {[r.supplier_name, `batch ${r.batch_no}`, date(r.returned_at), r.note, r.value != null && rp(r.value)].filter(Boolean).join(" · ")}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </ListPage>
-      {d.p.can_return && (
-        <ReturnForm ctx={d.ctx} branch={wideRole(d.p.role) ? d.branch.id : null} suppliers={d.p.suppliers.filter((s) => s.active)}
-          batches={d.returnable.map((b) => ({ supplier_id: b.supplier_id, batch_id: b.batch_id, label: `${b.item} · ${b.batch_no}`, open: Number(b.open), unit: b.unit }))} />
-      )}
-      <BranchChips path="/pembelian/retur" branches={d.p.branches} active={d.branch.id} />
-    </>
+    <ListPage as="section" title="Retur" subtitle="Barang yang dikembalikan ke pemasok, dengan alasannya." tabs={SEGMENTS(d.p.role, "retur", bq)}
+      primaryAction={d.p.can_return && (d.all || d.returnable.length > 0) ? { label: "Retur ke Pemasok", href: `/pembelian/retur/baru${bq}`, icon: <Undo2 /> } : undefined}
+      branch={<BranchSelect all={d.ctx.b === ""} ctx={d.ctx} branches={d.p.branches} active={d.all ? "" : d.branch.id} path="/pembelian/retur" />}
+      toolbar={<><Saved ok={q.ok} />{d.p.can_return && !d.all && d.returnable.length === 0 && <p className={muted}>{NO_RETURN}</p>}</>}
+      state={d.returns.length === 0 ? { kind: "empty", art: <RakKosongScene />, message: d.all ? "Belum ada retur ke pemasok." : "Belum ada retur ke pemasok di cabang ini." } : { kind: "rows" }}>
+      <DataTable caption="Daftar retur" from="64em" rows={d.returns} rowKey={(r) => r.id} columns={[
+        { id: "barang", label: "Barang", cell: (r) => <ItemCell name={r.item} code={`Batch ${r.batch_no}`} /> },
+        ...(d.all ? [{ id: "cabang", label: "Cabang", cell: (r: Return) => names.get(r.branch_id) ?? "" }] : []),
+        { id: "jumlah", label: "Jumlah", numeric: true, cell: (r) => `${qty(r.quantity)} ${r.unit}` },
+        { id: "pemasok", label: "Pemasok", cell: (r) => r.supplier_name },
+        { id: "alasan", label: "Alasan", fill: true, cell: (r) => <>{RETURN_REASON[r.reason]}<span className="block text-xs text-muted-foreground">{r.note}</span></> },
+        { id: "tanggal", label: "Tanggal", cell: (r) => date(r.returned_at) },
+        ...money,
+        { id: "cetak", label: "Surat retur", cell: (r) => <Link href={`/pembelian/retur/${r.id}/cetak`} className={factLink}>Cetak<span className="sr-only">{` surat retur ${r.item}`}</span></Link> },
+      ]} />
+    </ListPage>
   );
 }
 

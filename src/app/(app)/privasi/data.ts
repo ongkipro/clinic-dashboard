@@ -7,18 +7,19 @@ import { type RenderedContext, renderedContext } from "../../../modules/org/cont
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { type Overview, overview } from "../../../modules/privacy/privacy";
 
-export type PrivasiData = { kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "ok"; ctx: RenderedContext; o: Overview; owner: boolean };
+export type PrivasiData = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "ok"; ctx: RenderedContext; o: Overview; owner: boolean };
 
 export async function loadPrivasi(): Promise<PrivasiData> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
-  if (rc.kind === "blocked" || !["owner", "admin_pusat"].includes(rc.active.context.actingRole)) return { kind: "forbidden" };
+  if (rc.kind === "blocked") return { kind: "forbidden" };
   const c = rc.active.context;
+  if (!["owner", "admin_pusat"].includes(c.actingRole)) return { kind: "forbidden", role: c.actingRole };
   try {
     return { kind: "ok", ctx: renderedContext(c), owner: c.actingRole === "owner", o: await withTenantContext(await appPool(), c, (db) => overview(db)) };
   } catch (e) {
     // Admin Pusat without the duty: the database refuses.
-    if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden" };
+    if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden", role: c.actingRole };
     throw e;
   }
 }

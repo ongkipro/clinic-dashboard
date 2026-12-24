@@ -1,7 +1,7 @@
 // Konsol Vendor › Tagihan Server (UX-43; T-103 increment 2; Panel 2 option A). The console names its caller by the vendor session token; the
 // database runs the vendor guard (role, IP allowlist, 10-minute step-up), logs every authenticated outcome and re-reads the caller's authority
-// after its last wait. Requests are server_fee_change / invoice_waiver only; deciding never applies — the executor worker does. The support
-// note is evidence only: it never changes an attempt, the outstanding or whether a new attempt is allowed (not D2).
+// after its last wait. Requests are server_fee_change / invoice_waiver only; deciding never applies: the worker
+// does (applyApprovedRequests, 0208). The support note is evidence only: it never changes an attempt, the outstanding or whether a new attempt is allowed (not D2).
 import type pg from "pg";
 import { withAuthorityRecheck } from "../authority";
 import { call, type ConsoleCall, type Result } from "../tenants/tenants";

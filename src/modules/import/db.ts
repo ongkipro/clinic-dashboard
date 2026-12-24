@@ -1,6 +1,6 @@
 // Opening-data import AEAD row envelope + PostgreSQL definer adapter (PR-85, DATA-58, MIG-3, DEC-133; T-128).
 // - Trusted writer boundary (r3 P1 #1 & P2 #5): import_stage, import_staged_rows_for_apply, import_apply, and
-//   import_purge_expired are granted STRICTLY to clinic_executor (revoked from PUBLIC and clinic_app).
+//   import_purge_expired_tenant (0208) are granted STRICTLY to clinic_executor (revoked from PUBLIC and clinic_app).
 // - Strict minimal projection (r4 P2 #3): buildRowApplyData projects ONLY the exact fields SQL consumes (zero nik
 //   or unconsumed payload fields cross the wire), and sanitizeImportError strips pg detail/hint/where metadata.
 // - Leap-day anniversary rule (r4 P2 #4): defaultOpeningPackageExpiry clamps Feb 29 -> Feb 28 in non-leap years and
@@ -9,6 +9,7 @@
 //   catalogVersionId into applyDigest and manifest; SQL import_apply rechecks active service eligibility.
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import type { ClientBase, Pool } from "pg";
+import { countEachTenant, type Queryable } from "../../lib/each-tenant";
 import { bindResidencyContext } from "../platform/residency";
 import {
   computeCanonicalPayloadSha256,
@@ -513,14 +514,11 @@ export async function rollbackImportBatch(
   return rows[0].res;
 }
 
-// Executor-only retention purge (requires clinic_executor login role; refused for clinic_app).
-export async function purgeExpiredImportBatches(db: Db, limit = 50): Promise<{ purgedBatches: number }> {
-  const { rows } = await db.query<{ res: { purgedBatches: number } }>(
-    `SELECT public.import_purge_expired($1::int) AS res`,
-    [limit],
-  );
-  return rows[0].res;
-}
+// Retention purge (worker, clinic_executor login only; 0208): empties the sealed row copies of batches past their 7 days, per clinic and
+// whatever the clinic's state (a clinic that left keeps no imported file either). Never the patients or records an applied batch created.
+// Returns the number of batches; at most 50 per clinic and run, the rest at the next run.
+export const purgeExpiredImportBatches = (executor: Queryable): Promise<number> =>
+  countEachTenant(executor, "import.purge", `select import_purge_expired_tenant($1, $2::int) as n`, null, { all: true });
 
 export async function listImportBatches(db: Db): Promise<BatchSummaryDto[]> {
   const { rows } = await db.query<{ rows: BatchSummaryDto[] }>(`SELECT public.import_batches_list() AS rows`);

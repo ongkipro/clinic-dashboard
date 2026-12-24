@@ -5,15 +5,15 @@
 // PR-52 export (step-up, 24 h link). Left out until true (DEC-219): data location, backups, PSE, certifications, breach notice.
 import type { Metadata } from "next";
 import { connection } from "next/server";
-import { CARD, LINKS, PRIMARY, SiteShell, siteIdentity } from "../_shell";
-import { siteMeta } from "../_site";
+import { SiteShell, siteIdentity } from "../_shell";
+import { H1, LINKS, PRIMARY, ROW, ROWS, siteMeta } from "../_site";
 
 export async function generateMetadata(): Promise<Metadata> {
   await connection();
   return siteMeta(
     "/keamanan",
     "Keamanan Data Pasien dan Akses Vendor yang Tercatat - KlinikMu",
-    "Cara KlinikMu menjaga data pasien: verifikasi dua langkah, log audit yang dirantai per klinik, dan akses tim kami lewat sesi yang disetujui Owner.",
+    "Cara KlinikMu menjaga data pasien: verifikasi dua langkah, log audit atas akses rekam medis, dan akses tim kami lewat sesi yang disetujui Owner.",
   );
 }
 
@@ -37,14 +37,14 @@ const GROUPS = [
   {
     title: "Log audit",
     items: [
-      "Akses rekam medis, tampilan dan unduhan foto, ekspor, tanda tangan, persetujuan, koreksi keuangan, perubahan pengaturan dan sesi dukungan tercatat di log audit.",
-      "Lewat aplikasi, log audit hanya bisa ditambah, tidak bisa diubah atau dihapus. Catatannya dirantai per klinik, dan rantainya diperiksa setiap kali Log Audit dibuka.",
+      "Log audit mencatat siapa melakukan apa: akses rekam medis, tampilan dan unduhan foto, ekspor, tanda tangan, persetujuan, koreksi keuangan, perubahan pengaturan dan sesi dukungan.",
+      "Lewat aplikasi, log audit hanya bisa ditambah, tidak bisa diubah atau dihapus. Di setiap klinik, tiap catatan terhubung dengan catatan sebelumnya, dan hubungan itu diperiksa setiap kali Log Audit dibuka.",
     ],
   },
   {
     title: "Akses tim KlinikMu",
     items: [
-      "Konsol vendor KlinikMu tidak membuka tabel data klinik: yang tampil hanya data pendaftaran klinik, status dan jumlah, bukan data pasien.",
+      "Halaman kerja tim KlinikMu tidak membuka tabel data klinik. Yang tampil hanya data pendaftaran klinik, status dan jumlah, bukan data pasien.",
       "Lewat aplikasi, tim KlinikMu hanya bisa membuka data pribadi dan data klinis dalam sesi dukungan yang disetujui Owner. Sesi berlaku paling lama 2 jam dan bisa diperpanjang sekali dengan alasan.",
       "Owner melihat setiap sesi dukungan beserta catatan yang dibaca di dalamnya.",
     ],
@@ -52,7 +52,7 @@ const GROUPS = [
   {
     title: "Pemisahan data antar klinik",
     items: [
-      "Data setiap klinik dipisah di tingkat basis data (row-level security), dan setiap halaman serta endpoint yang memuat data klinik diuji agar tidak bisa membaca data klinik lain.",
+      "Pemisahan data antar klinik dijaga di tempat data disimpan, bukan hanya di tampilan. Setiap halaman yang memuat data klinik diuji agar tidak bisa membaca data klinik lain.",
     ],
   },
   {
@@ -64,7 +64,7 @@ const GROUPS = [
   {
     title: "Ekspor dan berhenti",
     items: [
-      "Owner membuat ekspor data klinik sendiri: rekam medis dalam format FHIR dan PDF, data keuangan dan CRM dalam CSV, lengkap dengan manifest checksum.",
+      "Owner membuat ekspor data klinik sendiri: rekam medis dalam PDF dan FHIR (format standar data kesehatan), data keuangan dan CRM dalam berkas CSV yang bisa dibuka di lembar kerja. Daftar berkas disertakan untuk memeriksa keutuhannya.",
       "Ekspor meminta kode autentikator yang baru dimasukkan, dan tautan unduhannya berlaku 24 jam. Ekspor tetap bisa dibuat selama masa keluar dari layanan.",
     ],
   },
@@ -75,15 +75,15 @@ export default async function KlinikMuSecurity() {
   const identity = await siteIdentity();
   return (
     <SiteShell active="keamanan" identity={identity}>
-      <h1 className="m-0 text-[2rem] font-bold leading-tight tracking-tight min-[700px]:text-[2.5rem]">Keamanan data klinik Anda</h1>
+      <h1 className={H1}>Keamanan data klinik Anda</h1>
       <p className="m-0 mt-4 max-w-[62ch] text-[1.125rem] leading-relaxed text-[var(--label-2)]">
         Daftar ini menjelaskan cara kerja KlinikMu hari ini. Setiap poin bisa Anda minta buktinya saat demo.
       </p>
-      <div className="mt-8 grid grid-cols-1 gap-3">
+      <div className={`${ROWS} mt-8`}>
         {GROUPS.map((g) => (
-          <section key={g.title} aria-label={g.title} className={CARD}>
+          <section key={g.title} aria-label={g.title} className={ROW}>
             <h2 className="m-0 text-[1.125rem] font-semibold leading-snug">{g.title}</h2>
-            <ul className="m-0 mt-3 grid list-disc grid-cols-1 gap-2 pl-5 leading-relaxed text-[var(--label-2)]">
+            <ul className="m-0 grid min-w-0 list-disc grid-cols-1 gap-2 pl-5 leading-relaxed text-[var(--label-2)]">
               {g.items.map((i) => (
                 <li key={i}>{i}</li>
               ))}

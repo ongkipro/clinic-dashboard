@@ -5,24 +5,19 @@
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "../../../components/ui/dialog";
+import { SubmitButton } from "../../../components/ui/submit-button";
 import type { RenderedContext } from "../../../modules/org/context/context";
-import { captureAction, type ConsentFormState, reviewAction, withdrawAction } from "./actions";
+import { captureAction, type ConsentFormState, endRefusalAction, reviewAction, withdrawAction } from "./actions";
 import { RELATION_LABEL } from "./labels";
 import { FormSelect } from "../../../components/ui/form-select";
-import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
+import { FormNotice } from "../../../components/ui/form-notice";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground";
 
-function Notice({ s }: { s: ConsentFormState }) {
-  return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
-    </>
-  );
-}
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
@@ -32,7 +27,7 @@ function Key() {
 // ends however it ends (up, cancel, lost capture), and a new stroke withdraws the posted image until it ends (a press mid-stroke
 // posts nothing), so the posted image is the ink shown or nothing; while a capture is saving the pad, Ulangi and the signer wait,
 // so neither can change under the posted signature (HYG-AUDIT-91 review).
-function SignaturePad({ onChange, disabled = false }: { onChange: (dataUrl: string) => void; disabled?: boolean }) {
+export function SignaturePad({ onChange, disabled = false }: { onChange: (dataUrl: string) => void; disabled?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
   const stroked = useRef(false);
@@ -70,7 +65,7 @@ function SignaturePad({ onChange, disabled = false }: { onChange: (dataUrl: stri
         ref={ref}
         aria-label="Kotak tanda tangan pasien atau wali"
         role="img"
-        className="h-[160px] w-full min-w-[320px] max-w-[640px] touch-none rounded-[var(--radius-field)] border-2 border-dashed border-[var(--control-border)] bg-[var(--surface)]"
+        className="h-[160px] w-full min-w-[320px] max-w-[640px] touch-none rounded-md border-2 border-dashed border-input bg-background"
         onPointerDown={(e) => { if (disabled) return; onChange(""); drawing.current = true; e.currentTarget.setPointerCapture(e.pointerId); const ctx = e.currentTarget.getContext("2d")!; const [x, y] = at(e); ctx.beginPath(); ctx.moveTo(x, y); }}
         onPointerMove={(e) => { if (!drawing.current || disabled) return; const ctx = e.currentTarget.getContext("2d")!; const [x, y] = at(e); ctx.lineTo(x, y); ctx.stroke(); stroked.current = true; setEmpty(false); }}
         onPointerUp={end}
@@ -78,7 +73,7 @@ function SignaturePad({ onChange, disabled = false }: { onChange: (dataUrl: stri
         onLostPointerCapture={end}
       />
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <Button type="button" variant="plain" onClick={clear} aria-disabled={disabled}>Ulangi</Button>
+        <Button type="button" variant="ghost" onClick={clear} aria-disabled={disabled}>Ulangi</Button>
         <span className={hint}>{empty ? "Belum ada tanda tangan." : "Tanda tangan siap disimpan."}</span>
       </div>
     </div>
@@ -90,7 +85,7 @@ export function CaptureForm({ ctx, visit, plan, hash, guardianRequired, consente
 }) {
   const [s, act, pending] = useActionState<ConsentFormState, FormData>(captureAction, {});
   // The "consent matches the plan" line is shown under the plan's badge on the page.
-  if (consented) return <Notice s={{ ok: s.ok }} />;
+  if (consented) return s.ok ? <FormNotice answer={s} /> : null;
   return <CaptureFields s={s} act={act} pending={pending} ctx={ctx} visit={visit} plan={plan} hash={hash} guardianRequired={guardianRequired} />;
 }
 
@@ -104,11 +99,11 @@ function CaptureFields({ s, act, pending, ctx, visit, plan, hash, guardianRequir
       <ContextFields ctx={ctx} /><Key />
       <input type="hidden" name="visit" value={visit} /><input type="hidden" name="plan" value={plan} /><input type="hidden" name="hash" value={hash} />
       <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0">
-        <legend className="mb-1 font-semibold">Yang menandatangani</legend>
+        <legend className="mb-1 text-sm font-medium text-foreground">Yang menandatangani</legend>
         {guardianRequired && <p className={hint}>Pasien di bawah 18 tahun atau bayi: wali yang menandatangani.</p>}
         <div className="flex min-w-0 flex-wrap gap-2">
           {(guardianRequired ? ["guardian"] : ["patient", "guardian"]).map((v) => (
-            <label key={v} className="inline-flex min-h-[var(--target)] cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3.5 text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-muted/50 has-[:checked]:border-primary has-[:checked]:bg-accent has-[:checked]:text-accent-foreground">
+            <label key={v} className="inline-flex min-h-[var(--target)] cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3.5 text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-accent has-[:checked]:border-primary has-[:checked]:bg-tint-select has-[:checked]:text-tint-ink">
               <input type="radio" name="signer" value={v} checked={signer === v} onChange={() => { if (!pending) setSigner(v); }} className="size-4 accent-primary" />
               {v === "patient" ? "Pasien" : "Wali"}
             </label>
@@ -117,9 +112,9 @@ function CaptureFields({ s, act, pending, ctx, visit, plan, hash, guardianRequir
       </fieldset>
       {signer === "guardian" && (
         <div className="grid min-w-0 gap-3 sm:grid-cols-2 items-start">
-          <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-g`}>Nama wali</label>
+          <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-g`} className={FIELD_LABEL}>Nama wali</label>
             <FormInput id={`${id}-g`} lock="letters" name="guardian_name" required minLength={2} maxLength={120} placeholder="Masukkan nama lengkap wali" /></div>
-          <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-r`}>Hubungan</label>
+          <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-r`} className={FIELD_LABEL}>Hubungan</label>
             <FormSelect id={`${id}-r`} name="guardian_relation" required defaultValue="">
               <option value="" disabled>Pilih hubungan</option>
               {Object.entries(RELATION_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -141,28 +136,66 @@ function SignAndSubmit({ s, pending }: { s: ConsentFormState; pending: boolean }
     <>
       <input type="hidden" name="signature" value={sig} />
       <SignaturePad onChange={setSig} disabled={pending} />
-      <Notice s={s} />
-      <Button type="submit" size="lg" aria-disabled={pending || !sig}>{pending ? "Menyimpan…" : "Tanda Tangani"}</Button>
+      {/* A saved signature is answered by CaptureForm; here it would claim a consent that has been withdrawn since. */}
+      {s.error && <FormNotice answer={s} />}
+      <SubmitButton size="lg" aria-disabled={!sig} className="md:w-auto md:min-w-48 md:justify-self-start">Tanda Tangani</SubmitButton>
     </>
   );
 }
 
-// Stays mounted when the consent is gone so the result of a withdrawal shows (no active consent: only the notice).
-export function WithdrawForm({ ctx, visit, consent }: { ctx: RenderedContext; visit: string; consent: string | null }) {
-  const [s, act, pending] = useActionState<ConsentFormState, FormData>(withdrawAction, {});
+// Stays mounted when the consent is gone so the result of a withdrawal shows (no active consent: only the notice). The reason and the
+// idempotency key live here, outside the dialog: a refusal or a close keeps both, and only a new answer (n) draws a fresh key.
+type Ending = { ctx: RenderedContext; visit: string; consent: string | null };
+type EndWords = { button: string; title: string; about: string; form: string; field: string; placeholder: string; pending: string; danger: boolean };
+const WITHDRAW: EndWords = {
+  button: "Tarik Persetujuan", title: "Tarik persetujuan pasien?", form: "Tarik persetujuan", field: "Alasan penarikan", placeholder: "Tulis alasan penarikan persetujuan", pending: "Menarik…", danger: true,
+  about: "Tindakan dalam rencana ini baru dapat dilakukan setelah ada persetujuan baru. Versi yang ditarik tetap tersimpan di riwayat.",
+};
+export function WithdrawForm(p: Ending) {
+  return <EndForm {...p} action={withdrawAction} w={WITHDRAW} />;
+}
+// The patient changed their mind about refused items (0248): the refusal stays in the history and a consent is asked again.
+export function EndRefusalForm({ names, ...p }: Ending & { names: string[] }) {
+  return <EndForm {...p} action={endRefusalAction} w={{
+    button: "Pasien Berubah Pikiran", title: "Akhiri penolakan pasien?", form: "Akhiri penolakan", field: "Keterangan pasien", placeholder: "Contoh: setuju setelah dijelaskan ulang", pending: "Menyimpan…", danger: false,
+    about: `Berlaku untuk ${names.join(", ")}. Penolakannya tetap tersimpan di riwayat, dan pasien menandatangani persetujuan sebelum tindakan dimulai.`,
+  }} />;
+}
+
+function EndForm({ ctx, visit, consent, action, w }: Ending & { action: typeof withdrawAction; w: EndWords }) {
+  const [s, act] = useActionState<ConsentFormState, FormData>(action, {});
   const id = useId();
-  if (!consent) return <Notice s={{ ok: s.ok }} />;
+  const n = s.n ?? 0;
+  const [reason, setReason] = useState("");
+  const [key, setKey] = useState(() => ({ n, id: crypto.randomUUID() }));
+  if (key.n !== n) {
+    setKey({ n, id: crypto.randomUUID() });
+    if (s.ok) setReason("");
+  }
+  if (!consent) return s.ok ? <FormNotice answer={s} /> : null;
   return (
-    <details className="min-w-0">
-      <summary className="flex min-h-[44px] cursor-pointer items-center text-[var(--danger)]">Tarik Persetujuan</summary>
-      <form action={act} key={`w${s.n ?? 0}`} aria-label="Tarik persetujuan" className="grid min-w-0 gap-2 pt-2">
-        <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} /><input type="hidden" name="consent" value={consent} />
-        <label htmlFor={`${id}-r`}>Alasan penarikan</label>
-        <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} placeholder="Tulis alasan penarikan persetujuan" className={input} />
-        <Notice s={s} />
-        <Button type="submit" variant="destructive" aria-disabled={pending}>Tarik Persetujuan</Button>
-      </form>
-    </details>
+    <Dialog>
+      <DialogTrigger asChild><Button type="button" variant="ghost" className={`-ml-4 justify-self-start${w.danger ? " text-destructive" : ""}`}>{w.button}</Button></DialogTrigger>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="pr-10 leading-6">{w.title}</DialogTitle>
+          <DialogDescription>{w.about}</DialogDescription>
+        </DialogHeader>
+        <form action={act} aria-label={w.form} className="grid min-w-0 gap-3">
+          <ContextFields ctx={ctx} /><input type="hidden" name="key" value={key.id} />
+          <input type="hidden" name="visit" value={visit} /><input type="hidden" name="consent" value={consent} />
+          <div className="grid min-w-0 gap-1">
+            <label htmlFor={`${id}-r`} className={FIELD_LABEL}>{w.field}</label>
+            <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={w.placeholder} className={input} />
+          </div>
+          {s.error && <FormNotice answer={s} />}
+          <div className="flex min-w-0 flex-wrap justify-end gap-2">
+            <DialogClose asChild><Button type="button" variant="outline">Batal</Button></DialogClose>
+            <SubmitButton variant={w.danger ? "destructive" : "default"} pendingLabel={w.pending}>{w.button}</SubmitButton>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -173,13 +206,13 @@ export function ReviewForm({ ctx, visit, exam, item, name }: { ctx: RenderedCont
     <form action={act} key={`r${s.n ?? 0}`} aria-label={`Kontraindikasi ${name}`} className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} />
       <input type="hidden" name="exam" value={exam} /><input type="hidden" name="item" value={item} />
-      <label htmlFor={`${id}-r`} className={hint}>Catatan (wajib bila ditahan)</label>
-      <input id={`${id}-r`} name="reason" maxLength={500} placeholder="Tulis catatan peninjauan (wajib bila ditahan)" className={input} />
+      <label htmlFor={`${id}-r`} className={FIELD_LABEL}>Catatan (wajib bila ditahan)</label>
+      <input id={`${id}-r`} name="reason" maxLength={500} placeholder="Tulis catatan peninjauan" className={input} />
       <div className="flex min-w-0 flex-wrap gap-2">
-        <Button type="submit" name="decision" value="cleared" variant="secondary" aria-disabled={pending}>Aman Dilakukan</Button>
+        <Button type="submit" name="decision" value="cleared" variant="outline" aria-disabled={pending}>Aman Dilakukan</Button>
         <Button type="submit" name="decision" value="blocked" variant="destructive" aria-disabled={pending}>Tahan</Button>
       </div>
-      <Notice s={s} />
+      <FormNotice answer={s} />
     </form>
   );
 }

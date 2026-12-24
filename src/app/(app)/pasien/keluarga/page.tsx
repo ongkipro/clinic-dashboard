@@ -2,39 +2,31 @@
 // in-browser name / MRN filter (the text never leaves the page). FO only; read-only (guardians are recorded in Pendaftaran Pasien and
 // never edited). Masked phones, no clinical content; each child links to its profile.
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { PageTitle } from "../../../../components/templates/templates";
-import { LoadingList, PermissionState } from "../../../../components/ui/states";
-import { loadKeluarga } from "./data";
+import { ListPage, PageTitle } from "../../../../components/templates/templates";
+import { LoadingList } from "../../../../components/ui/states";
+import { LINK_CAP, loadKeluarga } from "./data";
 import { Households } from "./list";
 import { households } from "./model";
 
 export const metadata: Metadata = { title: "Keluarga / Wali — Clinic Dashboard" };
-const muted = "m-0 text-sm text-muted-foreground";
-const Main = ({ children }: { children: React.ReactNode }) => <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{children}</main>;
+const TITLE = "Keluarga / Wali";
 
 async function Body() {
   const p = await loadKeluarga();
   if (p.kind === "redirect") redirect(p.to);
-  if (p.kind === "forbidden") return <Main><PageTitle title="Keluarga / Wali" /><PermissionState object="data keluarga dan wali" /></Main>;
+  if (p.kind === "forbidden") return <ListPage title={TITLE} state={{ kind: "permission", object: "data keluarga dan wali", page: "/pasien/keluarga" }} />;
   const all = households(p.links);
   return (
-    <Main>
-      <PageTitle title="Keluarga / Wali" />
-      <p className={muted}>Wali dicatat saat Pendaftaran Pasien. Satu wali dapat mendampingi beberapa pasien; data klinis tiap pasien tetap terpisah.</p>
-      {all.length === 0 ? (
-        <div role="status" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-          <p className="m-0 text-[var(--label-2)]">Belum ada wali tercatat.</p>
-          <Link href="/pasien/baru" className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Daftarkan Pasien</Link>
-        </div>
-      ) : <Households all={all} />}
-      {/* lazy: the 200 newest links are loaded; a server-side guardian search (POST) arrives if a clinic outgrows it. */}
-    </Main>
+    <ListPage title={TITLE} subtitle="Wali dan pasien yang didampinginya. Wali dicatat saat Pendaftaran Pasien."
+      state={all.length === 0 ? { kind: "empty", message: "Belum ada wali tercatat.", action: "Daftarkan Pasien", actionHref: "/pasien/baru" } : { kind: "rows" }}>
+      {/* lazy: the newest links are loaded; a server-side guardian search (POST) arrives if a clinic outgrows it. */}
+      <Households all={all} note={p.links.length >= LINK_CAP ? `Hanya ${LINK_CAP} data wali terbaru yang ada di halaman ini. Wali lain terlihat di profil pasiennya, lewat Daftar Pasien.` : undefined} />
+    </ListPage>
   );
 }
 
 export default function KeluargaPage() {
-  return <Suspense fallback={<Main><PageTitle title="Keluarga / Wali" /><LoadingList rows={4} label="Memuat data keluarga" /></Main>}><Body /></Suspense>;
+  return <Suspense fallback={<main className="grid w-full min-w-0 gap-4"><PageTitle title={TITLE} /><LoadingList rows={4} label="Memuat data keluarga" /></main>}><Body /></Suspense>;
 }

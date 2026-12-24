@@ -2,10 +2,12 @@
 // The form posts to /api/v1/site/ajukan-demo (demo-form.tsx); src/proxy.ts admits Turnstile's loader and frame on this page alone,
 // and only with TURNSTILE_SITE_KEY. No analytics or pixel (DEC-219 (3)), no JSON-LD. The thank-you state says what happens next and
 // promises no time: no response time is decided. A plain form post comes back here with `galat=`/`kolom=` (never a field value).
+// The thank-you state is the one place on this site with a drawing (DESIGN.md Illustration).
 import type { Metadata } from "next";
 import { connection } from "next/server";
+import { BeresScene } from "../../../components/art/scenes";
 import { SiteShell, siteIdentity } from "../_shell";
-import { LINKS, SECONDARY, siteMeta } from "../_site";
+import { CARD, H1, LINKS, SECONDARY, siteMeta } from "../_site";
 import { DemoForm, type FormError, type Galat } from "./demo-form";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -27,7 +29,6 @@ const NEXT_STEPS = [
   "Saat demo kami menunjukkan cara kerja KlinikMu dan menjawab pertanyaan Anda, lalu menyiapkan penawaran untuk klinik Anda.",
 ];
 
-const H1 = "m-0 text-[2rem] font-bold leading-tight tracking-tight min-[700px]:text-[2.5rem]";
 const LEAD = "m-0 mt-4 max-w-[62ch] text-[1.125rem] leading-relaxed text-[var(--label-2)]";
 
 function Steps({ title }: { title: string }) {
@@ -52,15 +53,22 @@ export default async function KlinikMuAjukanDemo({ searchParams }: { searchParam
   if (one(q.terkirim) === "1") {
     return (
       <SiteShell active="ajukan-demo" identity={identity}>
-        <h1 className={H1}>Terima kasih, pengajuan Anda sudah kami terima</h1>
-        <p className={LEAD}>Anda tidak perlu mengirim ulang. Bila ada yang perlu ditambahkan, sampaikan saat tim kami menghubungi Anda.</p>
-        <div className="mt-8 max-w-[62ch]">
-          <Steps title="Yang terjadi berikutnya" />
-        </div>
-        <div className="mt-8">
-          <a href={LINKS.home} className={SECONDARY}>
-            Kembali ke Beranda
-          </a>
+        <div className={`${CARD} @container max-w-[800px] min-[700px]:p-8`}>
+          <div className="flex min-w-0 flex-col items-start gap-6 @min-[36rem]:flex-row">
+            <BeresScene />
+            <div className="max-w-full min-w-0">
+              <h1 className="m-0 text-[clamp(1.375rem,7vw,1.75rem)] font-bold leading-tight tracking-tight">Terima kasih, pengajuan Anda sudah kami terima</h1>
+              <p className="m-0 mt-3 leading-relaxed text-[var(--label-2)]">
+                Anda tidak perlu mengirim ulang. Bila ada yang perlu ditambahkan, sampaikan saat tim kami menghubungi Anda.
+              </p>
+              <div className="mt-6">
+                <Steps title="Yang terjadi berikutnya" />
+              </div>
+              <a href={LINKS.home} className={`${SECONDARY} mt-6`}>
+                Kembali ke Beranda
+              </a>
+            </div>
+          </div>
         </div>
       </SiteShell>
     );

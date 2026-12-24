@@ -6,7 +6,10 @@
 // (build output ƒ); `instant = false` records that this segment blocks on purpose.
 // tests/platform/hosts.spec.ts fails if any vendor page serves a script without the nonce.
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { connection } from "next/server";
+import { RailFrame } from "./_lib/rail";
+import { RAIL_COOKIE } from "./_lib/rail-cookie";
 
 export const instant = false;
 
@@ -19,5 +22,5 @@ export const metadata: Metadata = {
 
 export default async function VendorRoot({ children }: { children: React.ReactNode }) {
   await connection();
-  return children;
+  return <RailFrame rail={(await cookies()).get(RAIL_COOKIE)?.value === "1"}>{children}</RailFrame>;
 }

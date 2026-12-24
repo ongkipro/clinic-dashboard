@@ -61,7 +61,7 @@ export async function POST(request: NextRequest) {
   if (field("versi") !== SITE_PRIVACY_VERSION) return answer("versi");
   const whatsapp = waNumber(field("whatsapp"));
   if (!whatsapp) return answer("data", "whatsapp");
-  if (!(await verifyTurnstile(field("cf-turnstile-response").trim(), ip))) return answer("verifikasi");
+  if (!(await verifyTurnstile(field("cf-turnstile-response").trim(), ip, request.headers.get("host")))) return answer("verifikasi");
 
   try {
     const r = await submitDemoApplication(

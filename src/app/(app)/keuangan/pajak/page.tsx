@@ -1,41 +1,52 @@
 // Pajak ▸ Coretax (UX-22 ▸ Pajak, 17 :187, 19 :181, PR-98; T-106): the tenant's PKP status and, per tax month, the Coretax XML documents built
 // from frozen facts — digunggung end-consumer faktur, named-buyer faktur (no rows: no buyer tax identity is recorded), returns, and the
 // clinic's cancellation register. Blocked with "Bukti saran pajak belum disetujui" until the coretax_export gate opens (PR-97). Readers: owner,
-// finance, auditor; owner and finance download (audited, logged with the SHA-256 of the bytes).
+// finance, auditor; owner and finance download (audited, logged with the SHA-256 of the bytes, which stands under "Detail teknis"). A closed
+// export is said once, with what opens it; the documents and the history are one table each.
+import { cn } from "cn";
+import { Download } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { KpiRow, ListPage } from "../../../../components/templates/templates";
-import { LoadingList } from "../../../../components/ui/states";
+import type { Role } from "../../../../auth/policy";
+import { type DataColumn, DataTable } from "../../../../components/templates/data-table";
+import { ListPage } from "../../../../components/templates/templates";
+import { Button, buttonVariants } from "../../../../components/ui/button";
+import { Disclosure } from "../../../../components/ui/disclosure";
+import { FormNotice } from "../../../../components/ui/form-notice";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { DOC_KINDS, type CoretaxStatus } from "../../../../modules/accounting/coretax/coretax";
-import { loadPajak, period, thisMonth } from "./data";
-import { dayLabel, DOC, masa, REFUSED, rp, when } from "./labels";
+import { Figures } from "../figures";
+import { READERS, loadPajak, period, thisMonth } from "./data";
+import { dayLabel, DOC, EXPORT_REFUSAL, masa, REFUSED, rp, when } from "./labels";
 import { FormMonthPicker } from "../../../../components/ui/form-date";
+import { BookYear, MonthsPanel, OwnDocuments } from "./parts";
 
 export const metadata: Metadata = { title: "Pajak — Clinic Dashboard" };
 const TITLE = "Pajak";
+const SUBTITLE = "Status PKP, PPN keluaran, dan file untuk Coretax per masa pajak.";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
-const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
-const row = "flex min-w-0 flex-wrap justify-between gap-x-3";
+const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 text-sm min-[700px]:p-6";
+const note = "block max-w-[65ch] font-normal [overflow-wrap:anywhere]";
+const warn = "rounded-[var(--radius-field)] bg-warning-soft px-3 py-2 font-normal text-warning [overflow-wrap:anywhere]";
 
 function Blocked({ s, owner }: { s: CoretaxStatus; owner: boolean }) {
   if (!s.block) return null;
   return (
-    <section aria-label="Ekspor Coretax terkunci" className={`${panel} border border-[var(--warning)]`}>
-      <div className="flex min-w-0 flex-wrap items-center gap-2"><StatusBadge tone="locked">Terkunci</StatusBadge></div>
-      <p className="m-0 font-semibold [overflow-wrap:anywhere]" role="status">{REFUSED[s.block]}</p>
+    <section aria-label="Ekspor Coretax terkunci" className={panel}>
+      <div className="flex min-w-0 flex-wrap items-center gap-2"><h2 className="m-0 text-base font-semibold text-foreground">Ekspor Coretax</h2><StatusBadge tone="locked">Terkunci</StatusBadge></div>
+      <p className="m-0 font-medium [overflow-wrap:anywhere]" role="status">{REFUSED[s.block]}</p>
       {s.block === "gate_closed" && (
         <>
-          <p className="m-0 [overflow-wrap:anywhere]">{`Ekspor Coretax terbuka setelah bukti berikut disetujui: ${s.missing.join(", ") || "saran konsultan pajak"}.`}</p>
-          <Link href="/kepatuhan" className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Buka Kepatuhan &amp; Pendapat Ahli</Link>
+          <p className={muted}>{`Terbuka setelah bukti berikut disetujui: ${s.missing.join(", ") || "saran konsultan pajak"}.`}</p>
+          <Link href="/kepatuhan" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "justify-self-start no-underline")}>Buka Kepatuhan &amp; Pendapat Ahli</Link>
         </>
       )}
       {s.block === "npwp_missing" && (
         <p className={muted}>
-          {owner ? <>Isi NPWP klinik di <Link href="/pengaturan/pajak" className="font-semibold text-[var(--tint)]">Pengaturan › Pajak</Link>.</> : "Minta Owner mengisi NPWP klinik di Pengaturan › Pajak."}
+          {owner ? <>Isi NPWP klinik di <Link href="/pengaturan/pajak" className="font-medium text-primary underline underline-offset-2">Pengaturan › Pajak</Link>.</> : "Minta Owner mengisi NPWP klinik di Pengaturan › Pajak."}
         </p>
       )}
       {s.block === "not_pkp" && <p className={muted}>Tidak ada tagihan yang terbit sebagai PKP pada masa ini, dan klinik tidak berstatus PKP.</p>}
@@ -43,109 +54,121 @@ function Blocked({ s, owner }: { s: CoretaxStatus; owner: boolean }) {
   );
 }
 
+type Kind = (typeof DOC_KINDS)[number];
 function Docs({ s, canExport }: { s: CoretaxStatus; canExport: boolean }) {
   const r = s.docs.retail;
-  return (
-    <ul aria-label="Dokumen Coretax" className="m-0 grid min-w-0 list-none grid-cols-[minmax(0,1fr)] gap-2 p-0 min-[900px]:grid-cols-2">
-      {DOC_KINDS.map((k) => {
-        const d = s.docs[k];
-        const pending = k === "retail" && r.pending > 0;
-        // the named-buyer faktur is downloadable with zero rows: its empty ListOfTaxInvoice is the structural document (r2 P1)
-        const ready = canExport && !s.block && (d.n > 0 || k === "faktur") && !pending && !d.bounds_exceeded;
-        return (
-          <li key={k} className={panel}>
-            <h3 className="m-0 text-[1.1rem] font-semibold [overflow-wrap:anywhere]">{DOC[k].title}</h3>
-            <p className={muted}>{DOC[k].detail}</p>
-            {!d.bounds_exceeded && <dl className="m-0 grid min-w-0 gap-1">
-              <div className={row}><dt>Baris</dt><dd className="m-0 tabular-nums">{d.n}</dd></div>
-              <div className={row}><dt>{k === "retur" ? "DPP retur" : "DPP"}</dt><dd className="m-0 tabular-nums">{rp(d.base)}</dd></div>
-              <div className={row}><dt>{k === "retur" ? "PPN retur" : "PPN"}</dt><dd className="m-0 tabular-nums">{rp(d.vat)}</dd></div>
-            </dl>}
-            {d.bounds_exceeded && <p className="m-0 rounded-[var(--radius-field)] bg-warning-soft px-3 py-2 text-warning [overflow-wrap:anywhere]" role="status">{`${REFUSED.bounds_exceeded}. Ekspor tidak tersedia; hubungi tim platform.`}</p>}
-            {pending && <p className="m-0 rounded-[var(--radius-field)] bg-warning-soft px-3 py-2 text-warning" role="status">{`${REFUSED.discount_pending} (${r.pending} item). Ekspor menunggu keputusannya.`}</p>}
-            {k === "retail" && r.mismatch > 0 && (
-              <p className={muted} role="status">{`${r.mismatch} baris punya PPN beku yang berbeda Rp1 dari rumus DJP (12% × DPP Nilai Lain). Nilai di dokumen tetap PPN yang tercatat di tagihan; periksa dengan konsultan pajak sebelum unggah.`}</p>
-            )}
-            {ready
-              ? <a href={`/keuangan/pajak/ekspor?masa=${s.period}&dokumen=${k}`} download className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Ekspor XML</a>
-              : d.n === 0 && !d.bounds_exceeded && <p className={muted}>Tidak ada baris pada masa ini.</p>}
-          </li>
-        );
-      })}
-    </ul>
-  );
+  const pending = (k: Kind) => k === "retail" && r.pending > 0;
+  const figure = (k: Kind, v: string) => (s.docs[k].bounds_exceeded ? "Tidak ditampilkan" : v);
+  const columns: [DataColumn<Kind>, ...DataColumn<Kind>[]] = [
+    { id: "dokumen", label: "Dokumen", cell: (k) => (
+      <span className="grid min-w-0 gap-1">
+        {DOC[k].title}
+        <span className={`${note} text-xs text-muted-foreground`}>{DOC[k].detail}</span>
+        {s.docs[k].bounds_exceeded && <span className={warn} role="status">{`${REFUSED.bounds_exceeded}. Ekspor tidak tersedia; hubungi tim platform.`}</span>}
+        {pending(k) && <span className={warn} role="status">{`${REFUSED.discount_pending} (${r.pending} item). Ekspor menunggu keputusannya.`}</span>}
+        {k === "retail" && r.mismatch > 0 && (
+          <span className={`${note} text-muted-foreground`} role="status">{`${r.mismatch} baris punya PPN yang berbeda Rp1 dari rumus DJP (12% × DPP Nilai Lain). Nilai di dokumen tetap PPN yang tercatat di tagihan; periksa dengan konsultan pajak sebelum unggah.`}</span>
+        )}
+      </span>
+    ) },
+    { id: "baris", label: "Baris", numeric: true, cell: (k) => figure(k, String(s.docs[k].n)) },
+    { id: "dpp", label: "DPP", numeric: true, cell: (k) => figure(k, rp(s.docs[k].base)) },
+    { id: "ppn", label: "PPN", numeric: true, cell: (k) => figure(k, rp(s.docs[k].vat)) },
+    // no `download` on the link: a refusal brings the reader back here with the reason. The named-buyer faktur is downloadable with zero rows: its empty ListOfTaxInvoice is the structural document (r2 P1)
+    ...(canExport && !s.block ? [{ id: "ekspor", label: "Ekspor", cell: (k: Kind) => {
+      const d = s.docs[k];
+      return (d.n > 0 || k === "faktur") && !pending(k) && !d.bounds_exceeded
+        ? <a href={`/keuangan/pajak/ekspor?masa=${s.period}&dokumen=${k}`} aria-label={`Ekspor XML ${DOC[k].title}`} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")}><Download aria-hidden="true" className="size-4" />Ekspor XML</a>
+        : "Tidak ada";
+    } }] : []),
+  ];
+  return <DataTable caption="Dokumen Coretax" columns={columns} rows={[...DOC_KINDS]} rowKey={(k) => k} />;
 }
+
+const HISTORY: [DataColumn<CoretaxStatus["history"][number]>, ...DataColumn<CoretaxStatus["history"][number]>[]] = [
+  { id: "dokumen", label: "Dokumen", cell: (h) => `${DOC[h.kind].title} · ${masa(h.period)}` },
+  { id: "waktu", label: "Diekspor", cell: (h) => `${when(h.at)} · ${h.by}` },
+  { id: "baris", label: "Baris", numeric: true, cell: (h) => h.rows },
+  { id: "dpp", label: "DPP", numeric: true, cell: (h) => rp(h.base) },
+  { id: "ppn", label: "PPN", numeric: true, cell: (h) => rp(h.vat) },
+  { id: "teknis", label: "Detail teknis", cell: (h) => <Disclosure summary="Sidik file"><p className={`${muted} max-w-56 text-left font-mono text-xs`}>{`SHA-256 ${h.sha256}`}</p></Disclosure> },
+];
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await connection();
-  const p = period(await searchParams);
+  const sp = await searchParams;
+  const p = period(sp);
+  const refusal = typeof sp.ekspor === "string" && Object.hasOwn(EXPORT_REFUSAL, sp.ekspor) ? EXPORT_REFUSAL[sp.ekspor] : undefined;
   const x = await loadPajak(p);
   if (x.kind === "redirect") redirect(x.to);
-  if (x.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "pajak" }} />;
+  if (x.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "pajak", page: "/keuangan/pajak", roles: [...READERS] as Role[], role: x.role }} />;
   if (x.kind !== "ok") return <ListPage as="section" title={TITLE} state={{ kind: "filtered-empty", message: "Masa pajak tidak dapat dipakai.", clearHref: "/keuangan/pajak" }} />;
-  const { s, profile } = x;
+  const { s, profile, ctx } = x;
   const canExport = x.role === "owner" || x.role === "finance";
   const owner = x.role === "owner";
   return (
-    <ListPage as="section" title={TITLE} state={{ kind: "rows" }}>
-      {/* filter first, as on the other Keuangan pages; one apply label ("Terapkan") */}
-      <form method="get" action="/keuangan/pajak" aria-label="Pilih masa pajak" className="grid w-full max-w-md min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs min-[700px]:grid-cols-[minmax(0,1fr)_auto] min-[700px]:items-end">
-        <label className="grid min-w-0 content-start gap-1.5 text-sm font-medium">Masa pajak<FormMonthPicker name="masa" defaultValue={s.period} max={thisMonth()} /></label>
-        <button type="submit" className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg border border-border bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs hover:bg-secondary-pressed">Terapkan</button>
+    <ListPage as="section" title={TITLE} subtitle={SUBTITLE} state={{ kind: "rows" }} toolbar={(
+      <form method="get" action="/keuangan/pajak" aria-label="Pilih masa pajak" data-slot="toolbar" className="flex min-w-0 flex-wrap items-center gap-2 print:hidden">
+        <label className="min-w-0 max-w-[14rem] flex-[1_1_9rem]"><span className="sr-only">Masa pajak</span><FormMonthPicker name="masa" defaultValue={s.period} max={thisMonth()} className="border-border text-sm" /></label>
+        <Button type="submit" variant="outline" size="sm">Terapkan</Button>
       </form>
-      <KpiRow items={[
-        { label: "Status PKP", value: s.is_pkp ? "PKP" : "Bukan PKP", basis: s.is_pkp && s.pkp_effective_from ? `Sejak ${dayLabel(s.pkp_effective_from)}` : "Profil pajak klinik" },
+    )}>
+      {refusal && <FormNotice answer={{ error: refusal }} />}
+      <Figures items={[
+        { id: "pkp", label: "Status PKP", value: s.is_pkp ? "PKP" : "Bukan PKP", note: s.is_pkp && s.pkp_effective_from ? `Sejak ${dayLabel(s.pkp_effective_from)}` : "Profil pajak klinik" },
         // F1-16 (PR-24): the 12-month turnover a non-PKP clinic watches against the Rp4,8 miliar PKP threshold
-        ...(profile ? [{ label: "Omzet 12 bulan", value: rp(profile.turnover_12m), basis: `Per ${dayLabel(profile.as_of)}` }] : []),
-        { label: "Ekspor Coretax", value: s.gate_open ? "Terbuka" : "Terkunci", basis: s.gate_open ? "Saran pajak disetujui" : "Lihat syarat di bawah" },
+        ...(profile ? [{ id: "omzet", label: "Omzet 12 bulan", value: rp(profile.turnover_12m), note: `Per ${dayLabel(profile.as_of)}${profile.data_since ? `. Tagihan di aplikasi sejak ${dayLabel(profile.data_since)}` : ""}${profile.turnover_opening ? ", ditambah angka dari Finance" : ""}` }] : []),
         // r3 (review b26b1ff0): beyond the supported ceiling the status carries no totals — never show them as Rp0
         ...(!s.is_pkp && s.docs.retail.n === 0 ? [] : [s.docs.retail.bounds_exceeded
-          ? { label: "PPN keluaran masa ini", value: "Melebihi batas", basis: `${masa(s.period)} · total tidak ditampilkan (di atas batas yang didukung)` }
-          : { label: "PPN keluaran masa ini", value: rp(s.docs.retail.vat), basis: `${masa(s.period)} · digunggung` }]),
+          ? { id: "ppn", label: "PPN keluaran masa ini", value: "Melebihi batas", note: `${masa(s.period)} · total tidak ditampilkan (di atas batas yang didukung)` }
+          : { id: "ppn", label: "PPN keluaran masa ini", value: rp(s.docs.retail.vat), note: `${masa(s.period)} · digunggung` }]),
       ]} />
       {profile && profile.warning !== "none" && (
         <p role="status" className="m-0 flex flex-wrap items-center gap-2">
           <StatusBadge tone={profile.warning === "over" ? "danger" : "warning"}>{profile.warning === "over" ? "Melewati batas PKP" : "Mendekati batas PKP"}</StatusBadge>
           <span className="text-sm [overflow-wrap:anywhere]">
             {profile.warning === "over"
-              ? "Omzet 12 bulan sudah melewati Rp4,8 miliar. Klinik wajib dikukuhkan sebagai PKP; bicarakan dengan konsultan pajak."
+              ? "Omzet 12 bulan sudah melewati Rp4,8 miliar. Bila omzet tahun ini juga lewat, klinik wajib menjadi PKP. Bicarakan dengan konsultan pajak."
               : "Omzet 12 bulan sudah di atas Rp4 miliar, mendekati batas PKP Rp4,8 miliar."}
           </span>
         </p>
       )}
+      {profile && <BookYear p={profile} ctx={ctx} />}
       <Blocked s={s} owner={owner} />
 
-      <h2 className="m-0 text-base font-semibold text-foreground">{`Dokumen Coretax — ${masa(s.period)}`}</h2>
-      <p className={muted}>Dokumen dibangun dari data pajak tagihan saat terbit (DPP dan PPN yang dibekukan), bukan dari harga atau pengaturan hari ini. Nomor faktur (NSFP) diberikan DJP setelah unggah; ekspor tidak mengubah tagihan.</p>
+      {/* from t4 the exports so far stand beside the documents */}
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t4/page:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <div className="grid min-w-0 gap-1">
+        <h2 className="m-0 text-base font-semibold text-foreground">{`Dokumen Coretax ${masa(s.period)}`}</h2>
+        <p className={muted}>DPP dan PPN diambil dari tagihan saat terbit, bukan dari harga atau pengaturan hari ini. Nomor faktur (NSFP) diberikan DJP setelah unggah. Ekspor tidak mengubah tagihan.</p>
+      </div>
       <Docs s={s} canExport={canExport} />
       {!canExport && <p className={muted}>Mode baca: auditor melihat status dan riwayat ekspor tanpa mengunduh.</p>}
       {/* 19:181 "Kategori PPN per item": the category is set per catalogue item, where it is edited */}
       <p className={muted}>
-        Kategori PPN tiap layanan, produk dan paket diatur di katalog{(owner || x.role === "admin_pusat") ? <> (<Link href="/katalog" className="font-semibold text-[var(--tint)]">Katalog & Harga</Link>)</> : ""}.
+        Kategori PPN tiap layanan, produk dan paket diatur di katalog{(owner || x.role === "admin_pusat") ? <> (<Link href="/katalog" className="font-medium text-primary underline underline-offset-2">Katalog & Harga</Link>)</> : ""}.
       </p>
-
+      <OwnDocuments s={s} ctx={ctx} today={new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" })} />
+      </div>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <MonthsPanel s={s} />
       <h2 className="m-0 text-base font-semibold text-foreground">Riwayat ekspor</h2>
       {s.history.length === 0 ? (
-        <div className={panel} role="status"><p className="m-0 text-[var(--label-2)]">Belum ada ekspor Coretax.</p></div>
+        <p role="status" className="m-0 rounded-[var(--radius-group)] border border-border bg-card px-4 py-6 text-center text-sm text-muted-foreground">Belum ada ekspor Coretax.</p>
       ) : (
-        <ul aria-label="Riwayat ekspor Coretax" className="m-0 grid min-w-0 list-none gap-2 p-0">
-          {s.history.map((h) => (
-            <li key={`${h.at}-${h.sha256}`} className={panel}>
-              <p className="m-0 min-w-0 font-semibold [overflow-wrap:anywhere]">{`${DOC[h.kind].title} · ${masa(h.period)}`}</p>
-              <p className={muted}>{`${when(h.at)} · ${h.by} · ${h.rows} baris · DPP ${rp(h.base)} · PPN ${rp(h.vat)}`}</p>
-              <p className={`${muted} font-mono text-[0.78rem]`}>{`SHA-256 ${h.sha256}`}</p>
-            </li>
-          ))}
-        </ul>
+        <DataTable caption="Riwayat ekspor Coretax" columns={HISTORY} rows={s.history} rowKey={(h) => `${h.at}-${h.sha256}`} />
       )}
+      </div>
+      </div>
     </ListPage>
   );
 }
 
 export default function PajakPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <Suspense fallback={<LoadingList rows={6} />}>
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <Suspense fallback={<ListPage as="section" title={TITLE} subtitle={SUBTITLE} state={{ kind: "loading" }} />}>
         <Body searchParams={searchParams} />
       </Suspense>
     </main>

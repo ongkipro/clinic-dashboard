@@ -48,9 +48,10 @@ export async function probeDatabase(
       const queryPromise = (async () => {
         await c.query("BEGIN READ ONLY");
         await c.query(`SET LOCAL statement_timeout = ${limit}`);
-        const res = await c.query<{ ok: number }>("SELECT 1 AS ok");
+        // A restore paused at its recovery target answers reads and refuses every write: not ready (HYG-AUDIT-119).
+        const res = await c.query<{ ok: boolean }>("SELECT NOT pg_catalog.pg_is_in_recovery() AS ok");
         await c.query("COMMIT");
-        if (res.rows[0]?.ok !== 1) throw new Error("health_db_unexpected");
+        if (res.rows[0]?.ok !== true) throw new Error("health_db_unexpected");
       })();
       queryPromise.catch(() => {});
       await Promise.race([queryPromise, timeoutPromise]);

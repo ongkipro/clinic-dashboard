@@ -1,5 +1,6 @@
 // Platform probe logic (GAP-04, OBS-2/OBS-3/OBS-4, DR-1), pure: no database, no Next.js (tests/observability/ops.test.ts).
-// projectOps keeps an explicit allowlist of the keys drizzle/0180_ops_probes.sql ops_health_snapshot returns, so a reader that returned
+// projectOps keeps an explicit allowlist of the keys drizzle/0180_ops_probes.sql ops_health_snapshot returns, plus the archiver's statistics
+// reset both readers add (probe.ts OPS_SQL, src/app/vendor/kesehatan/data.ts: every role may read pg_stat_archiver), so a reader that returned
 // more renders none of it. evaluate* turn a snapshot into ok/degraded plus reason codes against configured thresholds.
 import { createHash, timingSafeEqual } from "node:crypto";
 
@@ -9,7 +10,7 @@ export type OpsSnapshot = {
   at: string;
   worker: { workers: number; lastBeatAt: string | null; beatAgeSeconds: number | null; ok: boolean | null; tick: number | null; errorCount: number | null; failingSeconds: number | null };
   outbox: { pending: number; oldestPendingSeconds: number | null; deadLetter: number };
-  backup: { lastAt: string | null; ageSeconds: number | null; walReadable: boolean; walArchivedAt: string | null; walFailedAt: string | null };
+  backup: { lastAt: string | null; ageSeconds: number | null; walReadable: boolean; walArchivedAt: string | null; walFailedAt: string | null; walStatsResetAt: string | null };
 };
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
@@ -44,6 +45,7 @@ export function projectOps(raw: unknown): OpsSnapshot | null {
       walReadable,
       walArchivedAt: walReadable ? iso(b.wal_archived_at) : null,
       walFailedAt: walReadable ? iso(b.wal_failed_at) : null,
+      walStatsResetAt: walReadable ? iso(b.wal_stats_reset_at) : null,
     },
   };
 }
@@ -88,6 +90,15 @@ export function evaluateBackup(s: OpsSnapshot, t: Thresholds): Check {
   else if (b.ageSeconds > t.backupMaxAgeSeconds) reasons.push("backup_stale");
   // RPO signal (DR-1): the archiver's last failure is newer than its last success.
   if (b.walFailedAt && (!b.walArchivedAt || Date.parse(b.walFailedAt) > Date.parse(b.walArchivedAt))) reasons.push("wal_archive_failing");
+  // HYG-AUDIT-119: archiving recovered, but with archive-push-queue-max pgBackRest drops queued WAL and reports success, so the
+  // off-server copy may have a gap that only a backup finished after the failure closes (deploy/object-storage.md). "Finished" is enough:
+  // pgBackRest checks every WAL segment from a backup's start to its stop in the repository (archive-check, on by default), so a backup
+  // that itself lost a segment fails and backup.sh never records it. Crash recovery empties pg_stat_archiver, a failure included, and
+  // moves its stats_reset: a reset after the last backup counts as a failure too.
+  // WAL dropped while the bucket is healthy (written faster than it is archived) is a failure here too: the archive command fails once for each
+  // dropped file (ops/pgbackrest/pgbackrest-archive-push.sh).
+  // lazy: pg_stat_archiver cannot tell a drop from a short outage, so any failure asks for a new backup.
+  else if (b.lastAt && [b.walFailedAt, b.walStatsResetAt].some((t) => t && Date.parse(t) >= Date.parse(b.lastAt!))) reasons.push("wal_gap_possible");
   return { status: reasons.length ? "degraded" : "ok", reasons };
 }
 

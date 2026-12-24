@@ -5,39 +5,33 @@ import type pg from "pg";
 import type { Role } from "../../../auth/policy";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { commercialCatalog } from "../../../modules/catalog/catalog";
 import { listRules } from "../../../modules/commission/commission";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { CONSENT_PURPOSES, currentText } from "../../../modules/patients/consents/consents";
 import { getSiteAdminView } from "../../../modules/public-site";
-import { GROUPS, type GroupSlug, groupOf, SETTINGS, shown } from "../../../modules/settings/registry";
+import { GROUPS, type GroupSlug, groupOf, SETTINGS } from "../../../modules/settings/registry";
 import { accessFor, groupRows, type Row } from "../../../modules/settings/settings";
 import { getTaxProfile, type TaxProfile } from "../../../modules/tax/tax";
+import type { ExemptItem } from "./tax-review";
 
 // The groups the acting role has at least one row in (a group page without rows is absent).
 export function groupsFor(role: Role) {
   return GROUPS.filter((g) => SETTINGS.some((s) => s.group === g.slug && accessFor(s, role)));
 }
 
-export type IndexPage =
-  | { kind: "redirect"; to: string }
-  | { kind: "forbidden" }
-  | { kind: "ok"; groups: { slug: string; label: string; count: number; names: string[] }[] };
-
-export async function loadIndex(): Promise<IndexPage> {
+// /pengaturan: whether the acting role has a setting at all; which one opens first is the column's order (frame.tsx).
+export async function loadIndex(): Promise<{ kind: "redirect"; to: string } | { kind: "forbidden"; role?: Role } | { kind: "ok"; role: Role }> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return rc;
   if (rc.kind === "blocked") return { kind: "forbidden" };
   const role = rc.active.context.actingRole;
-  const groups = groupsFor(role).map((g) => {
-    const rows = SETTINGS.filter((s) => s.group === g.slug && accessFor(s, role));
-    return { ...g, count: rows.length, names: rows.map((s) => shown(s).label) };
-  });
-  return groups.length ? { kind: "ok", groups } : { kind: "forbidden" };
+  return groupsFor(role).length ? { kind: "ok", role } : { kind: "forbidden", role };
 }
 
 export type GroupPage =
   | { kind: "redirect"; to: string }
-  | { kind: "forbidden" }
+  | { kind: "forbidden"; role?: Role } // the acting role, when there is one
   | { kind: "not-found" }
   | {
       kind: "ok";
@@ -50,6 +44,7 @@ export type GroupPage =
       ctx: RenderedContext;
       live: Record<string, string>; // ref rows: the state on the owning page, when its reader admits this role
       clinic: string; // the PT name (SET-1's display-name fallback)
+      exempt: ExemptItem[]; // LEDGER-21: what the owner reviews before PKP; empty for everyone else
       tax: TaxProfile | null; // SET-39 for the owner (the only role tax_profile_set admits): the Profil Pajak form
     };
 
@@ -92,7 +87,7 @@ async function liveState(db: pg.ClientBase, keys: Set<string>): Promise<Record<s
     const s = await part(db, async () => {
       const v = await getSiteAdminView(db);
       const site = v.site;
-      const state = !site ? "Situs belum dibuat" : site.state === "published" ? `Situs terbit (versi ${site.publishedVersion ?? 1})` : site.state === "unpublished" ? "Situs diturunkan" : "Situs belum terbit";
+      const state = !site ? "Situs belum dibuat" : site.state === "published" ? "Situs terbit" : site.state === "unpublished" ? "Situs diturunkan" : "Situs belum terbit";
       const sections = site ? [site.showTreatments && "Perawatan", site.showBranches && "Cabang", site.showDoctors && "Dokter"].filter(Boolean).join(", ") : "";
       return `${state}${sections ? ` · bagian aktif: ${sections}` : ""}${site?.tariffListAllowed ? " · harga boleh tampil" : " · harga tidak tampil"}`;
     });
@@ -125,17 +120,19 @@ export async function loadGroup(slug: string, cabang: string | undefined): Promi
   if (rc.kind === "redirect") return rc;
   if (rc.kind === "blocked") return { kind: "forbidden" };
   const { actingRole: role, activeBranchId } = rc.active.context;
-  if (!groupsFor(role).some((x) => x.slug === g.slug)) return { kind: "forbidden" };
+  if (!groupsFor(role).some((x) => x.slug === g.slug)) return { kind: "forbidden", role };
   const branches = rc.active.branches;
   const branch = rc.active.tenantWide
     ? (branches.find((b) => b.id === cabang) ?? null)
     : (branches.find((b) => b.id === activeBranchId) ?? null);
-  const { rows, live, tax } = await withTenantContext(await appPool(), rc.active.context, async (db) => {
+  const { rows, live, tax, exempt } = await withTenantContext(await appPool(), rc.active.context, async (db) => {
     const rows = await groupRows(db, role, g.slug, branch?.id ?? null);
     const live = await liveState(db, new Set(rows.filter((r) => r.def.kind === "ref").map((r) => r.def.key)));
     // DEC-138 (3): the owner edits SET-39 here over setTaxProfile (tax_profile_set admits only the owner).
     const tax = role === "owner" && rows.some((r) => r.def.key === "SET-39") ? await part<TaxProfile>(db, () => getTaxProfile(db)) : null;
-    return { rows, live, tax };
+    const exempt: ExemptItem[] = tax ? (await commercialCatalog(db)).filter((r) => r.taxCategory === "exempt_medical" && (r.kind === "service" || r.kind === "package"))
+      .map((r) => ({ id: r.itemId, name: r.name, basis: r.taxBasis, service: r.kind === "service" })) : [];
+    return { rows, live, tax, exempt };
   });
-  return { kind: "ok", group: g, role, rows, branch, tenantWide: rc.active.tenantWide, branches, ctx: renderedContext(rc.active.context), live, clinic: rc.active.clinic.name, tax };
+  return { kind: "ok", group: g, role, rows, branch, tenantWide: rc.active.tenantWide, branches, ctx: renderedContext(rc.active.context), live, clinic: rc.active.clinic.name, tax, exempt };
 }

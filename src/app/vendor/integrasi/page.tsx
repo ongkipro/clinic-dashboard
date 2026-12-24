@@ -114,7 +114,8 @@ export default async function IntegrasiPage({ searchParams }: { searchParams: Pr
           <p className={s.boxText}>Belum ada klinik terdaftar untuk pemantauan integrasi.</p>
         </div>
       ) : (
-        <>
+        <section className={s.section} aria-labelledby="daftar">
+          <h2 id="daftar" className={s.sectionTitle}>Status integrasi per klinik</h2>
           <div className={s.tableWrap} role="region" aria-label="Status integrasi per klinik" tabIndex={0}>
             <table className={s.table}>
               <caption className="sr-only">Status integrasi per klinik</caption>
@@ -166,7 +167,7 @@ export default async function IntegrasiPage({ searchParams }: { searchParams: Pr
               </li>
             ))}
           </ul>
-        </>
+        </section>
       )}
     </div>,
   );

@@ -1,0 +1,13 @@
+// The two forms of a commission value (0255: both pay for every type) and what each one is for a type, in the words of the form. No server
+// imports: the forms read it.
+import type { ContributionType, RuleValue } from "./commission";
+
+export type Kind = RuleValue["kind"];
+/** The form a new rule starts with: a percentage for a sale, an amount for the performer (rule 49 and 70). */
+export const FIRST_KIND: Record<ContributionType, Kind> = { closing_bc: "percent", guiding_bc: "percent", new_patient: "percent", performer: "fixed" };
+export const kindHelp = (type: string, kind: Kind) => type === "performer"
+  ? kind === "fixed" ? "Nominal per tindakan yang selesai dan lunas." : "Persen dari harga tindakan tanpa PPN, setelah selesai dan lunas."
+  : kind === "fixed" ? "Nominal per unit, setelah item dibayar lunas." : "Persen dari penjualan yang sudah dibayar, tanpa PPN.";
+/** The working status in the tax adviser's file (0278): the three groups of PMK 168/2023. */
+export const EMPLOYMENT = { permanent: "Pegawai tetap", non_permanent: "Pegawai tidak tetap", independent: "Bukan pegawai" } as const;
+export type Employment = keyof typeof EMPLOYMENT;

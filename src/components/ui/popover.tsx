@@ -3,6 +3,7 @@
 import * as React from "react"
 import { cn } from "cn"
 import { Popover as PopoverPrimitive } from "radix-ui"
+import "./layer-press"
 
 function Popover({
   ...props
@@ -19,7 +20,7 @@ function PopoverTrigger({
 function PopoverContent({
   className,
   align = "start",
-  sideOffset = 6,
+  sideOffset = 4,
   ...props
 }: React.ComponentProps<typeof PopoverPrimitive.Content>) {
   return (
@@ -29,7 +30,7 @@ function PopoverContent({
         align={align}
         sideOffset={sideOffset}
         className={cn(
-          "z-50 flex w-72 origin-(--radix-popover-content-transform-origin) flex-col gap-2 rounded-xl bg-popover p-2.5 text-sm text-popover-foreground shadow-lg ring-1 ring-black/[0.08] outline-hidden duration-150",
+          "overlay-menu z-50 flex w-72 origin-(--radix-popover-content-transform-origin) flex-col gap-2 rounded-md border border-border bg-popover p-3 text-sm text-popover-foreground shadow-md outline-hidden",
           className
         )}
         {...props}

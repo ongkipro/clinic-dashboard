@@ -2,12 +2,17 @@
 // UX-32 Ekspor Data interactive forms (PR-52; T-122).
 // Both request and download embed ContextFields and require fresh HYG-026 TOTP step-up.
 // Download posts via POST /ekspor/[id]/unduh (never GET/prefetch, never credential in URL).
+import { Download } from "lucide-react";
 import { useActionState, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
+import { FormFoot, FormSection } from "../../../components/templates/form-page";
 import { Button } from "../../../components/ui/button";
+import { Field } from "../../../components/ui/field";
+import { type FormAnswer, FormNotice } from "../../../components/ui/form-notice";
+import { SubmitButton } from "../../../components/ui/submit-button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { requestExportAction, type ExportActionState } from "./actions";
-import { downloadHref } from "./model";
+import { downloadHref, NEW_EXPORT } from "./model";
 import { FormInput } from "../../../components/ui/form-input";
 
 // F2-06 (c): the shared FIELD_INPUT style (FormInput default); only the width is narrowed for a 6-digit code.
@@ -21,50 +26,39 @@ function Key() {
 }
 
 export function StartExportForm({ ctx }: { ctx: RenderedContext }) {
-  const [state, action, pending] = useActionState<ExportActionState, FormData>(requestExportAction, {});
+  const [state, action] = useActionState<ExportActionState, FormData>(requestExportAction, {});
 
   return (
-    <form action={action} className="grid min-w-0 gap-3">
+    <form action={action} className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
       <ContextFields ctx={ctx} />
       <Key key={state.n ?? 0} />
-      {(state.error || state.ok) && (
-        <p
-          role={state.error ? "alert" : "status"}
-          className={`m-0 rounded-[var(--radius-field)] px-3 py-2 text-sm ${
-            state.error ? "bg-danger-soft text-destructive" : "bg-success-soft text-success"
-          }`}
-        >
-          {state.error ?? state.ok}
-        </p>
-      )}
-      <label className="grid gap-1 text-sm font-medium text-foreground">
-        <span>Kode autentikator 6 digit</span>
-        <FormInput
-          name="totp_code"
-          lock="digits"
-          maxLength={6}
-          autoComplete="one-time-code"
-          pattern="[0-9]{6}"
-          className={codeCls}
-        />
-        <span className="text-xs font-normal text-muted-foreground">Dari aplikasi autentikator di ponsel Anda.</span>
-      </label>
-      <div>
-        <Button type="submit" disabled={pending} className="w-full min-[700px]:w-auto">
-          {pending ? "Meminta ekspor..." : "Mulai Ekspor"}
-        </Button>
-      </div>
+      <FormSection
+        title={NEW_EXPORT.title}
+        description={NEW_EXPORT.description}
+        foot={
+          <div className="grid min-w-0 gap-3">
+            <FormNotice answer={state} />
+            <FormFoot note="Setiap permintaan dan unduhan ekspor tercatat di Log Audit.">
+              <SubmitButton pendingLabel="Meminta ekspor…">Mulai Ekspor</SubmitButton>
+            </FormFoot>
+          </div>
+        }
+      >
+        <Field label="Kode autentikator 6 digit" help="Dari aplikasi autentikator di ponsel Anda.">
+          {(c) => <FormInput {...c} name="totp_code" lock="digits" maxLength={6} autoComplete="one-time-code" pattern="[0-9]{6}" className={codeCls} />}
+        </Field>
+      </FormSection>
     </form>
   );
 }
 
 export function DownloadExportForm({ ctx, exportId }: { ctx: RenderedContext; exportId: string }) {
-  const [error, setError] = useState<string | null>(null);
+  const [answer, setAnswer] = useState<FormAnswer>({});
   const [downloading, setDownloading] = useState(false);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setError(null);
+    setAnswer({});
     setDownloading(true);
     try {
       const fd = new FormData(e.currentTarget);
@@ -77,7 +71,7 @@ export function DownloadExportForm({ ctx, exportId }: { ctx: RenderedContext; ex
         } catch {
           // non-JSON fallback
         }
-        setError(msg);
+        setAnswer({ error: msg });
         return;
       }
       const blob = await res.blob();
@@ -93,36 +87,27 @@ export function DownloadExportForm({ ctx, exportId }: { ctx: RenderedContext; ex
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch {
-      setError("Koneksi gagal saat mengunduh ekspor. Coba lagi.");
+      setAnswer({ error: "Koneksi gagal saat mengunduh ekspor. Coba lagi." });
     } finally {
       setDownloading(false);
     }
   }
 
   return (
-    <form method="post" action={downloadHref(exportId)} onSubmit={onSubmit} className="grid gap-2 pt-1">
-      {error && (
-        <p role="alert" className="m-0 rounded-[var(--radius-field)] bg-danger-soft px-3 py-2 text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      <div className="flex flex-wrap items-end gap-3">
-        <ContextFields ctx={ctx} />
-        <label className="grid gap-1 text-sm font-medium text-foreground">
-          <span>Kode autentikator untuk unduh (boleh kosong bila baru saja diverifikasi)</span>
-          <FormInput
-            name="totp_code"
-            lock="digits"
-            maxLength={6}
-            autoComplete="one-time-code"
-            pattern="[0-9]{6}"
-            className={codeCls}
-          />
-        </label>
-        <Button type="submit" variant="secondary" disabled={downloading}>
-          {downloading ? "Mengunduh..." : "Unduh ZIP"}
-        </Button>
-      </div>
+    <form method="post" action={downloadHref(exportId)} onSubmit={onSubmit} className="grid min-w-0 gap-3 pt-1">
+      <ContextFields ctx={ctx} />
+      <FormNotice answer={answer} />
+      <Field label="Kode autentikator untuk unduh" help="Boleh kosong bila Anda baru saja memasukkan kode.">
+        {(c) => (
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <FormInput {...c} name="totp_code" lock="digits" maxLength={6} autoComplete="one-time-code" pattern="[0-9]{6}" className={codeCls} />
+            <Button type="submit" variant="outline" disabled={downloading}>
+              <Download aria-hidden="true" />
+              {downloading ? "Mengunduh…" : "Unduh ZIP"}
+            </Button>
+          </div>
+        )}
+      </Field>
     </form>
   );
 }

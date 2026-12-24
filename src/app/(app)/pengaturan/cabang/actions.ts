@@ -11,8 +11,12 @@ import {
 } from "../../../../modules/org/branches/branches";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
+import { type Conflict, conflictsOf, type Scope } from "../../../../modules/scheduling/appointments/conflicts";
+import { outsideHours } from "./outside-hours";
 
-export type CabangState = { error?: string; ok?: string; values?: Record<string, string>; n?: number };
+// `conflicts`: on appointment_conflict (Tambah Libur), the live appointments inside the closed hours (HYG-AUDIT-117); after a saved Jam
+// Buka, those outside the new hours.
+export type CabangState = { error?: string; ok?: string; values?: Record<string, string>; n?: number; conflicts?: Conflict[] };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
@@ -25,6 +29,7 @@ const COPY: Record<string, string> = {
   hours_format: "Tulis jam dengan format JJ:MM, misalnya 09:00.",
   closure_date: "Tanggal libur tidak boleh sebelum hari ini (zona waktu cabang).",
   closure_overlap: "Sudah ada libur yang bertumpuk pada tanggal itu.",
+  appointment_conflict: "Masih ada janji temu pada waktu libur ini. Pindahkan atau batalkan dulu di Jadwal.",
   closure_past: "Libur yang sudah lewat tidak dapat dihapus.",
   branch_closures_range_check: "Isi jam mulai dan selesai, atau kosongkan keduanya untuk libur sehari penuh.",
   branch_closures_reason_check: "Tulis alasan libur (minimal 3 huruf).",
@@ -32,7 +37,7 @@ const COPY: Record<string, string> = {
   branches_map_url_check: "Tautan peta harus diawali https://",
   branches_nib_check: "NIB harus 13 digit.",
   branches_publish_check: "Akhir tayang harus setelah awal tayang.",
-  responsible_staff: "Penanggung jawab harus staf aktif klinik ini.",
+  responsible_staff: "Penanggung jawab harus staf aktif dengan peran Penanggung Jawab Klinik di cabang ini.",
   services_only: "Pilih layanan yang sudah aktif di katalog.",
   room_name_used: "Nama ruang sudah dipakai di cabang ini.",
   device_label_used: "Nama alat sudah dipakai di cabang ini.",
@@ -42,7 +47,7 @@ const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k
 const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$"))) as Record<string, string>;
 const done = (prev: CabangState, s: CabangState): CabangState => ({ ...s, n: (prev.n ?? 0) + 1 });
 
-async function run(prev: CabangState, f: FormData, branchId: string, work: (db: Parameters<Parameters<typeof withTenantContext>[2]>[0]) => Promise<unknown>, ok: string): Promise<CabangState> {
+async function run(prev: CabangState, f: FormData, branchId: string, work: (db: Parameters<Parameters<typeof withTenantContext>[2]>[0]) => Promise<unknown>, ok: string, scope?: Scope): Promise<CabangState> {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
   if (rc.kind === "blocked") return done(prev, { error: COPY.ERR_FORBIDDEN, values: keep(f) });
@@ -52,7 +57,12 @@ async function run(prev: CabangState, f: FormData, branchId: string, work: (db: 
   } catch (e) {
     if (e instanceof CommandError) {
       const r = (e as { reason?: string }).reason ?? "";
-      return done(prev, { error: COPY[r] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN, values: keep(f) });
+      // a second, read-only transaction (the refused one rolled back); a failed read leaves the list empty, and the form still offers
+      // Tetap Tutup (it shows on any `conflicts`)
+      const conflicts = r === "appointment_conflict" && scope
+        ? await withTenantContext(await appPool(), rc.active.context, (db) => conflictsOf(db, scope)).catch(() => [])
+        : undefined;
+      return done(prev, { error: COPY[r] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN, values: keep(f), ...(conflicts ? { conflicts } : {}) });
     }
     console.error("cabang: save failed", { error: e instanceof Error ? e.name : "unknown" });
     return done(prev, { error: "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.", values: keep(f) });
@@ -114,16 +124,31 @@ export async function hoursAction(prev: CabangState, f: FormData): Promise<Caban
       weekly.push({ weekday: d, opens: o, closes: c });
     }
   }
-  return run(prev, f, branchId, (db) => setHours(db, branchId, weekly), "Jam buka tersimpan.");
+  const s = await run(prev, f, branchId, (db) => setHours(db, branchId, weekly), "Jam buka tersimpan.");
+  if (!s.ok) return s;
+  // Shorter hours are saved over live appointments; the answer names the ones they leave outside, as a closure does.
+  const rc = await requestContext();
+  if (rc.kind === "redirect" || rc.kind === "blocked") return s;
+  const out = await withTenantContext(await appPool(), rc.active.context, (db) => outsideHours(db, branchId, weekly)).catch(() => null);
+  if (!out) return { ...s, ok: "Jam buka tersimpan. Janji temu di luar jam buka belum bisa diperiksa, lihat di Jadwal." };
+  if (out.total === 0) return s;
+  return { ...s, conflicts: out.first,
+    ok: `Jam buka tersimpan. Ada ${out.total} janji temu dalam 60 hari ke depan di luar jam buka ini. Janji itu tidak ikut berubah dan pasien tidak diberi tahu. Pindahkan atau batalkan satu per satu di Jadwal.` };
 }
 
 export async function addClosureAction(prev: CabangState, f: FormData): Promise<CabangState> {
   const branchId = str(f, "branch");
   if (!UUID.test(branchId)) return done(prev, { error: COPY.ERR_NOT_FOUND });
   if (!/^\d{4}-\d{2}-\d{2}$/.test(str(f, "date"))) return done(prev, { error: "Pilih tanggal libur.", values: keep(f) });
-  const t = (k: string) => (/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(str(f, k)) ? str(f, k) : str(f, k) ? "bad" : null);
+  // 24:00 (until midnight) only as the end, as the form's picker offers it
+  const t = (k: string) => (/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(str(f, k)) || (k === "until" && str(f, k) === "24:00") ? str(f, k) : str(f, k) ? "bad" : null);
   if (t("from") === "bad" || t("until") === "bad") return done(prev, { error: COPY.hours_format, values: keep(f) });
-  return run(prev, f, branchId, (db) => addClosure(db, branchId, { date: str(f, "date"), from: t("from"), until: t("until"), reason: str(f, "reason") }), "Libur ditambahkan.");
+  // tetap=1: the person confirmed the closure over the appointments listed to them (an emergency closure).
+  const over = str(f, "tetap") === "1";
+  const date = str(f, "date");
+  return run(prev, f, branchId, (db) => addClosure(db, branchId, { date, from: t("from"), until: t("until"), reason: str(f, "reason"), overAppointments: over }),
+    over ? "Libur ditambahkan. Janji temu pada waktu itu belum berubah; pindahkan atau batalkan di Jadwal." : "Libur ditambahkan.",
+    { branch: branchId, from: date, to: date, closed: { from: t("from"), until: t("until") } });
 }
 
 export async function removeClosureAction(prev: CabangState, f: FormData): Promise<CabangState> {
@@ -161,5 +186,6 @@ export async function servicesAction(prev: CabangState, f: FormData): Promise<Ca
   const branchId = str(f, "branch");
   if (!UUID.test(branchId)) return done(prev, { error: COPY.ERR_NOT_FOUND });
   const items = f.getAll("item").filter((x): x is string => typeof x === "string" && UUID.test(x));
-  return run(prev, f, branchId, (db) => setServices(db, branchId, items), "Layanan tersedia tersimpan.");
+  const s = await run(prev, f, branchId, (db) => setServices(db, branchId, items), "Layanan tersedia tersimpan.");
+  return s.error ? { ...s, values: { item: items.join(",") } } : s; // every ticked box, not only the last one
 }

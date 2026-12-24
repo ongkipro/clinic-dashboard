@@ -12,59 +12,61 @@ export function StateForm({ id, state }: { id: string; state: DemoState }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   return (
-    <form
-      method="post"
-      className={s.form}
-      aria-labelledby="pengajuan-ubah"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        if (busy) return;
-        const f = new FormData(e.currentTarget);
-        const to = String(f.get("state") ?? "");
-        const note = String(f.get("note") ?? "").trim();
-        if (to === state && !note) return setError("Pilih status lain, atau tulis catatan tindak lanjut.");
-        setBusy(true);
-        setError(undefined);
-        const r = await post("demo-application-set", { id, state: to, expected: state, note });
-        setBusy(false);
-        if (!r.ok) return setError(r.message);
-        window.location.reload();
-      }}
-    >
+    <section className={s.section} aria-labelledby="pengajuan-ubah">
       <h2 id="pengajuan-ubah" className={s.sectionTitle}>
         Ubah Status
       </h2>
-      {error && (
-        <p className={s.alert} role="alert">
-          {error}
-        </p>
-      )}
-      <div className={s.field}>
-        <label className={s.label} htmlFor="pengajuan-status">
-          Status
-        </label>
-        <NativeSelect id="pengajuan-status" name="state" defaultValue={state}>
-          {DEMO_STATES.map((x) => (
-            <option key={x} value={x}>
-              {STATE_LABEL[x]}
-            </option>
-          ))}
-        </NativeSelect>
-      </div>
-      <div className={s.field}>
-        <label className={s.label} htmlFor="pengajuan-catatan">
-          Catatan
-        </label>
-        <textarea className={s.input} id="pengajuan-catatan" name="note" rows={3} maxLength={1000} placeholder="Tulis catatan tindak lanjut" aria-describedby="pengajuan-catatan-bantuan" />
-        <p className={s.help} id="pengajuan-catatan-bantuan">
-          Wajib bila status tidak berubah, paling banyak 1.000 karakter. Tercatat di riwayat pengajuan.
-        </p>
-      </div>
-      <div className={s.actions}>
-        <button type="submit" className={s.primary} aria-disabled={busy || undefined}>
-          Simpan
-        </button>
-      </div>
-    </form>
+      <form
+        method="post"
+        className={s.form}
+        aria-labelledby="pengajuan-ubah"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (busy) return;
+          const f = new FormData(e.currentTarget);
+          const to = String(f.get("state") ?? "");
+          const note = String(f.get("note") ?? "").trim();
+          if (to === state && !note) return setError("Pilih status lain, atau tulis catatan tindak lanjut.");
+          setBusy(true);
+          setError(undefined);
+          const r = await post("demo-application-set", { id, state: to, expected: state, note });
+          setBusy(false);
+          if (!r.ok) return setError(r.message);
+          window.location.reload();
+        }}
+      >
+        {error && (
+          <p className={s.alert} role="alert">
+            {error}
+          </p>
+        )}
+        <div className={s.field}>
+          <label className={s.label} htmlFor="pengajuan-status">
+            Status
+          </label>
+          <NativeSelect id="pengajuan-status" name="state" defaultValue={state}>
+            {DEMO_STATES.map((x) => (
+              <option key={x} value={x}>
+                {STATE_LABEL[x]}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
+        <div className={s.field}>
+          <label className={s.label} htmlFor="pengajuan-catatan">
+            Catatan
+          </label>
+          <textarea className={s.input} id="pengajuan-catatan" name="note" rows={3} maxLength={1000} placeholder="Tulis catatan tindak lanjut" aria-describedby="pengajuan-catatan-bantuan" />
+          <p className={s.help} id="pengajuan-catatan-bantuan">
+            Wajib bila status tidak berubah, paling banyak 1.000 karakter. Tercatat di riwayat pengajuan.
+          </p>
+        </div>
+        <div className={s.actions}>
+          <button type="submit" className={s.primary} aria-disabled={busy || undefined}>
+            Simpan
+          </button>
+        </div>
+      </form>
+    </section>
   );
 }

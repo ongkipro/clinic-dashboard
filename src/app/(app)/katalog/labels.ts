@@ -6,7 +6,7 @@ export const TAX_LABEL: Record<string, string> = {
   taxable_goods: "Barang kena pajak",
   non_object: "Bukan objek pajak",
 };
-export const SCOPE_LABEL: Record<string, string> = { guiding_bc: "BC pendamping", closing_bc: "BC penutup", new_patient: "Pasien baru", performer: "Pelaksana" };
+export const SCOPE_LABEL: Record<string, string> = { guiding_bc: "BC Pembimbing", closing_bc: "BC Closing", new_patient: "Pasien baru", performer: "Pelaksana" };
 export const STATE_LABEL: Record<string, string> = {
   active: "Aktif",
   superseded: "Versi lama",

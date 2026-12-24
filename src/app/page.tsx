@@ -2,14 +2,15 @@
 // context and sends staff straight to their role's landing page (or to /masuk,
 // /aktifkan-2fa, /terkunci when a session gate applies). Keeps a static Suspense shell
 // so cacheComponents builds cleanly and renders no tenant data.
+// An account without a usable role or branch has no landing page: it gets (auth)/no-role.tsx.
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { loadShell } from "../components/shell/data";
 import { landingFor } from "../components/shell/nav";
-import { SignOut } from "../components/shell/shell";
-import { BlockedState, LoadingList } from "../components/ui/states";
+import { LoadingList } from "../components/ui/states";
+import { NoRole } from "./(auth)/no-role";
 
 export const instant = false;
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -25,17 +26,7 @@ async function HomeGate() {
   }
   const data = await loadShell();
   if (data.kind === "redirect") redirect(data.to);
-  if (data.kind === "blocked") {
-    return (
-      <main className="mx-auto grid w-full max-w-[560px] gap-4 p-4">
-        <BlockedState
-          reason="Akun Anda belum punya peran atau cabang aktif"
-          unblock="Owner atau Admin Pusat klinik Anda dapat menambahkannya"
-        />
-        <SignOut className="mt-3 inline-flex min-h-[var(--target)] items-center rounded-full px-5 font-semibold text-[var(--danger)]" />
-      </main>
-    );
-  }
+  if (data.kind === "blocked") return <NoRole />;
   redirect(landingFor(data.context.role).href);
 }
 

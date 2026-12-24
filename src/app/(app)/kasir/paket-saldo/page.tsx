@@ -1,44 +1,40 @@
-// Kasir ▸ Paket & Saldo (UX-13, 19:111; T-076): find a patient (name or MRN) → their packages and balance. Admin pusat
+// Kasir ▸ Paket & Saldo (UX-13, 19:111; T-076): find a patient (name or MRN, POST only: HYG-AUDIT-106) → their packages and balance. Admin pusat
 // sees only Isi Paket (the package templates).
+import { CalendarClock, ListChecks } from "lucide-react";
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { ListPage, Row, RowList } from "../../../../components/templates/templates";
+import type { Role } from "../../../../auth/policy";
+import { ListPage } from "../../../../components/templates/templates";
 import { LoadingList } from "../../../../components/ui/states";
 import { Main, NotOkState } from "../frame";
-import { rp } from "../labels";
-import { EDITORS, loadSearch } from "./data";
+import { READERS, EDITORS, EXTENDERS, loadSearch } from "./data";
+import { ReversalsWaiting } from "./koreksi-sesi/list";
+import { BalanceSearch } from "./search";
 
 export const metadata: Metadata = { title: "Paket & Saldo — Kasir — Clinic Dashboard" };
 
-async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const sp = await searchParams;
-  const cari = typeof sp.cari === "string" ? sp.cari : undefined;
-  const d = await loadSearch(cari);
+async function Body() {
+  const d = await loadSearch();
   // Only a role that may edit package contents gets the Isi Paket way out; any other role sees the plain permission state.
   if (d.kind === "forbidden" && d.editor) {
     return (
-      <ListPage as="section" title="Paket & Saldo" state={{ kind: "empty", message: "Kelola isi paket di Isi Paket." }}
-        primaryAction={{ label: "Isi Paket", href: "/kasir/paket-saldo/isi-paket" }} />
+      <ListPage as="section" title="Paket & Saldo" subtitle="Paket dan saldo pasien dibuka oleh kasir." state={{ kind: "empty", message: "Kelola isi paket di Isi Paket." }}
+        primaryAction={{ label: "Isi Paket", href: "/kasir/paket-saldo/isi-paket", icon: <ListChecks aria-hidden="true" /> }} />
     );
   }
-  if (d.kind !== "ok") return <NotOkState d={d} title="Paket & Saldo" />;
-  const q = (cari ?? "").trim();
-  // The search field carries the instruction; the empty state says it once (no second card repeating the placeholder).
+  if (d.kind !== "ok") return <NotOkState d={d} title="Paket & Saldo" page="/kasir/paket-saldo" roles={[...READERS] as Role[]} />;
   return (
-    <ListPage as="section" title="Paket & Saldo" search={{ name: "cari", label: "Cari pasien (nama atau No. RM)", value: cari, action: "/kasir/paket-saldo" }}
-      primaryAction={EDITORS.has(d.role) ? { label: "Isi Paket", href: "/kasir/paket-saldo/isi-paket" } : undefined}
-      state={q.length < 2 ? { kind: "empty", message: "Cari pasien dengan nama atau No. RM (minimal 2 huruf) untuk melihat paket dan saldonya, menjual paket, atau menerima DP booking." }
-        : d.hits.length === 0 ? { kind: "filtered-empty", message: "Tidak ada pasien yang cocok.", clearHref: "/kasir/paket-saldo" } : { kind: "rows" }}>
-      <RowList label="Pasien">
-        {d.hits.map((x) => (
-          <Row key={x.id} href={`/kasir/paket-saldo/${x.id}`} title={`${x.name ?? "Pasien"} · ${x.mrn}`}
-            subtitle={`Saldo ${rp(x.balance)} · ${x.active_packages} paket aktif`} />
-        ))}
-      </RowList>
+    <ListPage as="section" title="Paket & Saldo" subtitle="Paket, saldo, dan DP booking milik pasien."
+      secondary={[
+        ...(EXTENDERS.has(d.role) ? [{ label: "Akan Berakhir", href: "/kasir/paket-saldo/akan-berakhir", icon: <CalendarClock aria-hidden="true" /> }] : []),
+        ...(EDITORS.has(d.role) ? [{ label: "Isi Paket", href: "/kasir/paket-saldo/isi-paket", icon: <ListChecks aria-hidden="true" /> }] : []),
+      ]} state={{ kind: "rows" }}>
+      <BalanceSearch ctx={d.ctx} />
     </ListPage>
   );
 }
 
-export default function PaketSaldoPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  return <Main><Suspense fallback={<LoadingList rows={3} />}><Body searchParams={searchParams} /></Suspense></Main>;
+// No search parameter is read (HYG-AUDIT-106): a `cari` in an old link is ignored.
+export default function PaketSaldoPage() {
+  return <Main><Suspense fallback={<LoadingList rows={3} />}><Body /></Suspense><Suspense fallback={null}><ReversalsWaiting /></Suspense></Main>;
 }

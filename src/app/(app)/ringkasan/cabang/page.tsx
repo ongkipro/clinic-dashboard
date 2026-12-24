@@ -10,18 +10,17 @@ import { BranchSummaryView } from "./view";
 
 export const metadata: Metadata = { title: "Ringkasan Cabang — Clinic Dashboard" };
 
+// The role routing (owner, admin_pusat) runs first, before the tenant transaction. It is a streamed (client) redirect: the (app) layout's
+// Suspense has already committed the response (Next 16 streaming contract). cabangBody still applies every gate itself.
 async function Body({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  return cabangBody(searchParams);
-}
-
-// The role routing (owner, admin_pusat) runs before this page's own Suspense boundary and before the tenant transaction, so the
-// redirect fires as early as possible. It is still a streamed (client) redirect: the (app) layout's Suspense has already committed
-// the response (Next 16 streaming contract). The body still applies every gate itself.
-export default async function Page({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const rc = await requestContext({ activity: false }); // the layout and the body record the activity
   if (rc.kind === "redirect") redirect(rc.to);
   const to = rc.kind === "ok" ? ROUTE_FOR[rc.active.context.actingRole] : undefined;
   if (to) redirect(to);
+  return cabangBody(searchParams);
+}
+
+export default function Page({ searchParams }: { searchParams: Promise<SearchParams> }) {
   return (
     <Suspense fallback={<BranchSummaryView state={{ kind: "loading" }} />}>
       <Body searchParams={searchParams} />

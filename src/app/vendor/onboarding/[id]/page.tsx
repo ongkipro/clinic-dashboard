@@ -4,15 +4,17 @@
 // names only (vendor_console_checklist); tenant names are React text (SEC-21).
 // The page rule is the menu rule (19 §3, PR-87): onboarding and platform owner only, checked before the reader runs.
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { PintuKhususScene } from "../../../../components/art/scenes";
 import { LinkTabs } from "../../../../components/ui/link-tabs";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { checklist } from "../../../../modules/vendor/checklist/checklist";
 import { blockerLabel } from "../../../../modules/vendor/checklist/labels";
 import { consoleGate, vendorPool } from "../../_lib/server";
-import { ConsoleShell, mayOpen, PermissionState, RefusedScreen, tenantViews, whenWib } from "../../_lib/shell";
+import { ConsoleShell, ListEmpty, mayOpen, PermissionState, RefusedScreen, tenantViews, whenWib } from "../../_lib/shell";
 import { STATE, type State } from "../../tenant/tenant-list";
-import { ChecklistEditor, GoLive } from "./checklist-actions";
+import { ChecklistEditor, ChecklistTable, GoLive } from "./checklist-actions";
 import s from "../../_lib/console.module.css";
 
 export const metadata: Metadata = { title: "Ceklis Onboarding" };
@@ -30,7 +32,7 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
   if (!mayOpen(gate.user.roles, HREF)) {
     return (
       <ConsoleShell user={gate.user} current={HREF}>
-        <PermissionState title="Onboarding" href={HREF} />
+        <PermissionState title="Onboarding" href={HREF} art={<PintuKhususScene />} />
       </ConsoleShell>
     );
   }
@@ -51,12 +53,18 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
           <h1 className={s.title}>{name}</h1>
           {state && <StatusBadge tone={state.badgeTone}>{state.label}</StatusBadge>}
         </div>
-        <LinkTabs label="Data tenant" items={tenantViews(gate.user.roles, t.id, HREF)} variant="pills" />
+        <LinkTabs label="Data tenant" items={tenantViews(gate.user.roles, t.id, HREF)} as="nav" />
         {t.items.length === 0 ? (
-          <div className={s.box} role="status">
-            <p className={s.boxText}>Ceklis onboarding belum ada.</p>
-            <p className={s.boxMuted}>Ceklis dibuat saat klinik masuk onboarding (Mulai Onboarding di halaman Tenant).</p>
-          </div>
+          <ListEmpty
+            title="Ceklis onboarding belum ada."
+            action={
+              <Link prefetch={false} className={s.plain} href={`/vendor/tenant/${t.id}`}>
+                Buka Ringkasan
+              </Link>
+            }
+          >
+            Ceklis dibuat setelah Mulai Onboarding dipilih di Ringkasan klinik ini.
+          </ListEmpty>
         ) : (
           <>
             <section className={s.section} aria-labelledby="golive">
@@ -75,7 +83,7 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
                   <p className={s.boxText}>
                     <strong>Belum bisa live.</strong> Selesaikan dulu:
                   </p>
-                  <ul className={s.facts} aria-label="Yang masih menghalangi go-live">
+                  <ul className="m-0 p-0" aria-label="Yang masih menghalangi go-live">
                     {t.blockers.map((b) => (
                       <li key={b} className={s.blockerRow}>
                         {blockerLabel(b)}
@@ -97,20 +105,31 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
                 </div>
               )}
             </section>
-            <section className={s.section} aria-labelledby="klinik">
-              <h2 id="klinik" className={s.sectionTitle}>
-                Seluruh klinik
-              </h2>
-              <ChecklistEditor tenantId={t.id} items={tenantItems} staff={t.staff} editable={editable} label="Ceklis seluruh klinik" />
-            </section>
-            {branches.map((b) => (
-              <section key={b.branch_id} className={s.section} aria-labelledby={`cabang-${b.branch_code}`}>
-                <h2 id={`cabang-${b.branch_code}`} className={s.sectionTitle}>
-                  Cabang · {b.branch_name ?? b.branch_code}
+            {editable ? (
+              <>
+                <section className={s.section} aria-labelledby="klinik">
+                  <h2 id="klinik" className={s.sectionTitle}>
+                    Seluruh klinik
+                  </h2>
+                  <ChecklistEditor tenantId={t.id} items={tenantItems} staff={t.staff} label="Ceklis seluruh klinik" />
+                </section>
+                {branches.map((b) => (
+                  <section key={b.branch_id} className={s.section} aria-labelledby={`cabang-${b.branch_code}`}>
+                    <h2 id={`cabang-${b.branch_code}`} className={s.sectionTitle}>
+                      Cabang · {b.branch_name ?? b.branch_code}
+                    </h2>
+                    <ChecklistEditor tenantId={t.id} items={t.items.filter((i) => i.branch_id === b.branch_id)} staff={t.staff} label={`Ceklis cabang ${b.branch_name ?? b.branch_code}`} />
+                  </section>
+                ))}
+              </>
+            ) : (
+              <section className={s.section} aria-labelledby="ceklis">
+                <h2 id="ceklis" className={s.sectionTitle}>
+                  Ceklis
                 </h2>
-                <ChecklistEditor tenantId={t.id} items={t.items.filter((i) => i.branch_id === b.branch_id)} staff={t.staff} editable={editable} label={`Ceklis cabang ${b.branch_code}`} />
+                <ChecklistTable items={[...tenantItems, ...t.items.filter((i) => i.branch_id)]} />
               </section>
-            ))}
+            )}
           </>
         )}
       </div>

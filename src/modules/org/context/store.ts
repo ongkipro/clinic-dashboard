@@ -5,6 +5,7 @@ import "server-only";
 import { cookies, headers } from "next/headers";
 import type pg from "pg";
 import { getAuth } from "../../../auth/instance";
+import { APP_GROUP_ROLE } from "../../../db/rls/context";
 import { openAppPool } from "../../../db/rls/pool";
 import { type ActiveContext, activeContext, parseSelection, type Selection } from "./context";
 
@@ -14,7 +15,7 @@ let pool: Promise<pg.Pool> | undefined;
 export function appPool(): Promise<pg.Pool> {
   const url = process.env.APP_DATABASE_URL;
   if (!url) throw new Error("APP_DATABASE_URL is required");
-  pool ??= openAppPool({ connectionString: url, max: 5 }).catch((e) => {
+  pool ??= openAppPool({ connectionString: url, max: 5 }, APP_GROUP_ROLE, "app").catch((e) => {
     pool = undefined;
     throw e;
   });

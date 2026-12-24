@@ -34,7 +34,7 @@ const blockedText = (b: string) => BLOCKED[b] ?? "Pengajuan ini ditolak saat dit
 const STATE: Record<LifecycleRow["state"], { label: string; tone: StatusTone }> = {
   pending: { label: "Menunggu persetujuan", tone: "warning" },
   // The worker applies an approved request within minutes; until then the clinic's status has not changed.
-  approved: { label: "Disetujui — sedang diterapkan", tone: "warning" },
+  approved: { label: "Disetujui, sedang diterapkan", tone: "warning" },
   rejected: { label: "Ditolak", tone: "danger" },
   cancelled: { label: "Dibatalkan", tone: "neutral" },
 };
@@ -95,7 +95,7 @@ export function LifecycleSection({ tenantId, state, roles, rows }: {
           <p className={s.boxText}><strong>{KIND[kind].action}</strong>. Pemilik Platform lain perlu menyetujui. Status klinik baru berubah setelah pengajuan yang disetujui diterapkan.</p>
           <div className={s.field}>
             <label className={s.label} htmlFor="lc-reason">Alasan</label>
-            <input className={s.input} id="lc-reason" name="reason" minLength={10} maxLength={500} placeholder="Contoh: Tagihan server belum dibayar 60 hari" required />
+            <input className={s.input} id="lc-reason" name="reason" minLength={10} maxLength={500} placeholder="Contoh: Tagihan belum dibayar" required />
           </div>
           <div className={s.actions}>
             <button type="button" className={s.plain} onClick={() => setKind(null)}>Batal</button>
@@ -119,7 +119,7 @@ export function LifecycleSection({ tenantId, state, roles, rows }: {
               </div>
               <dl className={s.pairs}>
                 <div><dt>Alasan</dt><dd>{r.reason}</dd></div>
-                <div><dt>Diajukan</dt><dd>{r.requestedBy ?? "—"} · {r.at}</dd></div>
+                <div><dt>Diajukan</dt><dd>{r.requestedBy ?? "Tidak tercatat"} · {r.at}</dd></div>
                 {r.decidedBy && <div><dt>Diputuskan</dt><dd>{r.decidedBy}{r.decisionReason ? ` · ${r.decisionReason}` : ""}</dd></div>}
                 {r.appliedAt && <div><dt>Diterapkan</dt><dd>{r.appliedAt}</dd></div>}
               </dl>

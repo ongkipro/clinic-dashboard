@@ -18,7 +18,7 @@ export const READ_FAILED = "Rekonsiliasi belum bisa dibaca. Tidak ada yang berub
 
 export type Query = { dari?: string; sampai?: string; cabang?: string };
 export type Filters = { from: string; to: string; branch: string | null };
-export type Rekon = { kind: "not-found" } | { kind: "forbidden" } | { kind: "ok"; props: RekonProps };
+export type Rekon = { kind: "not-found" } | { kind: "forbidden"; role?: string } | { kind: "ok"; props: RekonProps };
 
 const jakartaToday = (now: Date) => now.toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
 // The period: ?dari / ?sampai when both are calendar days, in order and at most 366 days apart (the reader's bound), else this month to
@@ -53,9 +53,9 @@ export async function hrefsFor(db: pg.ClientBase, refs: Ref[]): Promise<Map<stri
 export async function rekonIn(db: pg.ClientBase, q: Query, now: Date = new Date()): Promise<Rekon> {
   const f = filters(q, now);
   const branches = (await db.query<{ id: string; name: string }>(`select id, name from branches order by name, code`)).rows;
-  const scope = { branches, branch: f.branch, from: f.from, to: f.to, action: PATH, period: periodLabel(f) };
+  const scope = { branches, branch: f.branch, from: f.from, to: f.to, action: PATH, period: periodLabel(f), today: jakartaToday(now) };
   const view = (state: ScreenState<ReconReport>, hrefs = new Map<string, string>()): Rekon =>
-    ({ kind: "ok", props: { scope, ledgerHref: LEDGER, hrefFor: (r) => hrefs.get(`${r.kind}:${r.id}`), state } });
+    ({ kind: "ok", props: { scope, ledgerHref: `${LEDGER}?${new URLSearchParams({ dari: f.from, sampai: f.to, ...(f.branch ? { cabang: f.branch } : {}) })}`, hrefFor: (r) => hrefs.get(`${r.kind}:${r.id}`), state } });
   await db.query("savepoint rekon_read");
   try {
     const data = await readRecon(db, { from: f.from, to: f.to, branchId: f.branch });

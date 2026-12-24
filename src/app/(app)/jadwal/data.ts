@@ -8,7 +8,7 @@ import { commercialCatalog } from "../../../modules/catalog/catalog";
 import { type Branch, listBranches, offeredServices } from "../../../modules/org/branches/branches";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
-import { type Calendar, calendar } from "../../../modules/scheduling/appointments/appointments";
+import { type Calendar, calendar, withUnstaffed } from "../../../modules/scheduling/appointments/appointments";
 import { settingValue } from "../../../modules/settings/settings";
 
 export const READERS = ["owner", "admin_pusat", "manager", "fo_cashier", "central_cs", "bc", "doctor", "nurse", "therapist"];
@@ -27,12 +27,12 @@ export type View = "hari" | "minggu";
 export type Picked = { id: string; mrn: string; fullName: string; birthYear: number; maskedPhone: string | null };
 export type JadwalData =
   | { kind: "redirect"; to: string }
-  | { kind: "forbidden" }
+  | { kind: "forbidden"; role?: string } // role: the acting role, for PermissionState
   | { kind: "no-branch" }
   | {
       kind: "ok"; ctx: RenderedContext; role: string; write: boolean; search: boolean; branches: Branch[]; branch: Branch; view: View; day: string; days: string[];
       today: string; cal: Calendar; services: { versionId: string; itemId: string; name: string }[]; patient: Picked | null; openNew: boolean; nowMs: number;
-      dp: DpRule | null; held: Record<string, { id: string; amount: number }>; clinic: boolean;
+      dp: DpRule | null; held: Record<string, { id: string; amount: number; opening: boolean }>; clinic: boolean;
     };
 
 const addDays = (d: string, n: number) => {
@@ -45,7 +45,8 @@ export const mondayOf = (d: string) => addDays(d, -((new Date(`${d}T12:00:00Z`).
 export async function loadJadwal(q: { cabang?: string; tampilan?: string; tanggal?: string; pasien?: string; aksi?: string }): Promise<JadwalData> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
-  if (rc.kind === "blocked" || !READERS.includes(rc.active.context.actingRole)) return { kind: "forbidden" };
+  if (rc.kind === "blocked") return { kind: "forbidden" };
+  if (!READERS.includes(rc.active.context.actingRole)) return { kind: "forbidden", role: rc.active.context.actingRole };
   const c = rc.active.context;
   const wide = ["owner", "admin_pusat", "central_cs"].includes(c.actingRole);
   const allowed = rc.active.branches.map((b) => b.id);
@@ -89,13 +90,14 @@ export async function loadJadwal(q: { cabang?: string; tampilan?: string; tangga
       )).rows[0];
       if (r) patient = { id: r.id, mrn: r.mrn, fullName: r.full_name, birthYear: r.y, maskedPhone: r.phone ?? null };
     }
-    const cal = await calendar(db, branch.id, days[0], days[days.length - 1]);
+    const window = await calendar(db, branch.id, days[0], days[days.length - 1]);
+    const cal: Calendar = { ...window, appointments: await withUnstaffed(db, branch.id, days[0], days[days.length - 1], window.appointments) };
     // The held DP of each listed appointment, under RLS booking_deposits_read (the Kasir readers of the branch); other writers read none and
     // the Batalkan sheet then states the rule without an amount.
-    const held: Record<string, { id: string; amount: number }> = {};
+    const held: Record<string, { id: string; amount: number; opening: boolean }> = {};
     if (write && cal.appointments.length) {
-      for (const r of (await db.query(`select d.appointment_id, d.id, d.amount::bigint as amount from booking_deposits d where d.state = 'held' and d.appointment_id = any($1::uuid[])`,
-        [cal.appointments.map((x) => x.id)])).rows) held[r.appointment_id as string] = { id: r.id as string, amount: Number(r.amount) };
+      for (const r of (await db.query(`select d.appointment_id, d.id, d.amount::bigint as amount, d.is_opening from booking_deposits d where d.state = 'held' and d.appointment_id = any($1::uuid[])`,
+        [cal.appointments.map((x) => x.id)])).rows) held[r.appointment_id as string] = { id: r.id as string, amount: Number(r.amount), opening: r.is_opening as boolean };
     }
     return {
       kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, write, search: SEARCHERS.includes(c.actingRole), branches, branch, view, day, days, today,

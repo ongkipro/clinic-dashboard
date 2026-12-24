@@ -1,10 +1,10 @@
 // Lead copy (UX-18, 17:171, 19:164; T-092): stages, sources, lost reasons, segments, in Bahasa Indonesia.
 import type { StatusTone } from "../../../components/ui/status-badge";
 
-// Stage tones: open stages are pending (warning, clock), a paying lead succeeded, a lost one ended (danger); never the pencil (draft) or
-// the purple lock (signed record) tokens.
+// Stage tones: only a new lead waits for someone (warning, clock); a lead under way is neutral, a paying one succeeded, a lost one ended
+// (danger); never the pencil (draft) or the purple lock (signed record) tokens.
 export const STAGE: Record<string, [string, StatusTone]> = {
-  new: ["Baru", "warning"], contacted: ["Dihubungi", "warning"], booked: ["Booking", "warning"], arrived: ["Datang", "warning"],
+  new: ["Baru", "warning"], contacted: ["Dihubungi", "neutral"], booked: ["Booking", "neutral"], arrived: ["Datang", "neutral"],
   converted: ["Bayar", "success"], lost: ["Hilang", "danger"],
 };
 export const NEXT: Record<string, { to: string; label: string } | undefined> = {
@@ -17,7 +17,7 @@ export const SOURCE: Record<string, string> = {
 };
 export const LOST: Record<string, string> = {
   harga: "Harga", jadwal: "Jadwal tidak cocok", lokasi: "Lokasi", tidak_merespons: "Tidak merespons", memilih_klinik_lain: "Memilih klinik lain",
-  tidak_cocok: "Tidak cocok dengan layanan", duplikat: "Duplikat", lainnya: "Lainnya",
+  tidak_cocok: "Tidak cocok dengan layanan", duplikat: "Duplikat", lainnya: "Lainnya", minta_dihapus: "Minta datanya dihapus",
 };
 export const CHANNEL: Record<string, string> = {
   whatsapp: "WhatsApp", instagram: "Instagram", tiktok: "TikTok", website: "Situs web", referral: "Rujukan", ads: "Iklan", event: "Acara", other: "Lainnya",
@@ -35,13 +35,10 @@ export const FU_DONE: Record<string, string> = {
   "tl-done": "Tindak lanjut ditandai selesai.", "tl-dismiss": "Tindak lanjut dilewati.", "tl-snooze": "Tindak lanjut ditunda.",
   "tl-assign": "Tindak lanjut diambil.", "tl-unassign": "Tindak lanjut dilepas.",
 };
-export const SEGMENTS = (segment: string) => [
-  { label: "Lead", href: "/lead", active: segment === "lead" },
-  { label: "Tindak Lanjut", href: "/lead?segmen=tindak-lanjut", active: segment === "tindak-lanjut" },
-  { label: "Kampanye", href: "/lead?segmen=kampanye", active: segment === "kampanye" },
-];
 const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 // lazy: lead rows carry no branch zone; times are Jakarta clock labelled WIB (upgrade: the branch timezone in lead_list).
+// A line of the history that moved no stage says what was done, not the stage it already had.
+export const EVENT: Record<string, string> = { assigned: "Penanganan diubah", routed: "Diarahkan ke cabang", patient_matched: "Dicocokkan dengan pasien" };
 export const when = (iso: string | null) => (iso ? `${fmt.format(new Date(iso))} WIB` : "—");
 const dayFmt = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 // A calendar date (YYYY-MM-DD) as "1 Des 2026".

@@ -1,4 +1,4 @@
-// Saya › Akses Vendor data (UX-48, PR-60): one request in the active context. Owner and Admin Pusat
+// Saya › Akses Vendor data (UX-48, PR-60): one request in the active context. Owner, Admin Pusat and auditor
 // read sessions, their access log and dual identities (the database functions refuse anyone else);
 // the onboarding grant is the Owner's (onboarding_grant_status refuses Admin Pusat).
 import "server-only";
@@ -9,7 +9,7 @@ import { grantStatus, type GrantStatus } from "../../../../modules/vendor/onboar
 import { type DualIdentity, vendorDualIdentities } from "../../../../modules/vendor/staff/staff";
 import { type OwnerSession, sessionLog, type SessionLog, sessionsForOwner } from "../../../../modules/vendor/support/scope";
 
-export const READERS = ["owner", "admin_pusat"] as const;
+export const READERS = ["owner", "admin_pusat", "auditor"] as const;
 export const LOG_PAGE = 50;
 
 export type AksesVendorPage =

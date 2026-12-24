@@ -3,8 +3,10 @@
 // A signed-in operator keeps the console (sidebar, breadcrumb, account); anyone else, or a gate that cannot be read, gets the plain
 // screen. The gate is only read here, never changed.
 import Link from "next/link";
+import { TersesatScene } from "../../components/art/scenes";
 import { consoleGate } from "./_lib/server";
 import { ConsoleShell } from "./_lib/shell";
+import { ScreenBrand } from "./_lib/screen-brand";
 import s from "./_lib/console.module.css";
 
 const TITLE = "Halaman tidak ditemukan";
@@ -22,7 +24,7 @@ export default async function VendorNotFound() {
   const body = (
     <div className={s.box}>
       <p className={s.boxText}>Alamat ini tidak ada atau sudah dipindahkan.</p>
-      <Link prefetch={false} className={s.retry} href="/vendor/tenant">
+      <Link prefetch={false} className={s.plain} href="/vendor/tenant">
         Buka Tenant
       </Link>
     </div>
@@ -31,7 +33,8 @@ export default async function VendorNotFound() {
   if (user) {
     return (
       <ConsoleShell user={user} current="/vendor/tidak-ada" leaf={TITLE}>
-        <div className={s.page}>
+        <div className={`${s.page} @container`}>
+          <TersesatScene />
           <h1 className={s.title}>{TITLE}</h1>
           {body}
         </div>
@@ -40,8 +43,9 @@ export default async function VendorNotFound() {
   }
   return (
     <main className={s.screen}>
-      <div className={s.panel}>
-        <p className={s.eyebrow}>Konsol Vendor</p>
+      <div className={`${s.panel} @container`}>
+        <TersesatScene />
+        <ScreenBrand />
         <h1 className={s.title}>{TITLE}</h1>
         {body}
       </div>

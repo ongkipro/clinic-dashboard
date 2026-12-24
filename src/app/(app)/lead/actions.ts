@@ -10,10 +10,13 @@ import { CommandError } from "../../../lib/command";
 import { type DoneOutcome, type FollowupUpdate, updateFollowup } from "../../../modules/crm/followups/followups";
 import { recordSurvey, type SurveyScore } from "../../../modules/crm/surveys/surveys";
 import { type CampaignChannel, createLead, type LeadSource, type LostReason, saveCampaign, setLeadStage, updateLead } from "../../../modules/crm/leads/leads";
+import { askedToBeRemoved } from "../../../modules/privacy/contacts/contacts";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
+import { normalisePhone } from "../../../modules/patients/patients";
 import { searchPatients } from "../../../modules/patients/search/search";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
+import { REASON as RULE } from "../pasienku/model";
 import { DONE_OUTCOME, FU_VIEWS, SCOPE_FILTERS } from "./labels";
 
 export type LeadState = { error?: string; ok?: string; n?: number; values?: Record<string, string> };
@@ -32,7 +35,7 @@ const COPY: Record<string, string> = {
 const REASON: Record<string, string> = {
   payment_required: "Belum ada pembayaran untuk konversi.",
   appointment_required: "Belum ada janji temu untuk pasien ini. Buat janji di Jadwal lebih dulu.",
-  visit_required: "Pasien belum check-in untuk janji ini.",
+  visit_required: "Pasien belum datang untuk janji ini.",
   match_patient_first: "Cocokkan lead dengan pasien lebih dulu.",
   stage_order: "Tahap ini tidak bisa dilompati.",
   open_lead_exists: "Sudah ada lead terbuka untuk pasien atau percakapan ini.",
@@ -44,6 +47,8 @@ const REASON: Record<string, string> = {
   "patient not found": "Pasien tidak ditemukan.",
   "campaign not found": "Kampanye tidak ditemukan atau tidak aktif.",
   contact_name: "Nama kontak 2–120 karakter.",
+  asked_removed: "Pemilik nomor ini pernah meminta datanya dihapus. Simpan hanya kalau orangnya sendiri yang menghubungi klinik lagi.",
+  contact_cleared: "Data orang ini sudah dihapus, jadi lead ini tidak dapat diubah.",
   // followup_update (0108)
   "follow-up not found": "Tindak lanjut tidak ditemukan. Muat ulang halaman.",
   followup_closed: "Tindak lanjut ini sudah ditutup. Muat ulang halaman.",
@@ -83,6 +88,7 @@ async function run<R>(p: LeadState, f: FormData, fn: (db: Db, key: string) => Pr
     return next(p, { error: message(e), values: keep(f) });
   }
   revalidatePath(path);
+  if (path.startsWith("/lead/")) revalidatePath("/lead"); // the list that stands beside the open lead
   // a form that unmounts on success (the next-step button, Ambil) cannot show its own notice: the page shows it from the flag
   if (go) redirect(go(r));
   return next(p, { ok });
@@ -91,14 +97,19 @@ async function run<R>(p: LeadState, f: FormData, fn: (db: Db, key: string) => Pr
 export async function createLeadAction(p: LeadState, f: FormData): Promise<LeadState> {
   const source = str(f, "source");
   const name = str(f, "contact_name");
-  const phone = str(f, "contact_phone").replace(/[\s-]/g, "");
+  const typed = str(f, "contact_phone");
+  const phone = normalisePhone(typed); // 0812… as people say it, like every other phone field
   const campaign = str(f, "campaign");
   if (!SOURCES.includes(source)) return next(p, { error: "Pilih sumber lead.", values: keep(f) });
   if (name.length < 2 || name.length > 120) return next(p, { error: REASON.contact_name, values: keep(f) });
-  if (phone && !/^\+[1-9][0-9]{7,14}$/.test(phone)) return next(p, { error: "Nomor telepon diawali +62, contoh +6281234567890.", values: keep(f) });
+  if (typed && !phone) return next(p, { error: "Nomor telepon tidak dikenali. Contoh: 081234567890.", values: keep(f) });
   if (campaign && !UUID.test(campaign)) return next(p, { error: COPY.ERR_INVALID_INPUT, values: keep(f) });
-  return run(p, f, (db, key) => createLead(db, key, { source: source as LeadSource, contactName: name, contactPhone: phone || undefined, campaignId: campaign || undefined }),
-    "", true, "/lead", (r) => `/lead/${r.leadId}?ok=created`);
+  const s = await run(p, f, async (db, key) => {
+    // Who asked to be removed is not approached again: only a person who came back by themselves is written down (ACCESS-13; the lawyer confirms the mark)
+    if (phone && f.get("came_back") !== "on" && (await askedToBeRemoved(db, phone))) throw Object.assign(new CommandError("ERR_VERSION_CONFLICT"), { reason: "asked_removed" });
+    return createLead(db, key, { source: source as LeadSource, contactName: name, contactPhone: phone || undefined, campaignId: campaign || undefined });
+  }, "", true, "/lead", (r) => `/lead/${r.leadId}?ok=created`);
+  return s.error === REASON.asked_removed ? { ...s, values: { ...s.values, removed: "1" } } : s;
 }
 export async function stageAction(p: LeadState, f: FormData): Promise<LeadState> {
   const lead = str(f, "lead");
@@ -177,7 +188,8 @@ export async function followupAction(p: LeadState, f: FormData): Promise<LeadSta
   }
   const view = FU_VIEWS.some(([k]) => k === str(f, "tampilan")) ? str(f, "tampilan") : "terbuka";
   const scope = SCOPE_FILTERS.some(([k]) => k === str(f, "lingkup")) ? str(f, "lingkup") : "all";
-  const back = `/lead?${new URLSearchParams({ segmen: "tindak-lanjut", tampilan: view, lingkup: scope, ok: `tl-${u.action}` })}`;
+  const reason: Record<string, string> = Object.hasOwn(RULE, str(f, "alasan")) ? { alasan: str(f, "alasan") } : {};
+  const back = `/lead?${new URLSearchParams({ segmen: "tindak-lanjut", tampilan: view, lingkup: scope, ...reason, ok: `tl-${u.action}` })}`;
   return run(p, f, (db, key) => updateFollowup(db, key, id, u), "", true, "/lead", () => back);
 }
 
@@ -188,7 +200,9 @@ export async function campaignAction(p: LeadState, f: FormData): Promise<LeadSta
   if (name.length < 2 || name.length > 120) return next(p, { error: "Nama kampanye 2–120 karakter.", values: keep(f) });
   if (!/^[a-z0-9][a-z0-9_-]{1,40}$/.test(code)) return next(p, { error: "Kode: huruf kecil, angka, garis bawah atau tanda hubung.", values: keep(f) });
   if (!CHANNELS.includes(channel)) return next(p, { error: "Pilih kanal.", values: keep(f) });
-  return run(p, f, (db, key) => saveCampaign(db, key, { name, code, channel: channel as CampaignChannel }), "Kampanye disimpan.", true, "/lead");
+  const s = await run(p, f, (db, key) => saveCampaign(db, key, { name, code, channel: channel as CampaignChannel }), "Kampanye disimpan.", true, "/lead");
+  if (s.ok) revalidatePath("/kampanye"); // the same form stands on Kampanye & Segmen
+  return s;
 }
 
 // Survei Kepuasan (19:170, PR-78; HYG-AUDIT-22): Catat Survei records one score 1–5 for a closed visit (survey_record: owner, central CS,

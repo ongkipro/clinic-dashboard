@@ -6,7 +6,11 @@ import { createHash } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { appPool } from "../../../../../../modules/org/context/store";
 import {
+  getPublicBookingConfirmation,
+  INTENT_REF_RE,
+  publicBookingIntentRef,
   signBookingCookiePayload,
+  verifyBookingCookiePayload,
   verifyPublicBookingOtpAndBook,
 } from "../../../../../../modules/public-site/booking/db";
 import { isSameBookingOrigin } from "../../../../../../lib/public-origin";
@@ -60,9 +64,21 @@ export async function POST(request: NextRequest) {
       headers: { ...SEC_HEADERS, Location: `/${encodeURIComponent(slug)}/booking?${qs}` },
     });
 
-  if (!intentToken || !OTP_RE.test(otpCode)) {
-    return redirectTo("langkah=4&galat=otp_salah");
+  // HYG-AUDIT-117: every return to step 4 keeps the choices, so a later slot_penuh still has them to reopen step 2 with.
+  const choices = bookingChoices(form, ["layanan", "cabang", "dokter", "tanggal"]);
+
+  // HYG-AUDIT-117: the form's own booking, not whatever this device's cookies hold now. Its code already used: show that booking.
+  // Replaced by another person's booking in a second tab, or gone: say so, and leave the other booking's cookies and tries alone.
+  const ref = String(form?.get("intent") ?? "");
+  if (!intentToken || publicBookingIntentRef(intentToken) !== ref) {
+    const done = verifyBookingCookiePayload<{ slug?: string; intent?: string }>(request.cookies.get(CONFIRM_COOKIE)?.value);
+    if (INTENT_REF_RE.test(ref) && done?.slug === slug && done.intent === ref) return redirectTo(`selesai=1&intent=${ref}`);
+    return redirectTo(`langkah=2&galat=sesi_berakhir&${choices}`);
   }
+  const step4 = (code: string) =>
+    redirectTo(`langkah=4&galat=${code}&intent=${ref}&${bookingChoices(form, ["layanan", "cabang", "dokter", "tanggal", "mulai"])}`);
+
+  if (!OTP_RE.test(otpCode)) return step4("otp_salah");
 
   const commandKey = `pubbook:${createHash("sha256").update(`${slug}:${intentToken}`, "utf8").digest("hex").slice(0, 32)}`;
 
@@ -79,7 +95,7 @@ export async function POST(request: NextRequest) {
       return new NextResponse(null, { status: 404, headers: SEC_HEADERS });
     }
     if (res.state === "otp_mismatch") {
-      return redirectTo("langkah=4&galat=otp_salah");
+      return step4("otp_salah");
     }
     if (res.state === "otp_expired") {
       return clearIntentCookies(redirectTo("langkah=1&galat=otp_kedaluwarsa"));
@@ -97,13 +113,27 @@ export async function POST(request: NextRequest) {
       .slice(0, 8)
       .toUpperCase();
 
-    const resp = clearIntentCookies(redirectTo("selesai=1"));
+    // The booked treatment, branch and doctor come from the booking itself, never from this form (0205). The booking stands already:
+    // a failed read only leaves these names off the confirmation.
+    const booked = await getPublicBookingConfirmation(db, { slug, intentToken, commandKey }).catch(() => null);
+    const names: Record<string, string> = {};
+    if (booked?.state === "found") {
+      names.cabang = booked.branchSlug;
+      if (booked.treatmentSlug) names.layanan = booked.treatmentSlug;
+      if (booked.doctorSlug) names.dokter = booked.doctorSlug;
+    }
+
+    const resp = clearIntentCookies(redirectTo(`selesai=1&intent=${ref}`));
     resp.cookies.set(
       CONFIRM_COOKIE,
       signBookingCookiePayload({
         slug,
+        intent: ref,
         code,
         status: res.state,
+        mulai: res.startsAt,
+        ...(res.state === "held" && res.holdUntil ? { tahan: res.holdUntil } : {}),
+        ...names,
         exp: Math.floor(Date.now() / 1000) + 300,
       }),
       {
@@ -120,12 +150,13 @@ export async function POST(request: NextRequest) {
     if (msg.includes("ERR_GATE_CLOSED") || msg.includes("real_patient_gate") || msg.includes("ERR_NOT_FOUND")) {
       return clearIntentCookies(redirectTo("langkah=1&galat=tidak_tersedia"));
     }
+    if (msg.includes("hold_exists")) return clearIntentCookies(redirectTo(`langkah=2&galat=masih_ditahan&${choices}`)); // one unpaid hold per number (0277)
     if (msg.includes("ERR_VERSION_CONFLICT")) {
       // HYG-AUDIT-48: back to step 2 with the treatment, branch, doctor and date, so the patient picks another time at once.
-      return clearIntentCookies(redirectTo(`langkah=2&galat=slot_penuh&${bookingChoices(form, ["layanan", "cabang", "dokter", "tanggal"])}`));
+      return clearIntentCookies(redirectTo(`langkah=2&galat=slot_penuh&${choices}`));
     }
     // A server fault is not a wrong code (a wrong code is the otp_mismatch state above): the patient sees
     // "tidak tersedia" and keeps the intent cookie, so a retry of the same code is still possible.
-    return redirectTo("langkah=4&galat=tidak_tersedia");
+    return step4("tidak_tersedia");
   }
 }

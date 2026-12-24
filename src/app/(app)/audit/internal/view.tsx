@@ -1,298 +1,243 @@
-// Presentational view for /audit/internal (UX-53, PR-63, PR-72; zero patient identity).
-import { KpiRow, ListPage } from "../../../../components/templates/templates";
-import { buttonVariants } from "../../../../components/ui/button";
+// Presentational view for /audit/internal (UX-53, PR-63, PR-72; zero patient identity): the counts, then a list per kind that has rows, each
+// row with a link to its subject, then one line of kinds with none and one line of what the page cannot show yet.
+import { ScanSearch } from "lucide-react";
+import type { ReactNode } from "react";
+import { UnavailableLine } from "../../../../components/dashboard/section-card";
+import type { DataColumn } from "../../../../components/templates/data-table";
+import { type AppliedFilter, FILTER_FORM, FilterFields } from "../../../../components/templates/list-toolbar";
+import { FormSection } from "../../../../components/templates/form-page";
+import { ItemCell, PersonCell } from "../../../../components/templates/person";
+import { TableOrRows } from "../../../../components/templates/rows";
+import { KpiRow, ListPage, Row } from "../../../../components/templates/templates";
+import { splitName } from "../../../../components/shell/sidebar";
 import { FormDateRangePicker } from "../../../../components/ui/form-date";
 import { FormSelect } from "../../../../components/ui/form-select";
-import { StatusBadge } from "../../../../components/ui/status-badge";
-import type { AuditInternalData } from "./data";
+import { PlainRow } from "../../keuangan/plain-row";
+import { type AuditInternalData, READ_LIMIT } from "./data";
 import {
-  APPROVALS_UNAVAILABLE,
   AUDIT_INTERNAL_TITLE,
   DISCOUNT_STATE_LABELS,
-  EXPORT_UNAVAILABLE,
   formatDateTime,
-  NAME_UNAVAILABLE,
+  formatDay,
   REFUND_STATE_LABELS,
+  refundTo,
   roleLabel,
   rp,
+  STOCK_COUNT_DAYS,
   STOCK_COUNT_WINDOW_NOTE,
-  SUSPICIOUS_COMPOSITE_UNAVAILABLE,
+  UNAVAILABLE,
 } from "./labels";
 
-const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 const muted = "m-0 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]";
+const field = "grid min-w-0 content-start gap-1.5 text-sm font-medium";
+
+type Discount = AuditInternalData["manualDiscounts"][number];
+type Void = AuditInternalData["voids"][number];
+type Refund = AuditInternalData["refunds"][number];
+type WriteOff = AuditInternalData["writeOffs"][number];
+type Stock = AuditInternalData["stockVariances"][number];
+type Cash = AuditInternalData["cashVariances"][number];
+type Columns<R> = [DataColumn<R>, ...DataColumn<R>[]];
+
+// The subject's own page. Both readers of this page (AUDIT_INTERNAL_ROLES) may open each of them; tests/reporting/nav-routes.test.ts holds that.
+const invoiceHref = (id: string) => `/kasir/${id}`;
+const refundHref = (id: string) => `/piutang/refund/${id}`;
+const countHref = (id: string) => `/stok/opname/${id}`;
+const shiftHref = (id: string) => `/kasir/tutup/${id}`;
+const At = ({ iso }: { iso: string }) => <time dateTime={iso} className="whitespace-nowrap tabular-nums">{formatDateTime(iso)}</time>;
+
+const discountValue = (d: Discount) => rp(d.discount > 0 ? d.discount : (d.requested ?? 0));
+type Who = { name: string; role: string };
+const person = (p: Who) => `${splitName(p.name, roleLabel(p.role))[0]} (${roleLabel(p.role)})`;
+const Person = ({ p }: { p: Who }) => <PersonCell name={p.name} role={roleLabel(p.role)} detail={roleLabel(p.role)} />;
+const discountState = (d: Discount) => DISCOUNT_STATE_LABELS[d.state] ?? "Status lain";
+const refundState = (r: Refund) => REFUND_STATE_LABELS[r.state] ?? "Status lain";
+const writeOffBy = (w: WriteOff) => (w.ownerSelf ? "Diputuskan Owner" : "Lewat persetujuan");
+const stockDifference = (s: Stock) => `${s.difference < 0 ? "Kurang" : "Lebih"} ${Math.abs(s.difference)} ${s.unit}`;
+const cashDifference = (c: Cash) => `${c.difference < 0 ? "Kurang" : "Lebih"} ${rp(Math.abs(c.difference))}`;
+const cashCount = (c: Cash) => `Hitungan ke-${c.seq}`;
+
+const DISCOUNTS: Columns<Discount> = [
+  { id: "tagihan", label: "Tagihan", cell: (d) => <ItemCell name={d.invoice_number ?? "Tanpa nomor"} href={invoiceHref(d.invoice_id)} /> },
+  { id: "waktu", label: "Waktu", cell: (d) => <At iso={d.issued_at} /> },
+  { id: "cabang", label: "Cabang", cell: (d) => d.branch.name },
+  { id: "pemohon", label: "Pemohon", cell: (d) => <Person p={d.requester} /> },
+  { id: "penyetuju", label: "Penyetuju", cell: (d) => (d.approver ? <Person p={d.approver} /> : "Tidak ada") },
+  { id: "alasan", label: "Alasan", cell: (d) => d.reason_text ?? "Belum tercatat" }, // P06
+  { id: "status", label: "Status", cell: discountState },
+  { id: "diskon", label: "Diskon", numeric: true, cell: discountValue },
+];
+const VOIDS: Columns<Void> = [
+  { id: "tagihan", label: "Tagihan", cell: (v) => <ItemCell name={v.number ?? "Tanpa nomor"} href={invoiceHref(v.id)} /> },
+  { id: "waktu", label: "Waktu batal", cell: (v) => <At iso={v.voidedAt} /> },
+  { id: "cabang", label: "Cabang", cell: (v) => v.branchName },
+  { id: "peran", label: "Diterbitkan oleh", cell: (v) => roleLabel(v.issuedAs) },
+  { id: "nilai", label: "Nilai", numeric: true, cell: (v) => rp(v.total) },
+];
+const REFUNDS: Columns<Refund> = [
+  { id: "refund", label: "Refund ke", cell: (r) => <ItemCell name={r.payout ? `${refundTo(r)}, dari saldo` : refundTo(r)} href={refundHref(r.id)} code={<span className="sr-only">{`Refund, ${formatDateTime(r.paidAt ?? r.requestedAt)}`}</span>} /> },
+  { id: "waktu", label: "Waktu", cell: (r) => <At iso={r.paidAt ?? r.requestedAt} /> },
+  { id: "cabang", label: "Cabang", cell: (r) => r.branchName },
+  { id: "peran", label: "Peran", cell: (r) => roleLabel(r.paidAs ?? r.requestedAs) },
+  { id: "status", label: "Status", cell: refundState },
+  { id: "nilai", label: "Nilai", numeric: true, cell: (r) => rp(r.amount) },
+];
+const WRITE_OFFS: Columns<WriteOff> = [
+  { id: "waktu", label: "Waktu", cell: (w) => <At iso={w.createdAt} /> },
+  { id: "cabang", label: "Cabang", cell: (w) => w.branchName },
+  { id: "keputusan", label: "Keputusan", cell: writeOffBy },
+  { id: "nilai", label: "Nilai", numeric: true, cell: (w) => rp(w.amount) },
+];
+const STOCK: Columns<Stock> = [
+  { id: "item", label: "Item", cell: (s) => <ItemCell name={s.itemName} href={countHref(s.countId)} /> },
+  { id: "batch", label: "Batch", cell: (s) => s.batchNo },
+  { id: "waktu", label: "Waktu hitung", cell: (s) => <At iso={s.countedAt} /> },
+  { id: "cabang", label: "Cabang", cell: (s) => s.branchName },
+  { id: "sistem", label: "Angka sistem", numeric: true, cell: (s) => s.systemQty },
+  { id: "hitung", label: "Hasil hitung", numeric: true, cell: (s) => s.countedQty },
+  { id: "selisih", label: "Selisih", numeric: true, cell: stockDifference },
+];
+const CASH: Columns<Cash> = [
+  { id: "shift", label: "Shift", cell: (c) => <ItemCell name={cashCount(c)} href={shiftHref(c.shiftId)} code={<span className="sr-only">{`${c.branchName}, ${formatDateTime(c.countedAt)}`}</span>} /> },
+  { id: "waktu", label: "Waktu hitung", cell: (c) => <At iso={c.countedAt} /> },
+  { id: "cabang", label: "Cabang", cell: (c) => c.branchName },
+  { id: "peran", label: "Dihitung oleh", cell: (c) => <span className="grid"><span>{roleLabel(c.countedAs)}</span>{c.escalated && <span className={muted}>Diteruskan ke Owner</span>}</span> },
+  { id: "seharusnya", label: "Seharusnya", numeric: true, cell: (c) => rp(c.expectedCash) },
+  { id: "hitung", label: "Hasil hitung", numeric: true, cell: (c) => rp(c.countedCash) },
+  { id: "selisih", label: "Selisih", numeric: true, cell: cashDifference },
+];
+
+const amount = (text: string) => <span className="text-sm font-medium tabular-nums">{text}</span>;
+const facts = (...parts: (string | false | null)[]) => parts.filter(Boolean).join(" · ");
+
+// The readers of voids, refunds, write-offs and cash counts stop at READ_LIMIT rows; the amounts are summed in SQL over all of them.
+const cut = (rows: unknown[]) => rows.length >= READ_LIMIT;
+const count = (...lists: unknown[][]) => {
+  const n = lists.reduce((sum, l) => sum + l.length, 0);
+  return lists.some(cut) ? `${n} atau lebih` : String(n);
+};
+
+function Kind({ id, title, note, limited, children }: { id: string; title: string; note?: string; limited?: boolean; children: ReactNode }) {
+  return (
+    <FormSection id={id} title={title} description={note} stacked>
+      {children}
+      {limited && <p className={muted}>{`Daftar ini memuat paling banyak ${READ_LIMIT} yang terbaru. Nilai di bagian atas halaman tetap lengkap.`}</p>}
+    </FormSection>
+  );
+}
 
 export function AuditInternalView({ data, today }: { data: AuditInternalData; today: string }) {
-  return (
-    <ListPage as="section" title={AUDIT_INTERNAL_TITLE} state={{ kind: "rows" }}>
-      <p className="m-0 text-sm text-muted-foreground">Transaksi yang perlu dicek: diskon manual, void, refund, hapus buku, selisih stok dan kas.</p>
-      <form
-        method="get"
-        action="/audit/internal"
-        aria-label="Filter periode audit internal"
-        className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs min-[700px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] min-[700px]:items-end"
-      >
-        <label className="grid min-w-0 gap-1.5 text-sm font-medium">
-          Periode
-          <FormDateRangePicker defaultFrom={data.from} defaultTo={data.to} max={today} />
-        </label>
-        <label className="grid min-w-0 gap-1.5 text-sm font-medium">
-          Cabang
-          <FormSelect name="cabang" defaultValue={data.branchId ?? ""}>
-            <option value="">Semua Cabang</option>
-            {data.branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </FormSelect>
-        </label>
-        <button
-          type="submit"
-          className={buttonVariants({ variant: "secondary", size: "default" })}
-        >
-          Terapkan
-        </button>
-      </form>
+  // This month to today is what the page opens with, so it is no applied filter.
+  const month = data.from === `${today.slice(0, 8)}01` && data.to === today;
+  const applied: AppliedFilter[] = [];
+  if (!month) applied.push({ label: `Periode: ${formatDay(data.from)} – ${formatDay(data.to)}`, clearHref: data.branchId ? `/audit/internal?cabang=${data.branchId}` : "/audit/internal" });
+  if (data.branchId) applied.push({ label: `Cabang: ${data.branches.find((b) => b.id === data.branchId)?.name ?? "Cabang"}`, clearHref: month ? "/audit/internal" : `/audit/internal?dari=${data.from}&sampai=${data.to}` });
 
+  // stock_count_list looks back 60 days: for an older period "none" is said of those days only.
+  const stockCut = Date.parse(today) - Date.parse(data.from) >= STOCK_COUNT_DAYS * 86_400_000;
+  const none = [
+    { label: "diskon manual", rows: data.manualDiscounts },
+    { label: "tagihan batal", rows: data.voids },
+    { label: "refund", rows: data.refunds },
+    { label: "hapus buku piutang", rows: data.writeOffs },
+    { label: stockCut ? `selisih hitung stok (hanya ${STOCK_COUNT_DAYS} hari terakhir yang diperiksa)` : "selisih hitung stok", rows: data.stockVariances },
+    { label: "selisih kas", rows: data.cashVariances },
+  ].filter((k) => k.rows.length === 0).map((k) => k.label);
+
+  return (
+    <ListPage
+      as="section"
+      title={AUDIT_INTERNAL_TITLE}
+      secondary={[{ label: "Aktivitas Mencurigakan", href: "/audit/internal/aktivitas", icon: <ScanSearch aria-hidden="true" /> }]}
+      subtitle="Transaksi yang perlu dicek: diskon manual, tagihan batal, refund, hapus buku, selisih stok dan kas."
+      state={{ kind: "rows" }}
+      toolbar={
+        <form method="get" action="/audit/internal" aria-label="Filter periode audit internal" className={FILTER_FORM}>
+          <FilterFields applied={applied} resetHref="/audit/internal">
+            <label className={field}>
+              Periode
+              <FormDateRangePicker defaultFrom={data.from} defaultTo={data.to} max={today} />
+            </label>
+            <label className={field}>
+              Cabang
+              <FormSelect name="cabang" defaultValue={data.branchId ?? ""}>
+                <option value="">Semua Cabang</option>
+                {data.branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </FormSelect>
+            </label>
+          </FilterFields>
+          {month && <p className="m-0 text-sm text-muted-foreground">{`${formatDay(data.from)} – ${formatDay(data.to)}`}</p>}
+        </form>
+      }
+    >
       <KpiRow
         items={[
           // One basis-line type: the amount (the period is in the toolbar).
-          {
-            label: "Diskon manual",
-            value: String(data.manualDiscounts.length),
-            basis: `Nilai ${rp(data.totals.manualDiscountTotal)}`,
-          },
-          {
-            label: "Tagihan batal (void)",
-            value: String(data.voids.length),
-            basis: `Nilai ${rp(data.totals.voidTotal)}`,
-          },
-          {
-            label: "Refund & hapus buku",
-            value: String(data.refunds.length + data.writeOffs.length),
-            basis: `Refund dibayar ${rp(data.totals.paidRefundTotal)} · hapus buku ${rp(data.totals.writeOffTotal)}`,
-          },
-          {
-            label: "Selisih stok & kas",
-            value: String(data.stockVariances.length + data.cashVariances.length),
-            basis: `Selisih kas ${rp(data.totals.cashVarianceTotal)} · stok ${STOCK_COUNT_WINDOW_NOTE.toLowerCase()}`,
-          },
+          { label: "Diskon manual", value: String(data.manualDiscounts.length), basis: `Nilai ${rp(data.totals.manualDiscountTotal)}` },
+          { label: "Tagihan batal", value: count(data.voids), basis: `Nilai ${rp(data.totals.voidTotal)}` },
+          { label: "Refund & hapus buku", value: count(data.refunds, data.writeOffs), basis: `Refund dibayar ${rp(data.totals.paidRefundTotal)}${data.totals.payoutTotal ? ` · saldo dicairkan ${rp(data.totals.payoutTotal)}` : ""} · hapus buku ${rp(data.totals.writeOffTotal)}` },
+          { label: "Selisih stok & kas", value: count(data.stockVariances, data.cashVariances), basis: `Selisih kas ${rp(data.totals.cashVarianceTotal)} · ${STOCK_COUNT_WINDOW_NOTE.toLowerCase()}` },
         ]}
       />
 
-      <section aria-labelledby="h-diskon-manual" className={panel}>
-        <h2 id="h-diskon-manual" className="m-0 text-base font-semibold text-foreground">
-          Diskon manual
-        </h2>
-        {data.manualDiscounts.length === 0 ? (
-          <p className={muted}>Tidak ada diskon manual pada periode ini.</p>
-        ) : (
-          <div className="w-full overflow-x-auto rounded-lg border border-border">
-            <table className="w-full border-collapse text-left text-sm">
-              <thead>
-                <tr className="h-10 border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground">
-                  <th className="px-3 py-2 font-semibold">Waktu</th>
-                  <th className="px-3 py-2 font-semibold">Tagihan</th>
-                  <th className="px-3 py-2 font-semibold">Cabang</th>
-                  <th className="px-3 py-2 font-semibold">Pemohon</th>
-                  <th className="px-3 py-2 font-semibold">Penyetuju</th>
-                  <th className="px-3 py-2 font-semibold">Status</th>
-                  <th className="px-3 py-2 text-right font-semibold">Diskon</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.manualDiscounts.map((d) => (
-                  <tr key={d.line_id} className="border-b border-border transition-colors hover:bg-muted/35 last:border-b-0">
-                    <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">{formatDateTime(d.issued_at)}</td>
-                    <td className="px-3 py-2.5 font-mono text-xs">{d.invoice_number ?? d.invoice_id.slice(0, 8)}</td>
-                    <td className="px-3 py-2.5">{d.branch.name}</td>
-                    <td className="px-3 py-2.5">{`${d.requester.name} (${roleLabel(d.requester.role)})`}</td>
-                    <td className="px-3 py-2.5">
-                      {d.approver ? `${d.approver.name} (${roleLabel(d.approver.role)})` : "—"}
-                    </td>
-                    <td className="px-3 py-2.5">{DISCOUNT_STATE_LABELS[d.state] ?? d.state}</td>
-                    <td className="px-3 py-2.5 text-right font-medium tabular-nums">
-                      {rp(d.discount > 0 ? d.discount : (d.requested ?? 0))}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      {data.manualDiscounts.length > 0 && (
+        <Kind id="diskon-manual" title="Diskon manual" note={data.manualDiscounts.some((d) => !(d.discount > 0) || d.invoice_state !== "issued") ? "Termasuk yang ditolak, belum disetujui atau pada tagihan batal. Nilai di bagian atas hanya dari diskon yang berlaku." : undefined}>
+          <TableOrRows wide label="Diskon manual" columns={DISCOUNTS} rows={data.manualDiscounts} rowKey={(d) => d.line_id} row={(d) => (
+            <Row key={d.line_id} href={invoiceHref(d.invoice_id)} title={d.invoice_number ?? "Tanpa nomor"} trailing={amount(discountValue(d))}
+              subtitle={facts(discountState(d), formatDateTime(d.issued_at), d.branch.name, `Pemohon ${person(d.requester)}`, d.approver && `Penyetuju ${person(d.approver)}`, d.reason_text)} />
+          )} />
+        </Kind>
+      )}
+      {data.voids.length > 0 && (
+        <Kind id="void" title="Tagihan batal" limited={cut(data.voids)}>
+          <TableOrRows label="Tagihan batal" columns={VOIDS} rows={data.voids} rowKey={(v) => v.id} row={(v) => (
+            <Row key={v.id} href={invoiceHref(v.id)} title={v.number ?? "Tanpa nomor"} trailing={amount(rp(v.total))}
+              subtitle={facts(`Batal ${formatDateTime(v.voidedAt)}`, v.branchName, `Diterbitkan oleh ${roleLabel(v.issuedAs)}`)} />
+          )} />
+        </Kind>
+      )}
+      {data.refunds.length > 0 && (
+        <Kind id="refund" title="Refund" note={data.refunds.some((r) => r.state !== "paid") ? "Termasuk yang ditolak atau belum dibayar. Nilai di bagian atas hanya dari refund yang sudah dibayar." : undefined} limited={cut(data.refunds)}>
+          <TableOrRows label="Refund" columns={REFUNDS} rows={data.refunds} rowKey={(r) => r.id} row={(r) => (
+            <Row key={r.id} href={refundHref(r.id)} title={`${r.payout ? "Pencairan saldo" : "Refund"}, ${refundTo(r).toLowerCase()}`} trailing={amount(rp(r.amount))}
+              subtitle={facts(refundState(r), formatDateTime(r.paidAt ?? r.requestedAt), r.branchName, roleLabel(r.paidAs ?? r.requestedAs))} />
+          )} />
+        </Kind>
+      )}
+      {data.writeOffs.length > 0 && (
+        <Kind id="writeoff" title="Hapus buku piutang" limited={cut(data.writeOffs)}>
+          <TableOrRows label="Hapus buku piutang" columns={WRITE_OFFS} rows={data.writeOffs} rowKey={(w) => w.id} row={(w) => (
+            <PlainRow key={w.id} title={w.branchName} trailing={rp(w.amount)} subtitle={facts(formatDateTime(w.createdAt), writeOffBy(w))} />
+          )} />
+        </Kind>
+      )}
+      {data.stockVariances.length > 0 && (
+        <Kind id="selisih-stok" title="Selisih hitung stok" note={STOCK_COUNT_WINDOW_NOTE}>
+          <TableOrRows wide label="Selisih hitung stok" columns={STOCK} rows={data.stockVariances} rowKey={(s) => `${s.countId}-${s.batchNo}-${s.itemName}`} row={(s) => (
+            <Row key={`${s.countId}-${s.batchNo}-${s.itemName}`} href={countHref(s.countId)} title={`${s.itemName}, batch ${s.batchNo}`} trailing={amount(stockDifference(s))}
+              subtitle={facts(formatDateTime(s.countedAt), s.branchName, `Angka sistem ${s.systemQty}, hasil hitung ${s.countedQty} ${s.unit}`)} />
+          )} />
+        </Kind>
+      )}
+      {data.cashVariances.length > 0 && (
+        <Kind id="selisih-kas" title="Selisih kas shift" note={data.cashVariances.some((c) => c.seq > 1) ? "Kas satu shift bisa dihitung lebih dari sekali. Semua hitungan yang selisih tampil di sini." : undefined} limited={cut(data.cashVariances)}>
+          <TableOrRows wide label="Selisih kas shift" columns={CASH} rows={data.cashVariances} rowKey={(c) => c.id} row={(c) => (
+            <Row key={c.id} href={shiftHref(c.shiftId)} title={`${c.branchName}, ${cashCount(c).toLowerCase()}`} trailing={amount(cashDifference(c))}
+              subtitle={facts(formatDateTime(c.countedAt), `Seharusnya ${rp(c.expectedCash)}, hasil hitung ${rp(c.countedCash)}`, roleLabel(c.countedAs), c.escalated && "Diteruskan ke Owner")} />
+          )} />
+        </Kind>
+      )}
 
-      <section aria-labelledby="h-void" className={panel}>
-        <h2 id="h-void" className="m-0 text-base font-semibold text-foreground">
-          Tagihan batal (void)
-        </h2>
-        {data.voids.length === 0 ? (
-          <p className={muted}>Tidak ada tagihan batal pada periode ini.</p>
-        ) : (
-          <div className="w-full overflow-x-auto rounded-lg border border-border">
-            <table className="w-full border-collapse text-left text-sm">
-              <thead>
-                <tr className="h-10 border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground">
-                  <th className="px-3 py-2 font-semibold">Waktu batal</th>
-                  <th className="px-3 py-2 font-semibold">Nomor</th>
-                  <th className="px-3 py-2 font-semibold">Cabang</th>
-                  <th className="px-3 py-2 font-semibold">Peran terbit</th>
-                  <th className="px-3 py-2 font-semibold">Nama & alasan</th>
-                  <th className="px-3 py-2 text-right font-semibold">Nilai</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.voids.map((v) => (
-                  <tr key={v.id} className="border-b border-border transition-colors hover:bg-muted/35 last:border-b-0">
-                    <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">{formatDateTime(v.voidedAt)}</td>
-                    <td className="px-3 py-2.5 font-mono text-xs">{v.number ?? v.id.slice(0, 8)}</td>
-                    <td className="px-3 py-2.5">{v.branchName}</td>
-                    <td className="px-3 py-2.5">{roleLabel(v.issuedAs)}</td>
-                    <td className="px-3 py-2.5 text-muted-foreground">{NAME_UNAVAILABLE}</td>
-                    <td className="px-3 py-2.5 text-right font-medium tabular-nums">{rp(v.total)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[900px]:grid-cols-2 items-start">
-        <section aria-labelledby="h-refund" className={panel}>
-          <h2 id="h-refund" className="m-0 text-base font-semibold text-foreground">
-            Refund
-          </h2>
-          {data.refunds.length === 0 ? (
-            <p className={muted}>Tidak ada refund pada periode ini.</p>
-          ) : (
-            <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
-              {data.refunds.map((r) => (
-                <li key={r.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--separator)] pb-2 last:border-b-0 last:pb-0">
-                  <div className="grid min-w-0 gap-0.5">
-                    <span className="font-medium">{`${r.branchName} · ${r.destination === "cash" ? "Tunai" : "Saldo"}`}</span>
-                    <span className={muted}>
-                      {`${formatDateTime(r.paidAt ?? r.requestedAt)} · ${REFUND_STATE_LABELS[r.state] ?? r.state} · Peran: ${roleLabel(r.paidAs ?? r.requestedAs)} · Nama: ${NAME_UNAVAILABLE}`}
-                    </span>
-                  </div>
-                  <span className="font-semibold tabular-nums">{rp(r.amount)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section aria-labelledby="h-writeoff" className={panel}>
-          <h2 id="h-writeoff" className="m-0 text-base font-semibold text-foreground">
-            Hapus buku piutang
-          </h2>
-          {data.writeOffs.length === 0 ? (
-            <p className={muted}>Tidak ada hapus buku pada periode ini.</p>
-          ) : (
-            <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
-              {data.writeOffs.map((w) => (
-                <li key={w.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--separator)] pb-2 last:border-b-0 last:pb-0">
-                  <div className="grid min-w-0 gap-0.5">
-                    <span className="font-medium">{w.branchName}</span>
-                    <span className={muted}>
-                      {`${formatDateTime(w.createdAt)} · ${w.ownerSelf ? "Diputuskan Owner" : "Persetujuan"} · Nama: ${NAME_UNAVAILABLE}`}
-                    </span>
-                  </div>
-                  <span className="font-semibold tabular-nums">{rp(w.amount)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
-
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[900px]:grid-cols-2 items-start">
-        <section aria-labelledby="h-selisih-stok" className={panel}>
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-            <h2 id="h-selisih-stok" className="m-0 text-base font-semibold text-foreground">
-              Selisih hitung stok
-            </h2>
-            <span className={muted}>{STOCK_COUNT_WINDOW_NOTE}</span>
-          </div>
-          {data.stockVariances.length === 0 ? (
-            <p className={muted}>Tidak ada selisih hitung stok pada periode ini.</p>
-          ) : (
-            <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
-              {data.stockVariances.map((s) => (
-                <li key={`${s.countId}-${s.batchNo}-${s.itemName}`} className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--separator)] pb-2 last:border-b-0 last:pb-0">
-                  <div className="grid min-w-0 gap-0.5">
-                    <span className="font-medium">{`${s.itemName} (${s.batchNo})`}</span>
-                    <span className={muted}>{`${s.branchName} · ${formatDateTime(s.countedAt)} · Sistem ${s.systemQty ?? "—"} / Hitung ${s.countedQty ?? "—"} ${s.unit}`}</span>
-                  </div>
-                  <span className={`font-semibold tabular-nums ${s.difference < 0 ? "text-[var(--warning)]" : ""}`}>{`${s.difference < 0 ? "Kurang" : "Lebih"} ${Math.abs(s.difference)} ${s.unit}`}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section aria-labelledby="h-selisih-kas" className={panel}>
-          <h2 id="h-selisih-kas" className="m-0 text-base font-semibold text-foreground">
-            Selisih kas shift
-          </h2>
-          {data.cashVariances.length === 0 ? (
-            <p className={muted}>Tidak ada selisih kas pada periode ini.</p>
-          ) : (
-            <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
-              {data.cashVariances.map((c) => (
-                <li key={c.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--separator)] pb-2 last:border-b-0 last:pb-0">
-                  <div className="grid min-w-0 gap-0.5">
-                    <span className="font-medium">{`${c.branchName} · Hitung #${c.seq}`}</span>
-                    <span className={muted}>
-                      {`${formatDateTime(c.countedAt)} · Ekspektasi ${rp(c.expectedCash)} / Hitung ${rp(c.countedCash)} · Peran: ${roleLabel(c.countedAs)}${c.escalated ? " · Dieskalasi" : ""}`}
-                    </span>
-                  </div>
-                  <span className="font-semibold tabular-nums">{rp(c.difference)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
-
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[900px]:grid-cols-2 items-start">
-        <section aria-labelledby="h-aktivitas-mencurigakan" className={panel}>
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-            <h2 id="h-aktivitas-mencurigakan" className="m-0 text-base font-semibold text-foreground">
-              Aktivitas mencurigakan
-            </h2>
-            <StatusBadge tone="neutral">Belum tersedia</StatusBadge>
-          </div>
-          <p role="status" className={muted}>
-            {SUSPICIOUS_COMPOSITE_UNAVAILABLE}
-          </p>
-        </section>
-
-        <section aria-labelledby="h-persetujuan" className={panel}>
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-            <h2 id="h-persetujuan" className="m-0 text-base font-semibold text-foreground">
-              Persetujuan
-            </h2>
-            <StatusBadge tone="neutral">Belum tersedia</StatusBadge>
-          </div>
-          <p role="status" className={muted}>
-            {APPROVALS_UNAVAILABLE}
-          </p>
-        </section>
-
-        <section aria-labelledby="h-ekspor-audit" className={panel}>
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-            <h2 id="h-ekspor-audit" className="m-0 text-base font-semibold text-foreground">
-              Ekspor
-            </h2>
-            <StatusBadge tone="neutral">Belum tersedia</StatusBadge>
-          </div>
-          <p role="status" className={muted}>
-            {EXPORT_UNAVAILABLE}
-          </p>
-        </section>
-      </div>
+      {none.length > 0 && (
+        <p role="status" className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+          {none.length === 6 && !stockCut ? "Tidak ada transaksi yang perlu dicek pada periode ini." : `Tidak ada pada periode ini: ${none.join(", ")}.`}
+        </p>
+      )}
+      <UnavailableLine items={UNAVAILABLE} />
     </ListPage>
   );
 }

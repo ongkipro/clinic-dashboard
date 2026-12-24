@@ -21,6 +21,7 @@ import {
   publicBaseCsp,
   resolveBookingHostCsp,
 } from "./app/(public)/_pixel-policy";
+import { APP_GROUP_ROLE } from "./db/rls/context";
 import { openAppPool } from "./db/rls/pool";
 import { type HostConfig, hostConfigFromEnv, hostKind, resolveRequest, SITE_API, SITE_ROUTE, siteRoute } from "./lib/hosts";
 import { resolvePublicSiteBySlug } from "./modules/public-site";
@@ -31,7 +32,7 @@ function proxyAppPool(url: string): Promise<pg.Pool> {
   if (cachedProxyPool && cachedProxyPoolUrl === url) return cachedProxyPool;
   const previous = cachedProxyPool;
   cachedProxyPoolUrl = url;
-  const next = openAppPool({ connectionString: url, max: 2 }).catch((err) => {
+  const next = openAppPool({ connectionString: url, max: 2 }, APP_GROUP_ROLE, "proxy").catch((err) => {
     if (cachedProxyPool === next) {
       cachedProxyPool = undefined;
       cachedProxyPoolUrl = undefined;
@@ -254,7 +255,7 @@ export async function proxy(request: NextRequest) {
   }
   if (decision.host === "app") {
     const pathname = request.nextUrl.pathname;
-    if (pathname.startsWith("/_next/static/") || pathname === "/favicon.ico") {
+    if (pathname.startsWith("/_next/static/")) {
       const response = NextResponse.next();
       response.headers.set("x-content-type-options", "nosniff");
       return response;

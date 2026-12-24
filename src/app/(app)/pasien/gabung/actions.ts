@@ -1,6 +1,6 @@
 "use server";
-// Gabung Data Ganda actions (PR-85, T-042; HYG-NAV-2): search (POST body only), merge with a reason, undo a merge with a reason. Each
-// refuses a form rendered in another context first (HYG-009 B2-1); patient_merge / patient_unmerge decide authority (records officer)
+// Gabung Data Ganda actions (PR-85, T-042; HYG-NAV-2): search (POST body only) and merge with a reason; the undo has its own page (batal/[id]). Each
+// refuses a form rendered in another context first (HYG-009 B2-1); patient_merge decides authority (records officer)
 // and validity; every write carries the form's per-mount idempotency key.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -8,13 +8,13 @@ import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
-import { mergePatients, unmergePatients } from "../../../../modules/patients/merge/merge";
+import { mergeCheck, mergePatients } from "../../../../modules/patients/merge/merge";
 import { type Row, searchPatients } from "../../../../modules/patients/search/search";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
-import { checkMerge, checkReason, pairToMerge } from "./model";
+import { checkMerge, mergeStop, pairToMerge } from "./model";
 
 export type FindState = { error?: string; rows?: Row[]; q?: string; n?: number };
-export type MergeState = { error?: string; ok?: string; n?: number };
+export type MergeState = { error?: string; ok?: string; n?: number; survivor?: string; reason?: string; packages?: string }; // what was chosen and typed, after a refusal; packages: the data whose running packages wait for a look
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Hanya Perekam Medis yang dapat menggabungkan data pasien.",
@@ -57,42 +57,28 @@ export async function findAction(prev: FindState, f: FormData): Promise<FindStat
 
 export async function mergeAction(prev: MergeState, f: FormData): Promise<MergeState> {
   const n = (prev.n ?? 0) + 1;
+  const kept = { survivor: str(f, "survivor"), reason: str(f, "reason"), n };
   const c = await ctxOr(f);
-  if ("error" in c) return { error: c.error, n };
+  if ("error" in c) return { error: c.error, ...kept };
   const input = pairToMerge(str(f, "pair_a"), str(f, "pair_b"), str(f, "survivor"), str(f, "reason"));
-  if (!input) return { error: "Pilih data yang dipertahankan.", n };
+  if (!input) return { error: "Pilih data yang dipertahankan.", ...kept };
   const chk = checkMerge(input);
-  if (!chk.ok) return { error: chk.error, n };
+  if (!chk.ok) return { error: chk.error, ...kept };
   const key = str(f, "key");
-  if (!UUID.test(key)) return { error: COPY.ERR_VERSION_CONFLICT, n };
+  if (!UUID.test(key)) return { error: COPY.ERR_VERSION_CONFLICT, ...kept };
   try {
-    await withTenantContext(await appPool(), c.ctx, (db) => mergePatients(db, key, input.survivor, input.merged, input.reason));
+    // P19: a balance or an open bill stops the merge with its reason; a running package asks for one more look.
+    const stop = await withTenantContext(await appPool(), c.ctx, async (db) => {
+      const s = mergeStop(await mergeCheck(db, input.survivor, input.merged), str(f, "packages_seen") === input.merged);
+      if (!s) await mergePatients(db, key, input.survivor, input.merged, input.reason);
+      return s;
+    });
+    if (stop) return { error: stop.error, ...(stop.packages ? { packages: input.merged } : {}), ...kept };
   } catch (e) {
-    return { error: message(e), n };
+    return { error: message(e), ...kept };
   }
   // The merge form unmounts once the side is merged, so an in-form notice could never show: redirect (outside the catch, after commit)
   // to the pair with a fixed notice code the page maps (as /kampanye, /pesan).
   revalidatePath("/pasien/gabung");
   redirect(`/pasien/gabung?${new URLSearchParams({ a: input.survivor, b: input.merged, ok: "merged" })}`);
-}
-
-export async function unmergeAction(prev: MergeState, f: FormData): Promise<MergeState> {
-  const n = (prev.n ?? 0) + 1;
-  const c = await ctxOr(f);
-  if ("error" in c) return { error: c.error, n };
-  const id = str(f, "merge");
-  const reason = str(f, "reason");
-  const chk = checkReason(reason);
-  if (!UUID.test(id)) return { error: COPY.ERR_NOT_FOUND, n };
-  if (!chk.ok) return { error: chk.error, n };
-  const key = str(f, "key");
-  if (!UUID.test(key)) return { error: COPY.ERR_VERSION_CONFLICT, n };
-  try {
-    await withTenantContext(await appPool(), c.ctx, (db) => unmergePatients(db, key, id, reason));
-  } catch (e) {
-    return { error: message(e), n };
-  }
-  revalidatePath("/pasien/gabung");
-  const back = Object.fromEntries((["a", "b"] as const).map((k) => [k, str(f, k)] as const).filter(([, v]) => UUID.test(v)));
-  redirect(`/pasien/gabung?${new URLSearchParams({ ...back, ok: "unmerged" })}`);
 }

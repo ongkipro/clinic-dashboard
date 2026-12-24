@@ -4,7 +4,7 @@
 import "server-only";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
-import { credentialStatus, type CredentialStatus, errorBody, type LookupStatusRow, practitionerLookupStatus, satusehatPage, type SatusehatPage }
+import { credentialStatus, type CredentialStatus, errorDetail, type LookupStatusRow, practitionerLookupStatus, satusehatPage, type SatusehatPage }
   from "../../../modules/integrations/satusehat/satusehat";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
@@ -18,7 +18,7 @@ export async function loadSatusehat(cabang: string | undefined) {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect" as const, to: rc.to };
   const c = rc.kind === "ok" ? rc.active.context : null;
-  if (!c || !PAGE_ROLES.has(c.actingRole)) return { kind: "forbidden" as const };
+  if (!c || !PAGE_ROLES.has(c.actingRole)) return { kind: "forbidden" as const, role: c?.actingRole };
   try {
     return await withTenantContext(await appPool(), c, async (db) => {
       const branches = (await db.query(`select id, name from branches order by name, id`)).rows as { id: string; name: string }[];
@@ -31,24 +31,24 @@ export async function loadSatusehat(cabang: string | undefined) {
       return { kind: "ok" as const, d: { page, ctx: renderedContext(c), branches: c.activeBranchId ? [] : branches, branchId: pick, credentials, lookups } satisfies SatusehatData };
     });
   } catch (e) {
-    if (e instanceof CommandError && (e.code === "ERR_FORBIDDEN" || e.code === "ERR_NOT_FOUND")) return { kind: "forbidden" as const };
+    if (e instanceof CommandError && (e.code === "ERR_FORBIDDEN" || e.code === "ERR_NOT_FOUND")) return { kind: "forbidden" as const, role: c.actingRole };
     throw e;
   }
 }
 
-// The provider's error body of one attempt (clinical class, DATA-40): the facility head only; the database refuses every other role and
-// audits each read as a clinical read. Opened on its own page, so the list never reads (or audits) bodies nobody looked at.
-export async function loadErrorBody(attempt: string) {
+// One rejected answer with its visit (clinical class, DATA-40): the facility head only; the database refuses every other role and audits each
+// read as a clinical read. Opened on its own page, so the list never reads (or audits) answers nobody looked at.
+export async function loadAnswer(attempt: string) {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect" as const, to: rc.to };
   const c = rc.kind === "ok" ? rc.active.context : null;
-  if (!c || c.actingRole !== "facility_head") return { kind: "forbidden" as const };
+  if (!c || c.actingRole !== "facility_head") return { kind: "forbidden" as const, role: c?.actingRole };
   if (!UUID.test(attempt)) return { kind: "missing" as const };
   try {
-    return { kind: "ok" as const, body: await withTenantContext(await appPool(), c, (db) => errorBody(db, attempt)) };
+    return { kind: "ok" as const, ctx: renderedContext(c), d: await withTenantContext(await appPool(), c, (db) => errorDetail(db, attempt)) };
   } catch (e) {
     if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") return { kind: "missing" as const };
-    if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden" as const };
+    if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden" as const, role: c.actingRole };
     throw e;
   }
 }

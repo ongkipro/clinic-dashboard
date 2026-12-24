@@ -1,19 +1,22 @@
 "use client";
-// Clinic app shell (PR-86, NAV-1–NAV-3, NAV-7, Hybrid shadcn/ui Admin Dashboard).
-// Compact (< 700 px): slim top bar + content + glass bottom tab bar (4 role tabs + Menu).
-// Regular (>= 700 px): collapsible 256 px / 48 px icon-rail sidebar + 64 px top header
-// with branch switcher, breadcrumb, command palette (Ctrl/⌘+K), quick actions, and user menu.
+// Clinic app shell (PR-86, NAV-1–NAV-3, NAV-7), laid out like Volum Admin (DESIGN.md Direction).
+// Compact (< 700 px): 56 px top bar + content + glass bottom tab bar (4 role tabs + Menu, a drawer from the left).
+// Regular (>= 700 px): a sidebar on the grey frame beside a white content panel that holds the 56 px header: sidebar button, branch
+// switcher, quick actions, Pesan, notifications and user menu. From 1180 px the sidebar is 256 px or a 48 px icon rail, as the person
+// left it; below that it is always the rail and the button opens the same drawer over the page (ADAPTIVE.md 2).
 import {
   ArrowLeftRight,
-  BedDouble,
+  ArrowRight,
   Bell,
   Boxes,
   Building2,
   CalendarDays,
   ChartColumn,
-  ChevronDown,
+  Check,
   ChevronRight,
+  ChevronsUpDown,
   CircleDollarSign,
+  CircleHelp,
   CircleUser,
   ClipboardCheck,
   ClipboardList,
@@ -21,40 +24,36 @@ import {
   FilePen,
   Globe,
   HandCoins,
-  Landmark,
-  LayoutDashboard,
+  Hospital,
+  KeyRound,
   ListTodo,
   LogOut,
-  Megaphone,
   Menu as MenuIcon,
   MessageCircle,
   MessageSquareWarning,
-  Package,
   PackageCheck,
   PanelLeft,
   Percent,
   Pill,
   Pin,
   PinOff,
-  Plug,
   Plus,
   ScrollText,
   Search,
-  Settings,
   ShieldCheck,
-  Stethoscope,
+  SlidersHorizontal,
   Target,
   Truck,
   UserCog,
   Users,
-  Wallet,
   X,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { startTransition, useActionState, useCallback, useEffect, useId, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useSyncExternalStore } from "react";
 import type { Role } from "../../auth/policy";
+import { type SwitchState, switchAction } from "../../modules/org/context/actions";
 import {
   Command,
   CommandEmpty,
@@ -71,10 +70,21 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
-import { currentPageId, hasInbox, menuFor, type NavGroup, type NavPage, quickActionsFor, sayaFor, tabsFor } from "./nav";
+import { initialsOf, PersonAvatar } from "../templates/person";
+import { Tile } from "../ui/tile";
+import "../ui/layer-press";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
+import { AREA_ICON } from "../art/icons";
+import { PATIENT_SEARCHERS } from "../../modules/patients/search/roles";
+import type { MenuCounts } from "./counts";
+import { MenuCount } from "./menu-count";
+import { areaOf, hasInbox, isSummary, type MenuGroup, type MenuItem, menuFor, NAV, type NavPage, placeOf, type QuickAction, quickActionsFor, sayaFor, sectionsOf, sidebarFor, subjectOf, tabsFor } from "./nav";
+import { HIT, onHit, PatientHits, wantsPatients } from "./patient-hits";
+import { sidebarCookie, splitName } from "./sidebar";
 import s from "./shell.module.css";
 
 export type ShellProps = {
+  tenantId: string;
   staffId: string;
   role: Role;
   roleLabel: string;
@@ -87,20 +97,23 @@ export type ShellProps = {
   canSwitchClinic: boolean;
   // NAV-3 header count (data.ts): open notifications; undefined when it was not read.
   counts?: { notifications: number };
+  // Counts beside menu items (counts.ts), streamed after the page; a failed one is absent.
+  menuCounts?: Promise<MenuCounts>;
+  menuOpen?: boolean; // the sidebar as the user left it (sidebar.ts)
   children: React.ReactNode;
 };
 
 // NAV-7 focus mode (opt-in per page): a clinical workspace renders <FocusMode /> anywhere in its
-// tree, and the shell shows the sidebar as the 48 px icon rail below 1440 px (tablet, laptop) so
-// the workspace gets the width. Pure CSS (`.shell:has([data-shell-focus])`), so it applies on the
-// first paint without hydration; the sidebar toggle still expands it for that page.
+// tree, and the shell shows the sidebar as the 48 px icon rail below 1440 px (laptop; a tablet has
+// the rail on every page) so the workspace gets the width. Pure CSS (`.shell:has([data-shell-focus])`),
+// so it applies on the first paint without hydration; from 1180 px the sidebar toggle still expands it for that page.
 export function FocusMode() {
   return <span data-shell-focus hidden />;
 }
 
 // Whether the sidebar renders as the 48 px icon rail. Besides the user's choice, CSS makes it the
-// rail on a page that renders <FocusMode /> below 1440 px (NAV-7; no flash before hydration), so
-// the shell reads the rendered width; 0 = hidden (compact), which is not the rail.
+// rail below 1180 px, and below 1440 px on a page that renders <FocusMode /> (NAV-7; no flash before
+// hydration), so the shell reads the rendered width; 0 = hidden (compact), which is not the rail.
 function useRenderedRail(ref: React.RefObject<HTMLElement | null>): boolean {
   const subscribe = useCallback(
     (notify: () => void) => {
@@ -122,6 +135,13 @@ function useRenderedRail(ref: React.RefObject<HTMLElement | null>): boolean {
   );
 }
 
+// The header turns to glass once the page has moved under it.
+const onScroll = (notify: () => void) => {
+  window.addEventListener("scroll", notify, { passive: true });
+  return () => window.removeEventListener("scroll", notify);
+};
+const useScrolled = () => useSyncExternalStore(onScroll, () => window.scrollY > 10, () => false);
+
 // The shortcut hint names the platform's own modifier ("⌘K" on Apple, "Ctrl K" elsewhere).
 const noSubscribe = () => () => {};
 function useIsApple(): boolean {
@@ -130,6 +150,7 @@ function useIsApple(): boolean {
 
 const pinKey = (staffId: string) => `shell.pinned.${staffId}`;
 const recentKey = (staffId: string) => `shell.recent.${staffId}`;
+const openKey = (staffId: string) => `shell.open.${staffId}`; // sidebar groups the user opened
 function readList(key: string): string[] {
   try {
     const v = JSON.parse(localStorage.getItem(key) ?? "[]");
@@ -161,15 +182,10 @@ function useList(key: string): string[] {
 }
 const EMPTY: string[] = [];
 
-function initialsOf(name: string): string {
-  const parts = name
-    .replace(/\([^)]*\)/g, "")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (parts.length === 0) return "ST";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+// The clinic's mark: the initials of its name without the words nearly every clinic has ("PT Klinik Estetika Nusantara" → "EN").
+function clinicInitials(clinic: string): string {
+  const own = clinic.replace(/\b(PT|CV|Klinik)\b\.?/gi, " ").trim();
+  return initialsOf(own || clinic);
 }
 
 // The leading words every branch name shares, with their trailing space ("Klinik Estetika "
@@ -183,71 +199,148 @@ function sharedPrefix(branches: readonly { name: string }[]): string {
   return n ? `${words[0].slice(0, n).join(" ")} ` : "";
 }
 
+// The letter in a branch's circle: the first of its own part of the name, two where another branch has the same first letter.
+function branchMark(name: string, branches: readonly { name: string }[]): string {
+  const own = branches.map((b) => b.name.slice(sharedPrefix(branches).length).toUpperCase());
+  const mine = own[branches.findIndex((b) => b.name === name)] ?? name.toUpperCase();
+  return mine.slice(0, own.filter((o) => o[0] === mine[0]).length > 1 ? 2 : 1);
+}
+
 function matchPages(pages: NavPage[], q: string): NavPage[] {
   const t = q.trim().toLocaleLowerCase("id");
   return t ? pages.filter((p) => p.label.toLocaleLowerCase("id").includes(t)) : pages;
 }
+
+// The chip slides when the current place changes; while a group opens or the menu folds it stays on its row (shell.module.css, [data-still]).
+const still = (track: HTMLElement | null | undefined) => {
+  if (!track) return;
+  track.dataset.still = "";
+  setTimeout(() => delete track.dataset.still, 150);
+};
+
+// The menu buttons in the header and on the phone's tab bar, and the search buttons: CSS draws the ones that fit the window.
+const drawn = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].filter((b) => b.offsetParent !== null);
 
 export function Shell(props: ShellProps) {
   const { role, children } = props;
   const path = usePathname();
   // The shell renders inside the (app) layout's Suspense boundary, after connection().
   const query = useSearchParams();
-  const groups = useMemo(() => menuFor(role), [role]);
+  // The menu as items (19 §2.0); search, pins and recent pages still know every page.
+  const groups = useMemo(() => sidebarFor(role), [role]);
   const canSwitchBranch = props.branches.length > 1;
   const saya = useMemo(
     () => sayaFor(role, { roles: props.canSwitchRole, branches: canSwitchBranch, clinics: props.canSwitchClinic }),
     [role, props.canSwitchRole, canSwitchBranch, props.canSwitchClinic],
   );
   const tabs = useMemo(() => tabsFor(role), [role]);
-  const all = useMemo(() => [...groups.flatMap((g) => g.pages), ...saya], [groups, saya]);
-  const current = currentPageId(path, all, query);
-
-  // Locate active breadcrumb group + page label ("Kasir", not "Kasir · Kasir", when they match)
-  let activeCrumb: { group: string; page: string } | null = null;
-  for (const g of groups) {
-    const hit = g.pages.find((p) => p.id === current);
-    if (hit) {
-      activeCrumb = { group: g.label === hit.label ? "" : g.label, page: hit.label };
-      break;
-    }
-  }
-  if (!activeCrumb) {
-    const hitSaya = saya.find((p) => p.id === current);
-    if (hitSaya) activeCrumb = { group: "Saya", page: hitSaya.label };
-  }
+  const all = useMemo(() => [...menuFor(role).flatMap((g) => g.pages), ...saya], [role, saya]);
+  // Two pages with one name ("Antrean" and its settings) say in the search which menu each stands under.
+  const placeNote = useCallback(
+    (p: NavPage) => (all.some((x) => x.id !== p.id && x.label === p.label) ? placeOf(role, p.href.split("?")[0], saya).crumb?.group || NAV.find((g) => g.pages.some((x) => x.id === p.id))?.label : undefined),
+    [all, role, saya],
+  );
+  // The breadcrumb: the sidebar item, then the page ("Jadwal · Daftar Reservasi"; "Kasir", not "Kasir · Kasir")
+  const { current, crumb } = placeOf(role, path, saya, query);
+  // The page a pressed link or a choice in the search leads to, until it is there: the chip goes to its row at once, wherever the link
+  // stood, and the line runs under the header. It ends with the router's own transition (React runs the transitions of one press together),
+  // so it also ends when the page fails or another press wins. The pressed look of the link itself is going.tsx.
+  const [going, setGoing] = useOptimistic<{ id?: string } | null>(null);
+  const here = going ? going.id : current; // aria-current stays with the page that is open
+  const follow = (href: string) => {
+    const to = new URL(href, window.location.href);
+    if (to.origin === window.location.origin && to.pathname + to.search !== window.location.pathname + window.location.search)
+      startTransition(() => setGoing({ id: placeOf(role, to.pathname, saya, to.searchParams).current }));
+  };
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  // The user's sidebar choice (button, Ctrl/⌘+B, a group icon on the rail). null = "auto":
-  // expanded, or the rail on a focus-mode page below 1440 px. A collapse made on an ordinary page
-  // holds across pages (as before); a choice made on a focus-mode page holds on that page only, so
-  // the next workspace opens in focus mode again.
-  const [choice, setChoice] = useState<{ rail: boolean; path: string | null } | null>(null);
-  const chosen = choice && (choice.path === null || choice.path === path) ? choice.rail : null;
+  // The user's sidebar choice (button, Ctrl/⌘+B), from 1180 px; below that CSS shows the rail whatever was chosen. null = "auto":
+  // expanded, but the rail on a focus-mode page below 1440 px. A choice made on an ordinary page holds across pages and visits
+  // (sidebar.ts), except that "open" leaves the next focus-mode page its rail. A choice made on a focus-mode page holds on that page only.
+  const [choice, setChoice] = useState<{ rail: boolean; path: string | null } | null>(props.menuOpen === undefined ? null : { rail: !props.menuOpen, path: null });
+  const chosen = choice && (choice.path === null || choice.path === path) ? choice : null;
+  const mode = !chosen ? "auto" : chosen.rail ? "true" : chosen.path === null ? "open" : "false";
   const sidebarRef = useRef<HTMLElement>(null);
   const renderedRail = useRenderedRail(sidebarRef);
-  const rail = chosen ?? renderedRail;
+  const rail = mode === "true" || renderedRail;
   const setRail = (next: boolean) => {
-    const focusPage = document.querySelector("[data-shell-focus]") !== null;
-    setChoice(focusPage ? { rail: next, path } : next ? { rail: true, path: null } : null);
+    const focus = document.querySelector("[data-shell-focus]") !== null;
+    if (!focus) document.cookie = sidebarCookie(!next);
+    still(sidebarRef.current?.querySelector<HTMLElement>(".chip-track"));
+    setChoice({ rail: next, path: focus ? path : null });
   };
+
+  // The current row is in view after every page change: the owner's menu is longer than the screen. Only then, so opening another
+  // group never moves the list; the next frame, when the remembered groups are rendered too.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const row = (sel: string) => sidebarRef.current?.querySelector(sel);
+      const on = row('[aria-current="page"]') ?? row('[data-active-group="true"]');
+      on?.closest("section")?.scrollIntoView({ block: "nearest" }); // the open group with all its pages, then the row itself where they do not fit
+      on?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [current, rail]);
+
+  // A new page fades in, once, and the focus goes to it from the menu it was chosen in. A page that opens with a warning stands there at once.
+  const content = useRef<HTMLDivElement>(null);
+  const tabbar = useRef<HTMLElement>(null);
+  const toPage = () => content.current?.focus({ preventScroll: true });
+  const shown = useRef(path);
+  useLayoutEffect(() => {
+    if (shown.current === path) return;
+    shown.current = path;
+    const page = content.current;
+    if (!page?.querySelector('[role="alert"], [data-tone="danger"], [data-tone="blocked"]')) page?.classList.add("arrive");
+    if ([sidebarRef, tabbar].some((r) => r.current?.contains(document.activeElement))) toPage();
+  }, [path]);
 
   const opener = useRef<HTMLElement | null>(null);
   const remember = () => {
     const a = document.activeElement;
     opener.current = a instanceof HTMLElement && a.matches("a[href], button, input, [tabindex='0']") ? a : null;
   };
-  const menuButton = useRef<HTMLButtonElement>(null);
-  const restoreFocus = (e: Event, fallback: HTMLElement | null) => {
-    const target = opener.current?.isConnected ? opener.current : fallback;
+  // An opener that is gone, or that a turned tablet no longer draws, leaves the focus to the button that does the same now.
+  const restoreFocus = (e: Event, fallback: HTMLElement | undefined) => {
+    const target = opener.current?.isConnected && opener.current.offsetParent !== null ? opener.current : fallback;
     if (target) {
       e.preventDefault();
       target.focus();
     }
   };
-  const onMenuClosed = (e: Event) => restoreFocus(e, menuButton.current);
-  const onPaletteClosed = (e: Event) => restoreFocus(e, document.querySelector<HTMLElement>("[data-shell-search]"));
+  // The drawer that gives way to the search (Ctrl/⌘+K) leaves the focus in its field.
+  const searching = useRef(false);
+  useEffect(() => {
+    searching.current = paletteOpen;
+  });
+  // The drawer or the search that closed because a page was chosen: the focus goes to the page, not to the button that opened the layer.
+  // (A double press at the same place never reaches what a layer brings or leaves: ui/layer-press.ts.)
+  const left = useRef(false);
+  const leave = () => {
+    left.current = true;
+    setMenuOpen(false);
+    setPaletteOpen(false);
+  };
+  const closed = (e: Event, fallback: HTMLElement | undefined) => {
+    if (!left.current) return restoreFocus(e, fallback);
+    left.current = false;
+    e.preventDefault();
+    toPage();
+  };
+  const onMenuClosed = (e: Event) => (searching.current ? e.preventDefault() : closed(e, drawn("[data-shell-menu]").at(-1)));
+  const onPaletteClosed = (e: Event) => closed(e, drawn("[data-shell-search]")[0]);
+  useEffect(() => {
+    if (menuOpen || paletteOpen) left.current = false;
+  }, [menuOpen, paletteOpen]);
+  const openPalette = () => {
+    remember();
+    setPaletteOpen(true);
+  };
+  const openMenu = (e: React.MouseEvent<HTMLElement>) => {
+    opener.current = e.currentTarget;
+    setMenuOpen(true);
+  };
 
   const RECENT_KEY = recentKey(props.staffId);
   const recent = useList(RECENT_KEY);
@@ -257,17 +350,25 @@ export function Shell(props: ShellProps) {
     if (next.join() !== readList(RECENT_KEY).join()) writeList(RECENT_KEY, next);
   }, [current, RECENT_KEY]);
 
-  // The latest toggle, for the window key listener that is registered once.
   const toggleCollapsed = () => setRail(!rail);
-  const toggleRef = useRef(toggleCollapsed);
+  // Ctrl/⌘+B does what the menu button of this window does: fold the sidebar, or open and close the drawer.
+  const toggleMenu = () => {
+    if (drawn('[data-shell-menu="beside"]').length > 0) return toggleCollapsed();
+    if (paletteOpen) return;
+    if (!menuOpen) remember();
+    setMenuOpen(!menuOpen);
+  };
+  // The latest toggle, for the window key listener that is registered once.
+  const toggleRef = useRef(toggleMenu);
   useEffect(() => {
-    toggleRef.current = toggleCollapsed;
+    toggleRef.current = toggleMenu;
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         remember();
+        setMenuOpen(false); // one layer at a time: the page chosen in the search must not open behind the drawer
         setPaletteOpen((o) => !o);
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
         e.preventDefault();
@@ -278,105 +379,103 @@ export function Shell(props: ShellProps) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const menuTabActive = !tabs.some((t) => t.id === current);
+  const menuTabActive = !tabs.some((t) => t.id === here);
 
   return (
-    // data-collapsed: "auto" lets CSS apply a page's focus mode; "true"/"false" is the user's choice.
-    <div className={s.shell} data-collapsed={chosen === null ? "auto" : chosen ? "true" : "false"}>
+    // data-collapsed: "auto" and "open" leave the width to CSS (shell.module.css, "The 48 px icon rail"); "true"/"false" decide it.
+    // Every link of the shell and of its pages, the ones in menus and drawers too, passes onClick; a router link has taken the press by then.
+    <div
+      className={s.shell}
+      data-collapsed={mode}
+      data-going={going ? "" : undefined}
+      onClick={(e) => {
+        const link = (e.target as Element).closest<HTMLAnchorElement>("a[href]");
+        if (link && e.isDefaultPrevented()) follow(link.href);
+      }}
+    >
       <a className={s.skip} href="#konten">
         Lewati ke konten
       </a>
-      <nav ref={sidebarRef} className={s.sidebar} data-slot="sidebar-container" aria-label="Menu utama">
-        <div className={s.brandRow}>
-          <Stethoscope aria-hidden="true" className={s.brandIcon} strokeWidth={2} />
-          <div className={s.brandText}>
-            <span className={s.brand} title={props.clinic}>
-              {props.clinic}
-            </span>
-            <span className={s.brandSub}>{props.roleLabel}</span>
+      <TooltipProvider>
+        <nav ref={sidebarRef} className={s.sidebar} data-slot="sidebar-container" aria-label="Menu utama">
+          <div className={s.sideHead}>
+            <Brand clinic={props.clinic} role={props.roleLabel} />
+            <SearchButton className={s.sideSearch} onSearch={openPalette} />
           </div>
-        </div>
-        <div className={s.treeScroll}>
-          <Tree
-            groups={groups}
-            saya={saya}
-            current={current}
-            staffId={props.staffId}
-            sayaPosition="bottom"
-            collapsed={rail}
-            onExpandSidebar={() => setRail(false)}
-          />
-        </div>
-        <div className={s.sidebarFooter}>
-          <span className={s.avatarCircle} aria-hidden="true">
-            {initialsOf(props.name)}
-          </span>
-          <div className={s.footerMeta}>
-            <p className={s.footerName} title={props.name}>
-              {props.name}
-            </p>
-            <p className={s.footerRole}>Sebagai {props.roleLabel}</p>
+          <div className={s.treeScroll}>
+            <Tree groups={groups} current={current} here={here} staffId={props.staffId} counts={props.menuCounts} sidebar collapsed={rail} />
           </div>
-        </div>
-      </nav>
-      <div className={s.main}>
+          <div className={s.sideFoot}>
+            <FootUser {...props} saya={saya} side="right" />
+          </div>
+        </nav>
+      </TooltipProvider>
+      <div className={s.main} data-light={isSummary(path) || undefined}>
         <TopBar
           {...props}
-          activeCrumb={activeCrumb}
+          activeCrumb={crumb}
           saya={saya}
           collapsed={rail}
+          going={going !== null}
           onToggleSidebar={toggleCollapsed}
-          onSearch={() => {
-            remember();
-            setPaletteOpen(true);
-          }}
+          onMenu={openMenu}
+          onSearch={openPalette}
         />
         {/* Each page renders its own <main> (one landmark per page). */}
-        <div id="konten" className={s.content} tabIndex={-1}>
+        <div ref={content} id="konten" className={s.content} tabIndex={-1} onAnimationEnd={(e) => e.target === e.currentTarget && e.currentTarget.classList.remove("arrive")}>
           {children}
         </div>
       </div>
-      <nav className={`${s.tabbar} bar-glass`} aria-label="Tab">
+      <nav ref={tabbar} className={`${s.tabbar} bar-glass chip-track`} aria-label="Tab">
         {tabs.map((t) => {
-          const on = t.id === current;
           return (
-            <Link key={t.id} href={t.href} className={s.tab} aria-current={on ? "page" : undefined}>
-              <TabIcon id={t.id} group={t.group} filled={on} />
+            <Link key={t.id} href={t.href} className={s.tab} aria-current={t.id === current ? "page" : undefined}>
+              <TabPlate on={t.id === here}>
+                <TabIcon id={t.id} group={t.group} filled={t.id === here} />
+              </TabPlate>
               <span className={s.tabLabel}>{t.label}</span>
             </Link>
           );
         })}
         <button
-          ref={menuButton}
           type="button"
+          data-shell-menu="tab"
           className={s.tab}
           aria-haspopup="dialog"
-          data-active={menuTabActive}
-          onClick={(e) => {
-            opener.current = e.currentTarget;
-            setMenuOpen(true);
-          }}
+          onClick={openMenu}
         >
-          <MenuIcon aria-hidden="true" strokeWidth={menuTabActive ? 2.5 : 1.75} />
+          <TabPlate on={menuTabActive}>
+            <MenuIcon aria-hidden="true" strokeWidth={menuTabActive ? 2.5 : 1.75} />
+          </TabPlate>
           <span className={s.tabLabel}>Menu</span>
         </button>
       </nav>
       <MenuSheet
         open={menuOpen}
         onOpenChange={setMenuOpen}
+        shell={props}
         groups={groups}
         saya={saya}
         all={all}
+        note={placeNote}
         recent={recent}
+        quick={quickActionsFor(role)}
         current={current}
-        staffId={props.staffId}
+        here={here}
+        onLeave={leave}
         onCloseAutoFocus={onMenuClosed}
       />
       <Palette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
         all={all}
+        note={placeNote}
         quick={quickActionsFor(role)}
+        patients={PATIENT_SEARCHERS.includes(role)}
+        onLeave={(href) => {
+          leave();
+          follow(href);
+        }}
         onCloseAutoFocus={onPaletteClosed}
       />
     </div>
@@ -384,12 +483,20 @@ export function Shell(props: ShellProps) {
 }
 
 function TabIcon({ id, group, filled }: { id: string; group: string; filled: boolean }) {
-  const Icon = PAGE_ICON[id] ?? GROUP_ICON[group] ?? CircleUser;
-  return <Icon aria-hidden="true" strokeWidth={filled ? 2.4 : 1.75} />;
+  const Icon = PAGE_ICON[id] ?? AREA_ICONS[group] ?? AREA_ICON.saya;
+  return <Icon aria-hidden="true" className="[&_[data-tone]]:fill-none" strokeWidth={filled ? 2.4 : 1.75} />;
 }
 
+// The place of the chip on the phone bar: the capsule around the icon.
+const TabPlate = ({ on, children }: { on: boolean; children: React.ReactNode }) => (
+  <i className={`${s.tabPlate} ${chip(on)}`} data-here={on || undefined}>{children}</i>
+);
+
+// The row the chip stands on. One row of a track at a time: while a page is on its way that is the pressed one, not the current one.
+const chip = (here: boolean) => (here ? "chip-item" : "");
+
 // Phone tabs are read by icon first (H-19): a page's own icon where two tabs of one role
-// would otherwise share their group's icon; other tabs fall back to the group icon.
+// would otherwise share their area's icon; other tabs fall back to the area icon, drawn without its tone.
 const PAGE_ICON: Record<string, typeof Bell> = {
   "ringkasan-cabang": Building2,
   "master-layanan": ClipboardList,
@@ -401,7 +508,6 @@ const PAGE_ICON: Record<string, typeof Bell> = {
   "audit-internal": ShieldCheck,
   "laporan-audit": ChartColumn,
   "permintaan-klinis": ListTodo,
-  "daftar-pasien": Users,
   lead: Target,
   "tindak-lanjut": ListTodo,
   "target-saya": Target,
@@ -418,80 +524,95 @@ const PAGE_ICON: Record<string, typeof Bell> = {
   "kode-promo": Percent,
 };
 
-const GROUP_ICON: Record<string, typeof Bell> = {
-  dashboard: LayoutDashboard,
-  "front-office": ClipboardList,
-  jadwal: CalendarDays,
-  pasien: Users,
-  klinis: Stethoscope,
-  ruang: BedDouble,
-  kasir: Wallet,
-  paket: Package,
-  apotek: Pill,
-  staf: UserCog,
-  marketing: Megaphone,
-  keuangan: Landmark,
-  laporan: ChartColumn,
-  persetujuan: ShieldCheck,
-  integrasi: Plug,
-  pengaturan: Settings,
-  saya: CircleUser,
-};
+// The menu column uses the clinic's own area icons for every row that has one (DESIGN.md Icons: all or none).
+const AREA_ICONS: Record<string, typeof AREA_ICON.saya> = AREA_ICON;
+
+const MENU_LABEL = "text-xs font-medium text-muted-foreground"; // as the section labels of the sidebar
 
 type TreeProps = {
-  groups: NavGroup[];
-  saya: NavPage[];
+  groups: MenuGroup[];
+  saya?: NavPage[]; // the Menu sheet's first group (NAV-2); beside the sidebar the user menu holds these pages (NAV-3)
   current?: string;
+  here?: string; // where the chip stands: the current page, or the one that is on its way
   staffId: string;
-  sayaPosition?: "top" | "bottom";
+  counts?: Promise<MenuCounts>;
+  // The sidebar: only the current group open, the groups the user opened remembered. Else the phone's Menu sheet: Saya first and closed,
+  // every other group open (the sheet is a full page to scroll and search).
+  sidebar?: boolean;
   collapsed?: boolean;
-  onExpandSidebar?: () => void;
   onNavigate?: () => void;
 };
 
-function Tree({
-  groups,
-  saya,
-  current,
-  staffId,
-  sayaPosition = "top",
-  collapsed = false,
-  onExpandSidebar,
-  onNavigate,
-}: TreeProps) {
-  const sayaGroup = (
-    <Group
-      id="saya"
-      label="Saya"
-      pages={saya}
-      current={current}
-      divider={sayaPosition === "bottom"}
-      collapsed={collapsed}
-      onExpandSidebar={onExpandSidebar}
-      onNavigate={onNavigate}
-    >
-      <li>
-        <SignOut staffId={staffId} />
-      </li>
-    </Group>
-  );
+function Tree({ groups, saya, current, here, staffId, counts, sidebar = false, collapsed = false, onNavigate }: TreeProps) {
+  const OPEN_KEY = openKey(staffId);
+  const opened = useList(OPEN_KEY);
+  const setOpened = (id: string, open: boolean) => writeList(OPEN_KEY, open ? [...new Set([...opened, id])] : opened.filter((x) => x !== id));
+  const remembered = (id: string) => (sidebar ? { open: opened.includes(id), set: (open: boolean) => setOpened(id, open) } : undefined);
+  const row = { current, here, counts, collapsed, onNavigate };
+  // The groups the person had opened come with the first script: the chip does not slide then.
+  const track = useRef<HTMLDivElement>(null);
+  useEffect(() => still(track.current), []);
   return (
-    <div className={s.tree}>
-      {sayaPosition === "top" && sayaGroup}
-      {groups.map((g) => (
-        <Group
-          key={g.id}
-          id={g.id}
-          label={g.label}
-          pages={[...g.pages]}
-          current={current}
-          collapsed={collapsed}
-          onExpandSidebar={onExpandSidebar}
-          onNavigate={onNavigate}
-        />
+    <div ref={track} className={`${s.tree} chip-track`} data-still="">
+      {saya && (
+        <Section label="Akun">
+          <Group id="saya" subject="main" label="Saya" items={saya.map((p) => ({ id: p.id, label: p.label, href: p.href, pages: [p] }))} current={current} here={here} onNavigate={onNavigate}>
+            <li>
+              <SignOut staffId={staffId} />
+            </li>
+          </Group>
+        </Section>
+      )}
+      {sectionsOf(groups).map((section) => (
+        <Section key={section.label} label={section.label}>
+          {section.groups.map((g) =>
+            g.label === null ? <Loose key={g.id} group={g} {...row} /> : <Group key={g.id} id={g.id} subject={g.subject} remembered={remembered(g.id)} label={g.label} items={g.items} {...row} />,
+          )}
+        </Section>
       ))}
-      {sayaPosition === "bottom" && sayaGroup}
     </div>
+  );
+}
+
+function Section({ label, children }: { label: string; children: React.ReactNode }) {
+  const id = useId();
+  return (
+    <div role="group" aria-labelledby={id} className={s.section}>
+      <p id={id} className={`${s.sectionLabel} chip-over`}>{label}</p>
+      {children}
+    </div>
+  );
+}
+
+// On the icon rail a row shows its name beside it, on hover and on keyboard focus.
+function RailTip({ label, on, children }: { label: string; on: boolean; children: React.ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      {on && <TooltipContent side="right" sideOffset={6}>{label}</TooltipContent>}
+    </Tooltip>
+  );
+}
+
+// A group without a heading (the top one, and a group with one item for this role): its items stand alone, each with an icon, so they
+// are also there on the 48 px rail.
+function Loose({ group, current, here, counts, collapsed, onNavigate }: { group: MenuGroup; current?: string; here?: string; counts?: Promise<MenuCounts>; collapsed: boolean; onNavigate?: () => void }) {
+  return (
+    <ul className={s.loose}>
+      {group.items.map((item) => {
+        const on = item.pages.some((p) => p.id === current);
+        const chosen = item.pages.some((p) => p.id === here);
+        const Icon = AREA_ICONS[areaOf(item.id)] ?? AREA_ICON.saya;
+        const link = (
+          <Link href={item.href} prefetch={false} className={`${s.row} ${chip(chosen)}`} data-active-group={on} data-here={chosen || undefined} aria-current={on ? "page" : undefined} onClick={onNavigate}>
+            <Tile icon={Icon} subject={group.subject} size="sm" />
+            <span className={s.rowLabel}>{item.label}</span>
+            <MenuCount counts={counts} ids={[item.id]} />
+          </Link>
+        );
+        return <li key={item.id}>{onNavigate ? link : <RailTip label={item.label} on={collapsed}>{link}</RailTip>}</li>;
+      })}
+    </ul>
   );
 }
 
@@ -514,6 +635,7 @@ function useSignOut(staffId?: string) {
     if (staffId) {
       writeList(pinKey(staffId), null);
       writeList(recentKey(staffId), null);
+      writeList(openKey(staffId), null);
     }
     router.replace("/masuk");
     router.refresh();
@@ -527,7 +649,7 @@ export function SignOut({ staffId, className }: { staffId?: string; className?: 
     <>
       <button
         type="button"
-        className={className ?? `${s.pageLink} ${s.signOut}`}
+        className={className ?? `${s.row} ${s.signOut}`}
         disabled={state === "busy"}
         onClick={run}
       >
@@ -545,63 +667,109 @@ export function SignOut({ staffId, className }: { staffId?: string; className?: 
 
 function Group({
   id,
+  subject,
+  remembered,
   label,
-  pages,
+  items,
   current,
-  divider,
-  collapsed,
-  onExpandSidebar,
+  here,
+  counts,
+  collapsed = false,
   onNavigate,
   children,
 }: {
   id: string;
+  subject: MenuGroup["subject"];
+  remembered?: { open: boolean; set: (open: boolean) => void }; // the sidebar's stored choice; absent in the Menu sheet
   label: string;
-  pages: NavPage[];
+  items: readonly MenuItem[];
   current?: string;
-  divider?: boolean;
+  here?: string;
+  counts?: Promise<MenuCounts>;
   collapsed?: boolean;
-  onExpandSidebar?: () => void;
   onNavigate?: () => void;
   children?: React.ReactNode;
 }) {
-  const hasCurrent = pages.some((p) => p.id === current);
-  const [open, setOpen] = useState(hasCurrent || id !== "saya");
-  const Icon = GROUP_ICON[id] ?? CircleUser;
+  const isCurrent = (i: MenuItem) => i.pages.some((p) => p.id === current);
+  const hasCurrent = items.some(isCurrent);
+  const isHere = (i: MenuItem) => i.pages.some((p) => p.id === here);
+  const hasHere = items.some(isHere);
+  const [sheetOpen, setSheetOpen] = useState(hasCurrent || id !== "saya");
+  // The sidebar's current group is open until the user closes it on this page; the next page of the group opens it again.
+  const [closed, setClosed] = useState(false);
+  const [pressed, setPressed] = useState(false); // only a group that a person opens lets its rows rise
+  const [seen, setSeen] = useState(current);
+  if (seen !== current) {
+    setSeen(current);
+    setClosed(false);
+  }
+  const open = !remembered ? sheetOpen : hasCurrent ? !closed : remembered.open;
+  const setOpen = (next: boolean) => {
+    if (!remembered) return setSheetOpen(next);
+    if (hasCurrent) setClosed(!next);
+    remembered.set(next); // the user's own click; a current group that opened by itself is not stored
+  };
+  const Icon = AREA_ICONS[id] ?? AREA_ICON.saya;
   const listId = `grup-${id}-${useId()}`;
+  // The chip is on the page's own row; a closed group, and the rail, wear it for their page. The tile of the area is solid either way.
+  const onGroup = hasHere && (collapsed || !open);
+  const face = (count: boolean) => (
+    <>
+      <Tile icon={Icon} subject={subject} size="sm" solid={hasHere} />
+      <span className={s.rowLabel}>{label}</span>
+      {count && <MenuCount counts={counts} ids={items.map((i) => i.id)} />}
+      <ChevronRight aria-hidden="true" className={s.chevron} data-open={open} />
+    </>
+  );
+  // The rail has no room for the pages: they open beside the icon.
+  if (collapsed)
+    return (
+      <section className={s.group}>
+        <DropdownMenu modal={false}>
+          <RailTip label={label} on>
+            <DropdownMenuTrigger asChild>
+              <button type="button" className={`${s.row} ${chip(onGroup)}`} data-active-group={hasCurrent} data-here={onGroup || undefined}>{face(true)}</button>
+            </DropdownMenuTrigger>
+          </RailTip>
+          <DropdownMenuContent side="right" align="start" sideOffset={8} className="w-auto min-w-40 max-w-64">
+            <DropdownMenuLabel>{label}</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            {items.map((i) => (
+              <DropdownMenuItem key={i.id} asChild className="aria-[current=page]:bg-tint-select aria-[current=page]:font-medium">
+                <Link href={i.href} prefetch={false} aria-current={isCurrent(i) ? "page" : undefined} className="no-underline">
+                  {i.label}
+                  <MenuCount counts={counts} ids={[i.id]} />
+                </Link>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </section>
+    );
   return (
-    <section className={divider ? `${s.group} ${s.groupDivider}` : s.group}>
+    <section className={s.group}>
       <button
         type="button"
-        className={s.groupHead}
-        data-active-group={hasCurrent ? "true" : "false"}
-        aria-expanded={collapsed ? false : open}
-        aria-controls={!collapsed && open ? listId : undefined}
-        title={collapsed ? label : undefined}
-        onClick={() => {
-          if (collapsed && onExpandSidebar) {
-            onExpandSidebar();
-            setOpen(true);
-          } else {
-            setOpen(!open);
-          }
+        className={`${s.row} ${chip(onGroup)}`}
+        data-active-group={hasCurrent}
+        data-here={onGroup || undefined}
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        onClick={(e) => {
+          still(e.currentTarget.closest<HTMLElement>(".chip-track"));
+          setPressed(true);
+          setOpen(!open);
         }}
       >
-        <Icon aria-hidden="true" className={s.groupIcon} strokeWidth={hasCurrent ? 2.2 : 1.75} />
-        <span>{label}</span>
-        <ChevronDown aria-hidden="true" className={s.chevron} data-open={open} />
+        {face(!open)}
       </button>
-      {!collapsed && open && (
-        <ul id={listId} className={s.pages}>
-          {pages.map((p) => (
-            <li key={p.id}>
-              <Link
-                href={p.href}
-                prefetch={false}
-                className={s.pageLink}
-                aria-current={p.id === current ? "page" : undefined}
-                onClick={onNavigate}
-              >
-                {p.label}
+      {open && (
+        <ul id={listId} className={pressed ? `${s.pages} rise` : s.pages}>
+          {items.map((i) => (
+            <li key={i.id}>
+              <Link href={i.href} prefetch={false} className={`${s.row} ${chip(isHere(i))}`} data-here={isHere(i) || undefined} aria-current={isCurrent(i) ? "page" : undefined} onClick={onNavigate}>
+                <span className={s.rowLabel}>{i.label}</span>
+                <MenuCount counts={counts} ids={[i.id]} />
               </Link>
             </li>
           ))}
@@ -609,6 +777,200 @@ function Group({
         </ul>
       )}
     </section>
+  );
+}
+
+function Brand({ clinic, role }: { clinic: string; role: string }) {
+  return (
+    <div className={s.brandRow}>
+      <span className={s.brandMark} aria-hidden="true">
+        {clinicInitials(clinic)}
+      </span>
+      <div className={s.brandText}>
+        <span className={s.brand} title={clinic}>
+          {clinic}
+        </span>
+        <span className={s.brandSub}>{role}</span>
+      </div>
+    </div>
+  );
+}
+
+// Opens the command palette: a field-like button in the open sidebar; beside the rail the same field in the header where it has the room,
+// else an icon, as on a phone (shell.module.css).
+function SearchButton({ className, onSearch }: { className: string; onSearch: () => void }) {
+  const apple = useIsApple();
+  return (
+    <button
+      type="button"
+      data-shell-search
+      className={className}
+      onClick={onSearch}
+      aria-keyshortcuts="Control+K Meta+K"
+    >
+      <Search aria-hidden="true" />
+      <span className={s.searchText}>
+        Cari<span className="sr-only"> halaman atau aksi</span>
+        <span aria-hidden="true">...</span>
+      </span>
+      {/* Decorative hint (the name stays "Cari halaman atau aksi"); it reads "Ctrl K" off Apple (data-ctrl). */}
+      <kbd className={s.kbd} aria-hidden="true" data-ctrl={apple ? undefined : ""}>⌘K</kbd>
+    </button>
+  );
+}
+
+// NAV-3 user menu: the Saya pages of the role and Keluar. The same menu opens from the avatar in the header and from the foot of the
+// sidebar; it also shows the clinic, the name and the acting role (PR-84).
+const SAYA_ICON: Record<string, typeof Bell> = {
+  "ganti-peran": UserCog,
+  "ganti-cabang": Building2,
+  "ganti-klinik": Hospital,
+  keamanan: ShieldCheck,
+  "komisi-saya": HandCoins,
+  "target-saya": Target,
+  "jadwal-saya": CalendarDays,
+  "permintaan-saya": ListTodo,
+  notifikasi: Bell,
+  tampilan: SlidersHorizontal,
+  "akses-vendor": KeyRound,
+  bantuan: CircleHelp,
+};
+type Who = Pick<ShellProps, "staffId" | "name" | "roleLabel" | "clinic">;
+type UserMenuProps = Who & { saya: NavPage[]; side?: "top" | "right" | "bottom"; onNavigate?: () => void };
+
+function UserMenu({ staffId, name, roleLabel, clinic, saya, side = "bottom", onNavigate, children }: UserMenuProps & { children: React.ReactNode }) {
+  const signOut = useSignOut(staffId);
+  const [shown, rest] = splitName(name, roleLabel);
+  return (
+    <>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
+        <DropdownMenuContent side={side} align="end" className="w-60">
+          <DropdownMenuLabel className="flex items-center gap-2 text-xs font-normal text-muted-foreground">
+            <PersonAvatar name={name} />
+            <span className="grid min-w-0 leading-tight">
+              <span className="text-sm leading-tight font-semibold text-foreground [overflow-wrap:anywhere]">{shown}<span className="sr-only">{rest}</span></span>
+              <span>Sebagai {roleLabel}</span>
+              <span className="[overflow-wrap:anywhere]">{clinic}</span>
+            </span>
+          </DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          {[{ id: "saya", label: "Saya", href: "/saya" }, ...saya].map((p) => {
+            const Icon = SAYA_ICON[p.id] ?? CircleUser;
+            return (
+              <DropdownMenuItem key={p.id} asChild>
+                <Link href={p.href} prefetch={false} className="no-underline" onClick={onNavigate}>
+                  <Icon aria-hidden="true" className="text-muted-foreground" />
+                  {p.label}
+                </Link>
+              </DropdownMenuItem>
+            );
+          })}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            variant="destructive"
+            disabled={signOut.state === "busy"}
+            onSelect={(e) => {
+              e.preventDefault(); // keep the menu open until the session has ended (or failed)
+              void signOut.run();
+            }}
+          >
+            <LogOut aria-hidden="true" />
+            {signOut.state === "failed" ? "Gagal keluar. Coba lagi" : "Keluar"}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {/* Outside the menu (only menu items belong in role="menu"); announced once. */}
+      {signOut.state === "failed" && (
+        <p role="alert" className="sr-only">
+          Gagal keluar. Periksa koneksi lalu coba lagi.
+        </p>
+      )}
+    </>
+  );
+}
+
+function FootUser(props: UserMenuProps) {
+  const [shown, rest] = splitName(props.name, props.roleLabel);
+  return (
+    <UserMenu {...props}>
+      <button type="button" className={s.footUser}>
+        <PersonAvatar name={props.name} />
+        <span className={s.footMeta}>
+          <span className={s.footName}>{shown}</span>
+          <span className="sr-only">{rest}</span>
+          <span className={s.footRole}>Sebagai {props.roleLabel}</span>
+          <span className="sr-only">, buka menu akun</span>
+        </span>
+        <ChevronsUpDown aria-hidden="true" className={s.updown} />
+      </button>
+    </UserMenu>
+  );
+}
+
+// The branch every page works in (NAV-3, PR-84), as Volum's workspace switcher. The menu posts the same switch, with the same checks, as
+// Saya › Ganti Cabang (modules/org/context/actions.ts), and ends on the page the user was on (switch-target.ts). With one branch there is
+// nothing to open.
+function BranchSwitcher({ branches, activeBranchId, tenantWide, ...p }: ShellProps) {
+  const [state, action, pending] = useActionState<SwitchState, FormData>(switchAction, {});
+  const current = branches.find((b) => b.id === activeBranchId);
+  const label = current?.name ?? (tenantWide ? "Semua Cabang" : (branches[0]?.name ?? ""));
+  const face = (name: string, all: boolean, short = false) => (
+    <>
+      <span className={s.branchMark} aria-hidden="true">
+        {all ? <Building2 /> : branchMark(name, branches)}
+      </span>
+      <span className={s.branchName}>{name}</span>
+      {/* A phone has room for the branch's own word only ("Kemang"), and only at normal text size (shell.module.css). */}
+      {short && <span className={s.branchShort} aria-hidden="true">{all ? name : name.slice(sharedPrefix(branches).length)}</span>}
+    </>
+  );
+  if (branches.length < 2) return <div className={s.branchBox}><span className={s.branch}>{face(label, !current && tenantWide, true)}</span></div>;
+  const choose = (value: string) => {
+    const f = new FormData();
+    for (const [k, v] of Object.entries({ kind: "branch", value, ctx_t: p.tenantId, ctx_r: p.role, ctx_b: activeBranchId ?? "", from: `${window.location.pathname}${window.location.search}` })) f.set(k, v);
+    startTransition(() => action(f));
+  };
+  const options = [...(tenantWide ? [{ id: "semua", name: "Semua Cabang" }] : []), ...branches];
+  return (
+    <div className={s.branchBox}>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <button type="button" className={s.branch} aria-label={`Ganti cabang. Cabang aktif: ${label}`} aria-busy={pending || undefined} disabled={pending}>
+            {face(label, !current && tenantWide, true)}
+            <ChevronsUpDown aria-hidden="true" className={s.updown} />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-64">
+          <DropdownMenuLabel className={MENU_LABEL}>Cabang</DropdownMenuLabel>
+          {options.map((b) => {
+            const on = b.id === (current?.id ?? (tenantWide ? "semua" : branches[0].id));
+            return (
+              <DropdownMenuItem key={b.id} aria-current={on ? "true" : undefined} onSelect={on ? undefined : () => choose(b.id)} className={s.branchItem}>
+                {face(b.name, b.id === "semua")}
+                {on && <Check aria-hidden="true" className="ml-auto text-primary" />}
+              </DropdownMenuItem>
+            );
+          })}
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel className="grid text-xs font-normal text-muted-foreground [overflow-wrap:anywhere]">
+            <span>{p.clinic}</span>
+            <span>Sebagai {p.roleLabel}</span>
+          </DropdownMenuLabel>
+          {p.canSwitchClinic && (
+            <>
+              <DropdownMenuItem asChild>
+                <Link href="/saya/klinik" prefetch={false} className="no-underline">
+                  <Hospital aria-hidden="true" className="text-muted-foreground" />
+                  Ganti Klinik
+                </Link>
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {state.error && !pending && <p role="alert" className={s.switchError}>{state.error}</p>}
+    </div>
   );
 }
 
@@ -623,106 +985,74 @@ function CountBadge({ n }: { n: number }) {
   );
 }
 
+// The line under the header (styles/layer.css, [data-going]) in words. It waits as long as the line does, so a quick page says nothing.
+function OnItsWay() {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setLate(true), 120);
+    return () => clearTimeout(t);
+  }, []);
+  return late && "Memuat";
+}
+
 function TopBar(
   props: ShellProps & {
     activeCrumb: { group: string; page: string } | null;
     saya: NavPage[];
     collapsed: boolean;
+    going: boolean; // a page is on its way
     onToggleSidebar: () => void;
+    onMenu: (e: React.MouseEvent<HTMLElement>) => void;
     onSearch: () => void;
   },
 ) {
-  const { branches, activeBranchId, tenantWide } = props;
-  const current = branches.find((b) => b.id === activeBranchId);
-  const branchLabel = current?.name ?? (tenantWide ? "Semua Cabang" : (branches[0]?.name ?? ""));
-  // Compact: the words every branch shares are not drawn, so the distinguishing part ("Kemang",
-  // "Semua") fits the chip; the full name stays the text and the link's name.
-  const lead = current ? sharedPrefix(branches) : "";
-  const rest = branchLabel.slice(lead.length);
+  const scrolled = useScrolled();
   const quick = quickActionsFor(props.role);
-  const apple = useIsApple();
-  const signOut = useSignOut(props.staffId);
   const notes = props.counts?.notifications ?? 0;
   return (
-    <header data-slot="shell-header" className={s.topbar}>
-      <div className={s.topLeft}>
-        <button
-          type="button"
-          className={s.collapseBtn}
-          onClick={props.onToggleSidebar}
-          aria-label={props.collapsed ? "Bentangkan menu samping" : "Ciutkan menu samping"}
-          aria-expanded={!props.collapsed}
-        >
-          <PanelLeft aria-hidden="true" />
-        </button>
-        <div className={s.context}>
-          <div className={s.contextRow}>
-            {branches.length > 1 ? (
-              <Link className={s.branch} href="/saya/cabang" aria-label={`Ganti cabang. Cabang aktif: ${branchLabel}`}>
-                <Building2 aria-hidden="true" />
-                <span className={s.branchName}>
-                  {lead && <span className={s.compactHidden}>{lead}</span>}
-                  {current || !tenantWide ? rest : (
-                    <>
-                      Semua<span className={s.compactHidden}> Cabang</span>
-                    </>
-                  )}
-                </span>
-                <ChevronDown aria-hidden="true" />
-              </Link>
-            ) : (
-              <span className={s.branchStatic}>
-                <Building2 aria-hidden="true" />
-                <span className={s.branchName}>{branchLabel}</span>
-              </span>
-            )}
-            {props.activeCrumb && (
-              <>
-                <ChevronRight aria-hidden="true" className={s.crumbSep} />
-                <span className={s.crumbText}>
-                  {props.activeCrumb.group ? `${props.activeCrumb.group} · ` : ""}
-                  {props.activeCrumb.page}
-                </span>
-              </>
-            )}
-          </div>
-          {/* PR-84: active brand, name and acting role preserved for context proofs. */}
-          <span className={s.roleLine} data-slot="active-context">
-            {props.clinic} · {props.name} · Sebagai {props.roleLabel}
-          </span>
-        </div>
-      </div>
+    <header data-slot="shell-header" className={scrolled ? `${s.topbar} bar-glass` : s.topbar} data-scrolled={scrolled || undefined}>
+      <button
+        type="button"
+        data-shell-menu="beside"
+        className={`${s.iconButton} ${s.menuBeside}`}
+        onClick={props.onToggleSidebar}
+        aria-label={props.collapsed ? "Bentangkan menu samping" : "Ciutkan menu samping"}
+        aria-expanded={!props.collapsed}
+      >
+        <PanelLeft aria-hidden="true" />
+      </button>
+      {/* Below 1180 px: the drawer over the page, which keeps its width. On a phone it is the one of the tab "Menu", within reach of the other hand. */}
+      <button type="button" data-shell-menu="over" className={`${s.iconButton} ${s.menuOver}`} onClick={props.onMenu} aria-haspopup="dialog" aria-label="Buka navigasi">
+        <PanelLeft aria-hidden="true" />
+      </button>
+      <span className={s.divider} aria-hidden="true" />
+      <BranchSwitcher {...props} />
+      {/* PR-84 and the place in the menu, for assistive technology; the eye finds them in the switcher, the user menu and the sidebar. */}
+      <span className="sr-only" data-slot="active-context">
+        {props.clinic} · {props.name} · Sebagai {props.roleLabel}
+      </span>
+      {props.activeCrumb && (
+        <span className="sr-only" data-slot="shell-crumb">
+          {props.activeCrumb.group ? `${props.activeCrumb.group} · ` : ""}
+          {props.activeCrumb.page}
+        </span>
+      )}
       <div className={s.actions}>
-        <button
-          type="button"
-          data-shell-search
-          className={s.searchSlot}
-          onClick={props.onSearch}
-          aria-keyshortcuts="Control+K Meta+K"
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <Search aria-hidden="true" />
-            <span className={s.searchText}>
-              Cari<span className="sr-only"> halaman, pasien atau aksi</span>
-            </span>
-          </span>
-          {/* Decorative hint (the name stays "Cari halaman, pasien atau aksi"); it reads "Ctrl K" off Apple (data-ctrl). */}
-          <kbd className={s.kbd} aria-hidden="true" data-ctrl={apple ? undefined : ""}>⌘K</kbd>
-        </button>
+        <SearchButton className={`${s.iconButton} ${s.headSearch}`} onSearch={props.onSearch} />
         {quick.length > 0 && (
-          <DropdownMenu>
+          <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
-              <button type="button" className={s.iconButton} aria-label="Aksi cepat">
+              <button type="button" className={`${s.iconButton} ${s.regularOnly}`} aria-label="Aksi cepat">
                 <Plus aria-hidden="true" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
-              <DropdownMenuLabel>Aksi cepat</DropdownMenuLabel>
+              <DropdownMenuLabel className={MENU_LABEL}>Aksi cepat</DropdownMenuLabel>
               <DropdownMenuSeparator />
               {quick.map((a) => (
                 <DropdownMenuItem key={a.id} asChild>
-                  <Link href={a.href} prefetch={false} className="cursor-pointer no-underline">
-                    <Plus aria-hidden="true" className="size-4 text-muted-foreground" />
+                  <Link href={a.href} prefetch={false} className="no-underline">
+                    <Plus aria-hidden="true" className="text-muted-foreground" />
                     {a.label}
                   </Link>
                 </DropdownMenuItem>
@@ -731,7 +1061,7 @@ function TopBar(
           </DropdownMenu>
         )}
         {hasInbox(props.role) && (
-          <Link className={s.iconButton} href="/pesan" aria-label="Pesan">
+          <Link className={`${s.iconButton} ${s.regularOnly}`} href="/pesan" aria-label="Pesan">
             <MessageCircle aria-hidden="true" />
           </Link>
         )}
@@ -743,47 +1073,13 @@ function TopBar(
           <Bell aria-hidden="true" />
           <CountBadge n={notes} />
         </Link>
-        {/* NAV-3 user menu (Saya): the role's Saya pages and Keluar. */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button type="button" className={s.iconButton} aria-label={`Akun ${props.name}`}>
-              <CircleUser aria-hidden="true" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-60">
-            <DropdownMenuLabel className="grid gap-0.5">
-              <span className="truncate text-sm font-semibold text-foreground">{props.name}</span>
-              <span className="truncate text-xs font-normal text-muted-foreground">Sebagai {props.roleLabel}</span>
-            </DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            {props.saya.map((p) => (
-              <DropdownMenuItem key={p.id} asChild>
-                <Link href={p.href} prefetch={false} className="cursor-pointer no-underline">
-                  {p.label}
-                </Link>
-              </DropdownMenuItem>
-            ))}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              variant="destructive"
-              disabled={signOut.state === "busy"}
-              onSelect={(e) => {
-                e.preventDefault(); // keep the menu open until the session has ended (or failed)
-                void signOut.run();
-              }}
-            >
-              <LogOut aria-hidden="true" />
-              {signOut.state === "failed" ? "Gagal keluar. Coba lagi" : "Keluar"}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        {/* Outside the menu (only menu items belong in role="menu"); announced once. */}
-        {signOut.state === "failed" && (
-          <p role="alert" className="sr-only">
-            Gagal keluar. Periksa koneksi lalu coba lagi.
-          </p>
-        )}
+        <UserMenu {...props}>
+          <button type="button" className={s.iconButton} aria-label={`Akun ${props.name}`}>
+            <PersonAvatar name={props.name} />
+          </button>
+        </UserMenu>
       </div>
+      <span role="status" className="sr-only">{props.going && <OnItsWay />}</span>
     </header>
   );
 }
@@ -791,31 +1087,37 @@ function TopBar(
 function MenuSheet(props: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
-  groups: NavGroup[];
+  shell: ShellProps;
+  groups: MenuGroup[];
   saya: NavPage[];
   all: NavPage[];
+  note: (p: NavPage) => string | undefined;
   recent: string[];
+  quick: QuickAction[]; // the phone's top bar has no "+"
   current?: string;
-  staffId: string;
+  here?: string;
+  onLeave: () => void; // a page was chosen
   onCloseAutoFocus: (e: Event) => void;
 }) {
   const [q, setQ] = useState("");
-  const PIN_KEY = pinKey(props.staffId);
+  const { staffId, clinic, roleLabel, name, menuCounts } = props.shell;
+  const PIN_KEY = pinKey(staffId);
   const pinned = useList(PIN_KEY);
   const byId = new Map(props.all.map((p) => [p.id, p]));
   const pinnedPages = pinned.map((id) => byId.get(id)).filter((p): p is NavPage => !!p);
-  const recentPages = props.recent.map((id) => byId.get(id)).filter((p): p is NavPage => !!p);
-  const close = () => props.onOpenChange(false);
+  const recentPages = props.recent.map((id) => byId.get(id)).filter((p): p is NavPage => !!p && p.id !== props.current);
+  const close = props.onLeave;
   const togglePin = (id: string) =>
     writeList(PIN_KEY, pinned.includes(id) ? pinned.filter((x) => x !== id) : [id, ...pinned].slice(0, 8));
   const hits = matchPages(props.all, q);
   return (
     <DialogPrimitive.Root open={props.open} onOpenChange={props.onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className={s.overlay} />
-        <DialogPrimitive.Content className={s.sheet} aria-describedby={undefined} onCloseAutoFocus={props.onCloseAutoFocus}>
+        <DialogPrimitive.Overlay className={`${s.overlay} overlay-scrim`} />
+        <DialogPrimitive.Content className={`${s.sheet} overlay-drawer`} aria-describedby={undefined} onCloseAutoFocus={props.onCloseAutoFocus}>
+          <DialogPrimitive.Title className="sr-only">Menu</DialogPrimitive.Title>
           <div className={s.sheetHead}>
-            <DialogPrimitive.Title className={s.sheetTitle}>Menu</DialogPrimitive.Title>
+            <Brand clinic={clinic} role={roleLabel} />
             <DialogPrimitive.Close className={s.iconButton} aria-label="Tutup menu">
               <X aria-hidden="true" />
             </DialogPrimitive.Close>
@@ -824,7 +1126,7 @@ function MenuSheet(props: {
             <Search aria-hidden="true" />
             <input
               type="search"
-              placeholder="Cari halaman"
+              placeholder="Cari..."
               aria-label="Cari halaman"
               value={q}
               onChange={(e) => setQ(e.target.value)}
@@ -837,19 +1139,26 @@ function MenuSheet(props: {
                   Tidak ada halaman untuk pencarian ini.
                 </p>
               ) : (
-                <PageList title="Hasil" pages={hits} pinned={pinned} onPin={togglePin} onNavigate={close} current={props.current} />
+                <PageList title="Hasil" pages={hits.map((p) => ({ ...p, note: props.note(p) }))} pinned={pinned} onPin={togglePin} onNavigate={close} current={props.current} here={props.here} />
               )
             ) : (
               <>
                 {pinnedPages.length > 0 && (
-                  <PageList title="Disematkan" pages={pinnedPages} pinned={pinned} onPin={togglePin} onNavigate={close} current={props.current} />
+                  <PageList title="Disematkan" pages={pinnedPages} pinned={pinned} onPin={togglePin} onNavigate={close} />
+                )}
+                <Tree groups={props.groups} saya={props.saya} current={props.current} here={props.here} staffId={staffId} counts={menuCounts} onNavigate={close} />
+                {/* Shortcuts come after the menu, as nothing stands before it in Volum; the search in the header offers the quick actions at once. */}
+                {props.quick.length > 0 && (
+                  <PageList title="Aksi cepat" icon={Plus} pages={props.quick} onNavigate={close} />
                 )}
                 {recentPages.length > 0 && (
-                  <PageList title="Terakhir dibuka" icon pages={recentPages} onNavigate={close} current={props.current} />
+                  <PageList title="Terakhir dibuka" icon={Clock} pages={recentPages} onNavigate={close} />
                 )}
-                <Tree groups={props.groups} saya={props.saya} current={props.current} staffId={props.staffId} sayaPosition="top" onNavigate={close} />
               </>
             )}
+          </div>
+          <div className={s.sideFoot}>
+            <FootUser staffId={staffId} name={name} roleLabel={roleLabel} clinic={clinic} saya={props.saya} side="top" onNavigate={close} />
           </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
@@ -857,32 +1166,39 @@ function MenuSheet(props: {
   );
 }
 
+function PlaceNote({ text }: { text?: string }) {
+  return text ? <span className="block text-xs text-muted-foreground"><span className="sr-only">, </span>{text}</span> : null;
+}
+
 function PageList(props: {
   title: string;
-  pages: NavPage[];
+  pages: readonly (QuickAction & { note?: string })[]; // a menu page or a quick action
   current?: string;
+  here?: string;
   pinned?: string[];
-  icon?: boolean;
+  icon?: typeof Clock;
   onPin?: (id: string) => void;
   onNavigate: () => void;
 }) {
   return (
-    <section className={s.group}>
-      <h2 className={s.listTitle}>{props.title}</h2>
-      <ul className={s.pages}>
+    <section className={s.section}>
+      <h2 className={s.sectionLabel}>{props.title}</h2>
+      <ul className={`${s.loose} chip-track`}>
         {props.pages.map((p) => {
           const isPinned = props.pinned?.includes(p.id);
+          const Icon = props.icon ?? AREA_ICONS[areaOf(p.id)] ?? AREA_ICON.saya;
           return (
             <li key={p.id} className={s.pinRow}>
               <Link
                 href={p.href}
                 prefetch={false}
-                className={s.pageLink}
+                className={`${s.row} ${chip(p.id === props.here)}`}
+                data-here={p.id === props.here || undefined}
                 aria-current={p.id === props.current ? "page" : undefined}
                 onClick={props.onNavigate}
               >
-                {props.icon && <Clock aria-hidden="true" className={s.groupIcon} />}
-                {p.label}
+                <Tile icon={Icon} subject={subjectOf(p.href)} size="sm" />
+                <span className={s.rowLabel}>{p.label}<PlaceNote text={p.note} /></span>
               </Link>
               {props.onPin && (
                 <button
@@ -909,16 +1225,21 @@ function Palette(props: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   all: NavPage[];
+  note: (p: NavPage) => string | undefined; // the second line of a page whose name another page has too
   quick: { id: string; label: string; href: string }[];
+  patients: boolean; // the role may search patients (PR-76): the section Pasien
+  onLeave: (href: string) => void; // a page was chosen
   onCloseAutoFocus: (e: Event) => void;
 }) {
   const [q, setQ] = useState("");
+  const [selected, setSelected] = useState("");
   const router = useRouter();
   const hits = matchPages(props.all, q).slice(0, 14);
   const actions = props.quick.filter((a) => a.label.toLocaleLowerCase("id").includes(q.trim().toLocaleLowerCase("id")));
-  const close = () => props.onOpenChange(false);
   const go = (href: string) => {
-    close();
+    if (!props.open) return; // a second Enter while the search closes
+    setQ("");
+    props.onLeave(href);
     router.push(href);
   };
   return (
@@ -930,19 +1251,20 @@ function Palette(props: {
       }}
     >
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className={s.overlay} />
-        <DialogPrimitive.Content className={s.palette} aria-describedby={undefined} onCloseAutoFocus={props.onCloseAutoFocus}>
-          <DialogPrimitive.Title className={s.srOnly}>Cari</DialogPrimitive.Title>
-          <Command shouldFilter={false} className="rounded-none p-0">
+        <DialogPrimitive.Overlay className={`${s.overlay} overlay-scrim`} />
+        <DialogPrimitive.Content className={`${s.palette} overlay-menu`} aria-describedby={undefined} onCloseAutoFocus={props.onCloseAutoFocus}>
+          <DialogPrimitive.Title className="sr-only">Cari</DialogPrimitive.Title>
+          <Command shouldFilter={false} value={selected} onValueChange={setSelected} className="rounded-none p-0">
             <CommandInput
               autoFocus
-              placeholder="Cari halaman atau aksi"
-              aria-label="Cari halaman atau aksi"
+              placeholder={props.patients ? "Cari halaman, aksi atau pasien" : "Cari halaman atau aksi"}
+              aria-label={props.patients ? "Cari halaman, aksi atau pasien" : "Cari halaman atau aksi"}
               value={q}
               onValueChange={setQ}
+              className="h-12 pr-9"
             />
-            <CommandList className="max-h-80 p-1">
-              {actions.length === 0 && hits.length === 0 && (
+            <CommandList className="max-h-[min(18rem,60vh)] p-1">
+              {actions.length === 0 && hits.length === 0 && !(props.patients && wantsPatients(q)) && (
                 <CommandEmpty role="status">Tidak ada hasil untuk pencarian ini.</CommandEmpty>
               )}
               {actions.length > 0 && (
@@ -952,10 +1274,10 @@ function Palette(props: {
                       <Link
                         href={a.href}
                         prefetch={false}
-                        onClick={close}
-                        className="flex w-full items-center gap-2 px-2.5 py-2 text-sm text-foreground no-underline"
+                        onClick={onHit}
+                        className={HIT}
                       >
-                        <Plus aria-hidden="true" className="size-4 text-primary" />
+                        <Plus aria-hidden="true" />
                         <span>{a.label}</span>
                       </Link>
                     </CommandItem>
@@ -969,17 +1291,22 @@ function Palette(props: {
                       <Link
                         href={p.href}
                         prefetch={false}
-                        onClick={close}
-                        className="flex w-full items-center gap-2 px-2.5 py-2 text-sm text-foreground no-underline"
+                        onClick={onHit}
+                        className={HIT}
                       >
-                        <span>{p.label}</span>
+                        <ArrowRight aria-hidden="true" />
+                        <span>{p.label}<PlaceNote text={props.note(p)} /></span>
                       </Link>
                     </CommandItem>
                   ))}
                 </CommandGroup>
               )}
+              {props.patients && <PatientHits q={q} onGo={go} onSelect={setSelected} />}
             </CommandList>
           </Command>
+          <DialogPrimitive.Close className={`${s.iconButton} ${s.paletteClose}`} aria-label="Tutup pencarian">
+            <X aria-hidden="true" />
+          </DialogPrimitive.Close>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

@@ -1,7 +1,7 @@
 // The ledger posting consumer (PR-26, TD-50, T-105): applies one domain event through its posting rule (drizzle/0123 ledger_post_event),
 // inside the tenant-bound transaction consume() opens, so the journal and the receipt commit together. Every rule is keyed by its source
 // fact: a replayed or duplicate event posts nothing. The rules are the DRAFT posting map (docs/spec/11, version ledger_map_version()):
-// entries are a preview until an activation decision exists (open gate G-ACT; none in T-105).
+// entries are a preview until the owner starts the books (0261).
 // A NULL result means nothing to post now — a replay, a fact that legitimately posts nothing, or a treatment whose line is not final yet
 // (not issued, or its manual discount pending) — never a lost dependency: a domain reversal consumed before its original posts that original
 // from its fact first (drizzle/0123 ledger_rule_reversal), and a waiting treatment is posted when its line becomes final by the InvoiceIssued /

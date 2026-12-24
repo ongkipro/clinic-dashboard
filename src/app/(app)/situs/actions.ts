@@ -26,18 +26,21 @@ export type SitusActionState = {
 
 const MESSAGES: Record<string, string> = {
   ERR_FORBIDDEN: "Anda tidak memiliki akses untuk mengelola situs klinik.",
-  ERR_INVALID_INPUT: "Isian belum valid. Periksa kembali slug, tautan, atau teks.",
-  ERR_SLUG_IMMUTABLE: "Slug situs tidak dapat diubah setelah pertama kali diterbitkan.",
-  ERR_SLUG_TAKEN: "Slug situs sudah digunakan klinik lain. Pilih slug lain.",
-  ERR_SLUG_RESERVED: "Slug tersebut dicadangkan sistem. Pilih nama slug lain.",
+  ERR_INVALID_INPUT: "Isian belum valid. Periksa kembali alamat, tautan, atau teks.",
+  ERR_SLUG_IMMUTABLE: "Alamat situs tidak dapat diubah setelah pertama kali diterbitkan.",
+  ERR_SLUG_TAKEN: "Alamat situs sudah digunakan klinik lain. Pilih alamat lain.",
+  ERR_SLUG_RESERVED: "Alamat ini tidak bisa dipakai. Pilih alamat lain.",
   ERR_GATE_CLOSED: "Bukti pendapat hukum situs klinik belum disetujui atau sudah kedaluwarsa.",
   ERR_NOT_FOUND: "Data situs atau layanan tidak ditemukan.",
   ERR_CONFLICT: "Konten atau versi layanan berubah sejak halaman dimuat. Muat ulang dan tinjau kembali sebelum melanjutkan.",
-  ERR_INVALID_SNAPSHOT: "Konten publik tidak lolos pemeriksaan aturan Permenkes 1787/2010, review klinis, atau tarif.",
+  ERR_INVALID_SNAPSHOT: "Isi situs belum lolos pemeriksaan aturan Permenkes 1787/2010, tinjauan klinis, atau harga.",
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SHA256 = /^[0-9a-f]{64}$/;
+// The site definers raise "ERR_CODE: detail" (0136, 0145, 0173) and arrive as plain database errors; a refusal by the database is always
+// rolled back, so it says why and never "belum pasti".
+const CODE = /^(ERR_[A-Z_]+):/;
 
 async function runAction(
   f: FormData,
@@ -51,9 +54,10 @@ async function runAction(
     return await withTenantContext(await appPool(), rc.active.context, fn);
   } catch (e) {
     if (e instanceof PublicMediaError && e.reason && MEDIA_REASON[e.reason]) return { error: MEDIA_REASON[e.reason] };
-    if (e instanceof CommandError) {
-      return { error: MESSAGES[e.code] ?? "Belum tersimpan. Periksa isian lalu coba lagi." };
-    }
+    const db = e as { message?: string; code?: string; constraint?: string };
+    if (db.constraint === "public_web_fields_tenant_slug_key") return { error: "Alamat halaman ini sudah dipakai perawatan lain. Pilih alamat lain." };
+    const code = e instanceof CommandError ? e.code : CODE.exec(db.message ?? "")?.[1] ?? (db.code === "23514" ? "ERR_INVALID_INPUT" : undefined);
+    if (code) return { error: MESSAGES[code] ?? "Belum tersimpan. Periksa isian lalu coba lagi." };
     return { error: "Belum pasti tersimpan. Muat ulang halaman untuk memeriksa status." };
   }
 }
@@ -73,8 +77,9 @@ export async function saveSiteSettingsAction(
   const tariffListAllowed = f.get("tariffListAllowed") === "on";
   const doctorTitlesAllowed = f.get("doctorTitlesAllowed") === "on";
 
-  if (!validSlug(slug)) return { error: "Slug harus huruf kecil, angka, atau tanda hubung dan bukan kata sistem." };
-  if (brandName.length < 2 || brandName.length > 120) return { error: "Nama klinik minimal 2 karakter." };
+  if (!validSlug(slug)) return { error: "Alamat situs hanya boleh huruf kecil, angka, dan tanda hubung, dan bukan nama yang dipakai sistem." };
+  if (brandName.length < 2 || brandName.length > 120) return { error: "Nama klinik harus 2 sampai 120 karakter." };
+  if (accentHex && !/^#[0-9a-f]{6}$/i.test(accentHex)) return { error: "Warna aksen harus tanda # diikuti 6 angka atau huruf A sampai F, contoh #007AFF." };
 
   const res = await runAction(f, async (db) => {
     await saveSiteSettings(db, {
@@ -114,8 +119,8 @@ export async function saveWebFieldAction(
   const caption = String(f.get("caption") ?? "").trim() || null;
 
   if (!UUID.test(itemId)) return { error: MESSAGES.ERR_NOT_FOUND };
-  if (!/^[a-z0-9][a-z0-9-]{0,127}$/.test(publicSlug)) return { error: "Slug layanan tidak valid." };
-  if (purpose.length < 3) return { error: "Ringkasan tujuan tindakan minimal 3 karakter." };
+  if (!/^[a-z0-9][a-z0-9-]{0,127}$/.test(publicSlug)) return { error: "Alamat halaman hanya boleh huruf kecil, angka, dan tanda hubung." };
+  if (purpose.length < 3) return { error: "Tujuan tindakan minimal 3 karakter." };
   if (performedBy.length < 2) return { error: "Isi pelaksana tindakan." };
 
   const sessions = sessionsRaw ? Number.parseInt(sessionsRaw, 10) : null;
@@ -143,9 +148,12 @@ export async function saveWebFieldAction(
       heroAlt,
       caption,
     });
-    return { ok: "Konten publik layanan tersimpan. Perlu review Penanggung Jawab Klinik sebelum terbit." };
+    return { ok: "Teks perawatan tersimpan. Teks yang berubah perlu ditinjau sebelum terbit." };
   });
-  if (res.ok) revalidatePath("/situs");
+  if (res.ok) {
+    revalidatePath("/situs");
+    revalidatePath(`/situs/perawatan/${itemId}`);
+  }
   return res;
 }
 
@@ -167,9 +175,12 @@ export async function approveWebReviewAction(
       version: expectedVersion,
       artifactSha256: expectedArtifactSha,
     });
-    return { ok: "Teks klinis layanan disetujui sesuai revisi yang ditinjau." };
+    return { ok: "Teks perawatan disetujui sesuai yang ditinjau." };
   });
-  if (res.ok) revalidatePath("/situs");
+  if (res.ok) {
+    revalidatePath("/situs");
+    revalidatePath(`/situs/perawatan/${itemId}`);
+  }
   return res;
 }
 
@@ -182,6 +193,7 @@ export async function publishSiteAction(
     if (!out.ok) {
       if (out.reason === "counsel_evidence") return { error: MESSAGES.ERR_GATE_CLOSED };
       if (out.reason === "no_branch") return { error: "Minimal satu cabang harus berada dalam masa tayang di situs." };
+      if (out.reason === "no_contact") return { error: "Isi nomor WhatsApp cabang dulu di Data Cabang. Kebijakan Privasi harus menyebut kontak yang bisa dihubungi." };
       if (out.reason === "slug") return { error: "Alamat situs belum valid." };
       if (out.reason === "invalid_media") return { error: "Foto utama tidak dapat dipakai. Hubungi vendor untuk memeriksa foto situs." };
       // F2-08 (a): group the refusal under the four checklist headings (rules.ts CHECKLIST), naming the page (the
@@ -210,7 +222,7 @@ export async function unpublishSiteAction(
 ): Promise<SitusActionState> {
   const res = await runAction(f, async (db) => {
     await unpublishPublicSite(db);
-    return { ok: "Situs klinik diturunkan dari akses publik. Slug tetap terkunci untuk klinik Anda." };
+    return { ok: "Situs klinik diturunkan. Alamatnya tetap milik klinik Anda." };
   });
   if (res.ok) revalidatePath("/situs");
   return res;
@@ -241,7 +253,7 @@ export async function uploadSiteMediaAction(_prev: SitusActionState, f: FormData
     await putSiteMedia(db, kind, bytes);
     return { ok: kind === "hero" ? "Foto utama tersimpan. Tampil di situs setelah Terbitkan." : "Logo tersimpan. Tampil di situs setelah Terbitkan." };
   });
-  if (res.error === MESSAGES.ERR_NOT_FOUND) return { error: "Simpan Identitas & Bagian Situs terlebih dahulu." };
+  if (res.error === MESSAGES.ERR_NOT_FOUND) return { error: "Simpan identitas situs terlebih dahulu." };
   if (res.ok) revalidatePath("/situs");
   return res;
 }

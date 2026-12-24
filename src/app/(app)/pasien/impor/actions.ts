@@ -20,10 +20,11 @@ import {
   rollbackImportBatch,
   stageForApproval,
   type ImportBatchInput,
+  type ImportEntityKind,
   type ImportRollbackReason,
   type ReconciliationSummary,
-  type RowIssue,
 } from "../../../../modules/import";
+import { type OpeningIssue, readOpeningSheets } from "../../../../modules/import/opening-sheet";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { ExecutorUnavailableError, executorPool, importDek } from "./executor";
@@ -32,7 +33,7 @@ export type ImportDryRunState = {
   error?: string;
   summary?: ReconciliationSummary;
   reconciliationCsv?: string;
-  issues?: RowIssue[];
+  issues?: OpeningIssue[];
   n?: number;
 };
 
@@ -57,27 +58,12 @@ const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k
 // C-29 / DEC-138 (4): IMPORT_HMAC_SECRET only, no fallback; without it every import step refuses (never hashes with another key).
 const NO_IMPORT_KEY = "Kunci impor server belum dipasang. Hubungi tim KlinikMu; tidak ada data yang diperiksa atau disimpan.";
 
-// The pasted JSON, parsed and bounded (same rules for the dry run and the staging step).
-function parsePayload(f: FormData): { error: string } | { input: Omit<ImportBatchInput, "tenantHmacKey" | "knownBranchCodes" | "knownServiceCodes"> } {
-  const rawJson = str(f, "payload_json");
-  if (!rawJson || rawJson.length > 5_000_000) return { error: "Tempelkan berkas JSON data awal yang valid (maksimal 5 MB)." };
-  let parsed: Partial<ImportBatchInput>;
-  try {
-    parsed = JSON.parse(rawJson) as Partial<ImportBatchInput>;
-  } catch {
-    return { error: "Format JSON tidak valid. Periksa sintaks berkas sebelum uji coba." };
-  }
-  return {
-    input: {
-      sourceSystem: typeof parsed.sourceSystem === "string" && parsed.sourceSystem.trim() ? parsed.sourceSystem.trim() : "legacy_clinic_system",
-      cutoverDate: typeof parsed.cutoverDate === "string" ? parsed.cutoverDate.trim() : "",
-      patients: Array.isArray(parsed.patients) ? parsed.patients : [],
-      packages: Array.isArray(parsed.packages) ? parsed.packages : [],
-      balances: Array.isArray(parsed.balances) ? parsed.balances : [],
-      receivables: Array.isArray(parsed.receivables) ? parsed.receivables : [],
-      bookingDps: Array.isArray(parsed.bookingDps) ? parsed.bookingDps : [],
-    },
-  };
+// The chosen CSV files, read into one batch (same rules for the dry run and the staging step; owner question 20: no pasted JSON).
+const NOTHING_READ = "Ada berkas yang belum bisa dibaca. Perbaiki berkasnya, lalu pilih lagi.";
+function readBatch(f: FormData): { issues: OpeningIssue[]; error: string } | { input: Omit<ImportBatchInput, "tenantHmacKey" | "knownBranchCodes" | "knownServiceCodes">; rowNoOf: (entity: ImportEntityKind, n: number) => number } {
+  const r = readOpeningSheets((field) => str(f, field));
+  if (!r.ok) return { issues: r.issues, error: NOTHING_READ };
+  return { input: { sourceSystem: "legacy_clinic_system", cutoverDate: str(f, "cutover"), ...r.rows }, rowNoOf: r.rowNoOf };
 }
 
 export async function dryRunImportAction(prev: ImportDryRunState, f: FormData): Promise<ImportDryRunState> {
@@ -90,8 +76,8 @@ export async function dryRunImportAction(prev: ImportDryRunState, f: FormData): 
     return { error: STALE_CONTEXT, n: (prev.n ?? 0) + 1 };
   }
 
-  const p = parsePayload(f);
-  if ("error" in p) return { error: p.error, n: (prev.n ?? 0) + 1 };
+  const p = readBatch(f);
+  if ("error" in p) return { error: p.error, issues: p.issues, n: (prev.n ?? 0) + 1 };
   let tenantHmacKey: Buffer;
   try {
     tenantHmacKey = importHmacKey(rc.active.context.tenantId);
@@ -118,7 +104,9 @@ export async function dryRunImportAction(prev: ImportDryRunState, f: FormData): 
   });
 
   if (!result.ok) {
-    return { issues: result.issues, error: `Ditemukan ${result.issues.length} kesalahan validasi pada data awal.`, n: (prev.n ?? 0) + 1 };
+    // Row numbers of the person's own files.
+    const issues = result.issues.map((i) => ({ ...i, rowNo: p.rowNoOf(i.entity, i.rowNo) }));
+    return { issues, error: `Ditemukan ${issues.length} masalah pada data awal. Perbaiki di berkasnya, lalu pilih lagi.`, n: (prev.n ?? 0) + 1 };
   }
 
   return {
@@ -163,7 +151,7 @@ export async function stageImportBatchAction(prev: StageBatchState, f: FormData)
   if (staleContext(f, rc.active.context)) return { error: STALE_CONTEXT, n };
   const c = rc.active.context;
   if (!c.staffId) return { error: "Hanya Owner klinik yang dapat menyimpan batch impor.", n };
-  const p = parsePayload(f);
+  const p = readBatch(f);
   if ("error" in p) return { error: p.error, n };
   let dek: Buffer | undefined; // review m5: zeroed in finally, success or refusal
   try {
@@ -281,7 +269,7 @@ export async function rollbackImportBatchAction(prev: RollbackBatchState, f: For
     );
     if (!out.ok) throw out.error;
     revalidatePath("/pasien/impor");
-    return { ok: "Batch impor dibatalkan secara append-only dan jurnal pembalik diterbitkan.", n: (prev.n ?? 0) + 1 };
+    return { ok: "Batch impor dibatalkan. Jurnal pembalik sudah dibuat.", n: (prev.n ?? 0) + 1 };
   } catch (e) {
     // Review F7: a database refusal arrives as a raw `ERR_*:` error (not a CommandError); it is a known answer, not an unknown outcome.
     const refusal = e instanceof CommandError || /^ERR_[A-Z_]+:/.test((e as { message?: string })?.message ?? "");

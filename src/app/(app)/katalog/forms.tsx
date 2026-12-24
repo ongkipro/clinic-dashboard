@@ -2,18 +2,21 @@
 // Katalog forms (UX-25): the version form (Simpan; "Minta Review" when a clinical field differs
 // from the active version, PR-41) and Tarik Ajuan for a pending clinical change. The database
 // decides; the button text only tells the editor what will happen.
-import { useActionState, useId, useState } from "react";
+// Each kind shows its own fields. catalog_publish sets every field it is not given to empty (it carries only the service
+// parts over), so a field the kind does not show is posted as stored (tests/catalog/katalog-hidden-fields.test.ts).
+import { useActionState, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
-import { Button } from "../../../components/ui/button";
+import { FormColumns, FormSection } from "../../../components/templates/form-page";
+import { Field } from "../../../components/ui/field";
+import { FormNotice } from "../../../components/ui/form-notice";
+import { FormSelect } from "../../../components/ui/form-select";
+import { FIELD_HINT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
+import { SubmitButton } from "../../../components/ui/submit-button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { type KatalogState, publishAction, withdrawAction } from "./actions";
-import { CONSENT_HINT, CONSENT_LABEL, CONSENT_STANDARD, KIND_LABEL, SCOPE_LABEL, TAX_LABEL } from "./labels";
-import { FormSelect } from "../../../components/ui/form-select";
-import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
-import { FormInput, type InputLockMode } from "../../../components/ui/form-input";
-
-const input = FIELD_INPUT;
-const area = FIELD_TEXTAREA;
+import { FormEnd, OptionalGroup, RupiahField, ScopeTicks, TextField, Tick } from "./form-parts";
+import { CONSENT_HINT, CONSENT_LABEL, CONSENT_STANDARD, KIND_LABEL, TAX_LABEL } from "./labels";
+import { DP_HELP } from "./limits";
 
 export type Initial = {
   name: string; tax_category: string; tax_basis: string; normal_price: string; control_count: string; control_validity_days: string;
@@ -21,111 +24,126 @@ export type Initial = {
   commission_scope: string[]; indications: string; contraindications: string; consent_template: string; delegation: string;
 };
 const CLINICAL = ["indications", "contraindications", "consent_template", "delegation"] as const;
-const norm = (s: string) => s.trim();
+const CLINICAL_FIELDS = [["indications", "Indikasi"], ["contraindications", "Kontraindikasi"], ["consent_template", CONSENT_LABEL], ["delegation", "Delegasi"]] as const;
+const TWO = "grid min-w-0 items-start gap-4 min-[700px]:grid-cols-2";
+const has = (s: string) => !["", "0"].includes(s.trim());
 
-function Text({ name, label, value, hint, numeric, lock, placeholder }: { name: string; label: string; value: string; hint?: string; numeric?: boolean; lock?: InputLockMode; placeholder?: string }) {
-  const id = useId();
-  return (
-    <label className="grid min-w-0 content-start gap-1">
-      <span className="font-semibold">{label}</span>
-      <FormInput lock={lock ?? (numeric ? "digits" : "none")} name={name} defaultValue={value} placeholder={placeholder ?? `Masukkan ${label.toLowerCase()}`} aria-describedby={hint ? `${id}-h` : undefined} />
-      {hint && <span id={`${id}-h`} className="text-[0.88rem] text-[var(--label-2)]">{hint}</span>}
-    </label>
-  );
+/** Fields this kind does not show, posted as stored. */
+function Stored({ initial, names }: { initial: Initial; names: (keyof Initial)[] }) {
+  return names.map((k) => {
+    const v = initial[k];
+    if (typeof v === "boolean") return v ? <input key={k} type="hidden" name={k} value="1" /> : null;
+    return <input key={k} type="hidden" name={k} value={String(v)} />;
+  });
 }
 
-export function VersionForm({ ctx, itemId, initial, clinicalActive, canSeeClinical, defaultKind = "service" }: {
-  ctx: RenderedContext; itemId: string | null; initial: Initial; clinicalActive: Record<(typeof CLINICAL)[number], string>; canSeeClinical: boolean; defaultKind?: string;
+export function VersionForm({ ctx, itemId, kind: givenKind, initial, clinicalActive, canSeeClinical, cancelHref, defaults }: {
+  ctx: RenderedContext; itemId: string | null; kind: string; initial: Initial; clinicalActive: Record<(typeof CLINICAL)[number], string>; canSeeClinical: boolean; cancelHref: string;
+  defaults?: { days: number; dpPct: number | null; instalments: boolean }; // SET-8, SET-9: what an empty field of a package means
 }) {
   const [state, action, pending] = useActionState<KatalogState, FormData>(publishAction, {});
   const v = (k: keyof Initial) => (state.values?.[k] ?? String(initial[k] ?? ""));
+  const on = (k: "booking_dp_enabled" | "installments_allowed") => (state.values ? state.values[k] === "1" : initial[k]);
+  const bad = (k: string) => state.fields?.[k];
+  const [kind, setKind] = useState(state.values?.kind ?? givenKind);
   const [clinical, setClinical] = useState<Record<string, string>>(() => Object.fromEntries(CLINICAL.map((k) => [k, state.values?.[k] ?? initial[k]])));
-  const changed = CLINICAL.some((k) => norm(clinical[k] ?? "") !== norm(clinicalActive[k] ?? ""));
-  const [dp, setDp] = useState(state.values ? state.values.booking_dp_enabled === "1" : initial.booking_dp_enabled);
-  return (
-    <form action={action} className="grid min-w-0 gap-4" aria-label={itemId ? "Versi baru item katalog" : "Item katalog baru"}>
-      <ContextFields ctx={ctx} />
-      {itemId ? (
-        <input type="hidden" name="item" value={itemId} />
-      ) : (
-        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
-          <label className="grid min-w-0 content-start gap-1">
-            <span className="font-semibold">Jenis</span>
-            <FormSelect name="kind" defaultValue={state.values?.kind ?? defaultKind}>
-              {Object.entries(KIND_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </FormSelect>
-          </label>
-          <Text name="code" label="Kode" lock="uppercaseCode" value={state.values?.code ?? ""} placeholder="Contoh: FACIAL-ACNE" hint="Huruf besar, angka, tanda hubung; tidak bisa diubah." />
-        </div>
-      )}
-      <fieldset className="grid min-w-0 gap-3 border-0 p-0">
-        <legend className="mb-2 text-base font-semibold text-foreground">Umum & harga</legend>
-        <Text name="name" label="Nama" value={v("name")} placeholder="Masukkan nama item katalog" />
-        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
-          <Text name="normal_price" label="Harga normal (Rp)" value={v("normal_price")} placeholder="Contoh: 350000" numeric />
-          <label className="grid min-w-0 content-start gap-1">
-            <span className="font-semibold">Kategori pajak</span>
-            <FormSelect name="tax_category" defaultValue={v("tax_category")}>
-              <option value="">Pilih</option>
-              {Object.entries(TAX_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </FormSelect>
-          </label>
-        </div>
-        <Text name="tax_basis" label="Dasar kategori pajak" value={v("tax_basis")} placeholder="Contoh: Jasa kesehatan medis dibebaskan PPN" hint="Mengapa kategori ini berlaku (dicatat untuk penasihat pajak)." />
-        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-3 items-start">
-          <Text name="control_count" label="Kontrol gratis (kali)" value={v("control_count")} placeholder="0" numeric />
-          <Text name="control_validity_days" label="Berlaku kontrol (hari)" value={v("control_validity_days")} placeholder="0" numeric />
-          <Text name="validity_days" label="Masa berlaku paket (hari)" value={v("validity_days")} placeholder="Contoh: 180" numeric hint="Untuk paket: 30–1095 hari." />
-        </div>
-        {/* The amount follows its checkbox (audit V2 P2): shown, indented, only while DP booking is on (ignored when off). */}
-        <div className="grid min-w-0 gap-2">
-          <label className="flex min-h-[var(--target)] items-center gap-3">
-            <input type="checkbox" name="booking_dp_enabled" value="1" className="size-5" checked={dp} onChange={(e) => setDp(e.target.checked)} />
-            <span className="font-semibold">DP booking</span>
-          </label>
-          <div hidden={!dp} className="pl-8"><Text name="booking_dp_amount" label="Nominal DP booking (Rp)" value={v("booking_dp_amount")} placeholder="Contoh: 100000" numeric /></div>
-        </div>
-        <div className="grid min-w-0 gap-3 min-[700px]:grid-cols-2 items-start">
-          <Text name="min_dp_pct" label="DP minimal paket (%)" value={v("min_dp_pct")} placeholder="Contoh: 30" numeric />
-          <label className="flex min-h-[var(--target)] items-center gap-3">
-            <input type="checkbox" name="installments_allowed" value="1" className="size-5" defaultChecked={state.values ? state.values.installments_allowed === "1" : initial.installments_allowed} />
-            <span className="font-semibold">Boleh dicicil</span>
-          </label>
-        </div>
-        <fieldset className="grid min-w-0 gap-1 border-0 p-0">
-          <legend className="font-semibold">Komisi untuk</legend>
-          <div className="flex flex-wrap gap-x-5">
-            {Object.entries(SCOPE_LABEL).map(([k, l]) => (
-              <label key={k} className="flex min-h-[var(--target)] items-center gap-2">
-                <input type="checkbox" name="commission_scope" value={k} className="size-5" defaultChecked={initial.commission_scope.includes(k)} />
-                {l}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-      </fieldset>
-      {canSeeClinical && (
-        <fieldset className="grid min-w-0 gap-3 border-0 p-0">
-          <legend className="mb-1 text-base font-semibold text-foreground">Data klinis</legend>
-          <p className="m-0 text-[var(--label-2)]">Perubahan di bagian ini aktif setelah direview Penanggung Jawab Klinik. Versi aktif tetap berlaku sampai disetujui.</p>
-          {([["indications", "Indikasi"], ["contraindications", "Kontraindikasi"], ["consent_template", CONSENT_LABEL], ["delegation", "Delegasi"]] as const).map(([k, l]) => (
-            <label key={k} className="grid min-w-0 content-start gap-1">
-              <span className="font-semibold">{l}</span>
-              <textarea className={area} name={k} value={clinical[k]} placeholder={k === "consent_template" ? CONSENT_STANDARD : `Tulis ${l.toLowerCase()}`} onChange={(e) => setClinical((c) => ({ ...c, [k]: e.target.value }))} />
-              {k === "consent_template" && <span className="text-xs text-muted-foreground">{CONSENT_HINT}</span>}
-            </label>
-          ))}
-        </fieldset>
-      )}
-      {!canSeeClinical && CLINICAL.map((k) => <input key={k} type="hidden" name={k} value={clinical[k]} />)}
-      <label className="grid min-w-0 content-start gap-1">
-        <span className="font-semibold">Alasan perubahan</span>
-        <input className={input} name="reason" defaultValue={state.values?.reason ?? (itemId ? "" : "Item baru")} placeholder="Tulis alasan perubahan" />
-      </label>
-      {state.error && <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>}
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" aria-disabled={pending}>{changed ? "Minta Review" : "Simpan"}</Button>
+  const [dp, setDp] = useState(on("booking_dp_enabled"));
+  const service = kind === "service", pack = kind === "package";
+  // A refusal about a stored control or DP value this kind does not show (a price now below its DP) brings those fields into view, and
+  // they stay: a field that blocks the save must be reachable.
+  const [asked, setAsked] = useState(false);
+  if (itemId && !asked && (bad("control_count") || bad("control_validity_days") || bad("booking_dp_amount"))) setAsked(true);
+  const showExtras = service || pack || asked;
+  // A product or material normally has no control, booking deposit or clinical text; clinical text it does hold stays in view.
+  const showClinical = canSeeClinical && (service || pack || CLINICAL.some((k) => initial[k].trim() !== ""));
+  const changed = CLINICAL.some((k) => (showClinical ? clinical[k] : initial[k]).trim() !== clinicalActive[k].trim());
+  const extras = (
+    <>
+      <TextField name="control_count" label="Kontrol gratis (kali)" value={v("control_count")} placeholder="0" lock="digits" error={bad("control_count")} />
+      <TextField name="control_validity_days" label="Berlaku kontrol (hari)" value={v("control_validity_days")} placeholder="Contoh: 14" lock="digits" error={bad("control_validity_days")} />
+      {/* The amount follows its checkbox (audit V2 P2): shown, indented, only while DP booking is on (ignored when off). */}
+      <div className="grid min-w-0 gap-2">
+        <Tick name="booking_dp_enabled" value="1" defaultChecked={dp} onChange={(e) => setDp(e.target.checked)}>DP booking</Tick>
+        <div hidden={!dp} className="pl-7"><RupiahField name="booking_dp_amount" label="Nominal DP booking (Rp)" value={v("booking_dp_amount")} placeholder="Contoh: 100.000" help={DP_HELP} error={bad("booking_dp_amount")} /></div>
       </div>
+    </>
+  );
+  const clinicalFields = CLINICAL_FIELDS.map(([k, l]) => (
+    <Field key={k} label={l} help={k === "consent_template" ? CONSENT_HINT : undefined} error={bad(k)}>
+      {(c) => <textarea {...c} className={FIELD_TEXTAREA} name={k} value={clinical[k]} placeholder={k === "consent_template" ? CONSENT_STANDARD : `Tulis ${l.toLowerCase()}`} onChange={(e) => setClinical((cur) => ({ ...cur, [k]: e.target.value }))} />}
+    </Field>
+  ));
+  const CLINICAL_NOTE = itemId ? "Perubahan di bagian ini berlaku setelah direview Penanggung Jawab Klinik. Sampai disetujui, data yang sekarang tetap dipakai."
+    : "Boleh dikosongkan. Bila diisi, item baru bisa dijual setelah direview Penanggung Jawab Klinik.";
+  // Closed for a new item and for a package, where it is seldom filled; an edit shows what the item holds.
+  const clinicalClosed = !itemId || pack;
+  return (
+    // The answer keeps what was typed and ticked: React's reset after an action would put ticks back to the stored ones.
+    <form action={action} onReset={(e) => e.preventDefault()} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4" aria-label={itemId ? "Ubah item katalog" : "Item katalog baru"}>
+      <ContextFields ctx={ctx} />
+      <FormColumns side={(
+        <>
+          <FormSection title="Pajak" description="Menentukan apakah item ini kena PPN." stacked>
+            <Field label="Kategori pajak" error={bad("tax_category")}>
+              {(c) => (
+                <FormSelect {...c} name="tax_category" defaultValue={v("tax_category")} placeholder="Pilih kategori pajak">
+                  {Object.entries(TAX_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                </FormSelect>
+              )}
+            </Field>
+            <TextField name="tax_basis" label="Dasar kategori pajak" value={v("tax_basis")} placeholder="Contoh: Jasa medis dibebaskan PPN" help="Mengapa kategori ini berlaku (dicatat untuk penasihat pajak)." error={bad("tax_basis")} />
+          </FormSection>
+          {showExtras && !pack && <FormSection title="Kontrol & DP booking" stacked>{extras}</FormSection>}
+          {pack && (
+            <OptionalGroup id="kontrol-dp" title="Kontrol & DP booking" filled={has(initial.control_count) || has(initial.control_validity_days) || initial.booking_dp_enabled}
+              open={!!(bad("control_count") || bad("control_validity_days") || bad("booking_dp_amount"))}>{extras}</OptionalGroup>
+          )}
+          {itemId && (
+            <FormSection title="Catatan perubahan" stacked>
+              <TextField name="reason" label="Alasan perubahan" value={state.values?.reason ?? ""} placeholder="Contoh: Harga naik mulai bulan ini" help="Tersimpan di riwayat item." error={bad("reason")} />
+            </FormSection>
+          )}
+        </>
+      )}>
+        <FormSection title="Umum" description="Nama dan harga item ini." stacked>
+          {itemId ? (
+            <input type="hidden" name="item" value={itemId} />
+          ) : (
+            <div className={TWO}>
+              <Field label="Jenis">
+                {(c) => (
+                  <FormSelect {...c} name="kind" value={kind} onChange={(e) => setKind(e.target.value)}>
+                    {Object.entries(KIND_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                  </FormSelect>
+                )}
+              </Field>
+              <TextField name="code" label="Kode" lock="uppercaseCode" value={state.values?.code ?? ""} placeholder="Contoh: FACIAL-ACNE" help="Huruf besar, angka, tanda hubung; tidak bisa diubah." error={bad("code")} />
+            </div>
+          )}
+          <TextField name="name" label="Nama" value={v("name")} placeholder={pack ? "Contoh: Paket Facial 5 Sesi" : "Tulis nama item"} error={bad("name")} />
+          <RupiahField name="normal_price" label="Harga normal (Rp)" value={v("normal_price")} placeholder="Contoh: 350.000" error={bad("normal_price")} />
+          <ScopeTicks value={state.values ? (state.values.commission_scope ?? "").split("\n") : initial.commission_scope} />
+        </FormSection>
+        {pack && (
+          <FormSection title="Aturan paket" stacked>
+            <div className={TWO}>
+              <TextField name="validity_days" label="Masa berlaku paket (hari)" value={v("validity_days")} placeholder="Contoh: 180" lock="digits" help={defaults ? `30 sampai 1095 hari. Kosongkan untuk ikut aturan klinik: ${defaults.days} hari.` : "30 sampai 1095 hari."} error={bad("validity_days")} />
+              <TextField name="min_dp_pct" label="DP minimal paket (%)" value={v("min_dp_pct")} placeholder="Contoh: 30" lock="digits" help={defaults ? `Kosongkan untuk ikut aturan klinik: ${defaults.dpPct ? `${defaults.dpPct}%` : "tidak ada"}.` : undefined} error={bad("min_dp_pct")} />
+            </div>
+            <Tick name="installments_allowed" value="1" defaultChecked={on("installments_allowed")}>Boleh dicicil</Tick>
+            {defaults?.instalments && <p className={FIELD_HINT}>Aturan klinik membolehkan cicilan untuk semua paket, juga bila ini tidak dicentang.</p>}
+          </FormSection>
+        )}
+        {showClinical && !clinicalClosed && <FormSection title="Data klinis" description={CLINICAL_NOTE} stacked>{clinicalFields}</FormSection>}
+        {showClinical && clinicalClosed && (
+          <OptionalGroup id="data-klinis" title="Data klinis" filled holds={CLINICAL.some((k) => has(clinical[k])) ? "terisi" : "belum diisi"} open={CLINICAL.some((k) => bad(k))} note={CLINICAL_NOTE}>{clinicalFields}</OptionalGroup>
+        )}
+      </FormColumns>
+      {!pack && <Stored initial={initial} names={["validity_days", "min_dp_pct", "installments_allowed"]} />}
+      {!showExtras && <Stored initial={initial} names={["control_count", "control_validity_days", "booking_dp_enabled", "booking_dp_amount"]} />}
+      {!showClinical && <Stored initial={initial} names={[...CLINICAL]} />}
+      {!itemId && <input type="hidden" name="reason" value="Item baru" />}
+      <FormEnd answer={state} cancelHref={cancelHref} pending={pending} note={changed ? "Perlu review Penanggung Jawab Klinik sebelum aktif." : undefined}>{changed ? "Minta Review" : "Simpan"}</FormEnd>
     </form>
   );
 }
@@ -137,9 +155,8 @@ export function WithdrawPending({ ctx, itemId, approvalId }: { ctx: RenderedCont
       <ContextFields ctx={ctx} />
       <input type="hidden" name="item" value={itemId} />
       <input type="hidden" name="approval" value={approvalId} />
-      <div><Button type="submit" variant="plain" aria-disabled={pending}>Tarik Ajuan</Button></div>
-      {state.error && <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>}
-      {state.ok && <p role="status" className="m-0 text-[var(--success)]">{state.ok}</p>}
+      <div><SubmitButton variant="outline" pendingLabel="Menarik…" aria-disabled={pending}>Tarik Ajuan</SubmitButton></div>
+      <FormNotice answer={state} />
     </form>
   );
 }

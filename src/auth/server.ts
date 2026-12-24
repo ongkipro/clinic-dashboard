@@ -681,9 +681,10 @@ export function createAuth(config: AuthConfig) {
     if (gate === "locked" && !row.lockedAt) {
       await db.update(schema.authSession).set({ lockedAt: t }).where(eq(schema.authSession.id, row.id));
     }
-    // A background refresh (PASSIVE_COOKIE) is gated and locked like any request but is not user activity.
+    // A background refresh (PASSIVE_COOKIE) is gated and locked like any request but is not user activity. A report of
+    // real input (activity: true, /api/v1/activity) counts even when it is sent while such a refresh holds the cookie.
     const passive = (headers.get("cookie") ?? "").split(";").some((p) => p.trim().split("=")[0] === PASSIVE_COOKIE);
-    if (gate === "ok" && opts.activity !== false && !passive) {
+    if (gate === "ok" && opts.activity !== false && (opts.activity === true || !passive)) {
       await db.update(schema.authSession).set({ lastActiveAt: t }).where(eq(schema.authSession.id, row.id));
     }
     return { gate, userId: s.user.id, sessionId: s.session.id, token: row.token, binding: bindSession(s.session.id) };

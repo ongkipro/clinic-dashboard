@@ -1,6 +1,6 @@
 // Jadwal segments, pure (HYG-NAV-2; 19 §2.3): status filters of Daftar Reservasi, the Booking Online Masuk queue and the Daftar Tunggu
-// grouping. No database, no Next.js: tests/ui/hyg-nav-2.test.ts runs these. Row writes stay on /jadwal (the day view's RowActions), so the
-// lists link there ("Kelola") instead of duplicating the actions.
+// grouping. No database, no Next.js: tests/ui/hyg-nav-2.test.ts runs these. The rows link to the appointment's page (/jadwal/[id]), which
+// holds the changes.
 import type { AppointmentState, CalendarRow } from "../../../../modules/scheduling/appointments/appointments";
 import type { WaitlistRow } from "../../../../modules/scheduling/waitlist/waitlist";
 
@@ -46,6 +46,3 @@ export function waitlistGroups(rows: readonly WaitlistRow[]): WaitGroup[] {
 // One state at a time (10 State Copy Patterns): nothing at all → empty; something, but not for this filter → filtered-empty.
 export type ListState = "empty" | "filtered-empty" | "rows";
 export const listState = (total: number, shown: number): ListState => (total === 0 ? "empty" : shown === 0 ? "filtered-empty" : "rows");
-
-// The day view on /jadwal that manages one appointment.
-export const manageHref = (branchId: string, date: string) => `/jadwal?${new URLSearchParams({ cabang: branchId, tampilan: "hari", tanggal: date })}`;

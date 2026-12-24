@@ -1,9 +1,21 @@
 // Public branch detail page (/{slug}/cabang/{branch}; PR-2, PR-64, UX-51; T-123).
 // Finding #5: displays live reason-free branch_closures overlaid at serve time.
+import { cn } from "cn";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { loadPublicSite, NEUTRAL_NOT_FOUND_META, PublicShell, safeJsonLd, weekdayLabel } from "../../_shared";
+import {
+  Crumbs,
+  loadPublicSite,
+  NEUTRAL_NOT_FOUND_META,
+  PublicShell,
+  safeJsonLd,
+  siteButton,
+  siteCard,
+  siteRows,
+  weekdayLabel,
+  WITH_BAR,
+} from "../../_shared";
 import { PublicPixelGate } from "../../_pixel-gate";
 import { bookingHref, clockLabel, whatsappLink, zoneLabel } from "../../booking/model";
 
@@ -51,6 +63,8 @@ export default async function BranchDetailPage({
   const { dto } = resolved;
   const base = `/${dto.slug}`;
   const treatments = dto.treatments.filter((t) => t.branchSlugs.includes(item.slug));
+  // Without any published price one sentence says it for the whole list, not every row.
+  const priced = treatments.some((t) => (t.branchTariffs.find((x) => x.branchSlug === item.slug)?.tariff ?? t.tariff).kind === "amount");
   const branchWa = whatsappLink(item.whatsapp, { brand: dto.brand, page: "cabang" });
   const ld = {
     "@context": "https://schema.org",
@@ -70,22 +84,15 @@ export default async function BranchDetailPage({
         dangerouslySetInnerHTML={{ __html: safeJsonLd(ld) }}
       />
 
-      <article className="grid max-w-[760px] gap-6">
-        <nav aria-label="Breadcrumb" className="text-[0.875rem] text-[var(--label-2)]">
-          <a href={`${base}/cabang`} className="text-[var(--tint)] no-underline hover:underline">
-            Cabang
-          </a>
-          <span aria-hidden="true"> / </span>
-          <span>{item.name}</span>
-        </nav>
-
-        <header className="grid gap-2">
-          <h1 className="m-0 text-[2rem] font-bold tracking-tight">{item.name}</h1>
+      <article className="grid gap-6 min-[1000px]:grid-cols-2 min-[1000px]:items-start">
+        <header className="grid gap-2 min-[1000px]:col-span-2">
+          <Crumbs href={`${base}/cabang`} parent="Cabang" name={item.name} />
+          <h1 className="m-0 text-[2rem] font-bold tracking-tight [overflow-wrap:anywhere]">{item.name}</h1>
           {item.address && <p className="m-0 text-[1rem] text-[var(--label-2)]">{item.address}</p>}
-          <div className="flex flex-wrap gap-3 pt-2">
+          <div className={cn("flex flex-wrap gap-3 pt-2", !item.mapUrl && WITH_BAR)}>
             <a
               href={bookingHref(dto.slug, { page: "cabang", branch: item.slug })}
-              className="inline-flex min-h-[var(--target)] items-center rounded-full bg-[var(--tint)] px-4 text-[0.9375rem] font-semibold text-white no-underline"
+              className={siteButton("default", WITH_BAR)}
             >
               Buat Janji di Cabang Ini
             </a>
@@ -94,7 +101,7 @@ export default async function BranchDetailPage({
                 href={item.mapUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-[var(--target)] items-center rounded-full bg-[var(--surface-2)] px-4 text-[0.9375rem] font-semibold text-[var(--label)] no-underline"
+                className={siteButton("secondary")}
               >
                 Buka Peta
               </a>
@@ -104,7 +111,7 @@ export default async function BranchDetailPage({
                 href={branchWa.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-[var(--target)] items-center rounded-full border border-[var(--separator)] bg-[var(--surface)] px-4 text-[0.9375rem] font-semibold text-[var(--label)] no-underline"
+                className={siteButton("outline", WITH_BAR)}
               >
                 {branchWa.label}
               </a>
@@ -112,58 +119,61 @@ export default async function BranchDetailPage({
           </div>
         </header>
 
-        <section className="grid gap-3 rounded-[var(--radius-group)] bg-[var(--bg-grouped)] p-5">
-          <h2 className="m-0 text-[1.125rem] font-semibold">Jam Operasional ({zoneLabel(item.timezone)})</h2>
-          {item.hours.length === 0 ? (
-            <p className="m-0 text-[0.9375rem] text-[var(--label-2)]">Hubungi cabang untuk informasi jam operasional.</p>
-          ) : (
-            <ul className="m-0 grid list-none gap-1.5 p-0 text-[0.9375rem]">
-              {item.hours.map((h) => (
-                <li key={`${h.weekday}-${h.opens}`} className="flex justify-between gap-4 border-b border-[var(--separator)] py-1.5 last:border-none">
-                  <span className="font-medium">{weekdayLabel(h.weekday)}</span>
-                  <span className="tabular-nums text-[var(--label-2)]">{clockLabel(h.opens)}–{clockLabel(h.closes)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        {item.closures.length > 0 && (
-          <section className="grid gap-2.5 rounded-[var(--radius-group)] bg-[var(--warning-soft)] p-5 text-[var(--warning)]">
-            <h2 className="m-0 text-[1.0625rem] font-semibold">Penyesuaian Jadwal Operasional</h2>
-            <ul className="m-0 grid list-none gap-1.5 p-0 text-[0.9375rem]">
-              {item.closures.map((c, idx) => (
-                <li key={`${c.date}-${idx}`} className="flex flex-wrap justify-between gap-x-4 gap-y-0.5">
-                  <span className="font-medium tabular-nums">{closureDay(c.date)}</span>
-                  <span className="tabular-nums">
-                    {c.opens && c.closes
-                      ? `Tutup sementara ${clockLabel(c.opens)}–${clockLabel(c.closes)} ${zoneLabel(item.timezone)}`
-                      : "Tutup sepanjang hari"}
-                  </span>
-                </li>
-              ))}
-            </ul>
+        <div className="grid min-w-0 gap-6">
+          <section className={siteCard}>
+            <h2 className="m-0 text-[1.125rem] font-semibold">Jam Operasional ({zoneLabel(item.timezone)})</h2>
+            {item.hours.length === 0 ? (
+              <p className="m-0 text-[0.9375rem] text-[var(--label-2)]">Hubungi cabang untuk informasi jam operasional.</p>
+            ) : (
+              <ul className="m-0 grid list-none gap-1.5 p-0 text-[0.9375rem]">
+                {item.hours.map((h) => (
+                  <li key={`${h.weekday}-${h.opens}`} className="flex flex-wrap justify-between gap-x-4 border-b border-[var(--separator)] py-1.5 last:border-none">
+                    <span className="font-medium">{weekdayLabel(h.weekday)}</span>
+                    <span className="whitespace-nowrap tabular-nums text-[var(--label-2)]">{clockLabel(h.opens)}–{clockLabel(h.closes)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
-        )}
+
+          {item.closures.length > 0 && (
+            <section className="grid gap-2.5 rounded-[var(--radius-group)] bg-[var(--warning-soft)] p-5 text-[var(--warning)]">
+              <h2 className="m-0 text-[1.0625rem] font-semibold">Penyesuaian Jadwal Operasional</h2>
+              <ul className="m-0 grid list-none gap-1.5 p-0 text-[0.9375rem]">
+                {item.closures.map((c, idx) => (
+                  <li key={`${c.date}-${idx}`} className="flex flex-wrap justify-between gap-x-4 gap-y-0.5">
+                    <span className="font-medium tabular-nums">{closureDay(c.date)}</span>
+                    <span className="tabular-nums">
+                      {c.opens && c.closes
+                        ? `Tutup sementara ${clockLabel(c.opens)}–${clockLabel(c.closes)} ${zoneLabel(item.timezone)}`
+                        : "Tutup sepanjang hari"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
 
         {treatments.length > 0 && (
-          <section className="grid gap-3">
+          <section className={siteCard}>
             <h2 className="m-0 text-[1.125rem] font-semibold">Perawatan di Cabang Ini</h2>
-            <ul className="m-0 grid list-none gap-2.5 p-0">
+            {!priced && <p className="m-0 text-[0.9375rem] text-[var(--label-2)]">Harga dijelaskan saat konsultasi.</p>}
+            <ul className={siteRows}>
               {treatments.map((t) => {
                 const bt = t.branchTariffs.find((x) => x.branchSlug === item.slug);
                 return (
                   <li
                     key={t.slug}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-group)] border border-[var(--separator)] bg-[var(--surface)] px-4 py-3 text-[0.9375rem]"
+                    className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2 text-[0.9375rem]"
                   >
                     <a
                       href={`${base}/perawatan/${t.slug}`}
-                      className="font-semibold text-[var(--tint)] no-underline hover:underline"
+                      className="inline-flex min-h-[var(--target)] min-w-0 items-center font-semibold text-[var(--tint)] no-underline [overflow-wrap:anywhere] hover:underline"
                     >
                       {t.name}
                     </a>
-                    <span className="text-[var(--label-2)]">{bt?.tariff.text ?? t.tariff.text}</span>
+                    {priced && <span className="text-[var(--label-2)]">{bt?.tariff.text ?? t.tariff.text}</span>}
                   </li>
                 );
               })}

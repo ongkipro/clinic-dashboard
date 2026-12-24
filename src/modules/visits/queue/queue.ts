@@ -38,6 +38,13 @@ export type Ticket = {
   id: string; number: string; seq: number; state: TicketState; calledAt: Date | null; roomId: string | null; roomName: string | null;
   visitId: string; kind: "booked" | "walk_in"; patientId: string; patientName: string; patientMrn: string;
 };
+// A number is served when the intake, the examination or a treatment of its visit started and nobody called it to another room since (0229):
+// called since, it is Dipanggil; called since and not there, it is Dilewati.
+export const beingServed = (t: Pick<Ticket, "state" | "calledAt">, servedAt: Date | null | undefined): boolean =>
+  !!servedAt && t.state !== "done" && !(t.calledAt !== null && t.calledAt > servedAt);
+// The list of Antrean a number stands in; also its anchor there.
+export const LIST_OF = { waiting: "menunggu", called: "dipanggil", skipped: "dilewati", done: "selesai" } as const;
+export const listOf = (t: Pick<Ticket, "state" | "calledAt">, servedAt: Date | null | undefined) => (beingServed(t, servedAt) ? "dilayani" : LIST_OF[t.state]);
 export type Board = {
   now: Date; timezone: string; today: string; branchId: string; tickets: Ticket[];
   rooms: { id: string; name: string }[]; displays: { id: string; label: string; createdAt: Date }[];
@@ -64,9 +71,13 @@ export async function searchPatients(db: pg.ClientBase, query: string): Promise<
   return r.map((x) => ({ id: x.id as string, mrn: x.mrn as string, fullName: x.full_name as string, birthYear: x.birth_year as number, maskedPhone: (x.masked_phone as string | null) ?? null }));
 }
 
-// Pasien Datang tanpa janji (scenario PR-71): a walk-in visit with the next number of the day.
-export async function walkIn(db: pg.ClientBase, key: string, patientId: string, branchId: string | null) {
-  const out = await command<{ [k: string]: Json }>(db, "visit.walk_in", key, { patient: patientId, branch: branchId }, `select visit_walk_in($1, $2) as r`, [patientId, branchId]);
+// Pasien Datang tanpa janji (scenario PR-71): a walk-in visit with the next number of the day. A patient with a booking today at the
+// branch is refused `has_appointment` unless `separate` says this is another visit (HYG-AUDIT-117); it joins the idempotency body only
+// when set, so a key claimed before it existed still replays. `purpose` (0229), the optional Keperluan, joins it the same way.
+export async function walkIn(db: pg.ClientBase, key: string, patientId: string, branchId: string | null, separate = false, purpose: string | null = null) {
+  const args = [patientId, branchId, separate, ...(purpose ? [purpose] : [])];
+  const out = await command<{ [k: string]: Json }>(db, "visit.walk_in", key, { patient: patientId, branch: branchId, ...(separate ? { separate } : {}), ...(purpose ? { purpose } : {}) },
+    `select visit_walk_in(${args.map((_, i) => `$${i + 1}`).join(", ")}) as r`, args);
   return { visitId: out.result!.visit_id as string, number: out.result!.number as string, replayed: out.replayed };
 }
 export const callTicket = (db: pg.ClientBase, key: string, ticketId: string, roomId: string) =>

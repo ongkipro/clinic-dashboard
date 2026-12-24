@@ -6,7 +6,7 @@ import type { ListState } from "../../../../components/templates/templates";
 import type { CellStatus, Item, ItemKind, Metric, ReconReport, Ref, Verdict } from "../../../../modules/accounting/recon/recon";
 
 export type ScreenState<D> = Exclude<ListState, { kind: "rows" }> | { kind: "ready"; data: D };
-export type Scope = { branches: { id: string; name: string }[]; branch: string | null; from: string; to: string; action: string; period: string };
+export type Scope = { branches: { id: string; name: string }[]; branch: string | null; from: string; to: string; action: string; period: string; today?: string };
 export type RekonProps = {
   scope: Scope;
   hrefFor: (ref: Ref) => string | undefined; // drill-down to the source document; undefined = no page yet (no link rendered)
@@ -48,14 +48,9 @@ export const day = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle
 export const period = (p: string) => new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${p}-01T00:00:00Z`));
 
 // One line of explanation per item, the reference first (Scenario PR-34: "the difference is listed with the payment reference").
+// A document without a number of its own (a finished treatment) is named by its kind and the end of its id.
+const refName = (i: Item) => i.ref.label.replace(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{4}([0-9a-f]{8})$/i, (_, end: string) => `Dokumen ${end.toUpperCase()}`);
 export function explain(i: Item): string {
-  if (i.kind === "timing") return `${i.ref.label} · ${KIND.timing}: ${period(i.bookedPeriod ?? "")} (bulan asal dikunci)`;
-  return `${i.ref.label} · ${KIND[i.kind]} · ${signed(i.difference)}`;
-}
-
-// Filter links keep the period and set or clear the branch.
-export function scopeHref(s: Scope, branch: string | null) {
-  const p = new URLSearchParams({ dari: s.from, sampai: s.to });
-  if (branch) p.set("cabang", branch);
-  return `${s.action}?${p}`;
+  if (i.kind === "timing") return `${refName(i)} · ${KIND.timing}: ${period(i.bookedPeriod ?? "")} (bulan asal dikunci)`;
+  return `${refName(i)} · ${KIND[i.kind]} · ${signed(i.difference)}`;
 }

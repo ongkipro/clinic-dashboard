@@ -1,8 +1,8 @@
 "use client";
 // Konsol Vendor › Tagihan Server actions (UX-43; T-103; Panel 2 option A). Ajukan Perubahan Biaya and Ajukan Pembebasan / Kredit (vendor
 // finance), Setujui / Tolak (platform owner, never on own request), Batalkan (the requester), Catat Referensi Dukungan (vendor finance; a note,
-// never a status change). Buttons appear only for roles that may use them; the database decides again. Approval never applies the request —
-// the executor worker does.
+// never a status change). Buttons appear only for roles that may use them; the database decides again. Approval itself never
+// applies the request: the worker does within minutes (applyApprovedRequests, 0208), unless a rule stands in the way (`notApplied`, labels.ts).
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FormInput } from "../../../components/ui/form-input";
@@ -10,6 +10,8 @@ import { NativeSelect } from "../../../components/ui/native-select";
 import { ConfirmButton } from "../_lib/confirm-button";
 import { post } from "../_lib/post";
 import s from "../_lib/console.module.css";
+
+const APPLIES = "Setelah disetujui, diterapkan otomatis dalam beberapa menit.";
 
 type Go = (url: string) => void;
 async function run(go: Go, action: string, body: unknown, set: (e?: string) => void, busy: [boolean, (b: boolean) => void], done = "Tersimpan.") {
@@ -50,7 +52,7 @@ export function FeeChangeForm({ tenantId, minMonth }: { tenantId: string; minMon
       </div>
       <label className={s.field}><span className={s.label}>Alasan</span>
         <input className={s.input} name="reason" required minLength={10} maxLength={500} placeholder="Tulis alasan perubahan biaya" /></label>
-      <p className={s.help}>Berlaku setelah disetujui Pemilik Platform lain. Tagihan yang sudah terbit tidak berubah.</p>
+      <p className={s.help}>Perlu persetujuan Pemilik Platform lain. {APPLIES} Tagihan yang sudah terbit tidak berubah, dan satu bulan mulai hanya bisa diatur sekali.</p>
       <div className={s.actions}><button type="submit" className={s.plain} aria-disabled={busy[0]}>Ajukan Perubahan Biaya</button></div>
     </form>
   );
@@ -79,14 +81,15 @@ export function WaiverForm({ tenantId, invoices }: { tenantId: string; invoices:
       </div>
       <label className={s.field}><span className={s.label}>Alasan</span>
         <input className={s.input} name="reason" required minLength={10} maxLength={500} placeholder="Tulis alasan pembebasan atau kredit" /></label>
-      <p className={s.help}>Nominal sama dengan sisa tagihan = pembebasan; lebih kecil = kredit sebagian. Berlaku setelah disetujui Pemilik Platform lain.</p>
+      <p className={s.help}>Isi sebesar sisa tagihan untuk membebaskannya, atau lebih kecil untuk kredit sebagian. Perlu persetujuan Pemilik Platform lain. {APPLIES}</p>
       <div className={s.actions}><button type="submit" className={s.plain} aria-disabled={busy[0]}>Ajukan Pembebasan</button></div>
     </form>
   );
 }
 
 // HYG-AUDIT-50: Setujui asks first and names what is approved (the amount and the effective month or invoice), as Tolak does.
-export function RequestActions({ requestId, summary, canDecide, canCancel }: { requestId: string; summary: string; canDecide: boolean; canCancel: boolean }) {
+// `blocked`: why this change would not be applied; the question says it before the approval.
+export function RequestActions({ requestId, summary, blocked, canDecide, canCancel }: { requestId: string; summary: string; blocked?: string; canDecide: boolean; canCancel: boolean }) {
   const go = useGo();
   const [err, setErr] = useState<string>();
   const [reason, setReason] = useState("");
@@ -101,7 +104,7 @@ export function RequestActions({ requestId, summary, canDecide, canCancel }: { r
             <input className={s.input} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="Tulis alasan keputusan" /></label>
           <div className={s.actions}>
             {/* A row decision is a plain button (DESIGN.md: lists of approvals use plain buttons; one tinted action per view). */}
-            <ConfirmButton label="Setujui" tone="plain" question={`Setujui ${summary}? Sistem menerapkannya otomatis setelah disetujui.`} busy={busy[0]}
+            <ConfirmButton label="Setujui" tone="plain" question={`Setujui ${summary}? ${blocked ? `Perubahan ini tidak akan diterapkan: ${blocked}.` : APPLIES}`} busy={busy[0]}
               onConfirm={() => void run(go, "billing-decide", { requestId, approve: true, reason }, setErr, busy, "Pengajuan disetujui.")} />
             <ConfirmButton label="Tolak" question="Tolak pengajuan ini? Pengajuan ditutup dan tidak dapat disetujui lagi." busy={busy[0]}
               onConfirm={() => void run(go, "billing-decide", { requestId, approve: false, reason }, setErr, busy, "Pengajuan ditolak.")} />
@@ -149,7 +152,7 @@ export function IssueButton({ tenantId }: { tenantId: string }) {
   const [busy, setBusy] = useState(false);
   // An issued invoice can never be changed or withdrawn (17 UX-43), so the one tinted action of the page asks first.
   return (
-    <div className={s.actions}>
+    <div className="grid max-w-xs min-w-0 gap-2">
       {err && <p className={s.alert} role="alert">{err}</p>}
       <ConfirmButton tone="primary" label="Terbitkan Tagihan" busy={busy}
         question="Terbitkan tagihan yang sudah jatuh waktu? Tagihan yang terbit tidak dapat diubah atau dibatalkan."
@@ -162,7 +165,7 @@ export function IssueButton({ tenantId }: { tenantId: string }) {
           if (!r.ok) return setErr(r.message);
           const issued = Number(r.data.issued ?? 0);
           const held = Number(r.data.held ?? 0);
-          const heldNote = `${held} tagihan tertahan: status pajak vendor belum dikonfirmasi.`;
+          const heldNote = `${held} tagihan tertahan: keputusan pajak belum lengkap.`;
           go(`?ok=${encodeURIComponent(issued > 0 ? `${issued} tagihan diterbitkan.${held > 0 ? ` ${heldNote}` : ""}` : held > 0 ? heldNote : "Tidak ada tagihan yang jatuh waktu terbit.")}`);
         }} />
     </div>

@@ -21,7 +21,6 @@ import {
   logDsr,
   OUTCOME_BASES,
   OUTCOMES,
-  REFUSAL_COPY,
   REQUESTERS,
   RESTRICTION_PURPOSES,
   RIGHTS,
@@ -36,31 +35,36 @@ import {
   type RestrictionPurpose,
   type Right,
 } from "../../../../modules/privacy/requests";
+import { moveCopyTask, sendCopyTask } from "../../../../modules/privacy/copy-tasks";
+import { REFUSED } from "./model";
 
 export type DsrActionState = { error?: string; ok?: string; createdId?: string; values?: Record<string, string>; n?: number };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
-  ...REFUSAL_COPY,
+  ...REFUSED,
   ERR_FORBIDDEN: "Hanya Owner atau Admin Pusat dengan tugas pelindungan data yang dapat memproses permintaan ini.",
   ERR_NOT_FOUND: "Permintaan atau data terkait tidak ditemukan. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Status permintaan sudah berubah. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali seluruh isian formulir.",
   ERR_TENANT_SUSPENDED: "Klinik dalam status tertutup tidak dapat memproses permintaan data.",
-  ERR_IDEMPOTENCY_CONFLICT: "Permintaan dengan kunci sama sudah dikirim dengan isi berbeda. Muat ulang halaman.",
+  ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
   ERR_IMMUTABLE: "Data permintaan yang sudah tercatat tidak dapat diubah.",
   patient_not_found: "Pasien tidak ditemukan pada klinik ini.",
-  subject_locked_after_verify: "Subjek pasien tidak dapat diubah setelah identitas diverifikasi.",
-  subject_already_bound: "Subjek pasien sudah terikat pada permintaan ini.",
+  subject_locked_after_verify: "Pasien tidak dapat dipilih lagi setelah identitas diverifikasi.",
+  subject_already_bound: "Permintaan ini sudah punya pasien.",
   assignee_not_privacy_officer: "Petugas tujuan bukan petugas privasi aktif pada klinik ini.",
-  handoff_ref_required: "Isi nomor referensi atau catatan serah terima salinan (3–200 huruf).",
-  copy_handoff_unconfirmed: "Salinan RME belum memiliki konfirmasi artefak dan serah terima yang sah (atau referensi serah terima tidak cocok).",
-  handoff_already_confirmed: "Serah terima salinan RME sudah dikonfirmasi sebelumnya dengan detail berbeda.",
-  addresses_request_required: "Konfirmasi bahwa revisi atau adendum RME tersebut menjawab permintaan pasien.",
-  link_invalid_for_request: "Bukti yang dipilih tidak sesuai hak, status persetujuan, atau klaster pasien saat ini.",
-  correction_scope_required: "Pilih ruang lingkup perbaikan (demografi atau klinis).",
-  requested_purposes_required: "Pilih minimal satu tujuan pemrosesan yang diminta pembatasannya.",
-  subject_required: "Ikat permintaan ke pasien terlebih dahulu sebelum menautkan bukti atau menutup pembatasan.",
+  handoff_ref_required: "Isi nomor tanda terima salinan (3–200 huruf).",
+  copy_handoff_unconfirmed: "Serah terima salinan ini belum dikonfirmasi, atau nomor tanda terimanya tidak cocok.",
+  handoff_already_confirmed: "Serah terima salinan ini sudah dikonfirmasi dengan isi lain.",
+  addresses_request_required: "Konfirmasi dulu bahwa perbaikan ini menjawab permintaan pasien.",
+  link_invalid_for_request: "Bukti ini tidak sesuai dengan permintaannya, atau bukan milik pasien ini.",
+  correction_scope_required: "Pilih data yang diperbaiki.",
+  requested_purposes_required: "Pilih minimal satu penggunaan data yang dibatasi.",
+  copy_not_approved: "Salinan ini belum diperiksa dokter. Teruskan ke cabang dulu; serah terima dibuka setelah diperiksa.",
+  already_approved: "Salinannya sudah diperiksa, jadi tidak bisa dipindahkan. Muat ulang halaman.",
+  copy_task_exists: "Permintaan salinan ini sudah diteruskan ke cabang. Muat ulang halaman.",
+  subject_required: "Permintaan ini belum punya pasien, jadi buktinya tidak bisa ditautkan.",
 };
 
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
@@ -164,8 +168,9 @@ export async function bindSubjectAction(prev: DsrActionState, f: FormData): Prom
   const id = str(f, "id");
   const patientId = str(f, "patient_id");
   if (!UUID.test(id)) return done(prev, { error: COPY.ERR_NOT_FOUND });
+  if (!patientId) return done(prev, { error: "Cari lalu pilih pasien dulu." });
   if (!UUID.test(patientId)) return done(prev, { error: COPY.patient_not_found, values: keep(f) });
-  return runWrite(prev, f, (db) => bindDsrSubject(db, id, patientId), () => ({ ok: "Subjek pasien berhasil diikat." }), id);
+  return runWrite(prev, f, (db) => bindDsrSubject(db, id, patientId), () => ({ ok: "Pasien disimpan." }), id);
 }
 
 export async function verifyIdentityAction(prev: DsrActionState, f: FormData): Promise<DsrActionState> {
@@ -202,7 +207,7 @@ export async function confirmCopyHandoffAction(prev: DsrActionState, f: FormData
     handoffRef.length > 200
   ) {
     return done(prev, {
-      error: "Lengkapi ID salinan RME, hash SHA-256 artefak (64 hex), saluran, waktu serah terima (WIB), dan referensi (3–200 huruf).",
+      error: "Lengkapi salinan, berkas PDF, cara dan waktu penyerahan (WIB), dan nomor tanda terima (3–200 huruf).",
       values: keep(f),
     });
   }
@@ -210,9 +215,26 @@ export async function confirmCopyHandoffAction(prev: DsrActionState, f: FormData
     prev,
     f,
     (db) => confirmCopyHandoff(db, id, { copyRequestId, artifactSha256, channel, handedOffAt, handoffRef }),
-    () => ({ ok: "Konfirmasi artefak & serah terima salinan RME tercatat. Salinan kini dapat ditautkan." }),
+    () => ({ ok: "Serah terima salinan tercatat. Sekarang tautkan salinannya sebagai bukti." }),
     id,
   );
+}
+
+// CLINICAL-39: the branch makes the copy, a doctor there checks it. Keyed: a second press answers the same task. A task nobody checked yet may
+// move to another branch the patient visited.
+export async function sendCopyTaskAction(prev: DsrActionState, f: FormData): Promise<DsrActionState> {
+  return copyTask(prev, f, sendCopyTask, "Diteruskan ke cabang. Anda dikabari setelah dokter memeriksa salinannya.");
+}
+export async function moveCopyTaskAction(prev: DsrActionState, f: FormData): Promise<DsrActionState> {
+  return copyTask(prev, f, moveCopyTask, "Dipindahkan ke cabang lain. Anda dikabari setelah dokter di sana memeriksa salinannya.");
+}
+async function copyTask(prev: DsrActionState, f: FormData, command: typeof sendCopyTask, ok: string): Promise<DsrActionState> {
+  const id = str(f, "id");
+  const branch = str(f, "branch");
+  const key = str(f, "key");
+  if (!UUID.test(id) || !UUID.test(key)) return done(prev, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(branch)) return done(prev, { error: "Pilih cabang yang membuat salinan.", values: keep(f) });
+  return runWrite(prev, f, (db) => command(db, key, id, branch), () => ({ ok }), id);
 }
 
 export async function linkEvidenceAction(prev: DsrActionState, f: FormData): Promise<DsrActionState> {
@@ -227,7 +249,7 @@ export async function linkEvidenceAction(prev: DsrActionState, f: FormData): Pro
     prev,
     f,
     (db) => linkDsrEvidence(db, id, { kind, linkId, handoffRef, addressesRequest }),
-    () => ({ ok: "Bukti pemenuhan ditautkan." }),
+    () => ({ ok: "Bukti ditautkan." }),
     id,
   );
 }
@@ -266,7 +288,7 @@ export async function closeDsrAction(prev: DsrActionState, f: FormData): Promise
     prev,
     f,
     (db) => closeDsr(db, id, { outcome, basisCode, note, deliveryChannel, deliveryConfirmedAt, deliveryRef }),
-    () => ({ ok: "Permintaan ditutup dan konfirmasi serah terima tercatat." }),
+    () => ({ ok: "Permintaan ditutup dan tanda terimanya tercatat." }),
     id,
   );
 }

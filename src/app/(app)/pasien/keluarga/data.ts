@@ -16,7 +16,8 @@ export type KeluargaData = { kind: "redirect"; to: string } | { kind: "forbidden
 // The group key leaves the server as a salted SHA-256 (per-request random salt): stable within one render, never the phone, name or patient id.
 const opaque = (salt: Buffer, k: string) => createHash("sha256").update(salt).update(k).digest("base64url").slice(0, 22);
 
-// The 200 newest links of the tenant (RLS binds the tenant); the page groups and filters them.
+// The newest links of the tenant (RLS binds the tenant); the page groups and filters them, and says so when the cap is reached.
+export const LINK_CAP = 200;
 export async function loadKeluarga(): Promise<KeluargaData> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
@@ -26,7 +27,7 @@ export async function loadKeluarga(): Promise<KeluargaData> {
     const r = await db.query(
       `select g.id, g.patient_id, p.full_name, p.mrn, g.guardian_name, g.relation, g.phone, g.guardian_patient_id, g.created_at
          from guardians g join patients p on p.tenant_id = g.tenant_id and p.id = g.patient_id
-        order by g.created_at desc, g.id desc limit 200`);
+        order by g.created_at desc, g.id desc limit ${LINK_CAP}`);
     const salt = randomBytes(16);
     const links = r.rows.map((x) => {
       const raw = { id: x.id as string, patientId: x.patient_id, patientName: x.full_name, patientMrn: x.mrn, guardianName: x.guardian_name, relation: x.relation,

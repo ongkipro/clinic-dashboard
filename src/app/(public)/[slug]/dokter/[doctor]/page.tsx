@@ -7,7 +7,7 @@ import { connection } from "next/server";
 import { appPool } from "../../../../../modules/org/context/store";
 import { resolvePublicDoctorDetail } from "../../../../../modules/public-site";
 import { bookingHref, whatsappLink } from "../../booking/model";
-import { loadPublicSite, NEUTRAL_NOT_FOUND_META, PublicShell, safeJsonLd } from "../../_shared";
+import { Crumbs, loadPublicSite, NEUTRAL_NOT_FOUND_META, practiceAt, PublicShell, safeJsonLd, siteButton, siteCard, WITH_BAR } from "../../_shared";
 
 // Blocking dynamic route so unknown/unpublished/revoked/withdrawn doctors return a real HTTP 404.
 export const instant = false;
@@ -45,7 +45,6 @@ export default async function DoctorDetailPage({
   if (detail.state !== "found") notFound();
 
   const doc = detail.doctor;
-  const branchNameBySlug = new Map(dto.branches.map((b) => [b.slug, b.name]));
   const preferredBranch = doc.branchSlugs.length === 1 ? doc.branchSlugs[0] : undefined;
   const waPhone =
     (preferredBranch ? dto.branches.find((b) => b.slug === preferredBranch)?.whatsapp : null) ??
@@ -66,15 +65,9 @@ export default async function DoctorDetailPage({
   return (
     <PublicShell site={dto} active="dokter" cta={{ page: "dokter", doctor: doc.slug, branch: preferredBranch, whatsapp: waPhone }}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
-      <article className="grid gap-8">
-        <nav aria-label="Breadcrumb" className="text-[0.875rem] text-[var(--label-2)]">
-          <a href={`/${dto.slug}/dokter`} className="text-[var(--tint)] no-underline hover:underline">
-            Dokter
-          </a>{" "}
-          / <span>{doc.name}</span>
-        </nav>
-
-        <header className="flex flex-wrap items-start gap-5">
+      <article className="grid gap-6">
+        <Crumbs href={`/${dto.slug}/dokter`} parent="Dokter" name={doc.name} />
+        <header className="-mt-4 flex flex-wrap items-start gap-5">
           {doc.photoUrl && (
             // eslint-disable-next-line @next/next/no-img-element -- local first-party media ref only
             <img
@@ -85,24 +78,34 @@ export default async function DoctorDetailPage({
               className="h-24 w-24 shrink-0 rounded-full object-cover"
             />
           )}
-          <div className="grid gap-2">
-            <h1 className="m-0 text-[2rem] font-bold tracking-tight">{doc.name}</h1>
+          <div className="grid min-w-0 gap-2">
+            <h1 className="m-0 text-[2rem] font-bold tracking-tight [overflow-wrap:anywhere]">{doc.name}</h1>
             {doc.title && <p className="m-0 text-[1rem] text-[var(--label-2)]">{doc.title}</p>}
-            {doc.branchSlugs.length > 0 && (
-              <p className="m-0 text-[0.9375rem] text-[var(--label-2)]">
-                Cabang praktik:{" "}
-                {doc.branchSlugs.map((bs) => branchNameBySlug.get(bs) ?? bs).join(", ")}
-              </p>
+            {practiceAt(dto, doc.branchSlugs) && (
+              <p className="m-0 text-[0.9375rem] text-[var(--label-2)]">{practiceAt(dto, doc.branchSlugs)}</p>
             )}
           </div>
         </header>
 
-        {doc.scheduleSummary && (
-          <section className="grid gap-2 rounded-[var(--radius-group)] bg-[var(--bg-grouped)] p-5">
-            <h2 className="m-0 text-[1.0625rem] font-semibold">Jadwal Praktik</h2>
+        <section className={siteCard}>
+          <h2 className="m-0 text-[1.0625rem] font-semibold">Jadwal Praktik</h2>
+          {doc.scheduleSummary ? (
             <p className="m-0 text-[0.9375rem] text-[var(--label)]">{doc.scheduleSummary}</p>
-          </section>
-        )}
+          ) : (
+            <p className="m-0 text-[0.9375rem] text-[var(--label-2)]">
+              Jadwal praktik belum tersedia.
+              {wa && (
+                <>
+                  {" "}
+                  <a href={wa.href} target="_blank" rel="noopener noreferrer" className="font-medium text-[var(--tint)] underline underline-offset-4">
+                    Tanya jadwal lewat WhatsApp
+                  </a>
+                  .
+                </>
+              )}
+            </p>
+          )}
+        </section>
 
         {doc.focusAreas.length > 0 && (
           <section className="grid gap-3">
@@ -121,7 +124,7 @@ export default async function DoctorDetailPage({
         )}
 
         {doc.sipNumbers.length > 0 && (
-          <section className="grid gap-2 rounded-[var(--radius-group)] border border-[var(--separator)] p-5">
+          <section className={siteCard}>
             <h2 className="m-0 text-[1.0625rem] font-semibold">Nomor SIP Aktif</h2>
             <ul className="m-0 grid list-none gap-1.5 p-0 text-[0.9375rem] text-[var(--label-2)]">
               {doc.sipNumbers.map((s) => (
@@ -133,14 +136,14 @@ export default async function DoctorDetailPage({
           </section>
         )}
 
-        <div className="flex flex-wrap items-center gap-3 pt-2">
+        <div className={`flex flex-wrap items-center gap-3 pt-2 ${WITH_BAR}`}>
           <a
             href={bookingHref(dto.slug, {
               page: "dokter",
               doctor: doc.slug,
               branch: preferredBranch,
             })}
-            className="inline-flex min-h-[var(--target)] items-center justify-center rounded-full bg-[var(--tint)] px-6 text-[0.9375rem] font-semibold text-white no-underline hover:bg-[var(--tint-pressed)]"
+            className={siteButton("default")}
           >
             Buat Janji
           </a>
@@ -149,7 +152,7 @@ export default async function DoctorDetailPage({
               href={wa.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[var(--target)] items-center justify-center rounded-full border border-[var(--separator)] px-5 text-[0.9375rem] font-medium text-[var(--label)] no-underline hover:bg-[var(--surface-2)]"
+              className={siteButton("outline")}
             >
               {wa.label}
             </a>

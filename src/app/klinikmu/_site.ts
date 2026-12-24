@@ -10,11 +10,18 @@ export const SITE_PRIVACY_VERSION = "2026-12-15";
 // fresh CSP nonce and no-store, never an RSC prefetch or a client-side navigation through the rewrite.
 export const LINKS = { home: "/", keamanan: "/keamanan", privasi: "/kebijakan-privasi", demo: "/ajukan-demo" } as const;
 
-export const PRIMARY =
-  "inline-flex min-h-11 items-center justify-center rounded-full bg-[var(--tint)] px-5 text-center text-[1rem] font-semibold text-[var(--on-tint)] no-underline hover:bg-[var(--tint-pressed)]";
-export const SECONDARY =
-  "inline-flex min-h-11 items-center justify-center rounded-full border border-[var(--separator)] bg-[var(--surface)] px-5 text-center text-[1rem] font-semibold text-[var(--label)] no-underline hover:bg-[var(--surface-2)]";
-export const CARD = "rounded-[var(--radius-group)] border border-[var(--separator)] bg-[var(--surface)] p-5";
+// The DESIGN.md button states as plain classes: Button (src/components/ui) would send its client code to pages that need none.
+const BUTTON =
+  "inline-flex min-h-11 max-w-full items-center justify-center rounded-[var(--radius-field)] border px-[20px] py-2 text-center text-[1rem] font-semibold no-underline transition-colors duration-[var(--dur-press)] active:duration-0";
+export const PRIMARY = `${BUTTON} border-transparent bg-[var(--tint)] text-[var(--on-tint)] hover:bg-[var(--tint-pressed)] active:bg-[var(--tint-active)] aria-busy:bg-[var(--tint-active)]`;
+export const SECONDARY = `${BUTTON} border-[var(--support-border)] bg-[var(--surface)] text-[var(--label)] hover:bg-[var(--sidebar-hover)] active:bg-[var(--pressed)]`;
+// A page title follows the phone's width, so a long word is not cut in two at 200 % text.
+export const H1 = "m-0 text-[clamp(1.5rem,8.2vw,2rem)] font-bold leading-tight tracking-tight min-[700px]:text-[2.5rem]";
+export const PAPER = "rounded-[var(--radius-group)] border border-[var(--border)] bg-[var(--surface)]";
+export const CARD = `${PAPER} p-[16px] min-[700px]:p-5`;
+// Rows of one card: the name beside its text where the card has room (measured in em, so 200 % text stacks them again).
+export const ROWS = `${PAPER} @container m-0 list-none divide-y divide-[var(--border)] p-0`;
+export const ROW = "grid grid-cols-1 gap-2 p-[16px] min-[700px]:p-5 @min-[42em]:grid-cols-[13em_minmax(0,1fr)] @min-[42em]:gap-6";
 
 type Env = Partial<Record<string, string>>;
 

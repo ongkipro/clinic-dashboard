@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { handOver } from "../../../../modules/accounting/cash/cash";
 import { openShift, submitShiftCount } from "../../../../modules/cashier/shifts/shifts";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
@@ -26,11 +27,25 @@ const COPY: Record<string, string> = {
 const REASON: Record<string, string> = {
   shift_open: "Kasir Anda di cabang ini sudah terbuka.",
   shift_pending: "Hitungan sedang menunggu persetujuan.",
+  shift_counted: "Uang di laci sudah dihitung. Muat ulang halaman untuk melihat hasilnya.",
   shift_closed: "Shift sudah ditutup. Pembayaran baru masuk ke shift berikutnya.",
   reason: "Tulis alasan selisih (3–500 karakter).",
   counted_cash: "Isi jumlah uang tunai di laci.",
   opening_float: "Isi modal awal (Rp0 atau lebih).",
   "branch not found": "Pilih cabang.",
+  explain_only: "Uang shift ini sudah dibagi atau shift berikutnya sudah dibuka, jadi jumlahnya tidak berubah. Muat ulang halaman lalu tulis penjelasannya.",
+  handed_over: "Uang shift ini sudah dibagi. Muat ulang halaman untuk melihatnya.",
+  not_counted: "Hitung uang di laci dulu, baru dibagi.",
+  second_person: "Selisihnya di atas batas. Minta manajer atau Owner menghitung sekali lagi dan membagi uangnya.",
+  before_start: "Shift ini ditutup sebelum pencatatan pembagian uang dimulai, jadi uangnya tidak dibagi di sini.",
+  next_counted: "Sebagian uang ini sudah ikut dihitung di shift berikutnya. Bagi uangnya di shift itu.",
+  next_without: "Uang yang ditinggal tidak ada di hitungan shift berikutnya. Isi ke mana uangnya pergi. Kalau tidak tahu, minta manajer memeriksanya dulu.",
+  counted_again: "Hitung semua uang di laci, lalu isi jumlahnya.",
+  second_count_differs: "Hitungan Anda berbeda dengan hitungan pertama. Hitung bersama kasir, lalu coba lagi.",
+  above_count: "Uang untuk bank dan kas kecil melebihi uang yang dihitung.",
+  received_by: "Pilih siapa yang menerima uangnya.",
+  amounts: "Isi jumlah dalam rupiah penuh.",
+  note: "Tulis catatan 3 sampai 300 karakter.",
   "only the cashier or a manager of the branch counts this shift": "Hanya kasir shift ini atau manajer cabang yang dapat menghitung.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
@@ -54,8 +69,8 @@ type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 async function run<R>(p: ShiftState, f: FormData, fn: (db: Db, key: string) => Promise<R>, done: (r: R) => ShiftState): Promise<ShiftState> {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return stay(p, { error: COPY.ERR_FORBIDDEN });
-  if (staleContext(f, rc.active.context)) return stay(p, { error: STALE_CONTEXT });
+  if (rc.kind === "blocked") return stay(p, { error: COPY.ERR_FORBIDDEN, values: keep(f) });
+  if (staleContext(f, rc.active.context)) return stay(p, { error: STALE_CONTEXT, values: keep(f) });
   const key = str(f, "key");
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT, values: keep(f) });
   let r: R;
@@ -74,9 +89,23 @@ async function run<R>(p: ShiftState, f: FormData, fn: (db: Db, key: string) => P
 export async function openAction(p: ShiftState, f: FormData): Promise<ShiftState> {
   const branch = str(f, "branch");
   const float = money(str(f, "opening_float") || "0");
-  if (branch && !UUID.test(branch)) return stay(p, { error: REASON["branch not found"] });
+  if (branch && !UUID.test(branch)) return stay(p, { error: REASON["branch not found"], values: keep(f) });
+  const drawer = str(f, "drawer"); // asked only when a colleague left a float in the drawer
+  if (f.has("drawer") && !["take", "own"].includes(drawer)) return stay(p, { error: "Pilih laci yang Anda pakai.", values: keep(f) });
   if (!Number.isSafeInteger(float) || float < 0 || float > 10_000_000_000) return stay(p, { error: REASON.opening_float, values: keep(f) });
-  return run(p, f, (db, key) => openShift(db, key, { branchId: branch || null, openingFloat: float }), (r) => ({ ok: "Kasir dibuka.", go: `/kasir/tutup/${r.shiftId}` }));
+  return run(p, f, (db, key) => openShift(db, key, { branchId: branch || null, openingFloat: float, takeOver: drawer === "take" }), (r) => ({ ok: "Kasir dibuka.", go: `/kasir/tutup/${r.shiftId}` }));
+}
+// Bagi Uang (P13): what of the counted cash goes to the bank and to petty cash, and who takes it; the rest stays as the next float.
+export async function handOverAction(p: ShiftState, f: FormData): Promise<ShiftState> {
+  const shift = str(f, "shift");
+  const receivedBy = str(f, "received_by");
+  const [toBank, toPetty] = [money(str(f, "to_bank") || "0"), money(str(f, "to_petty") || "0")];
+  const again = str(f, "counted_again") ? money(str(f, "counted_again")) : null;
+  if (!UUID.test(shift)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  if (![toBank, toPetty, again ?? 0].every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 100_000_000_000)) return stay(p, { error: REASON.amounts, values: keep(f) });
+  if (toBank + toPetty > 0 && !UUID.test(receivedBy)) return stay(p, { error: REASON.received_by, values: keep(f) });
+  return run(p, f, (db, key) => handOver(db, key, shift, { toBank, toPetty, receivedBy: toBank + toPetty > 0 ? receivedBy : null, note: str(f, "note") || null, countedAgain: again }),
+    () => ({ ok: "Pembagian uang disimpan.", go: `/kasir/tutup/${shift}?dibagi=1` }));
 }
 export async function countAction(p: ShiftState, f: FormData): Promise<ShiftState> {
   const shift = str(f, "shift");
@@ -86,5 +115,5 @@ export async function countAction(p: ShiftState, f: FormData): Promise<ShiftStat
   if (!Number.isSafeInteger(counted) || counted < 0 || counted > 1_000_000_000_000) return stay(p, { error: REASON.counted_cash, values: keep(f) });
   if (reason && (reason.length < 3 || reason.length > 500)) return stay(p, { error: REASON.reason, values: keep(f) });
   // The form leaves the page once the shift waits or closes (revalidation), so the answer is a server redirect with the notice.
-  return run(p, f, (db, key) => submitShiftCount(db, key, shift, { countedCash: counted, reason: reason || null }), () => ({ ok: "Hitungan dikirim.", go: `/kasir/tutup/${shift}?dikirim=1` }));
+  return run(p, f, (db, key) => submitShiftCount(db, key, shift, { countedCash: counted, reason: reason || null, first: str(f, "first") === "1" }), () => ({ ok: "Hitungan dikirim.", go: `/kasir/tutup/${shift}?dikirim=1` }));
 }

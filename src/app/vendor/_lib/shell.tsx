@@ -1,12 +1,15 @@
-// Vendor console shell (UI-17, 19 §3; Hybrid shadcn/ui Admin Console).
-// Server-only shell with zero inline styles (SEC-21 CSP) and zero <button> tags on
-// read-only routes (tests/vendor/tree.spec.ts). Desktop (>= 700 px): sticky 256 px
-// sidebar + 64 px sticky breadcrumb header. Mobile (< 700 px): slim 56 px top bar with
-// native <details>/<summary> drawer menu.
-import { Activity, Building2, ClipboardCheck, FileText, Flag, Inbox, Landmark, LifeBuoy, Lock, Menu, Plug, Receipt, ScrollText, Shield, ShieldCheck, Users } from "lucide-react";
+// Vendor console shell (UI-17, 19 §3) in the Volum Admin frame: a sidebar on the tinted frame (256 px, or a 48 px icon rail), and
+// from 700 px the page in an inset white panel with a 56 px sticky header. Below 700 px the menu is a drawer from the left.
+// No inline style (SEC-21 CSP); menus are native <details>. The page itself renders no <button> on a read-only route
+// (tests/vendor/tree.spec.ts); the sidebar button exists only inside the layout's RailFrame.
+import { Activity, Building2, ChevronLeft, ChevronRight, ChevronsUpDown, ClipboardCheck, FileText, Flag, Inbox, Landmark, LifeBuoy, Lock, PanelLeft, Plug, Receipt, ScrollText, Shield, ShieldCheck, TriangleAlert, Users, X } from "lucide-react";
 import Link from "next/link";
-import { StatusBadge } from "../../../components/ui/status-badge";
+import { KosongIcon } from "../../../components/art/icons";
+import { DetailsMenu } from "./details-menu";
+import { initialsOf } from "./initials";
+import { RailToggle } from "./rail";
 import type { ConsoleUser, VendorRole } from "./server";
+import { ScreenBrand } from "./screen-brand";
 import { VendorSignOut } from "./sign-out";
 import { BannerEnd } from "../sesi/session-actions";
 import s from "./console.module.css";
@@ -28,6 +31,8 @@ export const VENDOR_ROLE_LABEL: Record<VendorRole, string> = {
 export const VENDOR_ROLES = ["platform_owner", "onboarding", "support", "vendor_finance", "vendor_auditor"] as const satisfies readonly VendorRole[];
 
 export type VendorNavEntry = { href: string; label: string; icon: typeof Building2; roles: readonly VendorRole[]; menu?: false };
+// The menu has two labelled groups; every page from Kesehatan Platform down is about the platform itself.
+const PLATFORM = ["/vendor/kesehatan", "/vendor/tim", "/vendor/audit", "/vendor/profil", "/vendor/flag", "/vendor/templat"];
 export const VENDOR_NAV: readonly VendorNavEntry[] = [
   { href: "/vendor/tenant", label: "Tenant", icon: Building2, roles: VENDOR_ROLES },
   { href: "/vendor/tenant/[id]", label: "Detail Tenant", icon: Building2, roles: VENDOR_ROLES, menu: false },
@@ -75,60 +80,90 @@ export function tenantParam(v: string | string[] | undefined): TenantParam {
   return typeof v === "string" && TENANT_ID.test(v) ? { kind: "tenant", id: v } : { kind: "invalid" };
 }
 
-function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "VD";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
-
 // Breadcrumb section of a page: the menu label of its route, also for a page the role may not open (the permission state keeps a
 // truthful crumb).
 const crumbLabel = (current: string): string | null =>
   [...VENDOR_NAV.filter((p) => p.menu !== false), ACCOUNT].find((p) => current === p.href || current.startsWith(`${p.href}/`))?.label ?? null;
 
-// `leaf`: a detail page names its record; the section then becomes a link crumb (Konsol Vendor / Tenant / PT …).
+const underPage = (current: string, href: string) => current === href || current.startsWith(`${href}/`);
+
+function UserMenu({ user, place }: { user: ConsoleUser; place: "foot" | "bar" }) {
+  const roles = user.roles.map((r) => VENDOR_ROLE_LABEL[r]).join(" · ");
+  const who = (
+    <span className={s.whoMeta}>
+      <span className={s.whoName}>{user.name}</span>
+      <span className={s.whoRoles}>{roles}</span>
+    </span>
+  );
+  return (
+    <DetailsMenu className={place === "foot" ? s.footMenu : s.barMenu}>
+      {place === "foot" ? (
+        <summary className={s.whoRow} title={user.name}>
+          <span className={s.avatar} aria-hidden="true">{initialsOf(user.name)}</span>
+          {who}
+          <ChevronsUpDown aria-hidden="true" className={s.whoChevron} />
+        </summary>
+      ) : (
+        <summary className={s.avatarBtn} aria-label={`Menu akun ${user.name}`}>
+          <span aria-hidden="true">{initialsOf(user.name)}</span>
+        </summary>
+      )}
+      <div className={s.popup}>
+        <div className={s.popupWho}>
+          <span className={s.avatar} aria-hidden="true">{initialsOf(user.name)}</span>
+          {who}
+        </div>
+        <div className={s.popupGroup}>
+          <Link prefetch={false} className={s.popupRow} href={ACCOUNT.href}>
+            <ACCOUNT.icon aria-hidden="true" />
+            {ACCOUNT.label}
+          </Link>
+        </div>
+        <div className={s.popupGroup}>
+          <VendorSignOut />
+        </div>
+      </div>
+    </DetailsMenu>
+  );
+}
+
+// `leaf`: a detail page names its record. The header then shows one way back ("‹ Tenant"); the whole path stays readable for
+// assistive technology, as the H1 below already says where the reader is.
 export function ConsoleShell({ user, current, leaf, children }: { user: ConsoleUser; current: string; leaf?: string; children: React.ReactNode }) {
-  const items = [...navFor(user.roles), ACCOUNT];
-  const roleSummary = user.roles.map((r) => VENDOR_ROLE_LABEL[r]).join(" · ");
+  const pages = navFor(user.roles);
+  const groups = [
+    { label: "Klinik", items: pages.filter((p) => !PLATFORM.includes(p.href)) },
+    { label: "Platform", items: pages.filter((p) => PLATFORM.includes(p.href)) },
+    { label: "Akun", items: [ACCOUNT] },
+  ].filter((g) => g.items.length > 0);
   const section = crumbLabel(current);
 
-  const navList = (
-    <ul className={s.nav}>
-      {items.map((p) => {
-        const active = current === p.href || current.startsWith(`${p.href}/`);
-        return (
+  const brand = (
+    <div className={s.brandRow}>
+      <span className={s.brandTile} aria-hidden="true">
+        <Shield />
+      </span>
+      <div className={s.brandText}>
+        <p className={s.product}>Konsol Vendor</p>
+        <p className={s.productSub}>Admin Platform</p>
+      </div>
+    </div>
+  );
+  const navList = groups.map((g) => (
+    <div key={g.label} className={s.navGroup}>
+      <p className={s.navGroupLabel} aria-hidden="true">{g.label}</p>
+      <ul className={s.nav} aria-label={g.label}>
+        {g.items.map((p) => (
           <li key={p.href}>
-            <Link
-              className={s.navLink}
-              href={p.href}
-              aria-current={active ? "page" : undefined}
-              title={p.label}
-              prefetch={false}
-            >
-              <p.icon aria-hidden="true" strokeWidth={active ? 2.2 : 1.75} />
+            <Link className={s.navLink} href={p.href} aria-current={underPage(current, p.href) ? "page" : undefined} title={p.label} prefetch={false}>
+              <p.icon aria-hidden="true" />
               <span className={s.navLabel}>{p.label}</span>
             </Link>
           </li>
-        );
-      })}
-    </ul>
-  );
-
-  const userFooter = (
-    <div className={s.who}>
-      <div className={s.whoRow}>
-        <span className={s.avatar} aria-hidden="true">
-          {initialsOf(user.name)}
-        </span>
-        <div className={s.whoMeta}>
-          <p className={s.whoName} title={user.name}>{user.name}</p>
-          <p className={s.whoRoles} title={roleSummary}>{roleSummary}</p>
-        </div>
-      </div>
-      <VendorSignOut />
+        ))}
+      </ul>
     </div>
-  );
+  ));
 
   return (
     <div className={s.shell}>
@@ -136,60 +171,49 @@ export function ConsoleShell({ user, current, leaf, children }: { user: ConsoleU
         Lewati ke isi
       </a>
       <aside className={s.sidebar} data-slot="sidebar-container">
-        <div className={s.brandRow}>
-          <div className={s.brandLeft}>
-            <Shield aria-hidden="true" className={s.brandIcon} strokeWidth={2} />
-            <div className={s.brandText}>
-              <p className={s.product}>Konsol Vendor</p>
-              <p className={s.productSub}>Admin Platform</p>
-            </div>
-          </div>
-        </div>
+        {brand}
         <nav className={s.navScroll} aria-label="Konsol Vendor">
           {navList}
         </nav>
-        {userFooter}
+        <UserMenu user={user} place="foot" />
       </aside>
       <div className={s.mainArea}>
         <header data-slot="shell-header" className={s.topbar}>
-          <div className={s.topLeft}>
-            <details className={s.mobileNav}>
-              <summary className={s.menuBtn} aria-label="Buka menu navigasi">
-                <Menu aria-hidden="true" />
-              </summary>
-              <div className={s.mobileMenuPanel}>
-                <div className={s.mobileBrand}>
-                  <Shield aria-hidden="true" className={s.brandIcon} strokeWidth={2} />
-                  <span className={s.product}>Konsol Vendor</span>
-                </div>
-                {navList}
-                {userFooter}
-              </div>
-            </details>
-            <nav className={s.crumb} aria-label="Lokasi" data-depth={leaf && section ? 3 : 2}>
-              <span className={s.crumbRoot}>Konsol Vendor</span>
-              <span className={s.crumbSep} aria-hidden="true">/</span>
-              {leaf && section && (
-                <>
-                  <Link prefetch={false} className={s.crumbLink} href={current}>
-                    {section}
-                  </Link>
-                  <span className={s.crumbSep} aria-hidden="true">/</span>
-                </>
-              )}
-              <span className={s.crumbCurrent} aria-current="page" title={leaf}>
-                {leaf ?? section ?? "Konsol"}
-              </span>
-            </nav>
-          </div>
-          <span className={s.topRole}>{roleSummary}</span>
+          <DetailsMenu className={s.mobileNav}>
+            <summary className={s.iconBtn} aria-label="Buka menu navigasi">
+              <PanelLeft aria-hidden="true" className={s.whenClosed} />
+              <X aria-hidden="true" className={s.whenOpen} />
+            </summary>
+            <div className={s.drawer}>
+              {brand}
+              <div className={s.navScroll}>{navList}</div>
+              <UserMenu user={user} place="foot" />
+            </div>
+          </DetailsMenu>
+          <RailToggle />
+          <span className={s.barLine} aria-hidden="true" />
+          <span className={s.workspace} data-detail={leaf && section ? "" : undefined}>
+            <span className={s.workspaceMark} aria-hidden="true">K</span>
+            KlinikMu
+          </span>
+          <nav className={s.crumb} aria-label="Lokasi">
+            <span className="sr-only">Konsol Vendor</span>
+            {leaf && section && (
+              <Link prefetch={false} className={s.crumbLink} href={current}>
+                <ChevronLeft aria-hidden="true" />
+                {section}
+              </Link>
+            )}
+            <span className="sr-only" aria-current="page">{leaf ?? section ?? "Konsol"}</span>
+          </nav>
+          <UserMenu user={user} place="bar" />
         </header>
         <main id="isi" tabIndex={-1} className={s.content}>
           {(user.sessions ?? []).map((x) => (
-            // UI-17 / 17 :270: "Sesi dukungan — <tenant> — berakhir 14:30" with Akhiri, in --warning (warnNotice).
-            <div key={x.id} className={s.warnNotice} role="status" data-support-session={x.id}>
+            // UI-17 / 17 :270: the clinic, the end time and Akhiri, in --warning.
+            <div key={x.id} className={`${s.warnNotice} ${s.noticeRow}`} role="status" data-support-session={x.id}>
               <p className={s.boxText}>
-                Sesi dukungan — {x.tenantName ?? "Belum ada nama badan usaha"} — berakhir {x.endsAt ? whenWib(x.endsAt) : "—"}
+                Sesi dukungan: {x.tenantName ?? "Belum ada nama badan usaha"}{x.endsAt ? `, berakhir ${whenWib(x.endsAt)}` : ""}
               </p>
               <BannerEnd sessionId={x.id} />
             </div>
@@ -202,18 +226,21 @@ export function ConsoleShell({ user, current, leaf, children }: { user: ConsoleU
 }
 
 // Permission state (10 State Copy Patterns: "Anda tidak memiliki akses ke {objek}."), with a lock, the roles the page is for (from the
-// navigation table, so it never drifts) and a way back to Tenant, which every vendor role opens.
-export function PermissionState({ title, href }: { title: string; href?: string }) {
+// navigation table, so it never drifts) and a way back to Tenant, which every vendor role opens. `art`: a scene from the page itself,
+// never on a money or audit page (DESIGN.md Illustration).
+const EITHER = new Intl.ListFormat("id", { type: "disjunction" });
+export function PermissionState({ title, href, art }: { title: string; href?: string; art?: React.ReactNode }) {
   const roles = VENDOR_NAV.find((p) => p.href === href)?.roles ?? [];
   return (
     <div className={s.page}>
       <h1 className={s.title}>{title}</h1>
-      <div className={s.box} role="status">
+      <div className={`${s.box} ${s.refusal}`} role="status">
+        {art}
         <p className={s.boxText}>
           <Lock aria-hidden="true" className={s.inlineIcon} />
           Anda tidak memiliki akses ke {title}.
         </p>
-        {roles.length > 0 && <p className={s.boxMuted}>Halaman ini untuk peran {roles.map((r) => VENDOR_ROLE_LABEL[r]).join(", ")}.</p>}
+        {roles.length > 0 && <p className={s.boxMuted}>Halaman ini untuk peran {EITHER.format(roles.map((r) => VENDOR_ROLE_LABEL[r]))}.</p>}
         <Link prefetch={false} className={s.plain} href="/vendor/tenant">
           Buka Tenant
         </Link>
@@ -222,18 +249,38 @@ export function PermissionState({ title, href }: { title: string; href?: string 
   );
 }
 
-export function NotAvailable({ title, lead, why, children }: { title: string; lead: string; why: string; children?: React.ReactNode }) {
-  return (
-    <div className={s.page}>
-      <h1 className={s.title}>{title}</h1>
-      <p className={s.lead}>{lead}</p>
-      <div className={s.box} role="status" data-state="not_available">
-        <p className={s.boxText}>
-          <StatusBadge tone="neutral">Belum tersedia</StatusBadge>
-        </p>
-        <p className={s.boxMuted}>{why}</p>
+// "Perlu ditangani", as the strip of the clinic app's summary pages: one matter in one line, a link to its place when it has one (`goes`
+// says where, for a screen reader). An address on this page ("#...") is a plain anchor.
+export function Attention({ children, href, goes }: { children: React.ReactNode; href?: string; goes?: string }) {
+  const body = (
+    <>
+      <span>
         {children}
-      </div>
+        {goes && <span className="sr-only"> {goes}</span>}
+      </span>
+      <ChevronRight aria-hidden="true" />
+    </>
+  );
+  return (
+    <div className={s.attention} role="status">
+      <p className={s.attentionTitle}>
+        <TriangleAlert aria-hidden="true" />
+        <span>Perlu ditangani</span>
+      </p>
+      {!href ? <span>{children}</span> : href.startsWith("#") ? <a className={s.attentionLink} href={href}>{body}</a> : <Link prefetch={false} className={s.attentionLink} href={href}>{body}</Link>}
+    </div>
+  );
+}
+
+// The one empty state of a console list: centred, one sentence, then why or what comes next, then at most one link (className s.plain).
+// `filtered`: the list has rows, this filter has none.
+export function ListEmpty({ title, filtered = false, children, action }: { title: string; filtered?: boolean; children?: React.ReactNode; action?: React.ReactNode }) {
+  return (
+    <div className={`${s.box} ${s.empty}`} role="status" data-state={filtered ? "filtered-empty" : "empty"}>
+      <KosongIcon />
+      <p className={s.boxText}>{title}</p>
+      {children && <p className={s.boxMuted}>{children}</p>}
+      {action}
     </div>
   );
 }
@@ -248,7 +295,7 @@ export function RefusedScreen({ reason }: { reason: string }) {
   return (
     <main className={s.screen}>
       <div className={s.panel}>
-        <p className={s.eyebrow}>Konsol Vendor</p>
+        <ScreenBrand />
         <h1 className={s.title}>Akses ditolak</h1>
         <div className={s.box} role="status">
           <p className={s.boxText}>

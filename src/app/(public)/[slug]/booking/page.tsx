@@ -3,26 +3,35 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
-import { Suspense } from "react";
+import { whatsappSending } from "../../../../lib/sending";
 import { appPool } from "../../../../modules/org/context/store";
 import { resolvePublicSiteBySlug } from "../../../../modules/public-site";
 import {
   getPublicBookingCatalog,
   getPublicBookingSlots,
+  INTENT_REF_RE,
+  publicBookingIntentRef,
   verifyBookingCookiePayload,
 } from "../../../../modules/public-site/booking/db";
 import { PublicShell } from "../_shared";
 import {
-  clockLabel,
+  addDays,
   firstStep,
+  isDate,
+  isSlot,
+  payBy,
   prefill,
   type Query,
+  rupiahText,
   type Step,
+  todayJakarta,
+  visitTime,
   whatsappLink,
 } from "./model";
-import { BookingUnavailable, BookingView, type BookingViewState, screen, type SlotOption } from "./view";
+import { BookingUnavailable, BookingView, type BookingViewState, type SlotOption } from "./view";
 
-// Blocking dynamic route so closed/unpublished/unknown tenants never stream stale/partial state.
+// Blocking dynamic route so closed/unpublished/unknown tenants never stream stale/partial state. No Suspense around it: streamed content
+// is put in place by a script, so a visitor without JavaScript would only ever see the grey placeholder.
 export const instant = false;
 
 export const metadata: Metadata = {
@@ -34,14 +43,13 @@ export const metadata: Metadata = {
 const INTENT_COOKIE = "cd_pub_booking_intent";
 const MASK_COOKIE = "cd_pub_booking_mask";
 const CONFIRM_COOKIE = "cd_pub_booking_confirm";
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const ISO_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+// Step 2 looks this many days ahead for a free date. One read per day: 1 to 25 ms each (measured on 0137's public_booking_slots), so
+// a page costs at most a week of them; the booking host's edge limit is 20 requests a second per visitor (deploy/production).
+// lazy: seven reads in a row; one SQL reader that stops at a day's first free time if a clinic's week gets slow.
+const SCAN_DAYS = 7;
+const NEXT_DATES = 3;
 const one = (v: string | string[] | undefined) =>
   typeof v === "string" ? v.trim() : Array.isArray(v) ? (v[0] ?? "").trim() : "";
-
-function todayJakarta(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
-}
 
 function parseStep(raw: string, fallback: Step): Step {
   if (raw === "1") return 1;
@@ -51,7 +59,7 @@ function parseStep(raw: string, fallback: Step): Step {
   return fallback;
 }
 
-async function BookingContent({
+export default async function PublicBookingPage({
   params,
   searchParams,
 }: {
@@ -77,15 +85,15 @@ async function BookingContent({
   const pf = prefill(q, catalogRes);
   const defaultStep = firstStep(pf);
   const requestedStep = parseStep(one(q.langkah), defaultStep);
-  const chosenDate = DATE_RE.test(one(q.tanggal)) ? one(q.tanggal) : todayJakarta();
-  const chosenSlotRaw = one(q.mulai);
-  const chosenSlot = ISO_TS_RE.test(chosenSlotRaw) ? chosenSlotRaw : null;
+  const today = todayJakarta();
+  const askedDate = isDate(one(q.tanggal)) && one(q.tanggal) >= today ? one(q.tanggal) : null;
+  let chosenDate = askedDate ?? today;
+  const chosenSlot = isSlot(one(q.mulai)) ? one(q.mulai) : null;
 
-  const effectiveBranchSlug =
-    pf.branchSlug ??
-    (pf.treatmentSlug
-      ? catalogRes.treatments.find((t) => t.slug === pf.treatmentSlug)?.branchSlugs[0] ?? null
-      : catalogRes.branches[0]?.slug ?? null);
+  // Without a chosen branch: the first one that offers the treatment and where the requested doctor practises.
+  const offeredAt = catalogRes.treatments.find((t) => t.slug === pf.treatmentSlug)?.branchSlugs ?? catalogRes.branches.map((b) => b.slug);
+  const doctorAt = catalogRes.doctors.find((d) => d.slug === pf.doctorSlug)?.branchSlugs;
+  const effectiveBranchSlug = pf.branchSlug ?? offeredAt.find((b) => doctorAt?.includes(b)) ?? offeredAt[0] ?? null;
 
   let step: Step = requestedStep;
   if (step === 3 && (!pf.treatmentSlug || !effectiveBranchSlug || !chosenSlot)) {
@@ -93,7 +101,10 @@ async function BookingContent({
   }
   // The step fallbacks run before the slot read, so a step 4 without its intent lands on a step 2 with its slots (HYG-AUDIT-48).
   const jar = await cookies();
-  const hasIntent = Boolean(jar.get(INTENT_COOKIE)?.value);
+  // HYG-AUDIT-117: the address names its booking (intent), so another person's code or confirmation on this device never answers for it.
+  const ref = INTENT_REF_RE.test(one(q.intent)) ? one(q.intent) : null;
+  const intentToken = jar.get(INTENT_COOKIE)?.value?.trim();
+  const hasIntent = Boolean(ref && intentToken && publicBookingIntentRef(intentToken) === ref);
   if (step === 4 && !hasIntent) {
     step = pf.treatmentSlug ? 2 : 1;
   }
@@ -102,37 +113,43 @@ async function BookingContent({
     step = 1;
   }
 
-  let slots: SlotOption[] = [];
+  // The chosen date and the free ones after it. Without a chosen date the page opens on the first free one, not on a full today.
+  const free: { date: string; slots: SlotOption[] }[] = [];
+  const scanFrom = chosenDate;
   if (step === 2 && pf.treatmentSlug && effectiveBranchSlug) {
-    const slotsRes = await getPublicBookingSlots(db, {
-      slug: catalogRes.slug,
-      treatmentSlug: pf.treatmentSlug,
-      branchSlug: effectiveBranchSlug,
-      date: chosenDate,
-      doctorSlug: pf.doctorSlug,
-    });
-    if (slotsRes.state === "open") {
-      slots = slotsRes.slots.map((s) => ({
-        value: s.startsAt,
-        label: clockLabel(s.localTime),
-      }));
+    for (let i = 0; i < SCAN_DAYS && free.length <= NEXT_DATES; i++) {
+      const date = addDays(scanFrom, i);
+      const res = await getPublicBookingSlots(db, {
+        slug: catalogRes.slug,
+        treatmentSlug: pf.treatmentSlug,
+        branchSlug: effectiveBranchSlug,
+        date,
+        doctorSlug: pf.doctorSlug,
+      });
+      if (res.state !== "open") break;
+      if (res.slots.length > 0) free.push({ date, slots: res.slots });
     }
+    if (!askedDate && free[0]) chosenDate = free[0].date;
   }
+  const slots = free.find((d) => d.date === chosenDate)?.slots ?? [];
+  const nextDates = free.filter((d) => d.date !== chosenDate).map((d) => d.date).slice(0, NEXT_DATES);
 
-  const errCode = one(q.galat);
   // S1: Confirmation state and masked phone are authenticated ONLY via server-signed HttpOnly cookies
   // bound to catalogRes.slug and an expiry timestamp — never spoofable via URL query parameters.
-  const confirmPayload = verifyBookingCookiePayload<{ slug?: string; code?: string; status?: string }>(
+  const confirmPayload = verifyBookingCookiePayload<{
+    slug?: string; intent?: string; code?: string; status?: string; layanan?: string; cabang?: string; dokter?: string; mulai?: string; tahan?: string;
+  }>(
     jar.get(CONFIRM_COOKIE)?.value,
   );
+  const own = ref !== null && confirmPayload?.slug === catalogRes.slug && confirmPayload.intent === ref;
   const confirmedCode =
-    confirmPayload?.slug === catalogRes.slug &&
+    own &&
     typeof confirmPayload.code === "string" &&
     /^[A-F0-9]{8}$/.test(confirmPayload.code)
       ? confirmPayload.code
       : "";
   const confirmedKind =
-    confirmPayload?.slug === catalogRes.slug &&
+    own &&
     (confirmPayload.status === "held" || confirmPayload.status === "confirmed")
       ? confirmPayload.status
       : "";
@@ -148,26 +165,51 @@ async function BookingContent({
 
   // HYG-AUDIT-48: Kirim Ulang Kode answers with a notice (a fixed map; any other value shows nothing).
   let state: BookingViewState = { kind: "ready", notice: step === 4 && one(q.info) === "kode_baru" ? "Kode baru sudah dikirim. Kode sebelumnya tidak berlaku lagi." : undefined };
-  if (confirmedCode && confirmedKind) {
+  // HYG-AUDIT-117: the redirect after the booking (selesai=1) shows it; any other booking link starts a new booking. Step 4 with
+  // its code already used (a second Konfirmasi Jadwal, or Back) shows it too, never "wrong code". Only the booking this address names.
+  const finished = one(q.selesai) === "1" || (requestedStep === 4 && !hasIntent);
+  // A step 4 whose code is gone or was replaced by another booking on this device says so, instead of a silent step 2.
+  const errCode = requestedStep === 4 && ref && !hasIntent ? "sesi_berakhir" : one(q.galat);
+  let bookedBranch: (typeof catalogRes.branches)[number] | undefined;
+  if (finished && own && confirmedCode && confirmedKind) {
+    // The signed confirmation holds slugs and the time; the names come from the live catalogue, the address from the published site.
+    bookedBranch = catalogRes.branches.find((b) => b.slug === confirmPayload.cabang);
+    const place = site.dto.branches.find((b) => b.slug === confirmPayload.cabang);
     state = {
       kind: "confirmed",
+      held: confirmedKind === "held",
+      payBy: payBy(confirmPayload.tahan, bookedBranch?.timezone ?? "Asia/Jakarta"),
+      dp: rupiahText(catalogRes.treatments.find((t) => t.slug === confirmPayload.layanan)?.dpAmount),
+      visit: {
+        treatment: catalogRes.treatments.find((t) => t.slug === confirmPayload.layanan)?.name ?? null,
+        doctor: catalogRes.doctors.find((d) => d.slug === confirmPayload.dokter)?.name ?? null,
+        branch: bookedBranch?.name ?? null,
+        address: place?.address ?? null,
+        when: confirmPayload.mulai && isSlot(confirmPayload.mulai) ? visitTime(confirmPayload.mulai, bookedBranch?.timezone ?? "Asia/Jakarta") : null,
+      },
+      homeHref: `/${encodeURIComponent(catalogRes.slug)}`,
+      againHref: `/${encodeURIComponent(catalogRes.slug)}/booking`,
       bookingCode: confirmedCode,
+      // A message is promised only while the clinic's queue is really sent (lib/sending.ts).
       summary:
         confirmedKind === "held"
-          ? "Jadwal sementara Anda telah ditahan menunggu pembayaran uang muka (DP). Klinik akan mengirimkan informasi lanjutan melalui WhatsApp."
-          : "Jadwal kunjungan Anda telah tercatat. Klinik akan mengirimkan pengingat melalui WhatsApp.",
+          ? `Jam Anda ditahan sampai batas di bawah. ${whatsappSending() ? "Klinik mengirim cara membayar DP lewat WhatsApp." : "Untuk membayar DP, hubungi klinik dan sebutkan referensi di bawah."} Kirim bukti bayar sebelum batas itu agar jamnya tidak dilepas.`
+          : `Jadwal kunjungan Anda telah tercatat. ${whatsappSending() ? "Klinik akan mengirimkan pengingat melalui WhatsApp." : "Simpan referensi di bawah untuk ditunjukkan ke klinik."}`,
     };
   } else if (errCode) {
     const messages: Record<string, string> = {
       otp_salah: "Kode OTP tidak sesuai. Periksa kembali kode 6 digit Anda.",
       otp_kedaluwarsa: "Kode OTP sudah kedaluwarsa. Minta kode baru untuk melanjutkan.",
       otp_terkunci: "Batas percobaan kode OTP tercapai. Mulai ulang pembuatan janji untuk mendapatkan kode baru.",
+      sesi_berakhir: "Pembuatan janji ini sudah tidak berlaku di perangkat ini. Pilih waktu lagi, lalu minta kode baru.",
       batas_permintaan: "Terlalu banyak permintaan kode. Tunggu beberapa menit lalu coba lagi.",
       kirim_gagal: "Kode OTP belum dapat dikirim. Silakan coba lagi beberapa saat.",
+      masih_ditahan: "Nomor ini masih punya booking yang menunggu DP. Bayar DP booking itu, atau hubungi klinik untuk mengubahnya.",
       slot_penuh: "Waktu yang dipilih sudah terisi. Silakan pilih waktu lain.",
       tidak_tersedia: "Janji online sedang tidak dapat dibuat untuk pilihan ini. Coba lagi beberapa saat lagi.",
       verifikasi: "Verifikasi keamanan belum berhasil. Selesaikan verifikasi lalu kirim lagi, atau buat janji lewat WhatsApp klinik.",
-      data_diri: "Periksa nama (2–120 huruf), nomor WhatsApp (contoh 081234567890), tanggal lahir dan jenis kelamin.",
+      data_diri: "Periksa nama (2–120 huruf), nomor WhatsApp (contoh 081234567890) dan jenis kelamin.",
+      lahir: "Tanggal lahir tidak sesuai. Periksa tanggal, bulan dan tahunnya.",
     };
     // HYG-AUDIT-22: a step 3 refusal returns here with the choices kept (otp route); the personal data never travels in the URL,
     // so the patient is told to fill it in again.
@@ -180,6 +222,7 @@ async function BookingContent({
   }
 
   const branchForWa =
+    bookedBranch ??
     catalogRes.branches.find((b) => b.slug === effectiveBranchSlug) ?? catalogRes.branches[0] ?? null;
   const wa = whatsappLink(branchForWa?.whatsapp ?? null, {
     brand: catalogRes.brand,
@@ -192,7 +235,7 @@ async function BookingContent({
   // G-07: the widget renders only when a site key is configured; the proxy widens this page's CSP to match.
   const turnstileSiteKey = step === 3 ? process.env.TURNSTILE_SITE_KEY?.trim() || null : null;
   return (
-    <PublicShell site={site.dto} active="booking" cta={null}>
+    <PublicShell site={site.dto} active="booking" cta={null} hideMenu>
       <BookingView
         brand={catalogRes.brand}
         whatsapp={branchForWa?.whatsapp ?? null}
@@ -200,11 +243,13 @@ async function BookingContent({
         prefill={{ ...pf, branchSlug: effectiveBranchSlug }}
         step={step}
         chosenDate={chosenDate}
-        minDate={todayJakarta()}
+        minDate={today}
+        scan={{ from: scanFrom, until: addDays(scanFrom, SCAN_DAYS - 1) }}
+        nextDates={nextDates}
         chosenSlot={chosenSlot}
         slots={slots}
         maskedPhone={safeMaskedPhone}
-        intentId={hasIntent ? "active" : null}
+        intentId={hasIntent ? ref : null}
         wa={wa}
         actions={{
           step1: basePath,
@@ -218,28 +263,5 @@ async function BookingContent({
         turnstileSiteKey={turnstileSiteKey}
       />
     </PublicShell>
-  );
-}
-
-export default function PublicBookingPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ slug: string }>;
-  searchParams: Promise<Query>;
-}) {
-  return (
-    <Suspense
-      fallback={
-        <main className={screen} aria-busy="true">
-          <div className="mx-auto grid max-w-[640px] gap-4">
-            <div className="h-9 w-48 rounded-[var(--radius-field)] bg-[var(--surface-2)]" />
-            <div className="h-44 rounded-[var(--radius-group)] bg-[var(--surface-2)]" />
-          </div>
-        </main>
-      }
-    >
-      <BookingContent params={params} searchParams={searchParams} />
-    </Suspense>
   );
 }

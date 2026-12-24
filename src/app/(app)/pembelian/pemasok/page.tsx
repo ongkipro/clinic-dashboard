@@ -1,15 +1,17 @@
 // Pembelian ▸ Pemasok (UX-52, 19:141): the supplier master with contact and payment terms; purchasing, admin pusat and
 // owner add or edit (T-066 writers). Detail per supplier with its receipts and returns.
+import { Plus } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Suspense } from "react";
-import { ChevronRight } from "lucide-react";
+import { RakKosongScene } from "../../../../components/art/scenes";
+import { DataTable } from "../../../../components/templates/data-table";
+import { ItemCell } from "../../../../components/templates/person";
 import { ListPage } from "../../../../components/templates/templates";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
+import { formatPhone } from "../../../../lib/phone";
 import { loadSuppliers } from "../data";
-import { SupplierForm } from "../forms";
-import { Main, NotOkState, branchQ, wideRole } from "../frame";
+import { branchQ, Main, NotOkState, wideRole } from "../frame";
 import { canSee, matches, SEGMENTS } from "../labels";
 
 export const metadata: Metadata = { title: "Pemasok — Pembelian — Clinic Dashboard" };
@@ -17,35 +19,25 @@ export const metadata: Metadata = { title: "Pemasok — Pembelian — Clinic Das
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
   const d = await loadSuppliers(typeof q.cabang === "string" ? q.cabang : undefined);
-  if (d.kind !== "ok") return <NotOkState d={d} title="Pemasok" />;
-  if (!canSee(d.p.role, "pemasok")) return <NotOkState d={{ kind: "forbidden" }} title="Pemasok" />;
+  if (d.kind !== "ok") return <NotOkState d={d} title="Pemasok" page="/pembelian/pemasok" />;
+  if (!canSee(d.p.role, "pemasok")) return <NotOkState d={{ kind: "forbidden", role: d.p.role }} title="Pemasok" page="/pembelian/pemasok" />;
   const cari = typeof q.cari === "string" ? q.cari.trim() : "";
   const rows = d.suppliers.filter((s) => matches(cari, s.name, s.contact_name));
-  const keep = wideRole(d.p.role) ? { cabang: d.branch.id } : undefined;
+  const bq = branchQ(d.p.role, d.branch.id);
   return (
-    <>
-      <ListPage as="section" title="Pemasok" filters={SEGMENTS(d.p.role, "pemasok", branchQ(d.p.role, d.branch.id))}
-        search={{ name: "cari", label: "Cari nama pemasok atau kontak", value: cari || undefined, action: "/pembelian/pemasok", keep }}
-        state={d.suppliers.length === 0 ? { kind: "empty", message: "Belum ada pemasok." }
-          : rows.length === 0 ? { kind: "filtered-empty", message: `Tidak ada pemasok yang cocok dengan "${cari}".`, clearHref: `/pembelian/pemasok${branchQ(d.p.role, d.branch.id)}` } : { kind: "rows" }}>
-        <ul aria-label="Daftar pemasok" className="m-0 grid min-w-0 list-none gap-2 p-0">
-          {rows.map((s) => (
-            <li key={s.id} className="min-w-0 rounded-[var(--radius-group)] border border-border bg-card shadow-xs">
-              <Link href={`/pembelian/pemasok/${s.id}`} className="flex min-h-[var(--target)] min-w-0 items-center gap-3 p-4 text-[var(--label)] no-underline"><span className="grid min-w-0 flex-1 gap-1">
-                <span className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="font-semibold [overflow-wrap:anywhere]">{s.name}</span>
-                  {!s.active && <StatusBadge tone="locked">Nonaktif</StatusBadge>}
-                </span>
-                <span className="text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]">
-                  {[`Syarat bayar ${s.payment_terms_days} hari`, s.contact_name && `Kontak: ${s.contact_name}`, s.phone].filter(Boolean).join(" · ")}
-                </span>
-              </span><ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" /></Link>
-            </li>
-          ))}
-        </ul>
-      </ListPage>
-      {d.p.can_supplier && <SupplierForm ctx={d.ctx} />}
-    </>
+    <ListPage as="section" title="Pemasok" subtitle="Perusahaan tempat klinik membeli barang dan bahan." tabs={SEGMENTS(d.p.role, "pemasok", bq)}
+      primaryAction={d.p.can_supplier ? { label: "Tambah Pemasok", href: `/pembelian/pemasok/baru${bq}`, icon: <Plus /> } : undefined}
+      search={{ name: "cari", label: "Cari pemasok atau kontak", value: cari || undefined, action: "/pembelian/pemasok", keep: wideRole(d.p.role) ? { cabang: d.branch.id } : undefined }}
+      state={d.suppliers.length === 0 ? { kind: "empty", art: <RakKosongScene />, message: "Belum ada pemasok." }
+        : rows.length === 0 ? { kind: "filtered-empty", message: `Tidak ada pemasok yang cocok dengan "${cari}".`, clearHref: `/pembelian/pemasok${bq}` } : { kind: "rows" }}>
+      <DataTable caption="Daftar pemasok" from="40em" rows={rows} rowKey={(s) => s.id} columns={[
+        { id: "nama", label: "Nama", cell: (s) => <ItemCell href={`/pembelian/pemasok/${s.id}`} name={s.name} /> },
+        { id: "syarat", label: "Syarat bayar", cell: (s) => `${s.payment_terms_days} hari` },
+        { id: "kontak", label: "Kontak", cell: (s) => s.contact_name ?? "Belum diisi", off: (s) => !s.contact_name },
+        { id: "telepon", label: "Telepon", cell: (s) => (s.phone ? formatPhone(s.phone) : "Belum diisi"), off: (s) => !s.phone },
+        { id: "status", label: "Status", cell: (s) => <StatusBadge tone={s.active ? "success" : "locked"}>{s.active ? "Aktif" : "Nonaktif"}</StatusBadge> },
+      ]} />
+    </ListPage>
   );
 }
 

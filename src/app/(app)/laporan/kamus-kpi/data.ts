@@ -9,9 +9,9 @@ import { parseReport } from "./view";
 
 export const KAMUS_ROLES: readonly Role[] = NAV.flatMap((g) => g.pages).find((p) => p.href === DICTIONARY_ROUTE)?.roles ?? [];
 
-export async function loadKamus(q: { laporan?: string }): Promise<{ kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "ok"; report?: ReportId }> {
+export async function loadKamus(q: { laporan?: string; cari?: string }): Promise<{ kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "ok"; role: string; report?: ReportId; q?: string }> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
   if (rc.kind === "blocked" || !KAMUS_ROLES.includes(rc.active.context.actingRole as Role)) return { kind: "forbidden" };
-  return { kind: "ok", report: parseReport(q.laporan) };
+  return { kind: "ok", role: rc.active.context.actingRole, report: parseReport(q.laporan), q: q.cari?.trim().slice(0, 60) || undefined };
 }

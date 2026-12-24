@@ -5,10 +5,20 @@
 import type pg from "pg";
 import { CommandError, runCommand, type ErrorCode, type Json } from "../../lib/command";
 import { assertProductionGoLive } from "../vendor/profile/profile";
+import { contentsMark, savedMark } from "./contents";
 
 export class PackageError extends CommandError {
   constructor(code: ErrorCode, readonly reason?: string) {
     super(code);
+  }
+}
+/** Somebody else saved this package's contents after the form was opened. `rows` is what it holds now, `waiting` what its change that waits for a
+ *  review holds when somebody filled that one apart; `mark` is what a person who read both sends back as `seen`. */
+export class PackageContentsChanged extends PackageError {
+  readonly mark: string;
+  constructor(readonly rows: PackageContents["rows"], readonly waiting?: PackageContents["rows"]) {
+    super("ERR_VERSION_CONFLICT", "package_contents_changed");
+    this.mark = savedMark(rows, waiting);
   }
 }
 const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
@@ -26,18 +36,46 @@ export async function call<T>(fn: () => Promise<T>): Promise<T> {
     throw e;
   }
 }
-async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
+// `before` and `after` run inside the command, `after` under the locks it took; a refusal it throws undoes the command.
+export async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[],
+  after?: (c: pg.ClientBase) => Promise<void>, before?: (c: pg.ClientBase) => Promise<void>) {
   await assertProductionGoLive(db);
-  const out = await call(() => runCommand<T>(db, { command: name, key, body }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T));
+  const out = await call(() => runCommand<T>(db, { command: name, key, body }, async (c) => {
+    await before?.(c);
+    const r = ((await c.query(sql, args)).rows[0]?.r ?? null) as T;
+    await after?.(c);
+    return r;
+  }));
   if (!out.ok) throw out.error;
   return { result: out.result, replayed: out.replayed };
 }
 
 // ── Writers ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export async function setPackageContents(db: pg.ClientBase, key: string, versionId: string, rows: { serviceItemId: string; count: number }[]) {
+// The contents belong to the package: a change that waits for its review copied them when it was made (package_contents_carry), so it gets the new
+// ones too, or its approval would bring the old ones back. A replaced version is refused: a page left open would save where nobody sells (N12).
+// `seen` is the savedMark the person had on the screen: contents saved by somebody else since then are not overwritten unread (0263 wave), nor are
+// those of the waiting change when somebody filled that one apart.
+export async function setPackageContents(db: pg.ClientBase, key: string, versionId: string, rows: { serviceItemId: string; count: number }[], seen?: string) {
   const p = { rows: rows.map((r) => ({ service_item_id: r.serviceItemId, count: r.count })) };
-  await command(db, "package_contents_set", key, { version_id: versionId, contents: p }, `select package_contents_set($1, $2::jsonb) as r`, [versionId, JSON.stringify(p)]);
+  await command(db, "package_contents_set", key, { version_id: versionId, contents: p, ...(seen === undefined ? {} : { seen }) }, `select package_contents_set($1, $2::jsonb) as r`, [versionId, JSON.stringify(p)], async (c) => {
+    const { state, waiting } = (await c.query(`select v.state, (select w.id from catalog_versions w where w.item_id = v.item_id and w.state = 'pending_review' and w.id <> v.id) waiting
+                                                 from catalog_versions v where v.id = $1`, [versionId])).rows[0] ?? {};
+    if (state !== "active" && state !== "pending_review") throw new PackageError("ERR_VERSION_CONFLICT", "package_replaced");
+    if (state === "active" && waiting) await c.query(`select package_contents_set($1, $2::jsonb)`, [waiting, JSON.stringify(p)]);
+  }, seen === undefined ? undefined : async (c) => {
+    // the reader takes the clinic's lock, so two saves at once are compared one after the other
+    const now = (await c.query(`select package_contents_get($1) as r`, [versionId])).rows[0].r as PackageContents;
+    const v = (await c.query(`select v.state, (select w.id from catalog_versions w where w.item_id = v.item_id and w.state = 'pending_review' and w.id <> v.id) waiting
+                                from catalog_versions v where v.id = $1`, [versionId])).rows[0] ?? {};
+    if (!now.can_edit || now.sold || (v.state !== "active" && v.state !== "pending_review")) return; // sold and replaced have their own answer
+    const next = v.state === "active" && v.waiting ? ((await c.query(`select package_contents_get($1) as r`, [v.waiting])).rows[0].r as PackageContents).rows : undefined;
+    const [read, readNext] = seen.split("|");
+    const [mark, fresh] = [contentsMark(now.rows), contentsMark(p.rows)];
+    if (![read, fresh].includes(mark) || (next && ![mark, fresh, readNext].includes(contentsMark(next)))) {
+      throw new PackageContentsChanged(now.rows, next && contentsMark(next) !== mark ? next : undefined);
+    }
+  });
 }
 export async function reserveSession(db: pg.ClientBase, key: string, packageId: string, visitId: string, serviceItemId?: string) {
   const p: Record<string, Json> = serviceItemId ? { service_item_id: serviceItemId } : {};
@@ -82,13 +120,18 @@ export async function topUpBalance(db: pg.ClientBase, key: string, patientId: st
 // ── Readers ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export type SessionRow = {
-  id: string; seq: number; service_item_id: string; service: string | null; value: number; state: "available" | "reserved" | "redeemed" | "closed";
+  id: string; seq: number; service_item_id: string; service: string | null; value: number; state: "available" | "reserved" | "redeemed" | "closed" | "reversed";
   visit_id: string | null; redeemed_at: string | null; redeemed_branch: string | null; pending_substitution: boolean;
+  // P18 (0222): a counted session corrected (reversed), the session a replacement stands for, and the state of its latest correction request
+  reversed_at: string | null; replaces_seq: number | null; reversal: "requested" | "denied" | "confirmed" | "rejected" | "approved" | null;
   patient: { id: string; name: string | null; mrn: string } | null; // T-082: the treated patient (owner or beneficiary)
 };
 export type PackageRow = {
   id: string; name: string; price: number; paid: number; min_dp: number; state: "active" | "expired" | "cancelled"; validity_end: string;
-  invoice_id: string; invoice_number: string | null; outstanding: number; sold_branch: { id: string; name: string };
+  // P18 (0220): the whole last day in the zone of the selling branch (YYYY-MM-DD), whether it is over, and what an extension or a restore did
+  last_day: string; ended: boolean; extended: boolean; restored_from_id: string | null;
+  // null for a package without an invoice of its own (imported, or restored after expiry)
+  invoice_id: string | null; invoice_number: string | null; outstanding: number; sold_branch: { id: string; name: string };
   redeemed: number; reserved: number; unlocked_value: number; next_need: number | null; paid_unused_moved: number | null; remainder_cancelled: number | null;
   sessions: SessionRow[];
   // T-082 (PR-93): the sharing snapshot, the active beneficiaries and whether the role may add one.
@@ -97,7 +140,7 @@ export type PackageRow = {
 };
 // A package shared with the patient (a beneficiary projection: no billing fields, no other beneficiaries).
 export type SharedPackageRow = {
-  id: string; name: string; state: "active"; validity_end: string; sold_branch: { id: string; name: string };
+  id: string; name: string; state: "active"; validity_end: string; last_day: string; ended: boolean; sold_branch: { id: string; name: string };
   shared_from: { id: string; name: string | null; mrn: string }; redeemed: number; reserved: number; unlocked_value: number; next_need: number | null;
   can_reserve: boolean; can_cancel: false; can_share: false;
   sessions: { id: string; seq: number; service_item_id: string; service: string | null; state: SessionRow["state"]; visit_id: string | null; mine: boolean }[];

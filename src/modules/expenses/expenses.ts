@@ -74,7 +74,7 @@ export type ExpenseRow = {
   funding: ExpenseFunding; amount: number; state: "recorded" | "reversed"; has_receipt: boolean; receipt_file_name: string | null; receipt_media_type: string | null;
   supplier: { id: string; name: string } | null;
   payable: { invoice_id: string; number: string; state: "open" | "paid" | "reversed"; due_date: string; paid: number; credited: number } | null;
-  recorded_at: string; recorded_as: string;
+  recorded_at: string; recorded_as: string; recorded_by?: string | null; // by name since 0318
 };
 export type ExpenseList = {
   role: string; branch_id: string | null; can_record: boolean; can_reverse: boolean; can_categories: boolean;
@@ -83,6 +83,15 @@ export type ExpenseList = {
 export const listExpenses = (db: pg.ClientBase, o: { branchId?: string | null; from: string; to: string; categoryId?: string | null; funding?: ExpenseFunding | null }) =>
   call(async () => (await db.query(`select expenses_list($1, $2::date, $3::date, $4, $5) as r`,
     [o.branchId ?? null, o.from, o.to, o.categoryId ?? null, o.funding ?? null])).rows[0].r as ExpenseList);
+// One expense by its id: its business date is read under RLS (expenses_read: this tenant, a manager's active branch only), then the list of
+// that day decides again. Another tenant's or branch's id, or one that does not exist, is the same "not found".
+export async function readExpense(db: pg.ClientBase, expenseId: string): Promise<{ e: ExpenseRow; d: ExpenseList }> {
+  const at = (await db.query<{ on: string }>(`select business_date::text as on from expenses where id = $1`, [expenseId])).rows[0]?.on;
+  const d = at ? await listExpenses(db, { from: at, to: at }) : null;
+  const e = d?.rows.find((x) => x.id === expenseId);
+  if (!d || !e) throw new CommandError("ERR_NOT_FOUND");
+  return { e, d };
+}
 export const expenseReceipt = (db: pg.ClientBase, expenseId: string) =>
   call(async () => (await db.query<{ file_name: string; media_type: string; content: Buffer }>(`select * from expense_receipt($1)`, [expenseId])).rows[0]);
 export type BranchTotal = { branch_id: string; category_id: string; amount: number };

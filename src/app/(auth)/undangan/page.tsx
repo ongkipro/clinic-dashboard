@@ -4,6 +4,7 @@
 // has an account signs in first and returns here; the page then offers "Terima Undangan" for that account (the database checks the
 // email), or says that another account is signed in and offers Keluar.
 import type { Metadata } from "next";
+import { MasukScene } from "../../../components/art/scenes";
 import { AuthHeader } from "../auth-header";
 import { Invitation } from "./invitation";
 import s from "../auth.module.css";
@@ -13,9 +14,9 @@ export const metadata: Metadata = { title: "Undangan Staf", robots: { index: fal
 export default function UndanganPage() {
   return (
     <main className={s.screen}>
-      <div className={s.panel}>
+      <div className={`${s.panel} @container`}>
         <AuthHeader title="Undangan Staf" />
-        <Invitation />
+        <Invitation scene={<MasukScene className="[@media(max-height:699px)]:hidden" />} />
       </div>
     </main>
   );

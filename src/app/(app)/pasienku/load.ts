@@ -2,17 +2,19 @@
 // nothing is invented. K19 (target, closing value, plans) and the own commission K17 come from ONE reading, `target_mine` (its scorecard's commission_net = gross + adjustments
 // of the month), so the two figures cannot disagree and no other staff member's figure has a place to enter. "Perlu Dihubungi", "Belum Memilih" and "Paket Hampir Habis" are the BC's
 // own follow-up tasks (`followup_list`, scope "mine": assignee = the acting BC); "Menunggu Dokter" is the visits of the branch's day whose intake this BC sent and the doctor has not
-// started (`pendampingan_visits`). What no reader a BC may call carries — K9 (dashboard_kpi refuses the role), the dormant count (the CS queue), the item counts and value of a plan,
-// the sessions left of a package — is `unavailable` with its reason, never 0. The database decides who reads what; data.ts puts the role gate in front, and this core — no
+// started (`pendampingan_visits`). What no reader a BC may call carries — K9 (dashboard_kpi refuses the role), the dormant count (the CS queue), the item counts and value of a plan
+// — is `unavailable` with its reason, never 0. The database decides who reads what; data.ts puts the role gate in front, and this core — no
 // `server-only` — is what the PostgreSQL tests and the isolation case run as another tenant's BC.
 import type pg from "pg";
 import { CommandError } from "../../../lib/command";
 import { myTarget, type MyTarget } from "../../../modules/commission/targets/targets";
-import { queue, type QueueVisit } from "../../../modules/clinical/intake/intake";
+import { notStarted, queue, type QueueVisit } from "../../../modules/clinical/intake/intake";
+import { waitingForChoice } from "../../../modules/pharmacy/choices";
+import { type SessionsLeft, sessionsLeftOrNull } from "../../../modules/packages/sessions-left";
 import { type FollowupRow, followupList, type FollowupRule } from "../../../modules/crm/followups/followups";
 import { getBranch } from "../../../modules/org/branches/branches";
 import { localDate, time as clock, ZONE } from "../jadwal/labels";
-import type { Amount, ContactRow, FollowupReason, PackageRow, PasienkuData, PasienkuProps, Rows, Target, UnselectedRow, WaitingRow } from "./model";
+import type { Amount, ArrivedRow, ContactRow, DiscussRow, FollowupReason, PackageRow, PasienkuData, PasienkuProps, Rows, Target, UnselectedRow, WaitingRow } from "./model";
 
 // The BC only: every reader below is the BC's own (target_mine admits the eight own-target roles, pendampingan_visits and the BC queue of followup_list the BC).
 export const READERS = ["bc"] as const;
@@ -29,7 +31,8 @@ export const REASONS = {
   k9: "Rencana dipilih per BC belum tersedia: pembaca dashboard tidak melayani peran BC",
   dormant: "Pasien lama tidak datang ada di antrean CS; BC belum punya pembacanya",
   noteUnselected: "Jumlah item dan nilai rencana belum tersedia: pembaca tindak lanjut tidak membawanya.",
-  notePackage: "Sisa sesi dan masa berlaku belum tersedia: pembaca tindak lanjut hanya membawa tanggal pengingat.",
+  notePackage: "Sisa sesi dan masa berlaku sebagian paket belum bisa ditampilkan.",
+  noteWaiting: "Sisa sesi paket belum bisa ditampilkan.",
   badAmount: "Nilai dari pembacaan tidak valid",
 } as const;
 
@@ -90,11 +93,31 @@ const periodLabel = (key: string) => `${MONTHS[Number(key.slice(5, 7)) - 1] ?? k
 
 // "Menunggu Dokter": today's open visits of the branch whose intake was SENT BY THIS BC and whose doctor step has not started. `author_id` is the only marker of "my patient" the
 // BC's reader carries; a visit without a sent intake is not waiting for the doctor yet.
-export function waitingOf(visits: QueueVisit[], staffId: string, tz: string): WaitingRow[] {
+const waitsFor = (v: QueueVisit, staffId: string) => !v.closed && v.intakeState === "sent" && v.authorId === staffId && v.doctor === "not_started";
+export function waitingOf(visits: QueueVisit[], staffId: string, tz: string, left: SessionsLeft | null = null): WaitingRow[] {
   return visits
-    .filter((v) => !v.closed && v.intakeState === "sent" && v.authorId === staffId && v.doctor === "not_started")
-    .map((v) => ({ visitId: v.id, patient: v.patientName, mrn: v.patientMrn, arrived: `${clock(v.checkedInAt, tz)} ${ZONE[tz] ?? ""}`.trim(), href: LINKS.visit(v.id) }));
+    .filter((v) => waitsFor(v, staffId))
+    .map((v) => ({
+      visitId: v.id, patient: v.patientName, mrn: v.patientMrn, arrived: `${clock(v.checkedInAt, tz)} ${ZONE[tz] ?? ""}`.trim(), href: LINKS.visit(v.id),
+      packages: left?.get(v.patientId) ?? [],
+    }));
 }
+
+// "Menunggu Pendampingan" (N11): the rows of Pendampingan under "Belum Dimulai" (pendampingan/page.tsx), so the count is that list's count. Not this BC's
+// alone: until an intake is started a visit belongs to nobody. The reader answers in order of arrival, so the longest wait is first.
+export function arrivedOf(visits: QueueVisit[], tz: string, now: Date): ArrivedRow[] {
+  return visits
+    .filter(notStarted)
+    .map((v) => ({
+      visitId: v.id, patient: v.patientName, mrn: v.patientMrn, arrived: `${clock(v.checkedInAt, tz)} ${ZONE[tz] ?? ""}`.trim(),
+      minutes: Math.max(0, Math.floor((now.getTime() - v.checkedInAt.getTime()) / 60_000)), href: LINKS.visit(v.id),
+    }));
+}
+
+// "Diskusi Pilihan": the doctor is done and the patient has not chosen yet. The whole branch's, like the arrivals: whoever is free talks the plan over.
+export const discussOf = (visits: QueueVisit[], staffId: string, tz: string): DiscussRow[] => visits.map((v) => ({
+  visitId: v.id, patient: v.patientName, mrn: v.patientMrn, arrived: `${clock(v.checkedInAt, tz)} ${ZONE[tz] ?? ""}`.trim(), href: LINKS.visit(v.id), by: v.authorId !== staffId ? v.authorName : null,
+}));
 
 const done = <T,>(rows: T[], extra: { incomplete?: string; note?: string } = {}): Rows<T> => ({ state: "value", rows, ...extra });
 
@@ -123,10 +146,18 @@ export async function summaryIn(db: pg.ClientBase, role: string, activeBranchId:
   // The branch's day, for the doctor wait.
   const qu = await guarded(db, "pendampingan_visits", () => queue(db, branch.id));
 
+  const ch = qu.ok ? await guarded(db, "waiting_for_choice", () => waitingForChoice(db, branch.id, qu.value.visits)) : qu;
+
   const followups: FollowupRow[] = fu.ok && Array.isArray(fu.value.followups) ? fu.value.followups : [];
   const full = fu.ok && followups.length >= OPEN_LIMIT;
   // belt and braces: the reader already filters by assignee and queue; the view never shows a row that is not this BC's own open BC-queue task
   const owned = followups.filter((f) => f.state === "open" && f.role_queue === "bc" && f.assignee_staff_id === staffId);
+
+  // Sessions left and expiry (package_sessions_left, no rupiah) of the patients on this page: those of the package reminders and those waiting for
+  // the doctor. Null when it could not be read: the rows then carry null and the section says so.
+  const shown = [...owned.filter((f) => f.rule_code === "package_expiry").map((f) => f.patient_id), ...(qu.ok ? qu.value.visits.filter((v) => waitsFor(v, staffId)).map((v) => v.patientId) : [])]
+    .filter((x): x is string => typeof x === "string" && UUID.test(x));
+  const left = shown.length ? await sessionsLeftOrNull(db, shown) : null;
 
   const contactRows: ContactRow[] = [];
   const unselected: UnselectedRow[] = [];
@@ -139,7 +170,8 @@ export async function summaryIn(db: pg.ClientBase, role: string, activeBranchId:
     if (f.rule_code === "plan_unselected") {
       unselected.push({ id: f.id, patient: t.patient, mrn: t.mrn, items: null, value: null, dueOn: t.dueOn, overdueDays: f.overdue === true ? daysBetween(t.dueOn, today) : 0, href: link });
     } else if (f.rule_code === "package_expiry") {
-      packages.push({ id: f.id, patient: t.patient, mrn: t.mrn, sessionsLeft: null, validUntil: null, dueOn: t.dueOn, href: link });
+      const pk = left?.get(f.patient_id ?? "")?.find((k) => k.id === f.source_id);
+      packages.push({ id: f.id, patient: t.patient, mrn: t.mrn, sessionsLeft: pk?.left ?? null, validUntil: pk?.valid_until ?? null, reserved: pk?.reserved, expired: pk?.expired, dueOn: t.dueOn, href: link });
     } else if (!OWN_SECTION_RULES.includes(f.rule_code) && (f.overdue === true || f.due_today === true)) {
       contactRows.push({ id: f.id, patient: t.patient, mrn: t.mrn, reason: t.reason, dueOn: t.dueOn, overdue: f.overdue === true, href: link });
     }
@@ -152,11 +184,14 @@ export async function summaryIn(db: pg.ClientBase, role: string, activeBranchId:
     ? targetOf(tg.value)
     : { target: { period: periodLabel(monthOf(today)), closing: gap(REASONS.target), target: null, plansActual: null, plansTarget: null, href: LINKS.target } satisfies Target, commission: { amount: gap(REASONS.target), href: LINKS.komisi } };
 
+  const waitingRows = (rows: WaitingRow[]) => done(rows, rows.length > 0 && left === null ? { note: REASONS.noteWaiting } : {});
   const data: PasienkuData = {
+    arrived: qu.ok ? done(arrivedOf(qu.value.visits, tz, now)) : gap(REASONS.visits),
+    discuss: ch.ok ? done(discussOf(ch.value, staffId, tz)) : gap(REASONS.visits),
     contact: fromFollowups(contactRows),
-    waiting: qu.ok ? done(waitingOf(qu.value.visits, staffId, tz)) : gap(REASONS.visits),
+    waiting: qu.ok ? waitingRows(waitingOf(qu.value.visits, staffId, tz, left)) : gap(REASONS.visits),
     unselected: fromFollowups(unselected, REASONS.noteUnselected),
-    packages: fromFollowups(packages, REASONS.notePackage),
+    packages: fromFollowups(packages, packages.some((p) => p.sessionsLeft === null) ? REASONS.notePackage : undefined),
     dormant: { ...gap(REASONS.dormant), href: null },
     k9: { ...gap(REASONS.k9), href: null },
     target,

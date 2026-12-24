@@ -6,7 +6,7 @@
 //   stock_item_list (0077)       → items below their branch minimum (Scenario PR-33b, with Buat PO)
 //   po_list (0084)               → POs sent but not fully received
 //   complaint_list (0074)        → open complaints the manager handles (layanan, by complaint_readable; a count only)
-//   target_list (0103)           → staff of the branch: completions, K19 for BCs with a target (branch closing value)
+//   target_list (0103)           → staff of the branch: completions, K19 for BCs with a target (clinic-wide, as Target & Scorecard)
 //   visits_today (0067, via the Hari Ini board's today()) → Menunggu pembayaran: a COUNT of the branch's visits waiting for payment now
 //                                  (unpaid(): open, payment in progress or blocked; DEC-057), today's and older ones alike — the same
 //                                  population as the tile's link /hari-ini?tampilan=belum-bayar. Only the count leaves this function.
@@ -27,33 +27,18 @@ import { calendar } from "../../../../modules/scheduling/appointments/appointmen
 import { settingValue } from "../../../../modules/settings/settings";
 import { localDate } from "../../../../modules/tax/policy";
 import { STEP_COLUMNS, today as visitsToday, unpaid, type Visit } from "../../../../modules/visits/visits";
+import { part } from "../part";
+import { targetProgress } from "./model";
 
 // Fields with no existing reader for one branch today (the exact next scope; left absent → "Belum tersedia").
 // HYG-AUDIT-1 (F1-07 wiring): today_counts.in_treatment, today_counts.visits, wait_minutes and chase.waiting_long now come from the board
-// and SET-38 this reader already has, chase.approvals from the role's inbox; the others stay here.
-export const MISSING = [
-  "chase.unpaid_bills", "chase.unpaid_additions", "chase.receivables_due", "chase.no_shows_to_rebook",
-  "today_counts.rooms_in_use", "today_counts.devices_in_use", "today_counts.staff_on_duty",
-  "tomorrow.leave_conflicts", "staff[].k17_rupiah",
-] as const;
+// and SET-38 this reader already has, chase.approvals from the role's inbox. Bills, additions, receivables, reservations, staff and cash
+// come from readBranchToday (today.ts); commission stays off this page (DEC-152).
+export const MISSING = ["chase.no_shows_to_rebook"] as const;
 
 type Raw = Record<string, unknown>;
 const OPEN_PO = new Set(["sent", "partially_received"]);
 const ON_BOOK = new Set(["booked", "confirmed", "arrived", "no_show"]); // held, cancelled and rescheduled are not on the day's book
-
-// One reader under a savepoint: a refusal of this widget for the role leaves it out; a branch outside scope still throws.
-async function part<T>(db: pg.ClientBase, fn: () => Promise<T>): Promise<T | undefined> {
-  await db.query("savepoint ringkasan_cabang");
-  try {
-    const r = await fn();
-    await db.query("release savepoint ringkasan_cabang");
-    return r;
-  } catch (e) {
-    await db.query("rollback to savepoint ringkasan_cabang");
-    if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return undefined;
-    throw e;
-  }
-}
 
 const addDay = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
@@ -69,15 +54,10 @@ export async function readBranchSummary(db: pg.ClientBase, branchId: string, rol
   const win = await part(db, () => calendar(db, branchId, today, tomorrow));
   const k15 = await part(db, () => kpi(db, { kpi: "k15", from: tomorrow, to: tomorrow, branchId, detail: true }));
   const k18 = await part(db, () => kpi(db, { kpi: "k18", from: monthFrom, to: today, branchId }));
-  const items = await part(db, () => listItems(db, branchId));
-  const pos = await part(db, () => listPurchaseOrders(db, branchId));
-  const complaints = await part(db, () => listComplaints(db, branchId, null));
-  const targets = await part(db, () => listTargets(db, { period: today.slice(0, 7), branchId }));
   const board = await part(db, () => visitsToday(db, branchId));
 
   const out: Raw = { branch_id: branchId, today };
   const chase: Raw = {};
-  if (complaints) chase.complaints = complaints.tasks.filter((t) => t.state !== "resolved").length;
   // F1-07 (4): the role's waiting approvals — the population /persetujuan lists (RLS limits a manager to its allowed branches); a full page
   // (≥ the inbox cap) is not a true count, so it stays unavailable
   const inbox = role ? await part(db, () => listInbox(db, role)) : undefined;
@@ -141,6 +121,18 @@ export async function readBranchSummary(db: pg.ClientBase, branchId: string, rol
   }
   out.tomorrow = tm;
 
+  // staff assigned to this branch, with the role of that assignment
+  const roles = new Map((await db.query<{ staff_id: string; role: string }>(
+    `select distinct on (staff_id) staff_id, role from staff_branches where branch_id = $1 order by staff_id, role`, [branchId])).rows.map((r) => [r.staff_id, r.role]));
+
+  // Last on purpose (DEC-220): each of these four holds the clinic's staff_access lock until the transaction ends, and every payment and
+  // check-in of the clinic waits for it. Every other read goes above this line.
+  const items = await part(db, () => listItems(db, branchId));
+  const pos = await part(db, () => listPurchaseOrders(db, branchId));
+  const targets = await part(db, () => listTargets(db, { period: today.slice(0, 7), branchId }));
+  const complaints = await part(db, () => listComplaints(db, branchId, null));
+
+  if (complaints) chase.complaints = complaints.tasks.filter((t) => t.state !== "resolved").length;
   const stock: Raw = {};
   if (k18) {
     stock.expiring_30d = Number(k18.by_dim.expiring ?? 0);
@@ -154,15 +146,12 @@ export async function readBranchSummary(db: pg.ClientBase, branchId: string, rol
   out.stock = stock;
 
   if (targets) {
-    // staff assigned to this branch in an own-target role; K19 only for a BC with a target (the branch's closing value); K17 has no
-    // per-branch owed reader (dashboard_kpi k17 drops paid_net when filtered by branch, so it would overstate owed) → left out
-    const roles = new Map((await db.query<{ staff_id: string; role: string }>(
-      `select distinct on (staff_id) staff_id, role from staff_branches where branch_id = $1 order by staff_id, role`, [branchId])).rows.map((r) => [r.staff_id, r.role]));
+    // K19 only for a BC with a target; commission is not shown here (DEC-152)
     // target_list(p_branch) already returns only the staff assigned to this branch; the role comes from their assignment here
     out.staff = targets.rows.map((r) => ({
       staff_id: r.staff_id, name: r.staff, role: r.is_bc ? "bc" : roles.get(r.staff_id),
       completions: r.scorecard.completed_services,
-      k19: r.is_bc ? (r.target ? { closing_rupiah: r.branch_closing_value ?? r.closing_value_actual, target_rupiah: r.target.closing_value_target } : { closing_rupiah: 0, target_rupiah: 0 }) : null,
+      k19: r.is_bc ? targetProgress(r) : null,
     }));
   }
   return out;

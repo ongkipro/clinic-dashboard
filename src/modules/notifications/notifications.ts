@@ -50,16 +50,17 @@ export type Notification = {
   branchId: string | null;
   createdAt: Date;
   acknowledged: { staffId: string; role: string; name: string; at: Date } | null;
+  settledAt: Date | null; // 0288: the step it asked for was done elsewhere; it no longer counts
 };
 
 // Notifikasi (Saya) and the bell: what the acting staff member may see, newest first.
 export async function list(db: pg.ClientBase, opts: { open?: boolean; limit?: number } = {}): Promise<Notification[]> {
   const { rows } = await db.query(
     `select n.id, n.type, coalesce(t.label, n.type) as label, n.subject_kind, n.subject_id, n.branch_id, n.created_at,
-            n.acknowledged_by, n.acknowledged_as, n.acknowledged_at, n.acknowledged_name as ack_name
+            n.acknowledged_by, n.acknowledged_as, n.acknowledged_at, n.acknowledged_name as ack_name, n.settled_at
        from notifications n
        left join lateral (select label from notification_labels() l where l.key = n.type) t on true
-      where ($1::boolean is not true or n.acknowledged_at is null)
+      where ($1::boolean is not true or (n.acknowledged_at is null and n.settled_at is null))
       order by n.created_at desc, n.id desc limit $2`,
     [opts.open ?? false, Math.min(opts.limit ?? 50, 200)],
   );
@@ -74,9 +75,10 @@ export async function list(db: pg.ClientBase, opts: { open?: boolean; limit?: nu
     acknowledged: r.acknowledged_at
       ? { staffId: r.acknowledged_by, role: r.acknowledged_as, name: r.ack_name ?? "", at: r.acknowledged_at }
       : null,
+    settledAt: r.settled_at ?? null,
   }));
 }
 
 export async function openCount(db: pg.ClientBase): Promise<number> {
-  return (await db.query<{ n: number }>(`select count(*)::int as n from notifications where acknowledged_at is null`)).rows[0].n;
+  return (await db.query<{ n: number }>(`select count(*)::int as n from notifications where acknowledged_at is null and settled_at is null`)).rows[0].n;
 }

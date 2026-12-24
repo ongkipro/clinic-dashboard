@@ -1,47 +1,67 @@
-// Templat Dokumen (UX-54, 17:182, SET-32; T-058): the templates of the kinds the role edits, by kind (Struk ·
-// Persetujuan · Surat · Halaman Legal; the facility head sees the clinical ones), with the current version and
-// whether it was used. Owner, admin pusat, facility head.
+// Templat Dokumen (UX-54, 17:182, SET-32; T-058): the templates of the kinds the role makes, by kind (Struk · Surat; the facility head
+// letters), with the last change, whether it was used and whether it is still a draft. Consent and legal templates do nothing (N12): their
+// tab shows only while the clinic has one, to read and retire it. Owner, admin pusat, facility head.
 import type { Metadata } from "next";
+import { ClipboardList, Plus } from "lucide-react";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { ListPage, Row, RowList } from "../../../../components/templates/templates";
+import type { DataColumn } from "../../../../components/templates/data-table";
+import { ItemCell } from "../../../../components/templates/person";
+import { LinkCards, TableOrRows } from "../../../../components/templates/rows";
+import { ListPage, Row } from "../../../../components/templates/templates";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
-import type { TemplateKind } from "../../../../modules/documents/documents";
+import { mayOpen } from "../../../../lib/may-open";
+import type { TemplateKind, TemplateRow } from "../../../../modules/documents/documents";
 import { loadTemplates } from "../data";
-import { KIND_LABEL, kindsFor, LETTER_TYPE_LABEL } from "../labels";
+import { KIND_LABEL, KIND_PURPOSE, kindsFor, LETTER_TYPE_LABEL, OFFERED, when } from "../labels";
 
 export const metadata: Metadata = { title: "Templat Dokumen — Clinic Dashboard" };
+
+type Listed = TemplateRow & { draft: boolean };
+const status = (t: Listed) => (t.draft ? <StatusBadge tone="draft">Draf</StatusBadge>
+  : <StatusBadge tone={t.state === "active" ? "success" : "locked"}>{t.state === "active" ? "Aktif" : "Pensiun"}</StatusBadge>);
+const use = (t: TemplateRow) => (t.used ? "Sudah dipakai" : "Belum dipakai");
+const COLUMNS: [DataColumn<Listed>, ...DataColumn<Listed>[]] = [
+  { id: "nama", label: "Nama templat", fill: true, cell: (t) => <ItemCell name={t.name} href={`/templat/dokumen/${t.id}`} /> },
+  { id: "jenis", label: "Jenis surat", cell: (t) => (t.letter_type ? LETTER_TYPE_LABEL[t.letter_type] : "") },
+  { id: "diubah", label: "Terakhir diubah", cell: (t) => (t.updated_at ? when(t.updated_at) : "Belum ada isi") },
+  { id: "pakai", label: "Pemakaian", cell: use },
+  { id: "status", label: "Status", cell: status },
+];
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
   const d = await loadTemplates(null);
   if (d.kind === "redirect") redirect(d.to);
-  if (d.kind !== "ok") return <ListPage as="section" title="Templat Dokumen" state={{ kind: "permission", object: "templat dokumen" }} />;
-  const kinds = kindsFor(d.role);
+  if (d.kind !== "ok") return <ListPage as="section" title="Templat Dokumen" state={{ kind: "permission", object: "templat dokumen", page: "/pengaturan/dokumen", role: d.kind === "forbidden" ? d.role : undefined }} />;
+  const kinds = [...kindsFor(d.role), ...Object.keys(KIND_LABEL).filter((k) => !OFFERED.has(k) && d.templates.some((t) => t.kind === k))];
   const kind = typeof q.jenis === "string" && kinds.includes(q.jenis) ? q.jenis : kinds[0];
-  const rows = d.templates.filter((t) => t.kind === (kind as TemplateKind));
+  const rows: Listed[] = d.templates.filter((t) => t.kind === (kind as TemplateKind)).map((t) => ({ ...t, draft: d.drafts.has(t.id) }));
   return (
-    <ListPage as="section" title="Templat Dokumen" primaryAction={{ label: "Buat Templat", href: `/templat/dokumen/baru?jenis=${kind}` }}
-      filters={kinds.map((k) => ({ label: KIND_LABEL[k], href: `/templat/dokumen?jenis=${k}`, active: k === kind }))}
+    <>
+    <ListPage as="section" title="Templat Dokumen" back={{ label: "Pengaturan Dokumen", href: "/pengaturan/dokumen" }} subtitle={KIND_PURPOSE[kind]}
+      primaryAction={OFFERED.has(kind) ? { label: "Buat Templat", href: `/templat/dokumen/baru?jenis=${kind}`, icon: <Plus /> } : undefined}
+      filters={kinds.length < 2 ? undefined : kinds.map((k) => ({ label: KIND_LABEL[k], href: `/templat/dokumen?jenis=${k}`, active: k === kind }))}
       // "Buat Templat" stays the one tinted action in the header; the empty state does not repeat it.
-      state={rows.length === 0 ? { kind: "empty", message: `Belum ada templat ${KIND_LABEL[kind].toLowerCase()}.` } : { kind: "rows" }}>
-      <p className="m-0 text-sm text-[var(--label-2)]">Setiap perubahan disimpan sebagai versi baru. Versi yang sudah dipakai tidak diubah.</p>
-      <RowList label={`Templat ${KIND_LABEL[kind]}`}>
-        {rows.map((t) => (
-          <Row key={t.id} href={`/templat/dokumen/${t.id}`} title={t.name}
-            subtitle={`${t.letter_type ? `${LETTER_TYPE_LABEL[t.letter_type]} · ` : ""}versi ${t.version ?? "-"}${t.used ? " · sudah dipakai" : ""}`}>
-            <StatusBadge tone={t.state === "active" ? "success" : "locked"}>{t.state === "active" ? "Aktif" : "Pensiun"}</StatusBadge>
-          </Row>
-        ))}
-      </RowList>
+      state={rows.length === 0 ? { kind: "empty", message: `Belum ada templat ${KIND_LABEL[kind].toLowerCase()}. Teks awal tersedia di Buat Templat.` } : { kind: "rows" }}>
+      <TableOrRows label={`Templat ${KIND_LABEL[kind]}`} columns={COLUMNS.filter((c) => c.id !== "jenis" || kind === "letter") as typeof COLUMNS} rows={rows} rowKey={(t) => t.id}
+        row={(t) => (
+          <Row key={t.id} href={`/templat/dokumen/${t.id}`} title={t.name} badge={status(t)}
+            subtitle={[t.letter_type && LETTER_TYPE_LABEL[t.letter_type], t.updated_at && `diubah ${when(t.updated_at)}`, use(t).toLowerCase()].filter(Boolean).join(" · ")} />
+        )} />
     </ListPage>
+    {/* Where the text of the consent sheet is written, for whoever looks for it here. */}
+    {mayOpen(d.role, "/layanan") && (
+      <LinkCards label="Teks di halaman lain" items={[{ href: "/layanan", title: "Persetujuan tindakan", note: "Penjelasannya ditulis pada tiap layanan di Master Layanan.", icon: <ClipboardList /> }]} />
+    )}
+    </>
   );
 }
 
 export default function TemplatDokumenPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body searchParams={searchParams} />
       </Suspense>

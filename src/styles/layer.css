@@ -1,0 +1,409 @@
+/* The shared answers of the staff app to pointer, press and keyboard (DESIGN.md States, Motion). Every part uses these names, so the same
+   thing looks and moves the same everywhere; a page declares no colour, curve or @keyframes of its own (tests/ui/layer-rule.test.ts).
+   Anchor names live here because a CSS module may rename them. In @layer components, so a utility class still wins.
+
+     .tile .tile-host        the icon plate of a subject (components/ui/tile.tsx); a box that is one link as a whole
+     .chip-track .chip-item  one white chip that marks the current item and slides there; .chip-over for a heading inside the track
+     .track-fade             a track wider than its place fades at the side that has more
+     .press                  a button gives way while it is pressed, its press area does not
+     .soft-button            the next step of a row
+     [data-rest]             a control that an answer has just put where the press was (components/ui/layer-press.ts)
+     .working                a button that is sending, or its result, in the box it had (components/ui/button-element.tsx, submit-button.tsx)
+     .knob .tick             the knob of a switch, the mark of a checkbox
+     .overlay-menu  -fade  -scrim  -sheet  -bottom  -panel  -drawer  -notice     how a layer opens and closes
+     .arrive  .rise  .receipt                                    a changed part, the rows of an opened group, a saved row
+     .day-card .day-ring     the one lit card of a worklist and its ring (components/dashboard/day-card.tsx)
+     .visit-step             a step of the visit track fills in when it is finished (components/visit-track)
+
+   Hover stands inside (hover: hover), movement inside (prefers-reduced-motion: no-preference); without motion colours and fades stay.
+   Radix waits only for @keyframes when a layer closes, never for a transition: every exit below is one. */
+
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@layer components {
+  /* ---------- Tile: pale at rest, solid when its control is touched or is the current place. Never a control's only sign. ---------- */
+  .tile {
+    --surface: var(--c-soft); /* what an icon uses to cover a line behind a part */
+    position: relative;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: min(2.25rem, 56px);
+    height: min(2.25rem, 56px);
+    border-radius: 28%;
+    background: var(--c-soft);
+    color: var(--c);
+    transition: color var(--t-hover);
+  }
+  .tile[data-size="sm"] { width: min(1.5rem, 32px); height: min(1.5rem, 32px); }
+  .tile[data-size="lg"] { width: min(2.75rem, 64px); height: min(2.75rem, 64px); }
+  .tile[data-size="xl"] { width: min(4rem, 96px); height: min(4rem, 96px); }
+  .tile::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(160deg, var(--c-lit), var(--c));
+    opacity: 0;
+    transition: opacity 0.18s;
+  }
+  .tile > * { position: relative; }
+  /* Solid: a head, the current place, the focus. */
+  .tile[data-solid],
+  :is([aria-current]:not([aria-current="false"]), [data-here], [data-highlighted], [data-pressed]) > .tile,
+  :is(a[href], button, summary, [role="button"], [role="tab"]):is(:focus-visible, :active):not(:disabled, [aria-disabled="true"]) > .tile,
+  .tile:is(a[href], button):is(:focus-visible, :active, [aria-expanded="true"]),
+  .tile-host:has(a[href]:is(:focus-visible, :active, [data-pressed])) .tile {
+    --surface: var(--c);
+    color: var(--on-tint);
+    &::before { opacity: 1; }
+  }
+  @media (hover: hover) {
+    :is(a[href], button, summary, [role="button"], [role="tab"]):hover:not(:disabled, [aria-disabled="true"]) > .tile,
+    .tile:is(a[href], button):hover,
+    .tile-host:hover .tile {
+      --surface: var(--c);
+      color: var(--on-tint);
+      &::before { opacity: 1; }
+    }
+  }
+  :is(a[href], button, summary, [role="button"], [role="tab"]):active > .tile,
+  .tile:active {
+    &, &::before { transition-duration: 0s; }
+  }
+  /* A person: round, initials, a cool pair by name. */
+  .person-mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    border-radius: 999px;
+    background: var(--ps);
+    color: var(--p);
+    line-height: 1;
+    font-weight: 600;
+  }
+
+  /* ---------- Chip: one white shape says "here" in the menu, in tabs and in the phone bar, and slides there on the press. ----------
+     Current = aria-current, aria-selected, aria-pressed, data-state on or active, or data-here; a link that was pressed (data-pressed,
+     components/shell/going.tsx) takes the chip from it at once. --chip-gap: how far the chip stands inside a taller entry. The track has to stay mounted to slide;
+     one that is drawn anew shows the chip in place. */
+  .chip-track {
+    position: relative;
+    isolation: isolate;
+    anchor-scope: --chip;
+  }
+  .chip-track .chip-item,
+  .chip-track .chip-over {
+    position: relative;
+    z-index: 1;
+  }
+  .chip-track .chip-item:is([aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"], [data-state="on"], [data-state="active"], [data-here], [data-pressed]) {
+    border-radius: var(--chip-radius, 7px);
+    background: var(--surface);
+    box-shadow: var(--e-chip);
+    color: var(--label);
+  }
+  @supports (anchor-scope: --x) {
+    .chip-track .chip-item:is([aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"], [data-state="on"], [data-state="active"], [data-here], [data-pressed]) {
+      anchor-name: --chip;
+      background: none;
+      box-shadow: none;
+    }
+    .chip-track:has(.chip-item:is([aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"], [data-state="on"], [data-state="active"], [data-here], [data-pressed]))::before {
+      content: "";
+      position: absolute;
+      position-anchor: --chip;
+      /* Place and size, not four insets: a track that grows or shrinks behind the chip (a group closes) must not squeeze it on its way. */
+      top: calc(anchor(top) + var(--chip-gap, 0px));
+      left: anchor(left);
+      width: anchor-size(width);
+      height: calc(anchor-size(height) - 2 * var(--chip-gap, 0px));
+      z-index: 0;
+      border-radius: var(--chip-radius, 7px);
+      background: var(--surface);
+      box-shadow: var(--e-chip);
+      pointer-events: none;
+    }
+  }
+  .chip-track:has(.chip-item[data-pressed]) .chip-item:not([data-pressed]) {
+    anchor-name: none;
+    background: none;
+    box-shadow: none;
+    color: inherit;
+  }
+  /* The plate goes with the chip. */
+  .chip-track:has(.chip-item[data-pressed]) .chip-item:not([data-pressed]) > .tile {
+    --surface: var(--c-soft);
+    color: var(--c);
+    &::before { opacity: 0; }
+  }
+  /* The fade is tied to the track's own scroll: a track that fits has no scroll and no fade. */
+  @supports (animation-timeline: scroll()) {
+    .track-fade {
+      mask: linear-gradient(90deg, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+      animation: track-fade linear both;
+      animation-timeline: scroll(self inline);
+    }
+  }
+
+  /* ---------- Press ---------- */
+  .press {
+    position: relative;
+    transition: background-color var(--t-hover), border-color var(--t-hover), color var(--t-hover), opacity var(--t-arrive), scale var(--t-release) var(--spring);
+  }
+  .press:active { transition-duration: 0s; }
+
+  .soft-button {
+    border-color: transparent;
+    background: var(--tint-soft);
+    color: var(--tint-ink);
+    box-shadow: none;
+  }
+  @media (hover: hover) {
+    .soft-button:hover { background: var(--tint-select-hover); }
+  }
+  .soft-button:is(:active, [aria-busy="true"]) { background: var(--tint-select-active); }
+  .soft-button:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) {
+    border-color: var(--border);
+    background: var(--surface);
+    color: var(--label-2);
+  }
+
+  /* The control that a server's answer put where the press was rests for a moment (ui/layer-press.ts); then it comes forward. */
+  .press[data-rest] { opacity: 0.5; transition-duration: 0s; }
+
+  /* Sending: a mark and what runs, on one line in the box the button had. A word that does not fit beside the mark goes to a second
+     line, which is not shown (it is still read aloud), so the button never grows and its neighbours never move. */
+  .working {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0 0.375rem;
+    height: 1.25rem;
+    overflow: hidden;
+    line-height: 1.25rem;
+    white-space: nowrap;
+  }
+  .working > span svg { display: none; } /* the button's own icon gives its place to the mark */
+  .working > svg {
+    flex: none;
+    width: 1rem;
+    height: 1.25rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 3;
+    stroke-linecap: round;
+  }
+  .work circle:first-child { opacity: 0.25; }
+
+  /* The knob of a switch: 1rem (sm .75rem) in a track with a 1 px edge. Colour is the track's. */
+  .knob {
+    --knob: 1rem;
+    --way: calc(1rem - 2px);
+    width: var(--knob);
+    height: var(--knob);
+    border-radius: 999px;
+    background: var(--surface);
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 30%, transparent);
+    transition: none;
+  }
+  [data-size="sm"] > .knob { --knob: 0.75rem; --way: calc(0.75rem - 2px); }
+  .knob[data-state="checked"] { transform: translateX(var(--way)); }
+
+  /* The mark of a checkbox or radio, always there: it fades in, and out. */
+  .tick, :is(input[type="checkbox"], input[type="radio"])::before { transition: opacity var(--t-hover); }
+  .tick[data-state="unchecked"] { opacity: 0; }
+
+  /* A page that is being fetched after a press: a line at the lower edge of the top bar, after a moment, so a fast page shows none. */
+  [data-going] [data-slot="shell-header"]::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 -1px;
+    height: 2px;
+    background: var(--tint);
+    transform: scaleX(0.9);
+    transform-origin: 0 50%;
+    pointer-events: none;
+    animation: layer-in var(--t-hover) 0.12s ease-out backwards;
+  }
+
+  /* ---------- Overlays: open from what was pressed, leave fast, the page answers at once. ---------- */
+  :is(.overlay-menu, .overlay-fade, .overlay-scrim, .overlay-sheet, .overlay-bottom, .overlay-panel, .overlay-drawer, .overlay-notice) {
+    animation: layer-in var(--t-menu-out) ease-out backwards;
+  }
+  :is(.overlay-menu, .overlay-fade, .overlay-scrim, .overlay-sheet, .overlay-bottom, .overlay-panel, .overlay-drawer, .overlay-notice)[data-state="closed"] {
+    animation: layer-out var(--t-menu-out) ease-in forwards;
+    pointer-events: none !important;
+  }
+  /* Radix keeps two things until a closed list has gone: the box around it, and (a select) the page behind it out of reach. */
+  [data-radix-popper-content-wrapper]:has(> [data-state="closed"]) { pointer-events: none !important; }
+  body:has(> [data-radix-popper-content-wrapper] > [data-slot="select-content"][data-state="closed"]) { pointer-events: auto !important; }
+  .overlay-scrim { background: var(--scrim); }
+  :is(.overlay-scrim, .overlay-sheet, .overlay-bottom, .overlay-drawer) { animation-duration: var(--t-sheet-out); }
+  :is(.overlay-scrim, .overlay-sheet, .overlay-bottom, .overlay-drawer)[data-state="closed"] { animation-duration: var(--t-sheet-out); }
+
+  /* A page or a changed part. Never a warning, never a figure somebody is reading. */
+  .arrive { animation: layer-arrive var(--t-arrive) ease-out backwards; }
+  /* The green receipt behind a row whose action was saved. Colour only. */
+  .receipt { animation: layer-receipt var(--t-wash) ease-out; }
+
+  /* ---------- The day: how far it is and who comes next. Lit by --glow, so a page has one. ---------- */
+  .day-card {
+    border: 1px solid color-mix(in oklab, var(--tint) 18%, var(--border));
+    border-radius: var(--radius-group);
+    background: var(--glow);
+  }
+  .day-ring {
+    position: relative;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: min(3.5rem, 84px);
+    height: min(3.5rem, 84px);
+  }
+  .day-ring > svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    rotate: -90deg;
+    fill: none;
+    stroke: var(--surface);
+    stroke-width: 4;
+  }
+  .day-ring .arc { stroke-linecap: round; stroke-dasharray: 100; }
+  .day-ring .arc[data-none] { stroke: none; }
+  .day-ring .from { stop-color: var(--tint); }
+  .day-ring .to { stop-color: var(--s-care); }
+  .visit-step { transition: background-color var(--t-react), color var(--t-react); }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .day-ring .arc { transition: stroke-dashoffset var(--t-glide) var(--spring); }
+    .chip-track::before {
+      transition: var(--t-glide) var(--spring);
+      transition-property: top, left, width, height;
+    }
+
+    .press:active:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) { scale: 0.965; }
+    /* The button gets smaller, its press area does not: a release on the edge still counts. */
+    .press:active:not(:disabled, [aria-disabled="true"], [aria-busy="true"])::after {
+      content: "";
+      position: absolute;
+      inset: -4px min(-4px, -2%);
+    }
+
+    /* The one thing that turns without end, while a save runs. */
+    .work { animation: layer-turn 0.8s linear infinite; }
+    .knob { transition: transform 0.3s var(--spring-snap), width var(--t-menu-out); }
+    [role="switch"]:active:not(:disabled) > .knob { width: calc(var(--knob) + 4px); }
+    [role="switch"]:active:not(:disabled) > .knob[data-state="checked"] { transform: translateX(calc(var(--way) - 4px)); }
+    .tick, :is(input[type="checkbox"], input[type="radio"])::before { transition: opacity var(--t-hover), scale 0.18s var(--spring); }
+    .tick[data-state="unchecked"], :is(input[type="checkbox"]:not(:checked, :indeterminate), input[type="radio"]:not(:checked))::before { scale: 0.6; }
+    [data-going] [data-slot="shell-header"]::after { animation: layer-line 2.4s 0.12s ease-out both; }
+
+    /* Menu, popover, list of a select: from the corner of its button. The caller sets transform-origin (origin-(--radix-…)). */
+    .overlay-menu { animation: layer-in 0.08s ease-out backwards, layer-grow var(--t-menu) var(--spring) backwards; }
+    .overlay-menu[data-state="closed"] { animation: layer-out var(--t-menu-out) ease-in forwards, layer-shrink var(--t-menu-out) ease-in forwards; }
+
+    /* The wide sheet: the surface unfolds from the pressed control, --from-top, -right, -bottom and -left being the insets of that box
+       inside the sheet (element.style.setProperty). The content stands at its final size and place and only fades. */
+    .overlay-sheet { animation: layer-in 0.05s backwards, layer-unfold var(--t-sheet) var(--spring) backwards !important; } /* over vaul's own */
+    .overlay-sheet > * { animation: layer-in 0.16s 0.07s ease-out backwards; }
+    .overlay-sheet[data-state="closed"] { animation: layer-out var(--t-sheet-out) ease-in forwards, layer-fold var(--t-sheet-out) ease-in forwards !important; }
+
+    /* A sheet from below. Its head moves it by `translate` (picker-sheet.tsx useSheetDrag); let go too early, it springs back. */
+    .overlay-bottom { animation: layer-climb var(--t-sheet) var(--spring) backwards; transition: translate var(--t-release) var(--spring); }
+    .overlay-bottom[data-state="closed"] { animation: layer-sink var(--t-sheet-out) ease-in forwards; }
+    /* The filter panel: a sheet from below on a phone, else a menu under its button. */
+    @media (max-width: 699.98px) {
+      .overlay-panel { animation: layer-climb var(--t-sheet) var(--spring) backwards; transition: translate var(--t-release) var(--spring); }
+      .overlay-panel[data-state="closed"] { animation: layer-sink var(--t-sheet-out) ease-in forwards; }
+    }
+    @media (min-width: 700px) {
+      .overlay-panel { animation: layer-in 0.08s ease-out backwards, layer-grow var(--t-menu) var(--spring) backwards; }
+      .overlay-panel[data-state="closed"] { animation: layer-out var(--t-menu-out) ease-in forwards, layer-shrink var(--t-menu-out) ease-in forwards; }
+    }
+    :is(.overlay-bottom, .overlay-panel)[data-drag] { transition: none; }
+
+    /* The menu drawer at the left edge. */
+    .overlay-drawer { animation: layer-slide-in var(--t-sheet) var(--spring) backwards; }
+    .overlay-drawer[data-state="closed"] { animation: layer-slide-out var(--t-sheet-out) ease-in forwards; }
+
+    .overlay-notice { animation: layer-in 0.12s ease-out backwards, layer-drop var(--t-release) var(--spring) backwards; }
+
+    /* Rows of an opened group: 20 ms apart, at most four steps. */
+    .rise > * { animation: layer-in var(--t-menu) ease-out backwards, layer-rise var(--t-menu) var(--spring) backwards; }
+    .rise > :nth-child(2) { animation-delay: 20ms; }
+    .rise > :nth-child(3) { animation-delay: 40ms; }
+    .rise > :nth-child(n + 4) { animation-delay: 60ms; }
+  }
+
+  /* System colours drop fills and shadows, the only sign of the chip and of a solid tile. */
+  @media (forced-colors: active) {
+    .tile { border: 1px solid CanvasText; }
+    .tile::before { display: none; }
+    .chip-track .chip-item:is([aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"], [data-state="on"], [data-state="active"], [data-here], [data-pressed]) {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+    .soft-button { border: 1px solid ButtonBorder; }
+    .day-ring > svg { stroke: GrayText; }
+    .day-ring .arc { stroke: Highlight; }
+    [role="switch"] > .knob { background: ButtonText; }
+    [role="switch"][data-state="checked"] { forced-color-adjust: none; } /* its fill: ui/switch.tsx */
+    [role="switch"][data-state="checked"] > .knob { background: HighlightText; }
+    [data-going] [data-slot="shell-header"]::after { background: Highlight; }
+  }
+  /* Paper drops the fill, so a white icon would vanish. */
+  @media print {
+    .tile { color: var(--c) !important; }
+    .day-card { background: none; }
+    .tile::before { display: none; }
+  }
+}
+
+@keyframes track-fade {
+  from { --fade-start: 0px; --fade-end: 36px; }
+  12% { --fade-start: 36px; }
+  88% { --fade-end: 36px; }
+  to { --fade-start: 36px; --fade-end: 0px; }
+}
+@keyframes layer-in { from { opacity: 0; } }
+@keyframes layer-out { to { opacity: 0; } }
+@keyframes layer-grow { from { scale: 0.92; } }
+@keyframes layer-shrink { to { scale: 0.96; } }
+@keyframes layer-unfold {
+  from { clip-path: inset(var(--from-top, 40%) var(--from-right, 0px) var(--from-bottom, 40%) var(--from-left, 80%) round 12px); }
+  to { clip-path: inset(-90px round 12px); }
+}
+@keyframes layer-fold {
+  from { clip-path: inset(-90px round 12px); }
+  to { clip-path: inset(var(--from-top, 40%) var(--from-right, 0px) var(--from-bottom, 40%) var(--from-left, 80%) round 12px); }
+}
+@keyframes layer-climb { from { translate: 0 102%; } }
+@keyframes layer-sink { to { translate: 0 102%; } }
+@keyframes layer-slide-in { from { translate: -102% 0; } }
+@keyframes layer-slide-out { to { translate: -102% 0; } }
+@keyframes layer-drop { from { translate: 0 -8px; } }
+@keyframes layer-rise { from { translate: 0 -4px; } }
+@keyframes layer-turn { to { rotate: 360deg; } }
+/* To six tenths at once, then slower, and it waits at nine tenths for the page. */
+@keyframes layer-line {
+  from { transform: scaleX(0); }
+  30% { transform: scaleX(0.6); }
+  to { transform: scaleX(0.9); }
+}
+@keyframes layer-arrive { from { opacity: 0.4; } }
+@keyframes layer-receipt {
+  from, 45% { background-color: var(--success-soft); }
+}

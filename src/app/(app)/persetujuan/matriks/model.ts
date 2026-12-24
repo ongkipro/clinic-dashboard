@@ -7,7 +7,8 @@ import { APPROVAL_TYPES } from "../../../../modules/approvals/inbox";
 
 // The setting that tunes an approval type (19 §5), when one exists.
 export const TYPE_SETTING: Record<string, string> = {
-  refund_exception: "SET-11", manual_discount: "SET-12", cash_shift_variance: "SET-13", invoice_void: "SET-43", stock_adjustment: "SET-43", disposal: "SET-43",
+  refund_exception: "SET-11", manual_discount: "SET-12", cash_shift_variance: "SET-13", petty_cash_variance: "SET-13", invoice_void: "SET-43", stock_adjustment: "SET-43", disposal: "SET-43",
+  purchase_order: "SET-43", goods_receipt: "SET-43", transfer_loss: "SET-43",
 };
 // Fixed rules (class F, never settings) shown beside the matrix.
 // Sources: PR-37, B-14, DEC-031 (users never see the codes).
@@ -18,7 +19,8 @@ export const FIXED_RULES = [
 ] as const;
 // The sub-fields of a shared setting that tune one row (SET-43 holds void, opname and disposal rules together).
 export const TYPE_FIELDS: Record<string, readonly string[]> = {
-  invoice_void: ["void"], stock_adjustment: ["selisih_opname"], disposal: ["musnah_kedua_kejadian", "musnah_kedua_bulan", "musnah_owner"],
+  invoice_void: ["void"], purchase_order: ["po_owner"], goods_receipt: ["po_owner"], stock_adjustment: ["selisih_opname"], disposal: ["musnah_kedua_kejadian", "musnah_kedua_bulan", "musnah_owner"],
+  transfer_loss: ["musnah_kedua_kejadian", "musnah_owner"],
 };
 
 export type MatrixRow = { type: string; label: string; approvers: string; setting: string | null };

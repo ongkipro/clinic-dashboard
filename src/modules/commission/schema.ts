@@ -7,7 +7,7 @@
 // (draft → pending_approval → approved → paid) with per-recipient lines, carry-forward (B-13) and staff receivables at exit (B-21).
 // Amounts are integer rupiah. Rows are insert-only except the documented state columns.
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, foreignKey, index, integer, pgTable, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, date, foreignKey, index, integer, pgTable, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { approvals } from "../approvals/schema";
 import { invoiceLines, invoices } from "../cashier/schema";
 import { catalogItems, SERVICE_CATEGORIES } from "../catalog/schema";
@@ -19,7 +19,10 @@ export const RULE_KINDS = ["percent", "fixed"] as const;
 export const RULE_VERSION_STATES = ["draft", "active", "superseded", "cancelled"] as const;
 export const ATTRIBUTION_STATES = ["pending_approval", "active", "superseded", "rejected"] as const;
 export const SOURCE_KINDS = ["invoice_line", "treatment_execution", "examination"] as const;
-export const ADJUSTMENT_CAUSES = ["refund", "interrupted", "package_close", "substitution", "write_off", "attribution"] as const;
+export const ADJUSTMENT_CAUSES = ["refund", "interrupted", "package_close", "substitution", "write_off", "attribution", "session_reversal", "patient_merge", "performer_correction"] as const;
+// The fact behind an accrual or an adjustment (0255: the same list for both).
+export const COMMISSION_FACTS = ["allocation", "deposit", "collection", "execution", "session", "examination", "attribution", "refund", "invoice_line", "package", "package_session",
+  "write_off", "package_session_reversal", "patient_merge", "performer_correction"] as const;
 export const PAYOUT_BATCH_STATES = ["draft", "pending_approval", "approved", "paid"] as const;
 export const STAFF_RECEIVABLE_STATES = ["open", "settled", "waived"] as const;
 // Roles that may hold a commission rule (no owner: the owner's bonus is separate, BILL-15).
@@ -184,7 +187,7 @@ export const commissionContributions = pgTable(
     contributionType: text("contribution_type", { enum: CONTRIBUTION_TYPES }).notNull(),
     sourceKind: text("source_kind", { enum: SOURCE_KINDS }).notNull(),
     sourceId: uuid("source_id").notNull(),
-    invoiceLineId: uuid("invoice_line_id").notNull(),
+    invoiceLineId: uuid("invoice_line_id"), // null: a session of an imported package (0255)
     ruleVersionId: uuid("rule_version_id").notNull(),
     saleAt: timestamp("sale_at", { withTimezone: true }).notNull(),
     blocked: boolean("blocked").notNull().default(false),
@@ -201,6 +204,7 @@ export const commissionContributions = pgTable(
     index("commission_contributions_line_idx").on(t.tenantId, t.invoiceLineId),
     check("commission_contributions_check", sql`${t.contributionType} in (${inList(CONTRIBUTION_TYPES)}) and ${t.sourceKind} in (${inList(SOURCE_KINDS)})
       and ((${t.contributionType} = 'performer') = (${t.sourceKind} <> 'invoice_line'))
+      and (${t.sourceKind} = 'treatment_execution' or ${t.invoiceLineId} is not null)
       and (${t.sourceKind} <> 'invoice_line' or ${t.sourceId} = ${t.invoiceLineId})`),
   ],
 );
@@ -228,8 +232,9 @@ export const commissionEntitlements = pgTable(
     unique("commission_entitlements_tenant_id_id_key").on(t.tenantId, t.id),
     unique("commission_entitlements_fact_key").on(t.tenantId, t.contributionId, t.factKind, t.factId),
     index("commission_entitlements_staff_idx").on(t.tenantId, t.staffId),
+    index("commission_entitlements_accrued_idx").on(t.tenantId, t.accruedAt), // 0187 (HYG-AUDIT-109)
     check("commission_entitlements_check", sql`${t.amount} between 0 and ${sql.raw(MONEY)} and ${t.basis} >= 0
-      and ${t.factKind} in ('allocation','deposit','collection','execution','session','examination','attribution')`),
+      and ${t.factKind} in (${inList(COMMISSION_FACTS)})`),
   ],
 );
 
@@ -258,7 +263,44 @@ export const commissionAdjustments = pgTable(
     unique("commission_adjustments_fact_key").on(t.tenantId, t.entitlementId, t.factKind, t.factId),
     index("commission_adjustments_staff_idx").on(t.tenantId, t.staffId),
     check("commission_adjustments_check", sql`${t.amount} between ${sql.raw("-" + MONEY)} and -1 and ${t.cause} in (${inList(ADJUSTMENT_CAUSES)})
-      and ${t.factKind} in ('refund','invoice_line','package','package_session','write_off','attribution')`),
+      and ${t.factKind} in (${inList(COMMISSION_FACTS)})`),
+  ],
+);
+
+// A request to move the performer commission of one treatment to the person the medical record names (0255, rule 60). The record itself is corrected
+// first, in treatment_performer_corrections (SQL only, like treatment_notes).
+export const commissionPerformerCorrections = pgTable(
+  "commission_performer_corrections",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    executionId: uuid("execution_id").notNull(),
+    fromStaffId: uuid("from_staff_id").notNull(),
+    toStaffId: uuid("to_staff_id").notNull(),
+    reason: text("reason").notNull(),
+    state: text("state", { enum: ATTRIBUTION_STATES }).notNull().default("pending_approval"),
+    approvalId: uuid("approval_id").notNull(),
+    requestedBy: uuid("requested_by").notNull(),
+    requestedAs: text("requested_as").notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    commandKey: text("command_key").notNull(),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    // the treatment is referenced in SQL (commission_performer_corrections_execution_fk)
+    foreignKey({ name: "commission_performer_corrections_from_fk", columns: [t.tenantId, t.fromStaffId], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "commission_performer_corrections_to_fk", columns: [t.tenantId, t.toStaffId], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "commission_performer_corrections_approval_fk", columns: [t.tenantId, t.approvalId], foreignColumns: [approvals.tenantId, approvals.id] }).onDelete("restrict"),
+    foreignKey({ name: "commission_performer_corrections_by_fk", columns: [t.tenantId, t.requestedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("commission_performer_corrections_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("commission_performer_corrections_command_key").on(t.tenantId, t.commandKey),
+    uniqueIndex("commission_performer_corrections_one_active").on(t.tenantId, t.executionId).where(sql`${t.state} = 'active'`),
+    uniqueIndex("commission_performer_corrections_one_pending").on(t.tenantId, t.executionId).where(sql`${t.state} = 'pending_approval'`),
+    check("commission_performer_corrections_check", sql`${t.state} in (${inList(ATTRIBUTION_STATES)}) and ${t.fromStaffId} <> ${t.toStaffId}
+      and length(btrim(${t.reason})) between 3 and 500 and ((${t.state} in ('superseded','rejected')) = (${t.endedAt} is not null))
+      and ${KEY(t.commandKey)}`),
   ],
 );
 
@@ -271,6 +313,7 @@ export const payoutBatches = pgTable(
     periodKey: text("period_key").notNull(),
     periodStart: timestamp("period_start", { withTimezone: true }).notNull(),
     periodEnd: timestamp("period_end", { withTimezone: true }).notNull(),
+    payOn: date("pay_on"), // 0278: the planned pay date, set with the submit
     closingDay: text("closing_day").notNull(),
     state: text("state", { enum: PAYOUT_BATCH_STATES }).notNull().default("draft"),
     approvalId: uuid("approval_id"),
@@ -325,6 +368,8 @@ export const payoutBatchItems = pgTable(
 );
 
 // Per recipient: gross, adjustments, carry-forward in, net payable, carry-forward out (B-13: raw = gross + adjustments − cf_in).
+// 0269 (rulebook 58): lowered = corrections of this batch's own earnings; recovered = taken for a debt, at most half of what is left (set_off, rule 56, apart);
+// null on a batch submitted before it.
 export const payoutBatchLines = pgTable(
   "payout_batch_lines",
   {
@@ -337,6 +382,9 @@ export const payoutBatchLines = pgTable(
     carryForwardIn: bigint("carry_forward_in", { mode: "number" }).notNull(),
     netPayable: bigint("net_payable", { mode: "number" }).notNull(),
     carryForwardOut: bigint("carry_forward_out", { mode: "number" }).notNull(),
+    lowered: bigint("lowered", { mode: "number" }),
+    recovered: bigint("recovered", { mode: "number" }),
+    setOff: bigint("set_off", { mode: "number" }),
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -346,7 +394,43 @@ export const payoutBatchLines = pgTable(
     unique("payout_batch_lines_staff_key").on(t.tenantId, t.batchId, t.staffId),
     check("payout_batch_lines_check", sql`${t.gross} >= 0 and ${t.adjustments} <= 0 and ${t.carryForwardIn} >= 0 and ${t.netPayable} >= 0 and ${t.carryForwardOut} >= 0
       and ${t.netPayable} - ${t.carryForwardOut} = ${t.gross} + ${t.adjustments} - ${t.carryForwardIn}
-      and (${t.netPayable} = 0 or ${t.carryForwardOut} = 0)`),
+      and num_nonnulls(${t.lowered}, ${t.recovered}, ${t.setOff}) in (0, 3)
+      and case when ${t.recovered} is null then ${t.netPayable} = 0 or ${t.carryForwardOut} = 0
+               else ${t.lowered} between 0 and ${t.gross} and ${t.setOff} between 0 and ${t.recovered}
+                    and ${t.netPayable} = ${t.gross} - ${t.lowered} - ${t.recovered}
+                    and 2 * (${t.recovered} - ${t.setOff}) <= ${t.gross} - ${t.lowered} - ${t.setOff} end`),
+  ],
+);
+
+// 0269 (rulebook 80): one line per branch. paid adds up to the line's net payable; earned − lowered − recovered − paid is what the branch paid for another
+// branch of the same person. lowered_debt: the part of lowered that the books already held as a debt (a correction written before 0269).
+export const payoutBatchBranches = pgTable(
+  "payout_batch_branches",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    batchId: uuid("batch_id").notNull(),
+    staffId: uuid("staff_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    earned: bigint("earned", { mode: "number" }).notNull(),
+    lowered: bigint("lowered", { mode: "number" }).notNull(),
+    loweredDebt: bigint("lowered_debt", { mode: "number" }).notNull(),
+    debtIn: bigint("debt_in", { mode: "number" }).notNull(),
+    debtNew: bigint("debt_new", { mode: "number" }).notNull(),
+    recovered: bigint("recovered", { mode: "number" }).notNull(),
+    paid: bigint("paid", { mode: "number" }).notNull(),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "payout_batch_branches_batch_fk", columns: [t.tenantId, t.batchId], foreignColumns: [payoutBatches.tenantId, payoutBatches.id] }).onDelete("restrict"),
+    foreignKey({ name: "payout_batch_branches_staff_fk", columns: [t.tenantId, t.staffId], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "payout_batch_branches_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    unique("payout_batch_branches_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("payout_batch_branches_key").on(t.tenantId, t.batchId, t.staffId, t.branchId),
+    index("payout_batch_branches_staff_idx").on(t.tenantId, t.staffId),
+    check("payout_batch_branches_check", sql`${t.lowered} between 0 and ${t.earned} and ${t.loweredDebt} between 0 and ${t.lowered}
+      and ${t.debtIn} >= 0 and ${t.debtNew} >= 0 and ${t.recovered} between 0 and ${t.debtIn} + ${t.debtNew}
+      and ${t.paid} between 0 and ${t.earned} - ${t.lowered}`),
   ],
 );
 
@@ -364,6 +448,7 @@ export const staffCommissionReceivables = pgTable(
     decidedBy: uuid("decided_by"),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    closedAs: text("closed_as", { enum: ["decided", "recovered"] }), // 0269; null while open and on a case decided before it
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -374,6 +459,42 @@ export const staffCommissionReceivables = pgTable(
     unique("staff_commission_receivables_line_key").on(t.tenantId, t.sourceBatchLineId),
     check("staff_commission_receivables_check", sql`${t.amount} between 1 and ${sql.raw(MONEY)} and ${t.state} in (${inList(STAFF_RECEIVABLE_STATES)})
       and ((${t.state} = 'open') = (${t.decidedAt} is null)) and (${t.state} = 'open' or length(btrim(${t.decisionReason})) between 3 and 500)`),
+    check("staff_commission_receivables_closed_check", sql`${t.closedAs} is null or ${t.state} <> 'open' and ${t.closedAs} in ('decided','recovered')`),
+  ],
+);
+
+// 0269 (rulebook 79): what the owner decided about a debt, one row per branch and kind. Insert-only; posted to the books.
+export const staffDebtEntries = pgTable(
+  "staff_debt_entries",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    staffId: uuid("staff_id").notNull(),
+    receivableId: uuid("receivable_id").notNull(),
+    decisionId: uuid("decision_id").notNull(),
+    kind: text("kind", { enum: ["collected", "waived"] }).notNull(),
+    amount: bigint("amount", { mode: "number" }).notNull(),
+    method: text("method", { enum: ["transfer", "petty_cash", "salary"] }),
+    receivedOn: date("received_on"),
+    reference: text("reference"),
+    reason: text("reason"),
+    decidedBy: uuid("decided_by").notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    commandKey: text("command_key").notNull(),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "staff_debt_entries_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "staff_debt_entries_staff_fk", columns: [t.tenantId, t.staffId], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "staff_debt_entries_receivable_fk", columns: [t.tenantId, t.receivableId], foreignColumns: [staffCommissionReceivables.tenantId, staffCommissionReceivables.id] }).onDelete("restrict"),
+    foreignKey({ name: "staff_debt_entries_decided_by_fk", columns: [t.tenantId, t.decidedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("staff_debt_entries_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("staff_debt_entries_command_key").on(t.tenantId, t.commandKey, t.kind, t.branchId),
+    index("staff_debt_entries_staff_idx").on(t.tenantId, t.staffId),
+    check("staff_debt_entries_check", sql`${t.amount} between 1 and ${sql.raw(MONEY)} and ${t.commandKey} ~ '^[A-Za-z0-9_.:-]{8,128}$'
+      and case ${t.kind} when 'collected' then coalesce(${t.method} in ('transfer','petty_cash','salary'), false) and num_nonnulls(${t.receivedOn}, ${t.reference}) = 2 and length(btrim(${t.reference})) between 1 and 40
+               when 'waived' then num_nonnulls(${t.method}, ${t.receivedOn}, ${t.reference}) = 0 and coalesce(length(btrim(${t.reason})) between 3 and 500, false) else false end`),
   ],
 );
 
@@ -410,5 +531,53 @@ export const staffTargets = pgTable(
       and (${t.plansTarget} is null or ${t.plansTarget} between 0 and 100000) and ${t.setAs} = 'owner'
       and ${t.state} in (${inList(TARGET_STATES)}) and ((${t.state} = 'superseded') = (${t.supersededAt} is not null))
       and (${t.periodKind} = 'bulanan' and ${t.periodKey} ~ '^\\d{4}-(0[1-9]|1[0-2])$' or ${t.periodKind} = 'triwulan' and ${t.periodKey} ~ '^\\d{4}-Q[1-4]$')`),
+  ],
+);
+
+// 0278 (rulebook 99): tax withheld from one person's payout, as the accountant worked it out; written with the payment, never changed. Only while the gate
+// commission_tax_withheld is open.
+export const payoutBatchTaxes = pgTable(
+  "payout_batch_taxes",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    batchId: uuid("batch_id").notNull(),
+    staffId: uuid("staff_id").notNull(),
+    withheld: bigint("withheld", { mode: "number" }).notNull(),
+    enteredBy: uuid("entered_by").notNull(),
+    enteredAt: timestamp("entered_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "payout_batch_taxes_batch_fk", columns: [t.tenantId, t.batchId], foreignColumns: [payoutBatches.tenantId, payoutBatches.id] }).onDelete("restrict"),
+    foreignKey({ name: "payout_batch_taxes_staff_fk", columns: [t.tenantId, t.staffId], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "payout_batch_taxes_entered_by_fk", columns: [t.tenantId, t.enteredBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("payout_batch_taxes_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("payout_batch_taxes_key").on(t.tenantId, t.batchId, t.staffId),
+    check("payout_batch_taxes_check", sql`${t.withheld} between 0 and 1000000000000`),
+  ],
+);
+
+// 0278 (rulebook 72): the working status of a person from a date, for the tax adviser's file. Insert-only; the newest record of a start date counts.
+export const staffEmployments = pgTable(
+  "staff_employments",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    staffId: uuid("staff_id").notNull(),
+    status: text("status").notNull(),
+    effectiveFrom: date("effective_from").notNull(),
+    recordedBy: uuid("recorded_by").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    commandKey: text("command_key").notNull(),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "staff_employments_staff_fk", columns: [t.tenantId, t.staffId], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "staff_employments_recorded_by_fk", columns: [t.tenantId, t.recordedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("staff_employments_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("staff_employments_command_key").on(t.tenantId, t.commandKey),
+    index("staff_employments_staff_idx").on(t.tenantId, t.staffId),
+    check("staff_employments_check", sql`${t.status} in ('permanent','non_permanent','independent') and ${t.commandKey} ~ '^[A-Za-z0-9_.:-]{8,128}$'`),
   ],
 );

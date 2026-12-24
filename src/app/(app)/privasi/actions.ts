@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { draftRefusal } from "../../../modules/catalog/service/consent-starters";
 import { MAX_BYTES } from "../../../modules/compliance/compliance";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
@@ -24,7 +25,7 @@ const COPY: Record<string, string> = {
   ERR_NOT_FOUND: "Data tidak ditemukan. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Data sudah berubah. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
-  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mengubah ini.",
+  ERR_TENANT_SUSPENDED: "Belum bisa disimpan: KlinikMu belum memulai penyiapan klinik ini, atau klinik sedang ditangguhkan.",
   ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
   not_open: "Kebocoran ini sudah dinilai.",
   not_assessed: "Nilai kebocoran ini dulu.",
@@ -70,6 +71,8 @@ export async function publishTextAction(prev: PrivState, f: FormData): Promise<P
   const purpose = str(f, "purpose");
   const body = str(f, "body");
   if (!PURPOSES.includes(purpose) || body.length < 10 || body.length > 5000) return done(prev, { error: "Pilih jenis persetujuan dan tulis teksnya (10–5000 huruf).", values: keep(f) });
+  const draft = draftRefusal(body);
+  if (draft) return done(prev, { error: draft, values: keep(f) });
   return write(prev, f, (db, key) => publishConsentTextKeyed(db, key, { purpose: purpose as never, body }),
     (r) => (r.replayed ? `Versi ${r.version} sudah diterbitkan sebelumnya; tidak ada versi baru.` : `Versi ${r.version} diterbitkan.`));
 }

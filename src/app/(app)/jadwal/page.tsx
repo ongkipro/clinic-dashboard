@@ -1,28 +1,36 @@
-// Jadwal (UX-5, PR-83, T-045): Hari · Minggu for one branch, filtered by performer, room or device, with the
-// section bar Kalender · Daftar · Online · Tunggu under the title (C-13). Compact widths read as a phone agenda
-// (the week as stacked days); regular widths show the week as a grid of day columns. Each appointment shows its
-// state as a word (UI-3) and the branch zone; writers get Konfirmasi, Ubah Jadwal (keeping the performer),
-// Batalkan (with the SET-10 DP rule) and Tandai Tidak Datang, and Buat Janji (the one prominent action).
+// Jadwal (UX-5, PR-83, T-045): Hari · Minggu for one branch, filtered by performer, room or device. As Volum's calendar: one toolbar row
+// (steps and dates, branch, filters, Hari · Minggu), then the day as a table (compact rows on a phone) or the week as a grid of seven day
+// columns (stacked days on a phone). Each appointment shows its state as a word (UI-3) and the branch zone; writers get Konfirmasi on the
+// row and Ubah Jadwal, Tandai Tidak Datang and Batalkan in its "..." menu (Ubah and Batalkan open the appointment's page, which shows the
+// DP result first), and Buat Janji (the one prominent action, its own page: /jadwal/baru, where the old ?aksi=baru and ?pasien= addresses
+// lead). Each row opens the appointment's page (/jadwal/[id]).
+import { cn } from "cn";
+import { CalendarPlus } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { PageTitle } from "../../../components/templates/templates";
+import { JadwalKosongScene } from "../../../components/art/scenes";
+import { BranchSelect } from "../../../components/shell/branch-select";
+import type { DataColumn } from "../../../components/templates/data-table";
+import { PersonCell } from "../../../components/templates/person";
+import { TableOrRows, WorkRow } from "../../../components/templates/rows";
+import { ListPage } from "../../../components/templates/templates";
 import { buttonVariants } from "../../../components/ui/button";
 import { LinkTabs } from "../../../components/ui/link-tabs";
-import { EmptyState, LoadingList, PermissionState } from "../../../components/ui/states";
-import { StatusBadge } from "../../../components/ui/status-badge";
+import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
 import type { CalendarRow } from "../../../modules/scheduling/appointments/appointments";
 import { WAITLIST_READERS } from "./daftar/data";
-import { Segments } from "./daftar/view";
+import { DateSteps, hours, outline, segments, State, TwoLines, When, withWhom } from "./daftar/view";
 import { loadJadwal } from "./data";
-import { NewAppointment, RowActions } from "./forms";
-import { dayLabel, dayTitle, localDate, STATE, time, ZONE } from "./labels";
+import { FilterSelect } from "./filter-select";
+import { RowChanges } from "./janji-forms";
+import { dayLabel, dayTitle, localDate, noShowQuestion, STATE, time, ZONE } from "./labels";
 
 export const metadata: Metadata = { title: "Jadwal — Clinic Dashboard" };
 type Q = { cabang?: string; tampilan?: string; tanggal?: string; pasien?: string; aksi?: string; dokter?: string; ruang?: string; alat?: string };
-const muted = "m-0 text-xs text-muted-foreground";
-const link = "inline-flex min-h-[32px] max-md:min-h-[44px] items-center rounded-lg px-3 text-sm font-medium text-primary hover:bg-accent";
+const HEAD = { title: "Jadwal", subtitle: "Janji pasien per hari atau per minggu di satu cabang." };
+const clear = cn(buttonVariants({ variant: "ghost", size: "sm" }), "no-underline");
 const shift = (d: string, n: number) => {
   const x = new Date(`${d}T12:00:00Z`);
   x.setUTCDate(x.getUTCDate() + n);
@@ -31,51 +39,95 @@ const shift = (d: string, n: number) => {
 
 type Ready = Extract<Awaited<ReturnType<typeof loadJadwal>>, { kind: "ok" }>;
 
-// In the week view the row is compact (time, state, patient, service) with a link to that day, where the
-// actions are: seven narrow columns cannot hold four action buttons without wrapping them word by word.
-function Row({ p, a, now, compact }: { p: Ready; a: CalendarRow; now: number; compact?: boolean }) {
+function Changes({ p, a }: { p: Ready; a: CalendarRow }) {
   const tz = p.branch.timezone;
-  const zone = ZONE[tz] ?? "";
-  const st = STATE[a.state] ?? { label: a.state, tone: "neutral" as const };
   const label = `${a.patientName} ${time(a.startsAt, tz)}`;
+  const open = <Link className={outline} href={`/jadwal/${a.id}`}>Buka<span className="sr-only">{` janji ${label}`}</span></Link>;
+  if (!p.write) return open;
   return (
-    <li className="@container grid min-w-0 gap-1 rounded-[var(--radius-field)] border border-[var(--separator)] bg-card p-3">
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <span className="font-semibold tabular-nums">{time(a.startsAt, tz)}–{time(a.endsAt, tz)} {zone}</span>
-        <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
-      </div>
-      <span className="min-w-0 [overflow-wrap:anywhere]"><strong>{a.patientName}</strong> <span className={muted}>· {a.patientMrn}</span></span>
-      <span className={`${muted} [overflow-wrap:anywhere]`}>{a.serviceName} · {a.performerName}{a.rooms.length ? ` · ${a.rooms.map((r) => r.name).join(", ")}` : ""}{a.devices.length ? ` · ${a.devices.map((d) => d.name).join(", ")}` : ""}</span>
-      {compact && p.write && ["booked", "confirmed"].includes(a.state) && (
-        <Link className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]" href={`/jadwal?cabang=${p.branch.id}&tampilan=hari&tanggal=${localDate(a.startsAt, tz)}`}>Kelola</Link>
-      )}
-      {!compact && p.write && (
-        <RowActions ctx={p.ctx} branch={p.branch.id} tz={tz} id={a.id} versionId={a.versionId} performerId={a.performerId} performers={p.cal.performers} dp={p.dp} held={p.held[a.id] ?? null} clinic={p.clinic} state={a.state} label={label}
-          noShowReady={now >= a.noShowFrom.getTime()} noShowLabel={`${time(a.noShowFrom, tz)} ${zone}`} date={localDate(a.startsAt, tz)} />
-      )}
-    </li>
+    <RowChanges ctx={p.ctx} id={a.id} state={a.state} label={label} noShowReady={p.nowMs >= a.noShowFrom.getTime()} noShowLabel={`${time(a.noShowFrom, tz)} ${ZONE[tz] ?? ""}`.trim()}
+      ask={noShowQuestion(label, p.held[a.id] ?? null, p.dp?.dp_booking === true)}>{open}</RowChanges>
   );
 }
 
-function Day({ p, d, rows, now, compact }: { p: Ready; d: string; rows: CalendarRow[]; now: number; compact?: boolean }) {
+function Day({ p, rows }: { p: Ready; rows: CalendarRow[] }) {
+  const tz = p.branch.timezone;
+  const columns: [DataColumn<CalendarRow>, ...DataColumn<CalendarRow>[]] = [
+    { id: "waktu", label: "Waktu", cell: (a) => <span className="tabular whitespace-nowrap">{hours(a, tz)}</span> },
+    { id: "pasien", label: "Pasien", cell: (a) => <PersonCell name={a.patientName} detail={a.patientMrn} href={`/jadwal/${a.id}`} /> },
+    { id: "layanan", label: "Layanan", cell: (a) => <TwoLines main={a.serviceName} sub={withWhom(a)} />, fill: true },
+    { id: "status", label: "Status", cell: (a) => <State a={a} /> },
+    { id: "aksi", label: "Aksi", numeric: true, cell: (a) => <Changes p={p} a={a} /> },
+  ];
   return (
-    <section aria-label={dayLabel(d)} className="grid min-w-0 content-start gap-2">
-      <h3 className="m-0 text-base font-semibold">{compact ? dayLabel(d) : dayTitle(d)}{d === p.today ? " · Hari ini" : ""}</h3>
-      {rows.length === 0 ? <p className={muted}>Tidak ada janji.</p> : <ul className="m-0 grid min-w-0 list-none gap-2 p-0">{rows.map((a) => <Row key={a.id} p={p} a={a} now={now} compact={compact} />)}</ul>}
+    <section aria-label={dayTitle(p.day)} className="min-w-0">
+      <TableOrRows label={`Janji ${dayTitle(p.day)}`} columns={columns} rows={rows} rowKey={(a) => a.id} from="48em" row={(a) => (
+        <WorkRow key={a.id} person name={a.patientName} href={`/jadwal/${a.id}`} lead={<When day={dayLabel(p.day)} hours={hours(a, tz)} />} badge={<State a={a} />}
+          detail={[a.patientMrn, a.serviceName, withWhom(a)].join(" · ")} next={<Changes p={p} a={a} />} />
+      )} />
     </section>
   );
 }
 
-function Shell({ children }: { children: React.ReactNode }) {
-  return <main className="mx-auto grid w-full max-w-[1280px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">{children}</main>;
+// An appointment in the week is one coloured block, as an event in Volum's calendar: the actions are on its own page.
+const TINT: Partial<Record<StatusTone, string>> = {
+  success: "border-success/25 bg-success-soft",
+  warning: "border-warning/30 bg-warning-soft/60",
+  danger: "border-destructive/25 bg-danger-soft",
+};
+function Event({ p, a }: { p: Ready; a: CalendarRow }) {
+  const st = STATE[a.state] ?? { label: a.state, tone: "neutral" as const };
+  return (
+    <li className="min-w-0">
+      <Link href={`/jadwal/${a.id}`} prefetch={false} className={cn("group/event flex min-h-[var(--target)] min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 rounded-md border px-2.5 py-1.5 text-foreground no-underline @t3/page:grid @t3/page:px-2", TINT[st.tone] ?? "border-border bg-neutral-soft")}>
+        <span className="tabular text-xs leading-4">{hours(a, p.branch.timezone)}</span>
+        <span className="grid min-w-0 flex-[1_1_10rem]">
+          <span className="text-sm leading-5 font-medium underline-offset-2 [overflow-wrap:anywhere] group-hover/event:underline group-focus-visible/event:underline">{a.patientName}</span>
+          <span className="text-xs leading-4 [overflow-wrap:anywhere]">{a.serviceName}</span>
+        </span>
+        <StatusBadge tone={st.tone} className="border-transparent bg-transparent px-0">{st.label}</StatusBadge>
+        {a.unstaffed && <StatusBadge tone="warning">Petugas perlu diganti</StatusBadge>}
+      </Link>
+    </li>
+  );
+}
+
+function Week({ p, byDay }: { p: Ready; byDay: (d: string) => CalendarRow[] }) {
+  return (
+    // the days one below the other on a phone, two beside each other on an upright tablet, seven columns from t3
+    <div className="min-w-0">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] divide-y divide-border overflow-hidden rounded-[var(--radius-group)] border border-border bg-card @t2/page:@max-t3/page:grid-cols-2 @t2/page:@max-t3/page:[&>:nth-child(odd):not(:last-child)]:border-r @t2/page:@max-t3/page:[&>:last-child]:col-span-2 @t3/page:min-h-96 @t3/page:grid-cols-7 @t3/page:divide-x @t3/page:divide-y-0">
+        {p.days.map((d) => {
+          const rows = byDay(d);
+          const now = d === p.today;
+          const [weekday, date] = dayLabel(d).split(", ");
+          const [number, month] = date.split(" ");
+          return (
+            <section key={d} aria-label={dayLabel(d)} className="grid min-w-0 content-start gap-2 p-3 @t3/page:gap-0 @t3/page:p-0">
+              <h2 className="m-0 flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground @t3/page:justify-center @t3/page:border-b @t3/page:border-border @t3/page:bg-muted/30 @t3/page:py-1.5">
+                <span className="@t3/page:font-normal @t3/page:text-muted-foreground">{weekday}</span>
+                <span className={cn("tabular inline-grid min-h-[1.75rem] place-items-center", now && "min-w-[1.75rem] rounded-full bg-primary font-semibold text-primary-foreground")}>{number}</span>
+                <span className="@t3/page:sr-only">{month}{now && " · Hari ini"}</span>
+              </h2>
+              {rows.length === 0
+                ? <p className="m-0 text-xs text-muted-foreground @t3/page:sr-only">Tidak ada janji.</p>
+                : <ul className="m-0 grid min-w-0 list-none gap-1.5 p-0 @t3/page:p-1.5">{rows.map((a) => <Event key={a.id} p={p} a={a} />)}</ul>}
+            </section>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const q = await searchParams;
   const p = await loadJadwal(q);
   if (p.kind === "redirect") redirect(p.to);
-  if (p.kind === "forbidden") return <Shell><PageTitle title="Jadwal" /><PermissionState object="jadwal" /></Shell>;
-  if (p.kind === "no-branch") return <Shell><PageTitle title="Jadwal" /><EmptyState message="Belum ada cabang yang dapat Anda buka." /></Shell>;
+  if (p.kind === "forbidden") return <ListPage {...HEAD} state={{ kind: "permission", object: "jadwal", page: "/jadwal", role: p.role }} />;
+  if (p.kind === "no-branch") return <ListPage {...HEAD} state={{ kind: "blocked", reason: "Belum ada cabang aktif", unblock: "Pilih cabang di Saya › Ganti Cabang" }} />;
+  const book = (pasien?: string) => `/jadwal/baru?${new URLSearchParams({ cabang: p.branch.id, tanggal: p.day, ...(pasien ? { pasien } : {}) })}`;
+  if (p.openNew) redirect(book(p.patient?.id));
   const tz = p.branch.timezone;
   const href = (o: Partial<Q>) => {
     const u = new URLSearchParams({ cabang: p.branch.id, tampilan: p.view, tanggal: p.day, ...(q.dokter ? { dokter: q.dokter } : {}), ...(q.ruang ? { ruang: q.ruang } : {}), ...(q.alat ? { alat: q.alat } : {}), ...o });
@@ -92,87 +144,50 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
     (!q.dokter || a.performerId === q.dokter) && (!q.ruang || a.rooms.some((r) => r.id === q.ruang)) && (!q.alat || a.devices.some((d) => d.id === q.alat)));
   const anyFilter = Boolean(q.dokter || q.ruang || q.alat);
   const byDay = (d: string) => filtered.filter((a) => localDate(a.startsAt, tz) === d);
-  const now = p.nowMs;
   const step = p.view === "minggu" ? 7 : 1;
+  const none = href({ dokter: "", ruang: "", alat: "" });
   return (
-    <Shell>
-      <PageTitle title="Jadwal" action={p.write && !p.openNew ? { label: "Buat Janji", href: href({ aksi: "baru" }) } : undefined} />
-      <Segments active="kalender" cabang={p.branch.id} waitlist={WAITLIST_READERS.includes(p.role)} />
-      <nav aria-label="Cabang, tampilan dan tanggal" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-3.5 shadow-xs">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            {p.branches.length > 1 && (
-              <LinkTabs
-                label="Cabang"
-                items={p.branches.map((b) => ({
-                  label: b.name,
-                  href: href({ cabang: b.id, dokter: "", ruang: "", alat: "" }),
-                  active: b.id === p.branch.id,
-                }))}
-              />
-            )}
-            <LinkTabs
-              label="Tampilan"
-              items={[
-                { label: "Hari", href: href({ tampilan: "hari" }), active: p.view === "hari" },
-                { label: "Minggu", href: href({ tampilan: "minggu" }), active: p.view === "minggu" },
-              ]}
-            />
-          </div>
-          <div role="group" aria-label="Navigasi tanggal" className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <Link className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`} href={href({ tanggal: shift(p.day, -step) })}>‹ Sebelumnya</Link>
-            <span className="px-2 text-sm font-semibold text-foreground">{p.view === "minggu" ? `${dayLabel(p.days[0])} – ${dayLabel(p.days[6])}` : dayLabel(p.day)}</span>
-            <Link className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`} href={href({ tanggal: shift(p.day, step) })}>Berikutnya ›</Link>
-            {p.day !== p.today && <Link className={`${buttonVariants({ variant: "secondary", size: "sm" })} no-underline`} href={href({ tanggal: p.today })}>Hari ini</Link>}
-          </div>
-        </div>
-        <section aria-labelledby="saring" className="grid min-w-0 gap-2 border-t border-border pt-2.5">
-          <h2 id="saring" className="sr-only">Saring</h2>
-          <LinkTabs
-            label="Saring dokter"
-            variant="pills"
-            items={[
-              { label: "Semua tenaga", href: href({ dokter: "" }), active: !q.dokter },
-              ...p.cal.performers.map((x) => ({ label: x.name, href: href({ dokter: x.id }), active: q.dokter === x.id })),
-            ]}
-          />
+    <ListPage
+      {...HEAD}
+      primaryAction={p.write ? { label: "Buat Janji", href: book(), icon: <CalendarPlus /> } : undefined}
+      tabs={segments({ active: "kalender", role: p.role, cabang: p.branch.id, waitlist: WAITLIST_READERS.includes(p.role) })}
+      tabsLabel="Bagian jadwal"
+      branch={
+        <>
+          <DateSteps prev={href({ tanggal: shift(p.day, -step) })} next={href({ tanggal: shift(p.day, step) })} today={p.day === p.today ? undefined : href({ tanggal: p.today })}>
+            {p.view === "minggu" ? `${dayLabel(p.days[0])} – ${dayLabel(p.days[6])}` : dayTitle(p.day)}
+          </DateSteps>
+          {filtered.length > 0 && <span className="text-sm tabular-nums text-muted-foreground">{`${filtered.length} janji`}</span>}
+          {/* another branch has other people and rooms: the filters do not travel */}
+          <BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path="/jadwal" keep={{ tampilan: p.view, tanggal: p.day }} />
+          <FilterSelect label="Tenaga" items={[
+            { label: "Semua", href: href({ dokter: "" }), active: !q.dokter },
+            ...p.cal.performers.map((x) => ({ label: x.name, href: href({ dokter: x.id }), active: q.dokter === x.id })),
+          ]} />
           {(rooms.size > 0 || devices.size > 0) && (
-            <LinkTabs
-              label="Saring ruang dan alat"
-              variant="pills"
-              items={[
-                ...[...rooms].map(([id, name]) => ({ label: name, href: href({ ruang: q.ruang === id ? "" : id }), active: q.ruang === id })),
-                ...[...devices].map(([id, name]) => ({ label: name, href: href({ alat: q.alat === id ? "" : id }), active: q.alat === id })),
-              ]}
-            />
+            <FilterSelect label="Ruang dan alat" items={[
+              { label: "Semua", href: href({ ruang: "", alat: "" }), active: !q.ruang && !q.alat },
+              ...[...rooms].map(([id, name]) => ({ label: name, href: href({ ruang: id, alat: "" }), active: q.ruang === id })),
+              ...[...devices].map(([id, name]) => ({ label: name, href: href({ alat: id, ruang: "" }), active: q.alat === id })),
+            ]} />
           )}
-        </section>
-      </nav>
-      {p.openNew && (
-        <NewAppointment ctx={p.ctx} branch={p.branch.id} tz={tz} date={p.day} services={p.services} performers={p.cal.performers} search={p.search}
-          patient={p.patient && { id: p.patient.id, mrn: p.patient.mrn, fullName: p.patient.fullName, birthYear: p.patient.birthYear, maskedPhone: p.patient.maskedPhone }} />
-      )}
-      {p.cal.appointments.length === 0
-        ? <EmptyState message={p.view === "minggu" ? "Belum ada janji minggu ini." : "Belum ada janji pada tanggal ini."} />
-        : filtered.length === 0
-          ? (
-            <div className="grid min-w-0 gap-2">
-              <EmptyState message="Tidak ada janji untuk filter ini." />
-              <div><Link className={link} href={href({ dokter: "", ruang: "", alat: "" })}>Hapus Filter</Link></div>
-            </div>
-          )
-          : p.view === "minggu"
-            ? <div className="@container min-w-0"><div className="grid min-w-0 gap-4 @[60rem]:grid-cols-7 @[60rem]:gap-2">{p.days.map((d) => <Day key={d} p={p} d={d} rows={byDay(d)} now={now} compact />)}</div></div>
-            : <Day p={p} d={p.day} rows={byDay(p.day)} now={now} />}
-      {anyFilter && filtered.length > 0 && <div><Link className={link} href={href({ dokter: "", ruang: "", alat: "" })}>Hapus Filter</Link></div>}
-    </Shell>
+          {anyFilter && filtered.length > 0 && <Link className={clear} href={none}>Hapus Filter</Link>}
+          <LinkTabs label="Tampilan" ariaCurrent="true" className="min-[1180px]:ml-auto" items={[
+            { label: "Hari", href: href({ tampilan: "hari" }), active: p.view === "hari" },
+            { label: "Minggu", href: href({ tampilan: "minggu" }), active: p.view === "minggu" },
+          ]} />
+        </>
+      }
+      state={p.cal.appointments.length === 0
+        ? { kind: "empty", message: p.view === "minggu" ? "Belum ada janji minggu ini." : "Belum ada janji pada tanggal ini.", art: <JadwalKosongScene /> }
+        : filtered.length === 0 ? { kind: "filtered-empty", message: "Tidak ada janji untuk filter ini.", clearHref: none }
+        : { kind: "rows" }}
+    >
+      {p.view === "minggu" ? <Week p={p} byDay={byDay} /> : <Day p={p} rows={byDay(p.day)} />}
+    </ListPage>
   );
 }
 
 export default function Page({ searchParams }: { searchParams: Promise<Q> }) {
-  return (
-    <Suspense fallback={<Shell><PageTitle title="Jadwal" /><LoadingList label="Memuat jadwal" /></Shell>}>
-      <Body searchParams={searchParams} />
-    </Suspense>
-  );
+  return <Suspense fallback={<ListPage {...HEAD} state={{ kind: "loading" }} />}><Body searchParams={searchParams} /></Suspense>;
 }

@@ -7,6 +7,8 @@ import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ListPage } from "../../../../components/templates/templates";
 import { REPORTS, type ReportId } from "../../../../modules/reporting/reports/dictionary";
+import { LIMIT_REACHED } from "../../keuangan/export-refusal";
+import { BACK, REPORT_NOTE } from "../notes";
 import { loadReportPage } from "./data";
 import { ReportView } from "./report-view";
 
@@ -16,11 +18,11 @@ const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : u
 export async function reportBody(report: ReportId, searchParams: Promise<SearchParams>) {
   const title = REPORTS[report].title;
   const sp = await searchParams;
-  const r = await loadReportPage(report, { periode: one(sp.periode), dari: one(sp.dari), sampai: one(sp.sampai), cabang: one(sp.cabang) });
+  const r = await loadReportPage(report, { periode: one(sp.periode), dari: one(sp.dari), sampai: one(sp.sampai), cabang: one(sp.cabang), urut: one(sp.urut) });
   if (r.kind === "redirect") redirect(r.to);
   if (r.kind === "not-found") notFound(); // another tenant's branch id (TEN-1)
-  if (r.kind === "forbidden") return <ListPage title={title} state={{ kind: "permission", object: title.toLowerCase() }} />;
-  return <ReportView props={r.props} state={r.state} />;
+  if (r.kind === "forbidden") return <ListPage title={title} state={{ kind: "permission", object: title.toLowerCase(), page: REPORTS[report].href }} />;
+  return <ReportView notice={sp.ekspor === "batas" ? LIMIT_REACHED : undefined} props={{ ...r.props, subtitle: `${REPORT_NOTE[`laporan-${report}`]}.` }} state={r.state} />;
 }
 
 async function Body({ report, searchParams }: { report: ReportId; searchParams: Promise<SearchParams> }) {
@@ -29,7 +31,7 @@ async function Body({ report, searchParams }: { report: ReportId; searchParams: 
 
 export function ReportPage({ report, searchParams }: { report: ReportId; searchParams: Promise<SearchParams> }) {
   return (
-    <Suspense fallback={<ListPage title={REPORTS[report].title} state={{ kind: "loading" }} />}>
+    <Suspense fallback={<ListPage title={REPORTS[report].title} back={BACK} state={{ kind: "loading" }} />}>
       <Body report={report} searchParams={searchParams} />
     </Suspense>
   );

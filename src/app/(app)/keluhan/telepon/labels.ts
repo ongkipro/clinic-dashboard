@@ -1,0 +1,18 @@
+// Telepon Pasien (rulebook 139, 0258): who calls, the states in words, the message that says nothing about the treatment.
+import type { CallState, CallView } from "../../../../modules/treatment/calls";
+
+export const CALLERS = ["nurse", "doctor", "facility_head", "fo_cashier"] as const;
+export const DECIDERS = new Set(["doctor", "facility_head"]);
+export const VIEW: Record<CallView, string> = { due: "Hari ini", next: "Berikutnya", closed: "Selesai" };
+export const STATE: Record<CallState, { tone: "neutral" | "warning" | "success" | "danger"; label: string }> = {
+  open: { tone: "warning", label: "Perlu ditelepon" },
+  waiting_doctor: { tone: "danger", label: "Menunggu dokter" },
+  done: { tone: "success", label: "Terhubung" },
+  unreached: { tone: "neutral", label: "Tidak terhubung" },
+  stopped: { tone: "neutral", label: "Dihentikan dokter" },
+};
+/** The +62 number as people read it: +62 812-3456-7890. */
+export const phoneText = (p: string) => p.replace(/^(\+62)(\d{3})(\d{4})(\d+)$/, "$1 $2-$3-$4");
+// PROVISIONAL text (rulebook 139): no treatment, no reason. Staff send it by hand.
+export const neutralMessage = (name: string, clinic: string) =>
+  `Halo ${name}, kami dari ${clinic}. Kami mencoba menelepon untuk tindak lanjut kunjungan Anda. Mohon hubungi kami kembali. Bila ada keluhan yang berat, segera ke IGD terdekat. Terima kasih.`;

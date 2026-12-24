@@ -2,6 +2,7 @@
 // database decides what each role sees (DEC-066): handlers see content, other flaggers see the status of their own
 // reports; the therapist and others get the permission state.
 import "server-only";
+import { cache } from "react";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import {
@@ -10,41 +11,60 @@ import {
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { settingValue } from "../../../modules/settings/settings";
-import { FLAGGERS, type TriageTargets } from "./labels";
+import { visitRecord } from "../../../modules/treatment/record";
+import { WRITERS as BOOKERS } from "../jadwal/data";
+import { FLAGGERS, NEW_DATE, READERS, ROOM_ROLES, type TriageTargets } from "./labels";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-type Base = { kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "no-branch" };
+type Base = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" };
 type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 // The database clock (the same clock that sets `overdue`): "time since report" and "time left" never read Date.now in render.
 const dbNow = async (db: Db) => Number((await db.query(`select extract(epoch from clock_timestamp()) * 1000 as ms`)).rows[0].ms);
 
-async function context() {
+async function context(roles: ReadonlySet<string> = READERS) {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect" as const, to: rc.to };
   const c = rc.kind === "ok" ? rc.active.context : null;
-  if (!c || !FLAGGERS.has(c.actingRole)) return { kind: "forbidden" as const };
+  if (!c || !roles.has(c.actingRole)) return { kind: "forbidden" as const, role: c?.actingRole };
   return { kind: "ok" as const, c };
 }
 
 export type ListData = Base | { kind: "ok"; ctx: RenderedContext; role: string; list: ComplaintList; nowMs: number };
-export async function loadList(kind: ComplaintKind | null): Promise<ListData> {
+// One read for the list and the place beside it.
+export const loadList = cache(async (kind: ComplaintKind | null): Promise<ListData> => {
   const x = await context();
   if (x.kind !== "ok") return x;
   // The central CS works without an active branch: its own reports at every allowed branch.
   return withTenantContext(await appPool(), x.c, async (db) => ({
     kind: "ok" as const, ctx: renderedContext(x.c), role: x.c.actingRole, list: await listComplaints(db, null, kind), nowMs: await dbNow(db),
   }));
-}
+});
 
-export type DetailData = Base | { kind: "not-found" } | { kind: "ok"; ctx: RenderedContext; role: string; staffId: string; task: ComplaintDetail; nowMs: number };
+export type DetailData = Base | { kind: "not-found" } | { kind: "ok"; ctx: RenderedContext; role: string; staffId: string; task: ComplaintDetail; nowMs: number;
+  /** The complaint ended with a new date to make: where the reader asks for it. "ask": tell front office, there is no finished treatment to ask from. */ control: "book" | "room" | "ask" | null };
+// Kontrol gratis or Jadwal ulang only names the outcome: the appointment is made by who books, or asked for in the room (Permintaan Kontrol).
+export async function controlStep(db: Db, t: ComplaintDetail, c: { actingRole: string; activeBranchId?: string }) {
+  if (!t.handler || t.state !== "resolved" || !NEW_DATE.has(t.resolution_outcome ?? "")) return null;
+  if (BOOKERS.includes(c.actingRole)) return "book" as const;
+  if (!ROOM_ROLES.has(c.actingRole) || !t.visit_id || t.branch_id !== c.activeBranchId) return "ask" as const;
+  await db.query("savepoint control_step");
+  try {
+    return (await visitRecord(db, t.visit_id)).items.length > 0 ? "room" as const : "ask" as const;
+  } catch (e) {
+    await db.query("rollback to savepoint control_step");
+    if (e instanceof CommandError) return "ask" as const;
+    throw e;
+  }
+}
 export async function loadDetail(id: string): Promise<DetailData> {
   const x = await context();
   if (x.kind !== "ok") return x;
   if (!UUID.test(id)) return { kind: "not-found" };
   try {
-    return await withTenantContext(await appPool(), x.c, async (db) => ({
-      kind: "ok" as const, ctx: renderedContext(x.c), role: x.c.actingRole, staffId: x.c.staffId, task: await getComplaint(db, id), nowMs: await dbNow(db),
-    }));
+    return await withTenantContext(await appPool(), x.c, async (db) => {
+      const task = await getComplaint(db, id);
+      return { kind: "ok" as const, ctx: renderedContext(x.c), role: x.c.actingRole, staffId: x.c.staffId, task, nowMs: await dbNow(db), control: await controlStep(db, task, x.c) };
+    });
   } catch (e) {
     if (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN")) return { kind: "not-found" };
     throw e;
@@ -54,7 +74,7 @@ export async function loadDetail(id: string): Promise<DetailData> {
 export type FlagData = Base | { kind: "ok"; ctx: RenderedContext; role: string; options: FlagOptions; branches: { id: string; name: string }[]; targets: TriageTargets };
 // The central CS names a branch (`?cabang=`); everyone else flags at the active branch.
 export async function loadFlag(branch: string | null): Promise<FlagData> {
-  const x = await context();
+  const x = await context(FLAGGERS);
   if (x.kind !== "ok") return x;
   const c = x.c;
   return withTenantContext(await appPool(), c, async (db) => {

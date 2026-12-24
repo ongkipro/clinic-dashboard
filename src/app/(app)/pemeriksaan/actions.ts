@@ -16,11 +16,11 @@ import { NO_ALLERGY } from "../../../modules/clinical/intake/intake";
 import { verifyStepUp } from "../../../auth/server";
 import { addRecordAddendum, correctRecord, RecordError, signRecord, type StepUp } from "../../../modules/clinical/records/records";
 import { nAfter } from "../kasir/retry";
-import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
+import { SESSION_LOCKED, STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { addPrescriptionItem, confirmSelection, createPrescription, removePrescriptionItem, type SelectionItem, signPrescription } from "../../../modules/pharmacy/pharmacy";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
-import { ICD10_MAX, icdRankOrder, parseC10, parseIcd10List, SECTION_LABEL, TEMPLATE_FIELDS, VITALS } from "./labels";
+import { ICD10_MAX, icdRankOrder, outOfRange, parseC10, parseIcd10List, SECTION_LABEL, SHOWN_VERSION, STALE_VERSION, TEMPLATE_FIELDS, VITALS } from "./labels";
 import { parseQtyId, qtyField } from "../../../modules/import/sheet";
 
 // values (GAP-07 round 5): on a refusal of the plan-item and map-mark forms the typed fields come back, so the remounted form keeps them.
@@ -60,8 +60,14 @@ function doseOf(text: string): number | null {
 }
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: ExamState, s: ExamState): ExamState => ({ ...s, n: (p.n ?? 0) + 1 });
+// HYG-AUDIT-120: on a locked session the sheet's actions answer in place, since going to /terkunci would drop the text typed in any of its
+// forms; every other redirect still leaves the page. Nothing reached the database, so n (the key) stays: an earlier attempt may have used it.
+const locked = (to: "/masuk" | "/aktifkan-2fa" | "/terkunci"): string => (to === "/terkunci" ? SESSION_LOCKED : redirect(to));
+const lockedState = (p: ExamState, to: Parameters<typeof locked>[0]): ExamState => ({ error: locked(to), n: p.n ?? 0 });
+const refused = (p: ExamState, error: string): ExamState => (error === SESSION_LOCKED ? { error, n: p.n ?? 0 } : next(p, { error }));
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
+  if (e instanceof CommandError && (e as { reason?: string }).reason === "stale_version") return STALE_VERSION;
   if (e instanceof CommandError) return COPY[e.code] ?? COPY.ERR_FORBIDDEN;
   console.error("pemeriksaan: action failed", { error: e instanceof Error ? e.name : "unknown" });
   return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
@@ -72,7 +78,7 @@ async function inContext<T>(f: FormData, fn: (db: Db, key: string) => Promise<T>
   const key = str(f, "key");
   if (!UUID.test(key)) return { error: COPY.ERR_INVALID_INPUT };
   const rc = await requestContext();
-  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "redirect") return { error: locked(rc.to) };
   if (rc.kind === "blocked") return { error: COPY.ERR_FORBIDDEN };
   if (staleContext(f, rc.active.context)) return { error: STALE_CONTEXT };
   try {
@@ -87,11 +93,11 @@ function ids(f: FormData) {
   const exam = str(f, "exam");
   return UUID.test(visit) && UUID.test(exam) ? { visit, exam } : null;
 }
-async function run(p: ExamState, f: FormData, ok: string, fn: (db: Db, key: string, exam: string) => Promise<unknown>): Promise<ExamState> {
+async function run(p: ExamState, f: FormData, ok: string, fn: (db: Db, key: string, exam: string) => Promise<unknown>, reasons: Record<string, string> = {}): Promise<ExamState> {
   const x = ids(f);
   if (!x) return next(p, { error: COPY.ERR_NOT_FOUND });
-  const r = await inContext(f, (db, key) => fn(db, key, x.exam));
-  if (r.error) return next(p, { error: r.error });
+  const r = await inContext(f, (db, key) => fn(db, key, x.exam), (e) => (e instanceof CommandError ? reasons[(e as { reason?: string }).reason ?? ""] : undefined) ?? message(e));
+  if (r.error) return refused(p, r.error);
   revalidatePath(`/pemeriksaan/${x.visit}`);
   return next(p, { ok });
 }
@@ -100,6 +106,7 @@ export async function openAction(p: ExamState, f: FormData): Promise<ExamState> 
   const visit = str(f, "visit");
   if (!UUID.test(visit)) return next(p, { error: COPY.ERR_NOT_FOUND });
   const r = await inContext(f, (db, key) => openExam(db, key, visit));
+  if (r.error === SESSION_LOCKED) redirect("/terkunci"); // the list: nothing typed to keep
   if (r.error) return next(p, { error: r.error });
   revalidatePath("/pemeriksaan");
   redirect(`/pemeriksaan/${visit}`);
@@ -128,10 +135,10 @@ function examPayload(f: FormData): { payload: Record<string, unknown> } | { erro
       const c10 = parseC10(raw);
       if (c10 === null) return { error: "Suhu diisi dalam °C dengan satu desimal, mis. 36,5." };
       vitals[v.key] = c10;
-      continue;
-    }
-    if (!/^\d{1,4}$/.test(raw)) return { error: "Tanda vital diisi angka bulat." };
-    vitals[v.key] = Number(raw);
+    } else if (!/^\d{1,4}$/.test(raw)) return { error: "Tanda vital diisi angka bulat." };
+    else vitals[v.key] = Number(raw);
+    const wrong = outOfRange(v.key, vitals[v.key]);
+    if (wrong) return { error: wrong };
   }
   payload.vitals = vitals;
   const extra = parseIcd10List(str(f, "icd_lain"));
@@ -157,14 +164,17 @@ async function saveSoap(p: ExamState, f: FormData): Promise<ExamState> {
 // Dokter. Signing marks the doctor step done, which the room's start gate (examination_unsigned) waits for.
 const SIGN_COPY: Record<string, string> = {
   step_up_required: "Masukkan kode autentikator 6 digit yang masih berlaku.",
-  second_factor_required: "Aktifkan autentikasi dua faktor (2FA) di Keamanan Akun sebelum menandatangani.",
+  second_factor_required: "Pasang autentikator di Profil & Keamanan sebelum menandatangani.",
   "only the doctor who examined signs": "Hanya dokter pemeriksa yang menandatangani pemeriksaan ini.",
   "only the doctor who signed corrects": "Hanya dokter penanda tangan yang mengoreksi rekam medis ini.",
   correction_pending: "Masih ada koreksi lama yang menunggu keputusan petugas rekam medis.",
+  signed_late: "Pemeriksaan ini ditandatangani setelah hari kunjungan, jadi tidak ada masa koreksi. Tambahkan adendum.",
+  examination_unfinished: "Pemeriksaan ini sudah ditutup sebagai tidak diselesaikan.",
   correction_window_closed: "Lewat 2×24 jam sejak ditandatangani, isi klinis tidak dapat diubah (Permenkes 24/2022 Pasal 30). Tambahkan adendum.",
   body: "Tulis isi adendum (3–2000 huruf).",
   no_change: "Isi koreksi sama dengan versi sekarang.",
   not_signed: "Pemeriksaan belum ditandatangani.",
+  stale_version: STALE_VERSION,
   reason: "Tulis alasannya (3–500 huruf).",
 };
 const signMessage = (e: unknown) => (e instanceof CommandError ? SIGN_COPY[(e as { reason?: string }).reason ?? ""] : undefined) ?? message(e);
@@ -175,19 +185,22 @@ async function stepUpProof(f: FormData): Promise<StepUp | null> {
   const auth = await getAuth();
   return code ? auth.stepUp(h, code) : auth.freshStepUp(h, 5 * 60_000); // signing narrows the window to 5 minutes (review F4)
 }
+// HYG-AUDIT-90: `shown` is the stored version the page showed; the signing transaction refuses a draft saved since (another tab).
 export async function signAction(p: ExamState, f: FormData): Promise<ExamState> {
   const x = ids(f);
   const key = str(f, "key");
+  const shown = str(f, "shown");
   if (!x) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (!SHOWN_VERSION.test(shown)) return next(p, { error: STALE_VERSION });
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   const rc = await requestContext();
-  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "redirect") return lockedState(p, rc.to);
   if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
   if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
   const proof = await stepUpProof(f);
   if (!proof) return next(p, { error: SIGN_COPY.step_up_required });
   try {
-    await withTenantContext(await appPool(), rc.active.context, (db) => signRecord(db, key, x.exam, proof));
+    await withTenantContext(await appPool(), rc.active.context, (db) => signRecord(db, key, x.exam, proof, shown));
   } catch (e) {
     return next(p, { error: signMessage(e) });
   }
@@ -216,7 +229,7 @@ async function correctSoap(p: ExamState, f: FormData): Promise<ExamState> {
   if (!x) return next(p, { error: COPY.ERR_NOT_FOUND });
   if (!UUID.test(str(f, "key"))) return next(p, { error: COPY.ERR_INVALID_INPUT });
   const rc = await requestContext();
-  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "redirect") return lockedState(p, rc.to);
   if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
   if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
   const proof = await stepUpProof(f);
@@ -225,7 +238,7 @@ async function correctSoap(p: ExamState, f: FormData): Promise<ExamState> {
     if (!(await verifyStepUp(db, proof))) throw new RecordError("ERR_FORBIDDEN", "step_up_required");
     return correctRecord(db, key, x.exam, body.payload, reason);
   }, signMessage);
-  if (r.error) return next(p, { error: r.error });
+  if (r.error) return refused(p, r.error);
   revalidatePath(`/pemeriksaan/${x.visit}`);
   return next(p, { ok: "Koreksi tersimpan sebagai versi baru; versi lama tetap dapat dibaca." });
 }
@@ -244,7 +257,7 @@ export async function addendumAction(p: ExamState, f: FormData): Promise<ExamSta
   if (!x) return next(p, { error: COPY.ERR_NOT_FOUND });
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   const rc = await requestContext();
-  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "redirect") return lockedState(p, rc.to);
   if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
   if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
   const proof = await stepUpProof(f);
@@ -259,14 +272,24 @@ export async function addendumAction(p: ExamState, f: FormData): Promise<ExamSta
 }
 
 export async function verifyAction(p: ExamState, f: FormData): Promise<ExamState> {
+  return keepTyped(await verify(p, f), f, ["value"]);
+}
+// Rule 109: a standing allergy is cleared one at a time with its reason, in the red box (_alergi/forms.tsx); this path refuses it.
+const VERIFY_COPY: Record<string, string> = { reason: "Alergi yang masih tercatat dihapus lewat tombol Hapus di kotak alergi, dengan alasannya." };
+async function verify(p: ExamState, f: FormData): Promise<ExamState> {
   const fact = str(f, "fact");
+  if (!UUID.test(fact)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  // Rule 108 (0206): `shown` is the version of the value the sheet showed; intake_verify refuses a decision another doctor made since.
+  // A post without one is refused too, or it would decide on a value nobody on this screen has seen.
+  const shown = str(f, "shown");
+  if (!SHOWN_VERSION.test(shown)) return next(p, { error: STALE_VERSION });
   // "Tidak ada alergi" on an allergy fact: a correction to the structured no-allergy value (clears the caution).
-  if (str(f, "clear") === "1") return run(p, f, "Ditandai tidak ada alergi.", (db, key, exam) => verifyFact(db, key, exam, fact, "corrected", NO_ALLERGY));
+  if (str(f, "clear") === "1") return run(p, f, "Ditandai tidak ada alergi.", (db, key, exam) => verifyFact(db, key, exam, fact, "corrected", NO_ALLERGY, shown), VERIFY_COPY);
   const decision = str(f, "decision");
-  if (!UUID.test(fact) || (decision !== "confirmed" && decision !== "corrected")) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (decision !== "confirmed" && decision !== "corrected") return next(p, { error: COPY.ERR_INVALID_INPUT });
   const value = decision === "corrected" ? str(f, "value") : null;
   if (decision === "corrected" && !value) return next(p, { error: "Tulis koreksinya." });
-  return run(p, f, decision === "confirmed" ? "Ditandai benar." : "Koreksi tersimpan.", (db, key, exam) => verifyFact(db, key, exam, fact, decision, value));
+  return run(p, f, decision === "corrected" ? "Koreksi tersimpan." : str(f, "undo") === "1" ? "Alergi dikembalikan." : "Ditandai benar.", (db, key, exam) => verifyFact(db, key, exam, fact, decision, value, shown), VERIFY_COPY);
 }
 
 export async function markAction(p: ExamState, f: FormData): Promise<ExamState> {
@@ -297,6 +320,9 @@ export async function removeMarkAction(p: ExamState, f: FormData): Promise<ExamS
 }
 
 export async function planAction(p: ExamState, f: FormData): Promise<ExamState> {
+  return keepTyped(await plan(p, f), f, ["title", "condition"]);
+}
+async function plan(p: ExamState, f: FormData): Promise<ExamState> {
   const title = str(f, "title");
   const condition = str(f, "condition");
   if (title.length < 3 || condition.length < 3) return next(p, { error: "Isi nama rencana dan kondisi (minimal 3 huruf)." });
@@ -312,6 +338,7 @@ async function planItem(p: ExamState, f: FormData): Promise<ExamState> {
   if (!UUID.test(plan) || !UUID.test(version)) return next(p, { error: "Pilih item katalog." });
   if (!/^\d{1,2}$/.test(str(f, "stage")) || !/^\d{1,4}$/.test(str(f, "qty"))) return next(p, { error: "Tahap dan jumlah diisi angka bulat." });
   const item: Parameters<typeof addPlanItem>[4] = { stage: Number(str(f, "stage")), catalog_version_id: version, qty: Number(str(f, "qty")) };
+  if (item.stage < 1 || item.stage > 20 || item.qty < 1 || item.qty > 1000) return next(p, { error: "Tahap diisi 1 sampai 20, jumlah diisi 1 sampai 1000." });
   const doseText = str(f, "dose");
   if (doseText) {
     const dose = doseOf(doseText);
@@ -358,6 +385,10 @@ const RX_COPY: Record<string, string> = {
   "prescription validity setting": "Masa berlaku resep (SET-48) belum diatur.",
   quantity: "Jumlah diisi angka lebih dari 0: titik pemisah ribuan, koma desimal (mis. 10, 1.000 atau 0,5).",
   item: "Periksa kembali isian obat.",
+  // P17 (0253)
+  repeats_need_days: "Isi obat ini cukup untuk berapa hari supaya resep boleh ditebus ulang.",
+  repeats_too_long: "Semua ulangan harus mulai dalam 90 hari. Kurangi jumlah ulangan atau lama pakainya.",
+  repeats_whole_units: "Obat yang boleh ditebus ulang harus berjumlah bulat.",
 };
 const RETRY = "Belum pasti tersimpan. Kirim ulang tanpa mengubah isian untuk mengulang permintaan yang sama, atau muat ulang halaman untuk melihat keadaannya.";
 const rxMessage = (e: unknown) => (e instanceof CommandError ? RX_COPY[(e as { reason?: string }).reason ?? ""] : undefined) ?? signMessage(e);
@@ -367,7 +398,7 @@ async function rxRun(p: RxState, f: FormData, ok: string, fn: (db: Db, key: stri
   if (!UUID.test(visit)) return next(p, { error: COPY.ERR_NOT_FOUND });
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   const rc = await requestContext();
-  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "redirect") return { ...lockedState(p, rc.to), retry: true }; // retry: the caller returns the typed fields
   if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
   if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
   const proof = signing ? await stepUpProof(f) : null;
@@ -387,27 +418,33 @@ const rxId = (f: FormData, k: string) => (UUID.test(str(f, k)) ? str(f, k) : nul
 
 export async function createRxAction(p: RxState, f: FormData): Promise<RxState> {
   const isAcute = str(f, "acute") === "1";
-  return rxRun(p, f, "Draf resep dibuat.", (db, key) => createPrescription(db, key, str(f, "visit"), { isAcute }));
+  return keepTyped(await rxRun(p, f, "Draf resep dibuat.", (db, key) => createPrescription(db, key, str(f, "visit"), { isAcute })), f, ["acute"]);
 }
 
 // One line: a product version, the quantity (a comma decimal is accepted), dose and frequency (joined as the signa the
 // pharmacist reads and the label prints), an optional KFA code and the external-use flag (etiket biru).
 export async function addRxItemAction(p: RxState, f: FormData): Promise<RxState> {
   const rx = rxId(f, "rx");
-  if (!rx) return next(p, { error: COPY.ERR_NOT_FOUND });
+  const typed = Object.fromEntries(["version", "qty", "dose", "freq", "kfa", "days", "repeats", "external"].map((k) => [k, str(f, k)]));
+  if (!rx) return next(p, { error: COPY.ERR_NOT_FOUND, values: typed });
   const version = rxId(f, "version");
-  if (!version) return next(p, { error: "Pilih obat dari katalog." });
+  if (!version) return next(p, { error: "Pilih obat dari katalog.", values: typed });
   const quantity = qtyField(str(f, "qty")); // round 4: one quantity rule ("." thousands, "," decimal)
-  if (!/^\d{1,6}(\.\d{1,4})?$/.test(quantity) || Number(quantity) <= 0) return next(p, { error: RX_COPY.quantity });
+  if (!/^\d{1,6}(\.\d{1,4})?$/.test(quantity) || Number(quantity) <= 0) return next(p, { error: RX_COPY.quantity, values: typed });
   const dose = str(f, "dose");
   const freq = str(f, "freq");
-  if (!dose || !freq || dose.length > 90 || freq.length > 100) return next(p, { error: "Isi dosis dan frekuensi pemakaian." });
+  if (!dose || !freq || dose.length > 90 || freq.length > 100) return next(p, { error: "Isi dosis dan frekuensi pemakaian.", values: typed });
   const signa = `${dose}, ${freq}`;
   const kfa = str(f, "kfa");
-  if (kfa && !/^[0-9A-Za-z.-]{3,40}$/.test(kfa)) return next(p, { error: "Kode KFA berisi 3–40 huruf, angka, titik atau tanda hubung." });
-  const item = { catalogVersionId: version, quantity, signa, kfaCode: kfa || null, externalUse: str(f, "external") === "1" };
+  if (kfa && !/^[0-9A-Za-z.-]{3,40}$/.test(kfa)) return next(p, { error: "Kode KFA berisi 3–40 huruf, angka, titik atau tanda hubung.", values: typed });
+  const days = str(f, "days");
+  const repeats = str(f, "repeats");
+  if (days && (!/^\d{1,3}$/.test(days) || Number(days) < 1 || Number(days) > 366)) return next(p, { error: "Isi lama pakai 1 sampai 366 hari, atau kosongkan.", values: typed });
+  if (repeats && !/^\d$/.test(repeats)) return next(p, { error: "Isi ulangan 0 sampai 9 kali.", values: typed });
+  if (Number(repeats || 0) > 0 && !days) return next(p, { error: RX_COPY.repeats_need_days, values: typed });
+  const item = { catalogVersionId: version, quantity, signa, kfaCode: kfa || null, externalUse: str(f, "external") === "1", ...(days ? { supplyDays: Number(days) } : {}), ...(Number(repeats || 0) > 0 ? { repeats: Number(repeats) } : {}) };
   const r = await rxRun(p, f, "Obat ditambahkan ke resep.", (db, key) => addPrescriptionItem(db, key, rx, item));
-  return r.retry ? { ...r, values: { version, qty: str(f, "qty"), dose, freq, kfa, external: item.externalUse ? "1" : "" } } : r;
+  return r.error ? { ...r, values: typed } : r;
 }
 
 export async function removeRxItemAction(p: RxState, f: FormData): Promise<RxState> {
@@ -435,6 +472,8 @@ const SELECTION_REASON: Record<string, string> = {
   "services and products only": "Paket dibeli di Kasir, bukan lewat pilihan ini.",
   "the selection of this visit is confirmed": "Pilihan kunjungan ini sudah dikonfirmasi dan dikirim ke Kasir.",
   "the visit is closed": "Kunjungan sudah selesai.",
+  item_held: "Dokter menahan salah satu tindakan yang dipilih karena kontraindikasi. Muat ulang halaman, lalu kirim yang lain.",
+  item_refused: "Pasien menolak salah satu tindakan yang dipilih. Muat ulang halaman, lalu kirim yang lain.",
   "plan item not found": "Item rencana tidak ditemukan atau rencananya sudah ditutup. Muat ulang halaman.",
   quantity: "Jumlah diisi angka lebih dari 0 (paling banyak 1000; koma desimal, mis. 2,5).",
   // The doctor path's database rules (0156): the examining doctor, after signing, on a visit no BC accompanies.
@@ -460,7 +499,7 @@ export async function sendToKasirAction(p: RxState, f: FormData): Promise<RxStat
     values[`qty_${id}`] = str(f, `qty_${id}`);
   }
   const rc = await requestContext();
-  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "redirect") return { ...lockedState(p, rc.to), retry: true, values };
   if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
   if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
   try {

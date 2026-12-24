@@ -14,6 +14,7 @@ export function TenantActions(p: { tenantId: string; state: string; hasOwner: bo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [link, setLink] = useState<string>();
+  const [copied, setCopied] = useState<"ok" | "failed">();
   const owner = p.roles.includes("platform_owner");
   const maker = owner || p.roles.includes("onboarding");
 
@@ -26,6 +27,16 @@ export function TenantActions(p: { tenantId: string; state: string; hasOwner: bo
     if (!r.ok) return setError(r.message);
     if (after) after(r.data);
     else window.location.reload();
+  }
+
+  async function copyLink() {
+    if (!link) return;
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied("ok");
+    } catch {
+      setCopied("failed"); // refused by the browser, or no clipboard outside https
+    }
   }
 
   const alert = error && (
@@ -52,9 +63,14 @@ export function TenantActions(p: { tenantId: string; state: string; hasOwner: bo
           <p className={s.link} aria-label="Tautan undangan Owner">
             {link}
           </p>
-          <button type="button" className={s.plain} onClick={() => navigator.clipboard?.writeText(link)}>
+          <button type="button" className={s.plain} autoFocus onClick={copyLink}>
             Salin Tautan
           </button>
+          {copied && (
+            <p className={copied === "ok" ? s.notice : s.alert} role={copied === "ok" ? "status" : "alert"}>
+              {copied === "ok" ? "Tautan disalin." : "Tautan tidak bisa disalin otomatis. Pilih teks tautan di atas lalu salin."}
+            </p>
+          )}
         </div>
       )}
       {!p.hasOwner && i && !link && (
@@ -65,11 +81,11 @@ export function TenantActions(p: { tenantId: string; state: string; hasOwner: bo
           {i.state === "pending" ? (
             <p className={s.boxMuted}>Dibuat oleh {i.requestedBy}. Menunggu persetujuan Pemilik Platform lain.</p>
           ) : (
-            <p className={s.boxMuted}>Tautan sudah dikirim. Berlaku sampai {i.expires}.</p>
+            <p className={s.boxMuted}>Undangan sudah disetujui dan tautannya sudah dibuat. Berlaku sampai {i.expires}. Tautannya hilang atau belum disalin? Batalkan undangan ini, lalu buat yang baru.</p>
           )}
           <div className={s.actions}>
             {i.state === "pending" && owner && i.requestedById !== p.me && (
-              <button type="button" className={s.primary} aria-disabled={busy} onClick={() => run("owner-invite-approve", { invitationId: i.id }, (d) => setLink(String(d.link)))}>
+              <button type="button" className={s.primary} aria-disabled={busy} aria-busy={busy} onClick={() => run("owner-invite-approve", { invitationId: i.id }, (d) => setLink(String(d.link)))}>
                 Setujui Undangan
               </button>
             )}

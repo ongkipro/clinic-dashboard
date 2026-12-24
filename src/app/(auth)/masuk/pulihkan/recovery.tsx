@@ -1,11 +1,11 @@
 "use client";
 // Pulihkan Akses link page body (IAM-15; HYG-AUDIT-69): reads the token from the link's fragment (useLinkToken), asks the server for
 // the person and the clinic (viewRecoveryAction) and shows the form; anything unusable shows one neutral message.
-import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { forgetLinkToken, useLinkToken } from "../../../../auth/link-token-client";
+import { GoneNotice } from "../../gone-notice";
 import { type RecoveryView, viewRecoveryAction } from "./actions";
-import { GONE } from "./copy";
+import { GONE_ASK, GONE_WHAT } from "./copy";
 import { RecoverForm } from "./recover-form";
 import s from "../../auth.module.css";
 
@@ -27,16 +27,7 @@ export function Recovery() {
 
   const info = answer && answer.token === token ? answer.info : undefined;
   if (token === undefined || (token && info === undefined)) return <p className={s.lead} aria-busy="true" />;
-  if (!token || !info) {
-    return (
-      <div className={s.group} role="status">
-        <p className={s.lead}>{GONE}</p>
-        <Link prefetch={false} className={s.secondary} href="/masuk">
-          Ke halaman Masuk
-        </Link>
-      </div>
-    );
-  }
+  if (!token || !info) return <GoneNotice what={GONE_WHAT} ask={GONE_ASK} />;
   return (
     <>
       <p className={s.lead}>

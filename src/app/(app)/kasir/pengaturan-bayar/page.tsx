@@ -7,59 +7,75 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { FormSection } from "../../../../components/templates/form-page";
 import { PageTitle } from "../../../../components/templates/templates";
+import { buttonVariants } from "../../../../components/ui/button";
+import { Disclosure } from "../../../../components/ui/disclosure";
+import { StateTile } from "../../../../components/ui/state-tile";
 import { LoadingList, PermissionState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
+import { PengaturanFrame } from "../../pengaturan/frame";
+import { Main, pair } from "../frame";
 import { when } from "../labels";
 import { loadPorts } from "./data";
 import { CHANNEL_LABEL, ENV_LABEL, portStatus, PROVIDER_LABEL } from "./model";
 
-export const metadata: Metadata = { title: "Pembayaran — Kasir — Clinic Dashboard" };
-const muted = "m-0 text-sm text-muted-foreground";
-const Main = ({ children }: { children: React.ReactNode }) => <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{children}</main>;
-const SUBTITLE = "Pembayaran online: QRIS, Virtual Account dan Link Bayar";
+export const metadata: Metadata = { title: "Pembayaran Online — Kasir — Clinic Dashboard" };
+const note = "m-0 max-w-[70ch] text-sm text-muted-foreground";
+// A real provider is connected by the application team (its own task, never from this page); only the simulation is switched on here.
+const WHO = "Penyedia pembayaran dihubungkan oleh penyedia aplikasi atas permintaan Owner, bukan dari halaman ini.";
+const STILL = "Pembayaran tunai, EDC, dan transfer tetap jalan di Kasir.";
+const Facts = ({ rows }: { rows: [string, string][] }) => (
+  <dl className="m-0 grid min-w-0 divide-y divide-border text-sm">
+    {rows.map(([k, v]) => <div key={k} className={`${pair} py-2.5 first:pt-0 last:pb-0`}><dt className="text-muted-foreground">{k}</dt><dd className="m-0 min-w-0 font-medium [overflow-wrap:anywhere]">{v}</dd></div>)}
+  </dl>
+);
+const TITLE = "Pembayaran Online";
+const SUBTITLE = "QRIS, Virtual Account, dan Link Bayar.";
 
 async function Body() {
   const p = await loadPorts();
   if (p.kind === "redirect") redirect(p.to);
-  if (p.kind === "forbidden") return <Main><PageTitle title="Pembayaran" subtitle={SUBTITLE} /><PermissionState object="pengaturan pembayaran" /></Main>;
+  if (p.kind === "forbidden") return <Main><PermissionState title={TITLE} object="pengaturan pembayaran" page="/kasir/pengaturan-bayar" /></Main>;
   const st = portStatus(p.ports, p.env);
   return (
     <Main>
-      <PageTitle title="Pembayaran" subtitle={SUBTITLE} />
+      <PageTitle title={TITLE} back={{ label: "Pengaturan", href: "/pengaturan" }} subtitle={SUBTITLE} />
+      <PengaturanFrame role="owner" active="pembayaran">{/* PORT_VIEWERS: only the owner gets here */}
       {st.kind === "none" ? (
         // One empty state: what is missing, what still works, and the one thing the owner can do here.
-        <div role="status" className="grid max-w-3xl gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-          <p className="m-0 font-semibold">Belum ada pembayaran online yang aktif.</p>
-          <p className={muted}>QRIS, Virtual Account dan Link Bayar belum bisa dipakai. Pembayaran tunai, EDC dan transfer tetap jalan di Kasir.</p>
+        <div role="status" className="grid min-w-0 justify-items-center gap-3 rounded-[var(--radius-group)] border border-border bg-card px-4 py-10 text-center">
+          <StateTile of="empty" />
+          <h2 className="m-0 text-base font-semibold">Belum ada pembayaran online yang aktif.</h2>
+          <p className={note}>QRIS, Virtual Account, dan Link Bayar belum bisa dipakai. {STILL}</p>
+          <p className={note}>{WHO}</p>
           {st.canEnableMock
-            ? <Link href="/simulasi" className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Coba alur pembayaran di Simulasi Pembayaran</Link>
-            : <p className={muted}>Simulasi tidak tersedia di lingkungan produksi.</p>}
+            ? <Link href="/simulasi" className={`${buttonVariants({ variant: "outline" })} mt-1 no-underline`}>Coba di Simulasi Pembayaran</Link>
+            : <p className={note}>Simulasi tidak tersedia di aplikasi yang dipakai klinik.</p>}
         </div>
       ) : (
-        <p className={muted}>Penyedia pembayaran sungguhan belum bisa dipilih. Pembayaran tunai, EDC dan transfer tetap jalan di Kasir.</p>
+        <p className={note}>{`${WHO} ${STILL}`}</p>
       )}
-      {p.ports.length > 0 && (
-        <ul aria-label="Pembayaran online" className="m-0 grid min-w-0 max-w-3xl list-none gap-3 p-0">
-          {p.ports.map((x) => (
-            <li key={x.id} className="grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <h2 className="m-0 text-base font-semibold text-foreground">{PROVIDER_LABEL[x.provider] ?? x.provider}</h2>
-                <StatusBadge tone={x.active ? "success" : "locked"}>{x.active ? "Aktif" : "Nonaktif"}</StatusBadge>
-                {x.provider === "mock" && <StatusBadge tone="warning">SIMULASI</StatusBadge>}
-              </div>
-              <dl className="m-0 grid grid-cols-[9rem_minmax(0,1fr)] gap-x-3 gap-y-1">
-                <dt className={muted}>Lingkungan</dt><dd className="m-0">{ENV_LABEL[x.environment] ?? x.environment}</dd>
-                <dt className={muted}>Kanal aktif</dt><dd className="m-0">{x.channels.map((ch) => CHANNEL_LABEL[ch] ?? ch).join(", ")}</dd>
-                <dt className={muted}>Prefiks referensi</dt><dd className="m-0 tabular">{x.orderPrefix}</dd>
-                <dt className={muted}>Dibuat</dt><dd className="m-0">{when(x.createdAt)}</dd>
-                <dt className={muted}>Biaya per metode</dt><dd className="m-0">Diatur bersama penyedia sungguhan (simulasi tanpa biaya)</dd>
-              </dl>
-              {x.provider === "mock" && <p className={muted}>Pembayaran lewat simulasi ditandai SIMULASI dan tidak masuk laporan uang masuk.</p>}
-            </li>
-          ))}
-        </ul>
-      )}
+      {p.ports.map((x) => (
+        <FormSection key={x.id} title={PROVIDER_LABEL[x.provider] ?? x.provider} stacked
+          description={x.provider === "mock" ? "Pembayaran lewat simulasi ditandai Simulasi dan tidak masuk laporan uang masuk." : undefined}
+          action={(
+            <span className="flex min-w-0 flex-wrap items-center gap-2">
+              <StatusBadge tone={x.active ? "success" : "locked"}>{x.active ? "Aktif" : "Nonaktif"}</StatusBadge>
+              {x.provider === "mock" && <StatusBadge tone="warning">Simulasi</StatusBadge>}
+            </span>
+          )}>
+          <Facts rows={[
+            ["Cara bayar", x.channels.map((ch) => CHANNEL_LABEL[ch] ?? ch).join(", ")],
+            ["Dibuat", when(x.createdAt)],
+            ["Biaya", x.provider === "mock" ? "Simulasi tanpa biaya" : "Sesuai perjanjian dengan penyedia"],
+          ]} />
+          <Disclosure summary="Detail teknis">
+            <Facts rows={[["Lingkungan", ENV_LABEL[x.environment] ?? x.environment], ["Awalan nomor referensi", x.orderPrefix]]} />
+          </Disclosure>
+        </FormSection>
+      ))}
+      </PengaturanFrame>
     </Main>
   );
 }

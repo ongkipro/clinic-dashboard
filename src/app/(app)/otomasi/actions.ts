@@ -12,7 +12,7 @@ import { appPool, requestContext } from "../../../modules/org/context/store";
 import { changeSetting, SettingBoundsError } from "../../../modules/settings/settings";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 
-export type OtomasiState = { error?: string; ok?: string; n?: number };
+export type OtomasiState = { error?: string; ok?: string; n?: number; values?: Record<string, string> };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KEYS = ["pengingat", "aftercare", "kepuasan", "rencana", "belum_jadwal", "isi_ulang"] as const;
 const COPY: Record<string, string> = {
@@ -32,6 +32,8 @@ const message = (e: unknown) => {
   console.error("otomasi: action failed", { error: e instanceof Error ? e.name : "unknown" });
   return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
 };
+// What was typed, given back with a refusal so the remounted form does not lose it.
+const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$") && k !== "key")) as Record<string, string>;
 type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 // go: a fixed /otomasi?ok=<code> for a form that unmounts on success (the draft decision): the page shows the notice from the code, as
 // lead/actions.ts:66-68. The redirect runs only after the command committed and outside the catch (Next's redirect signal is a throw).
@@ -43,7 +45,9 @@ async function run(p: OtomasiState, f: FormData, fn: (db: Db) => Promise<unknown
   try {
     await withTenantContext(await appPool(), rc.active.context, (db) => fn(db));
   } catch (e) {
-    return next(p, { error: message(e) });
+    // An unknown outcome may have committed: keep n so the form keeps its key and a retry replays (HYG-AUDIT-22, as lead/actions.ts).
+    if (!(e instanceof CommandError) && !(e instanceof GoLiveBlockedError) && !(e instanceof SettingBoundsError)) return { error: message(e), values: keep(f), n: p.n ?? 0 };
+    return next(p, { error: message(e), values: keep(f) });
   }
   revalidatePath("/otomasi");
   if (go) redirect(`/otomasi?ok=${go}`);
@@ -67,19 +71,19 @@ function scenarioValue(f: FormData): Record<string, unknown> | null {
 
 export async function saveScenarioAction(p: OtomasiState, f: FormData): Promise<OtomasiState> {
   const reason = str(f, "reason");
-  if (reason.length < 3) return next(p, { error: "Tulis alasan perubahan (minimal 3 karakter)." });
-  if (str(f, "restore") === "1") return run(p, f, (db) => changeSetting(db, { key: "SET-19", branchId: null, restore: true, reason }), "Skenario dikembalikan ke default.");
+  if (reason.length < 3) return next(p, { error: "Tulis alasan perubahan (minimal 3 karakter).", values: keep(f) });
+  if (str(f, "restore") === "1") return run(p, f, (db) => changeSetting(db, { key: "SET-19", branchId: null, restore: true, reason }), "Skenario dikembalikan ke bawaan.");
   const value = scenarioValue(f);
-  if (!value) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!value) return next(p, { error: COPY.ERR_INVALID_INPUT, values: keep(f) });
   return run(p, f, (db) => changeSetting(db, { key: "SET-19", branchId: null, value: value as never, reason }), "Skenario disimpan.");
 }
 export async function proposeScenarioAction(p: OtomasiState, f: FormData): Promise<OtomasiState> {
   const reason = str(f, "reason");
   const key = str(f, "key");
-  if (reason.length < 3) return next(p, { error: "Tulis alasan usulan (minimal 3 karakter)." });
+  if (reason.length < 3) return next(p, { error: "Tulis alasan usulan (minimal 3 karakter).", values: keep(f) });
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   const value = scenarioValue(f);
-  if (!value) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!value) return next(p, { error: COPY.ERR_INVALID_INPUT, values: keep(f) });
   return run(p, f, (db) => proposeScenarioDraft(db, key, value, reason), "Usulan dikirim ke Admin Pusat.");
 }
 export async function decideDraftAction(p: OtomasiState, f: FormData): Promise<OtomasiState> {
@@ -87,7 +91,7 @@ export async function decideDraftAction(p: OtomasiState, f: FormData): Promise<O
   const approve = str(f, "approve") === "1";
   const reason = str(f, "reason");
   if (!UUID.test(draft)) return next(p, { error: COPY.ERR_INVALID_INPUT });
-  if (!approve && reason.length < 3) return next(p, { error: "Tulis alasan penolakan (minimal 3 karakter)." });
+  if (!approve && reason.length < 3) return next(p, { error: "Tulis alasan penolakan (minimal 3 karakter).", values: keep(f) });
   return run(p, f, (db) => decideScenarioDraft(db, draft, approve, reason || undefined), approve ? "Usulan disetujui." : "Usulan ditolak.",
     approve ? "disetujui" : "ditolak");
 }
@@ -102,7 +106,7 @@ export async function saveReminderAction(p: OtomasiState, f: FormData): Promise<
   const h1 = str(f, "h1");
   const sebelum = Number(str(f, "sebelum"));
   if (!UUID.test(branch)) return next(p, { error: COPY.ERR_INVALID_INPUT });
-  if (reason.length < 3) return next(p, { error: "Tulis alasan perubahan (minimal 3 karakter)." });
-  if (!/^[0-2][0-9]:[0-5][0-9]$/.test(h1) || !Number.isInteger(sebelum)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (reason.length < 3) return next(p, { error: "Tulis alasan perubahan (minimal 3 karakter).", values: keep(f) });
+  if (!/^[0-2][0-9]:[0-5][0-9]$/.test(h1) || !Number.isInteger(sebelum)) return next(p, { error: COPY.ERR_INVALID_INPUT, values: keep(f) });
   return run(p, f, (db) => changeSetting(db, { key: "SET-18", branchId: branch, value: { h1, sebelum } as never, reason }), "Aturan pengingat cabang disimpan.");
 }

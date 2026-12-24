@@ -10,7 +10,7 @@ const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_VERSION_CONFLICT", "ERR_INVALID_INPUT", "ERR_IDEMPOTENCY_CONFLICT"]);
 
 // Reasons the screens word specifically.
-const REASONS = new Set(["catalog_review_pending", "delegation_floor", "category_required", "other_branch_eligibility"]);
+const REASONS = new Set(["catalog_review_pending", "delegation_floor", "category_required", "other_branch_eligibility", "dp_not_below_price"]);
 
 export class CatalogError extends CommandError {
   constructor(code: ErrorCode, readonly reason?: string) {
@@ -37,6 +37,7 @@ export type CatalogFields = {
   control_validity_days?: number | null;
   booking_dp_enabled?: boolean;
   booking_dp_amount?: number | null;
+  booking_dp_new_only?: boolean; // 0277: only patients who never came; left out = as the version before
   min_dp_pct?: number | null;
   installments_allowed?: boolean;
   validity_days?: number | null;
@@ -86,7 +87,7 @@ export async function publish(
 
 export type CommercialRow = {
   itemId: string; versionId: string; version: number; kind: string; code: string; name: string; taxCategory: string; taxBasis: string;
-  normalPrice: number; controlCount: number; controlValidityDays: number | null; bookingDpEnabled: boolean; bookingDpAmount: number | null;
+  normalPrice: number; controlCount: number; controlValidityDays: number | null; bookingDpEnabled: boolean; bookingDpAmount: number | null; bookingDpNewOnly: boolean;
   minDpPct: number | null; installmentsAllowed: boolean; validityDays: number | null; commissionScope: string[]; pendingReview: boolean;
   category: string | null; prepMin: number | null; treatmentMin: number | null; bufferMin: number | null; onlineBookable: boolean;
 };
@@ -96,7 +97,7 @@ export async function commercialCatalog(db: pg.ClientBase): Promise<CommercialRo
   return (await db.query(`select * from catalog_commercial()`)).rows.map((r) => ({
     itemId: r.item_id, versionId: r.version_id, version: r.version, kind: r.kind, code: r.code, name: r.name, taxCategory: r.tax_category,
     taxBasis: r.tax_basis, normalPrice: Number(r.normal_price), controlCount: r.control_count, controlValidityDays: r.control_validity_days,
-    bookingDpEnabled: r.booking_dp_enabled, bookingDpAmount: r.booking_dp_amount === null ? null : Number(r.booking_dp_amount),
+    bookingDpEnabled: r.booking_dp_enabled, bookingDpAmount: r.booking_dp_amount === null ? null : Number(r.booking_dp_amount), bookingDpNewOnly: r.booking_dp_new_only,
     minDpPct: r.min_dp_pct, installmentsAllowed: r.installments_allowed, validityDays: r.validity_days, commissionScope: r.commission_scope,
     pendingReview: r.pending_review, category: r.category, prepMin: r.prep_min, treatmentMin: r.treatment_min, bufferMin: r.buffer_min,
     onlineBookable: r.online_bookable,
@@ -105,7 +106,7 @@ export async function commercialCatalog(db: pg.ClientBase): Promise<CommercialRo
 
 export type VersionRow = {
   id: string; itemId: string; version: number; state: string; name: string; taxCategory: string; taxBasis: string; normalPrice: number;
-  controlCount: number; controlValidityDays: number | null; bookingDpEnabled: boolean; bookingDpAmount: number | null; minDpPct: number | null;
+  controlCount: number; controlValidityDays: number | null; bookingDpEnabled: boolean; bookingDpAmount: number | null; bookingDpNewOnly: boolean; minDpPct: number | null;
   installmentsAllowed: boolean; validityDays: number | null; commissionScope: string[]; materialFormula: unknown[]; indications: string | null; contraindications: string | null;
   consentTemplate: string | null; delegation: string | null; reason: string; createdBy: string; createdAs: string; createdAt: Date;
   approvalId: string | null; materialsApprovalId: string | null; decidedAt: Date | null; referencedAt: Date | null;
@@ -119,7 +120,7 @@ export async function itemVersions(db: pg.ClientBase, itemId: string): Promise<V
   return (await db.query(`select * from catalog_versions where item_id = $1 order by version desc`, [itemId])).rows.map((r) => ({
     id: r.id, itemId: r.item_id, version: r.version, state: r.state, name: r.name, taxCategory: r.tax_category, taxBasis: r.tax_basis,
     normalPrice: Number(r.normal_price), controlCount: r.control_count, controlValidityDays: r.control_validity_days,
-    bookingDpEnabled: r.booking_dp_enabled, bookingDpAmount: r.booking_dp_amount === null ? null : Number(r.booking_dp_amount),
+    bookingDpEnabled: r.booking_dp_enabled, bookingDpAmount: r.booking_dp_amount === null ? null : Number(r.booking_dp_amount), bookingDpNewOnly: r.booking_dp_new_only,
     minDpPct: r.min_dp_pct, installmentsAllowed: r.installments_allowed, validityDays: r.validity_days, commissionScope: r.commission_scope,
     materialFormula: r.material_formula, indications: r.indications, contraindications: r.contraindications, consentTemplate: r.consent_template, delegation: r.delegation,
     reason: r.reason, createdBy: r.created_by, createdAs: r.created_as, createdAt: r.created_at, approvalId: r.approval_id,

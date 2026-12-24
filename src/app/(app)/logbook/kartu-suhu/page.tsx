@@ -1,0 +1,50 @@
+// Kartu Suhu (/logbook/kartu-suhu; STOCK-24, 0227): an empty card of one month per storage place, to print and hang beside the fridge for the days
+// without a device at hand. No data but the names and limits of the places; what is written on paper is entered in the logbook later.
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { Suspense } from "react";
+import { PrintButton } from "../../../../components/print/print-button";
+import { PrintDocument } from "../../../../components/print/print-document";
+import { ListPage, PageTitle } from "../../../../components/templates/templates";
+import { LoadingList } from "../../../../components/ui/states";
+import { loadLogbook } from "../data";
+import { limits, roleLabel, when } from "../labels";
+
+export const metadata: Metadata = { title: "Kartu Suhu — Clinic Dashboard", robots: { index: false, follow: false } };
+const TITLE = "Kartu Suhu Penyimpanan";
+const DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
+
+async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const q = await searchParams;
+  const d = await loadLogbook(typeof q.cabang === "string" ? q.cabang : undefined, "temperature");
+  if (d.kind === "redirect") redirect(d.to);
+  if (d.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "logbook", page: "/logbook", role: d.role }} />;
+  if (d.kind === "no-branch") return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Pilih cabang aktif dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
+  const back = { label: "Suhu Penyimpanan", href: `/logbook?tab=temperature${d.wide ? `&cabang=${d.branch.id}` : ""}` };
+  const places = d.ov.places.filter((x) => x.active);
+  if (places.length === 0) return <ListPage as="section" title={TITLE} back={back} state={{ kind: "empty", message: "Belum ada tempat penyimpanan. Apoteker atau Penanggung Jawab Klinik menambahkannya lebih dulu." }} />;
+  return (
+    <>
+      <PageTitle title={TITLE} back={back} subtitle="Kartu kosong untuk satu bulan. Salin isinya ke logbook setiap hari." actionSlot={<PrintButton />} />
+      <PrintDocument clinic={d.branch.name} branch="Logbook suhu penyimpanan obat" title={TITLE} printedBy={roleLabel(d.ctx.r)} printedAt={when(new Date().toISOString())}>
+        {places.map((x) => (
+          <section key={x.id} className="mt-4">
+            <p><strong>{x.name}</strong>{` · batas ${limits(x.low, x.high)} · bulan: ........................`}</p>
+            <table>
+              <thead><tr><th>Tanggal</th><th>Pagi (°C)</th><th>Sore (°C)</th><th>Terendah</th><th>Tertinggi</th><th>Paraf</th></tr></thead>
+              <tbody>{DAYS.map((n) => <tr key={n}><td>{n}</td><td /><td /><td /><td /><td /></tr>)}</tbody>
+            </table>
+          </section>
+        ))}
+      </PrintDocument>
+    </>
+  );
+}
+
+export default function KartuSuhuPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  return (
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <Suspense fallback={<LoadingList rows={4} />}><Body searchParams={searchParams} /></Suspense>
+    </main>
+  );
+}

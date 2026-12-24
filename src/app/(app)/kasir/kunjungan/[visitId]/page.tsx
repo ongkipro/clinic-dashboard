@@ -1,92 +1,153 @@
 // Kasir ▸ Buat Tagihan for a visit (UX-12): the confirmed selection as lines (editable quantities, removable), the
 // branch prices now, then Terbitkan Tagihan (prices locked at issue). A visit that already has its tagihan shows it instead.
+// Produk dan obat (P03, rulebook 26 and 27): what the visit chose or was prescribed, "tidak diambil", and the later bill for what the first one left out.
 // Tindakan Tambahan (E1-05, PR-15, BILL-22): each approved addition not yet billed — Izinkan Mulai Sebelum Bayar (FO/cashier, manager:
 // a collector named) and Buat Tagihan Tambahan (its own all-addition tagihan at the approved quantities).
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { FormSection } from "../../../../../components/templates/form-page";
+import { ItemCell, PersonCell } from "../../../../../components/templates/person";
 import { PageTitle } from "../../../../../components/templates/templates";
+import { buttonVariants } from "../../../../../components/ui/button";
+import { Disclosure } from "../../../../../components/ui/disclosure";
 import { BlockedState, LoadingList } from "../../../../../components/ui/states";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
 import { PROFILE_READERS } from "../../../../../modules/patients/profile";
 import { loadVisit } from "../../data";
 import { IssueForm, ReleaseAdditionForm } from "../../forms";
 import { card, Main, muted, NotOkState, wide } from "../../frame";
-import { PAYERS, payState, RELEASERS, rp, when } from "../../labels";
+import { MARKERS, PAYERS, payState, RELEASERS, rp, when } from "../../labels";
+import { FreeLines } from "../../free-lines";
+import { SessionLines } from "../../session-lines";
+import { firstRows, waitingRows } from "../../visit-lines";
+import { VisitDeposit } from "../../dp/visit-deposit";
+import { packageSale } from "../../visit-next";
+import { VisitNextCard } from "../../visit-next-card";
+import { LaterBills, StoppedProducts, VisitProducts } from "../../visit-products";
 
 export const metadata: Metadata = { title: "Buat Tagihan — Kasir — Clinic Dashboard" };
 
 async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   const { visitId } = await params;
   const d = await loadVisit(visitId);
-  if (d.kind !== "ok") return <NotOkState d={d} title="Buat Tagihan" />;
+  if (d.kind !== "ok") return <NotOkState d={d} title="Tagihan Kunjungan" missing="Kunjungan tidak ditemukan di cabang ini." />;
   const v = d.v;
   const name = v.patient ? v.patient.name ?? "Pasien" : null;
-  const st = d.issued ? payState(d.issued.total, d.issued.outstanding, d.issued.state) : null;
+  const st = d.issued ? payState(d.issued) : null;
+  const owes = !!d.issued && d.issued.outstanding > 0 && !d.issued.void_pending && PAYERS.has(d.role);
+  const more = !v.closed && PAYERS.has(d.role) ? d.additions.filter((a) => !a.invoice_line_id && !a.session && !a.free) : [];
+  const branch = wide(d.role) ? v.branch_id : null;
+  const pays = !v.closed && PAYERS.has(d.role);
+  const waiting = pays ? waitingRows(v.products) : [];
+  const first = firstRows(v);
+  // A medicine billed before the choice leaves nothing for a first bill: the page then shows that bill, not an empty form.
+  const settled = !d.issued && !d.covered && first.length === 0 && v.later.length > 0;
+  const rebill = pays ? v.rebill.filter((r) => r.price !== null) : [];
+  const patient = v.patient?.id ?? null;
   return (
     <>
-      <PageTitle title="Buat Tagihan" />
-      <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-        {v.patient && name ? (
-          <>
-            {(PROFILE_READERS as readonly string[]).includes(d.role)
-              ? <Link href={`/pasien/${v.patient.id}`} className="inline-flex min-h-[32px] max-md:min-h-[44px] items-center font-semibold text-[var(--tint)]">{name}</Link>
-              : <span>{name}</span>}
-            <span className="whitespace-nowrap">{v.patient.mrn}</span>
-          </>
-        ) : <span>Pasien</span>}
-        {/* Wraps between words: kept on one line it overflowed 390 px at 200 % text by 6 px (HYG-AUDIT-42). */}
-        {d.arrived && <span className="min-w-0 [overflow-wrap:anywhere]">{`Kunjungan ${when(d.arrived)}`}</span>}
-      </p>
-      {v.closed ? <BlockedState reason="Kunjungan sudah ditutup" unblock="Buka kunjungan baru dari Hari Ini" />
-        : d.issued && st ? (
-          <section aria-label="Tagihan kunjungan" className={`${card} max-w-3xl`}>
-            <p className="m-0 text-sm font-semibold">Kunjungan ini sudah ditagih.</p>
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <Link href={`/kasir/${d.issued.id}`} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">{`${d.issued.number ?? "Tagihan"} ›`}</Link>
-              <span className="text-sm tabular-nums">{rp(d.issued.total)}</span>
-              <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
+      <PageTitle title={d.issued || settled ? "Tagihan Kunjungan" : "Buat Tagihan"} back={{ label: "Kasir", href: "/kasir" }}
+        subtitle={d.issued || settled ? "Tagihan yang sudah terbit untuk kunjungan ini." : "Periksa pilihan pasien di kunjungan ini, lalu terbitkan tagihannya."} />
+      {/* Whose bill this is, before anything else. */}
+      <section aria-label="Pasien" className={`${card} min-[700px]:py-[16px]`}>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2">
+          {v.patient && name
+            ? <PersonCell name={name} detail={v.patient.mrn} href={(PROFILE_READERS as readonly string[]).includes(d.role) ? `/pasien/${v.patient.id}` : undefined} />
+            : <span className="text-sm font-medium">Pasien</span>}
+          {d.arrived && <span className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{`Datang ${when(d.arrived)}`}</span>}
+        </div>
+      </section>
+      {/* The tagihan first: a closed visit's bill is still what this page was opened for. */}
+      {d.issued && st ? (
+          <section aria-label="Tagihan kunjungan" className={card}>
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-4">
+              <div className="grid min-w-0 gap-1">
+                <h2 className="m-0 text-base font-semibold">Kunjungan ini sudah ditagih.</h2>
+                <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                  <span className="font-medium">{d.issued.number ?? "Tagihan"}</span>
+                  <span className="tabular-nums">{rp(d.issued.total)}</span>
+                  <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
+                </p>
+              </div>
+              <Link href={`/kasir/${d.issued.id}`} className={`${buttonVariants({ variant: owes || more.length === 0 ? "default" : "outline" })} no-underline`}>
+                {owes ? "Terima Pembayaran" : "Lihat Tagihan"}
+              </Link>
             </div>
           </section>
         )
+        : v.closed ? <BlockedState reason="Kunjungan sudah ditutup" unblock="Buka kunjungan baru dari Hari Ini" />
         : !PAYERS.has(d.role) ? <BlockedState reason="Peran ini hanya dapat melihat" unblock="Kasir, manajer, finance, atau owner dapat menerbitkan tagihan" />
-        : (
-          <IssueForm ctx={d.ctx} branch={wide(d.role) ? v.branch_id : null} visit={v.visit_id} patient={v.patient?.id ?? null} label="Buat tagihan kunjungan"
-            initial={v.lines.filter((l) => !l.billed).map((l) => ({ item_id: l.item_id, name: l.name, price: l.price, quantity: Math.max(1, l.quantity), selection_item_id: l.selection_item_id }))} />
-        )}
-      {!v.closed && !d.issued && <p className={muted}>Tagihan berisi pilihan pasien di kunjungan ini. Produk lain dijual di Jual Cepat.</p>}
+        : d.covered ? (
+          <section aria-label="Tidak ada tagihan" className={card}>
+            <h2 className="m-0 text-base font-semibold">Tidak ada yang perlu dibayar.</h2>
+            <p className="m-0 text-sm text-muted-foreground">{v.lines.some((l) => l.dropped) ? "Pilihan pasien tidak jadi diambil, jadi tidak ada yang perlu ditagih." : v.lines.some((l) => l.free) ? "Tindakan di kunjungan ini memakai sesi paket atau ditandai dokter sebagai perawatan tanpa tagihan." : "Semua pilihan pasien memakai sesi paket yang sudah dipesan."}</p>
+          </section>
+        )
+        : settled || (first.length === 0 && (d.packages.length > 0 || more.length > 0)) ? null
+        : <IssueForm former={d.former} ctx={d.ctx} branch={branch} visit={v.visit_id} patient={patient} touchUps={d.touchUps} label="Buat tagihan kunjungan" initial={first} />}
+      {/* N01: a package has its own bill, so a visit may need both: this list keeps the second one from being forgotten. */}
+      {pays && d.packages.some((r) => r.patient) && (
+        <FormSection title="Paket dipilih" description="Paket dijual dengan tagihan sendiri." stacked>
+          <ul aria-label="Paket dipilih" className="m-0 grid min-w-0 list-none divide-y divide-border p-0">
+            {d.packages.filter((r) => r.patient).map((r) => (
+              <li key={r.item_id} className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
+                <ItemCell name={r.name ?? "Paket"} />
+                <Link href={packageSale(r)} aria-label={`Jual Paket ${r.name ?? ""}`} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`}>Jual Paket</Link>
+              </li>
+            ))}
+          </ul>
+        </FormSection>
+      )}
+      {/* The next bill for products and medicines only: the first one is out, or package sessions pay the treatments. */}
+      {(d.issued || d.covered) && waiting.length > 0 && (
+        <IssueForm former={d.former} ctx={d.ctx} branch={branch} visit={v.visit_id} patient={patient} label="Buat tagihan produk dan obat" second={owes} initial={waiting} />
+      )}
+      <Suspense fallback={null}><VisitDeposit visit={v.visit_id} /></Suspense>
+      <LaterBills rows={v.later} />
+      <StoppedProducts rows={v.stopped} />
+      <VisitProducts ctx={d.ctx} products={v.products} marks={!v.closed && MARKERS.has(d.role)} />
+      {rebill.length > 0 && (
+        <Disclosure summary="Tagih lagi yang uangnya sudah dikembalikan">
+          <IssueForm former={d.former} ctx={d.ctx} branch={branch} visit={v.visit_id} patient={patient} label="Tagih lagi" second
+            initial={rebill.map((r) => ({ item_id: r.item_id, name: r.name ?? "Item", price: r.price, quantity: r.units }))} />
+        </Disclosure>
+      )}
+      <SessionLines names={[...v.lines.filter((l) => l.session), ...d.additions.filter((a) => a.session)].map((l) => l.name)}
+        manage={v.patient && !v.closed && !d.issued ? `/kasir/paket-saldo/${v.patient.id}#paket` : null} />
+      <FreeLines names={[...v.lines.filter((l) => l.free), ...d.additions.filter((a) => a.free)].map((l) => l.name)} />
+      {d.next && PAYERS.has(d.role) && <VisitNextCard ctx={d.ctx} next={d.next} />}
+      {pays && <p className={muted}>Tagihan berisi pilihan pasien dan obat dari resep. Produk lain dijual di <Link href="/kasir/jual-cepat" className="font-medium text-primary">Jual Cepat</Link>.</p>}
       {d.additions.length > 0 && (
-        <section aria-label="Tindakan tambahan" className={`${card} max-w-3xl`}>
-          <h2 className="m-0 text-base font-semibold text-foreground">Tindakan Tambahan</h2>
-          <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
+        <FormSection title="Tindakan Tambahan" description="Tindakan yang ditambahkan dokter. Ditagih terpisah dari tagihan pertama." stacked>
+          <ul aria-label="Tindakan tambahan" className="m-0 grid min-w-0 list-none divide-y divide-border p-0">
             {d.additions.map((a) => {
-              const st = a.invoice_line_id ? (a.paid ? { label: "Lunas", tone: "success" as const } : { label: "Sudah ditagih", tone: "warning" as const })
+              const st = a.free ? { label: "Tanpa tagihan", tone: "success" as const } : a.session ? { label: "Memakai sesi paket", tone: "success" as const } : a.invoice_line_id ? (a.paid ? { label: "Lunas", tone: "success" as const } : { label: "Sudah ditagih", tone: "warning" as const })
                 : a.counted ? { label: "Selesai, belum ditagih", tone: "warning" as const } : a.release ? { label: "Boleh mulai sebelum bayar", tone: "neutral" as const }
                 : { label: "Menunggu bayar", tone: "warning" as const };
               return (
-                <li key={a.plan_item_id} className="grid min-w-0 gap-1.5 border-b border-[var(--separator)] pb-2 last:border-b-0">
-                  <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold [overflow-wrap:anywhere]">{`${a.name} × ${a.quantity}`}</span>
-                    <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
+                <li key={a.plan_item_id} className="grid min-w-0 gap-2 py-3 first:pt-0 last:pb-0">
+                  <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                    <ItemCell name={`${a.name} × ${a.quantity}`} badge={<StatusBadge tone={st.tone}>{st.label}</StatusBadge>}
+                      code={[a.authorized_by && `Disetujui ${a.authorized_by}`, a.release && `Diizinkan ${a.release.released_by ?? "staf"}, penagih ${a.release.collector ?? "belum tercatat"}`,
+                        !a.consent_active && "Persetujuan pasien belum aktif"].filter(Boolean).join(" · ")} />
+                    <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-4 gap-y-2">
+                      {!a.session && !a.free && <span className="text-sm font-medium tabular-nums">{a.price == null ? "Harga belum ada" : rp(a.price * a.quantity)}</span>}
+                      {a.invoice_id && <Link href={`/kasir/${a.invoice_id}`} aria-label={`Lihat tagihan ${a.name}`} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`}>Lihat Tagihan</Link>}
+                    </span>
                   </div>
-                  <span className={`${muted} tabular-nums`}>
-                    {[a.price == null ? "Harga belum ada" : rp(a.price * a.quantity), a.authorized_by && `disetujui ${a.authorized_by}`,
-                      a.release && `diizinkan ${a.release.released_by ?? "staf"}, penagih ${a.release.collector ?? "—"}`, !a.consent_active && "persetujuan pasien belum aktif"]
-                      .filter(Boolean).join(" · ")}
-                  </span>
-                  {a.invoice_id && <Link href={`/kasir/${a.invoice_id}`} className="font-semibold text-[var(--tint)]">Lihat tagihannya ›</Link>}
-                  {!v.closed && !a.invoice_line_id && !a.release && RELEASERS.has(d.role) && (
+                  {!v.closed && !a.invoice_line_id && !a.session && !a.free && !a.release && RELEASERS.has(d.role) && (
                     <ReleaseAdditionForm ctx={d.ctx} plan={a.plan_item_id} name={a.name} collectors={d.collectors} />
                   )}
                 </li>
               );
             })}
           </ul>
-          {!v.closed && PAYERS.has(d.role) && d.additions.some((a) => !a.invoice_line_id) && (
-            <IssueForm ctx={d.ctx} branch={wide(d.role) ? v.branch_id : null} visit={v.visit_id} patient={v.patient?.id ?? null} label="Buat tagihan tindakan tambahan"
-              initial={d.additions.filter((a) => !a.invoice_line_id).map((a) => ({ item_id: a.item_id, name: a.name, price: a.price, quantity: a.quantity, plan_item_id: a.plan_item_id }))} />
-          )}
-        </section>
+        </FormSection>
+      )}
+      {more.length > 0 && (
+        <IssueForm former={d.former} ctx={d.ctx} branch={branch} visit={v.visit_id} patient={v.patient?.id ?? null} touchUps={d.touchUps} label="Buat tagihan tindakan tambahan" second={!d.issued || owes}
+          initial={more.map((a) => ({ item_id: a.item_id, name: a.name, price: a.price, quantity: a.quantity, plan_item_id: a.plan_item_id }))} />
       )}
     </>
   );

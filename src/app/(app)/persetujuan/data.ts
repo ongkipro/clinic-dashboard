@@ -1,42 +1,60 @@
 // Server data for Persetujuan (UX-26, PR-44). Server only.
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import "server-only";
+import { cache } from "react";
 import type { Role } from "../../../auth/policy";
 import { withTenantContext } from "../../../db/rls/context";
 import { reviewTarget, type ReviewTarget } from "../../../modules/catalog/catalog";
 import { CommandError } from "../../../lib/command";
 import { getRecord } from "../../../modules/clinical/records/records";
-import { APPROVAL_TYPES, decidableTypes, INBOX_READERS, inboxDetail, type InboxDetail, type InboxRow, listInbox, pendingLateCorrections } from "../../../modules/approvals/inbox";
+import { APPROVAL_TYPES, type ApprovalSubject, approvalSubject, approvalSubjects, decidableTypes, INBOX_READERS, inboxCounts, inboxDetail, type InboxDetail, type InboxRow, listInbox, nextInQueue, pendingLateCorrections } from "../../../modules/approvals/inbox";
+import { copyTasks } from "../../../modules/privacy/copy-tasks";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { correctionRows, type DeltaRow } from "./koreksi/delta";
+import { subjectTitle, subjectView, type SubjectView } from "./subject-model";
 
 const CATALOG_REVIEWS = new Set(["catalog_clinical_review", "catalog_materials_review"]);
 
 export type InboxPage =
   | { kind: "redirect"; to: string }
-  | { kind: "forbidden" }
-  | { kind: "ok"; rows: InboxRow[]; more: boolean; type: string | null; types: { key: string; label: string }[]; lateCorrections: number };
+  | { kind: "forbidden"; role?: Role }
+  // `what`: what a row asks for (subjectTitle), null when only the type is known. `types`: the types with a waiting request, and the chosen one.
+  | { kind: "ok"; rows: (InboxRow & { what: string | null })[]; more: boolean; type: string | null; types: { key: string; label: string; count: number }[]; lateCorrections: number;
+      copies: number | null }; // patients waiting for a copy at the active branch: the records officer starts here and late corrections ended with 0169, so the page names the work that does come
 
-export async function loadInbox(type: string | undefined): Promise<InboxPage> {
+// Read once per request: the list and the kinds beside it stand in two parts of the page (layout.tsx).
+export const loadInbox = cache(async (type: string | undefined): Promise<InboxPage> => {
   const rc = await requestContext();
   if (rc.kind === "redirect") return rc;
   if (rc.kind === "blocked") return { kind: "forbidden" };
   const role: Role = rc.active.context.actingRole;
-  if (!INBOX_READERS.includes(role)) return { kind: "forbidden" };
+  if (!INBOX_READERS.includes(role)) return { kind: "forbidden", role };
   // A type outside this role's types (or unknown) filters to an empty list.
   const t = type ? type.slice(0, 40) : null;
-  const { rows, more, lateCorrections } = await withTenantContext(await appPool(), rc.active.context, async (db) => ({
-    ...(await listInbox(db, role, { type: t ?? undefined })),
-    lateCorrections: await pendingLateCorrections(db, role),
-  }));
-  return { kind: "ok", rows, more, type: t, types: decidableTypes(role).map((key) => ({ key, label: APPROVAL_TYPES[key].label })), lateCorrections };
-}
+  return withTenantContext(await appPool(), rc.active.context, async (db) => {
+    const { rows, more } = await listInbox(db, role, { type: t ?? undefined });
+    const counts = await inboxCounts(db, role);
+    const subjects = await approvalSubjects(db, rows.filter((r) => !CATALOG_REVIEWS.has(r.type)).map((r) => r.id));
+    const items = new Map((await db.query<{ id: string; name: string }>(`select x.id, r.name from unnest($1::uuid[]) as x(id) cross join lateral catalog_review_target(x.id) r`,
+      [rows.filter((r) => CATALOG_REVIEWS.has(r.type)).map((r) => r.id)])).rows.map((r) => [r.id, r.name]));
+    const what = (id: string) => { const s = subjects.get(id); return s ? subjectTitle(s) : items.get(id) ?? null; };
+    return {
+      kind: "ok" as const, more, type: t, lateCorrections: await pendingLateCorrections(db, role),
+      copies: role === "records_officer" && rc.active.context.activeBranchId ? (await copyTasks(db)).filter((x) => !x.approved_at).length : null,
+      rows: rows.map((r) => ({ ...r, what: what(r.id) })),
+      types: decidableTypes(role).filter((key) => counts[key] || key === t).map((key) => ({ key, label: APPROVAL_TYPES[key].label, count: counts[key] ?? 0 })),
+    };
+  });
+});
 
 export type DetailPage =
   | { kind: "redirect"; to: string }
-  | { kind: "forbidden" }
+  | { kind: "forbidden"; role?: Role }
   | { kind: "not-found" }
-  | { kind: "ok"; detail: InboxDetail; ctx: RenderedContext; catalog: ReviewTarget | null; correction: CorrectionView | null };
+  | { kind: "ok"; detail: InboxDetail; ctx: RenderedContext; catalog: ReviewTarget | null; correction: CorrectionView | null; subject: SubjectView | null; counted: boolean; queue: QueueView };
+
+// The queue around the open request: how many others wait for this person, the next one, and the request decided just before (?selesai=).
+export type QueueView = { waiting: number; next: string | null; done: { id: string; label: string; approved: boolean } | null };
 
 // HYG-AUDIT-22: a late record correction (record_late_correction) shows what it changes. `rows` compare the version the
 // correction was written against with the correction (an approved one: the version before it with the version it made).
@@ -72,18 +90,26 @@ export async function lateCorrection(db: Db, approvalId: string): Promise<Correc
   }
 }
 
-export async function loadDetail(id: string): Promise<DetailPage> {
+export async function loadDetail(id: string, doneId?: string): Promise<DetailPage> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return rc;
   if (rc.kind === "blocked") return { kind: "forbidden" };
   const { staffId, actingRole: role } = rc.active.context;
-  if (!INBOX_READERS.includes(role)) return { kind: "forbidden" };
+  if (!INBOX_READERS.includes(role)) return { kind: "forbidden", role };
   const r = await withTenantContext(await appPool(), rc.active.context, async (db) => {
     const detail = await inboxDetail(db, { staffId, role }, id);
+    if (!detail) return null;
     // T-033 review round 1 (P1), T-034: a catalog review shows what it decides.
-    const catalog = detail && CATALOG_REVIEWS.has(detail.type) ? await reviewTarget(db, id) : null;
-    const correction = detail?.type === "record_late_correction" ? await lateCorrection(db, id) : null;
-    return { detail, catalog, correction };
+    const catalog = CATALOG_REVIEWS.has(detail.type) ? await reviewTarget(db, id) : null;
+    const correction = detail.type === "record_late_correction" ? await lateCorrection(db, id) : null;
+    const s: ApprovalSubject | null = catalog || correction?.kind === "ok" ? null : await approvalSubject(db, id);
+    const subject = s && subjectView(s, { role, state: detail.state, amount: detail.amountRupiah, branchId: detail.branchId });
+    const counted = s?.kind === "stock_count" && s.counter; // whoever counted never decides the count (STOCK-13)
+    const { rows } = await listInbox(db, role);
+    const done = doneId && doneId !== id ? await inboxDetail(db, { staffId, role }, doneId) : null;
+    const queue: QueueView = { waiting: rows.filter((r) => !r.own && r.id !== id).length, next: nextInQueue(rows, detail),
+      done: done && (done.state === "approved" || done.state === "rejected") ? { id: done.id, label: done.typeLabel, approved: done.state === "approved" } : null };
+    return { detail, catalog, correction, subject, counted, queue };
   });
-  return r.detail ? { kind: "ok", detail: r.detail, ctx: renderedContext(rc.active.context), catalog: r.catalog, correction: r.correction } : { kind: "not-found" };
+  return r ? { kind: "ok", ctx: renderedContext(rc.active.context), ...r } : { kind: "not-found" };
 }

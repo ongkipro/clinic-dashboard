@@ -2,73 +2,81 @@
 // (service × sessions), family sharing — for Admin Pusat and Owner. A new version is made in Katalog, contents in Isi Paket; the owner
 // switches family sharing here. Compact: one card per template; regular: two columns.
 import type { Metadata } from "next";
+import { ListChecks, Pencil, Plus } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { PageTitle } from "../../../../components/templates/templates";
-import { LoadingList, PermissionState } from "../../../../components/ui/states";
+import { RakKosongScene } from "../../../../components/art/scenes";
+import { ListPage } from "../../../../components/templates/templates";
+import { Button } from "../../../../components/ui/button";
+import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
+import { Facts, RefusedPage } from "../../katalog/page-parts";
 import { loadPaket } from "./data";
+import { TooShort } from "./too-short";
 import { SharingForm } from "./forms";
-import { minDp, rupiah, sessions, sharingLabel, validity } from "./model";
+import { packageTerms } from "../../../../modules/packages/terms";
+import { minDp, rupiah, sessions, sharingLabel } from "./model";
 
 export const metadata: Metadata = { title: "Templat Paket — Clinic Dashboard" };
-const muted = "m-0 text-sm text-muted-foreground";
-const link = "inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]";
-const Main = ({ children }: { children: React.ReactNode }) => <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{children}</main>;
 
 async function Body() {
   const p = await loadPaket();
   if (p.kind === "redirect") redirect(p.to);
-  if (p.kind === "forbidden") return <Main><PageTitle title="Templat Paket" /><PermissionState object="templat paket" /></Main>;
+  if (p.kind === "forbidden") return <RefusedPage title="Templat Paket" object="templat paket" page="/layanan/paket" role={p.role} />;
+  const none = p.templates.length === 0;
   return (
-    <Main>
-      <PageTitle title="Templat Paket" action={{ label: "Buat Paket", href: "/katalog/baru?jenis=package" }} />
-      {p.templates.length === 0 ? (
-        <div role="status" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-          <p className="m-0 text-[var(--label-2)]">Belum ada paket aktif.</p>
-          <Link href="/katalog/baru?jenis=package" className={link}>Buat Paket</Link>
-        </div>
-      ) : (
-        <ul aria-label="Templat paket" className="m-0 grid min-w-0 list-none gap-3 p-0 min-[1180px]:grid-cols-2">
-          {p.templates.map((t) => {
-            const dp = minDp(t.row.normalPrice, t.row.minDpPct);
-            const rows = t.contents?.rows ?? [];
-            return (
-              <li key={t.row.itemId} data-package={t.row.itemId} className="@container grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-                <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
+    <ListPage
+      title="Templat Paket"
+      subtitle="Paket yang dijual klinik: isi sesi, masa berlaku, dan harganya."
+      primaryAction={none ? undefined : { label: "Buat Paket", href: "/katalog/baru?jenis=package", icon: <Plus /> }}
+      state={none ? { kind: "empty", art: <RakKosongScene />, message: "Belum ada paket aktif.", action: "Buat Paket", actionHref: "/katalog/baru?jenis=package" } : { kind: "rows" }}
+    >
+      <ul aria-label="Templat paket" className="m-0 grid min-w-0 list-none grid-cols-[minmax(0,1fr)] gap-4 p-0 @t2/page:grid-cols-2 @t5/page:grid-cols-3">
+        {p.templates.map((t) => {
+          const terms = packageTerms(t.row, p.defaults);
+          const dp = minDp(t.row.normalPrice, terms.dpPct);
+          const rows = t.contents?.rows ?? [];
+          return (
+            <li key={t.row.itemId} data-package={t.row.itemId} className="@container flex min-w-0 flex-col gap-4 rounded-[var(--radius-group)] border border-border bg-card p-[16px] min-[700px]:p-[24px]">
+              <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-1">
+                <div className="grid min-w-0 flex-[1_1_12rem] gap-0.5">
                   <h2 className="m-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">{t.row.name}</h2>
-                  <span className="tabular font-semibold">{rupiah(t.row.normalPrice)}</span>
+                  <p className="m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">{t.row.code}</p>
                 </div>
-                <dl className="m-0 grid grid-cols-[minmax(0,1fr)] gap-x-3 gap-y-1 @min-[24em]:grid-cols-[9em_minmax(0,1fr)]">
-                  <dt className={muted}>Kode · versi</dt><dd className="m-0">{t.row.code} · v{t.row.version}</dd>
-                  <dt className={muted}>Masa berlaku</dt><dd className="m-0">{validity(t.row.validityDays)}</dd>
-                  <dt className={muted}>DP minimum</dt><dd className="m-0">{dp === null ? "—" : `${rupiah(dp)} (${t.row.minDpPct}%)`}</dd>
-                  <dt className={muted}>Cicilan</dt><dd className="m-0">{t.row.installmentsAllowed ? "Boleh" : "Tidak"}</dd>
-                  <dt className={muted}>Berbagi keluarga</dt><dd className="m-0">{sharingLabel(t.sharing)}</dd>
-                </dl>
-                {t.contents === null ? <p className={muted}>Isi paket tidak dapat dibaca.</p> : rows.length === 0
-                  ? <StatusBadge tone="warning" className="justify-self-start">Isi paket belum diatur</StatusBadge>
-                  : (
-                    <ol aria-label={`Isi ${t.row.name}`} className="m-0 grid list-none gap-1 p-0">
-                      {rows.map((r) => <li key={r.seq} className="flex justify-between gap-2 border-b border-[var(--separator)] py-1 [border-bottom-width:0.5px]"><span className="[overflow-wrap:anywhere]">{r.service ?? "Layanan"}</span><span className="tabular">× {r.count}</span></li>)}
-                      <li className={`${muted} flex flex-wrap items-center gap-2 pt-1`}>Total {sessions(rows)} sesi{t.contents.sold && <StatusBadge tone="locked">Isi terkunci (sudah terjual)</StatusBadge>}</li>
+                <span className="tabular text-base font-semibold">{rupiah(t.row.normalPrice)}</span>
+              </div>
+              {t.contents === null ? <p className="m-0 text-sm text-muted-foreground">Isi paket tidak dapat dibaca.</p> : rows.length === 0
+                ? <StatusBadge tone="warning" className="self-start">Isi paket belum diatur</StatusBadge>
+                : (
+                  <div className="grid min-w-0 gap-2">
+                    <ol aria-label={`Isi ${t.row.name}`} className="m-0 grid list-none divide-y divide-border rounded-md border border-border p-0">
+                      {rows.map((r) => <li key={r.seq} className="flex min-w-0 justify-between gap-2 px-3 py-2 text-sm"><span className="min-w-0 [overflow-wrap:anywhere]">{r.service ?? "Layanan"}</span><span className="tabular shrink-0 whitespace-nowrap font-medium">× {r.count}</span></li>)}
                     </ol>
-                  )}
-                <div className="flex min-w-0 flex-wrap gap-x-4">
-                  <Link href={`/katalog/${t.row.itemId}`} className={link}>Ubah di Katalog</Link>
-                  <Link href={`/kasir/paket-saldo/isi-paket?versi=${t.row.versionId}`} className={link}>Isi Paket</Link>
-                </div>
+                    <p className="m-0 flex min-h-6 flex-wrap items-center gap-2 text-sm text-muted-foreground">Total {sessions(rows)} sesi{t.contents.sold && <StatusBadge tone="locked">Isi terkunci (sudah terjual)</StatusBadge>}</p>
+                  </div>
+                )}
+              <TooShort rows={rows} gaps={p.gaps} validity={terms.days} />
+              <Facts rows={[
+                ["Masa berlaku", terms.validity],
+                ["DP minimal", dp === null ? "Tidak ada" : `${rupiah(dp)} (${terms.dpPct}%)${terms.dpRule}`],
+                ["Cicilan", terms.instalments],
+                // Only the Owner reads the sharing switch: left out for the others rather than shown as a dash.
+                ...(t.sharing ? [["Berbagi keluarga", sharingLabel(t.sharing)] as [string, string]] : []),
+              ]} />
+              <div className="mt-auto flex min-w-0 flex-wrap items-start gap-2 border-t border-border pt-4">
+                <Button asChild variant="outline" size="sm"><Link href={`/katalog/${t.row.itemId}`} className="no-underline"><Pencil />Ubah di Katalog</Link></Button>
+                <Button asChild variant={t.contents && rows.length === 0 ? "default" : "outline"} size="sm"><Link href={`/kasir/paket-saldo/isi-paket?versi=${t.row.versionId}`} className="no-underline"><ListChecks />Isi Paket</Link></Button>
                 {p.role === "owner" && t.sharing?.can_change && <SharingForm ctx={p.ctx} item={t.row.itemId} enabled={t.sharing.enabled} name={t.row.name} />}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </Main>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </ListPage>
   );
 }
 
 export default function TemplatPaketPage() {
-  return <Suspense fallback={<Main><LoadingList rows={4} label="Memuat templat paket" /></Main>}><Body /></Suspense>;
+  return <Suspense fallback={<LoadingList rows={4} label="Memuat templat paket" />}><Body /></Suspense>;
 }

@@ -16,7 +16,8 @@ import { known } from "../kasir/retry"; // HYG-AUDIT-89 (BTN-02): the kasir rule
 import { KIND_LABEL, UNIT_LABEL } from "./labels";
 import { parseQtyId } from "../../../modules/import/sheet";
 
-export type RequestFormState = { error?: string; ok?: string; n?: number; id?: string; consentOpened?: string };
+// saved counts the sent requests of Usul Permintaan: its fields clear after one is sent and stay after a refusal.
+export type RequestFormState = { saved?: number; error?: string; ok?: string; n?: number; id?: string; consentOpened?: string };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
@@ -26,7 +27,7 @@ const COPY: Record<string, string> = {
   ERR_INVALID_INPUT: "Periksa kembali isian.",
   ERR_TENANT_SUSPENDED: "Klinik sedang tidak melayani kunjungan.",
   ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
-  ERR_APPROVER_IS_REQUESTER: "Anda pengaju — tidak dapat memutuskan permintaan sendiri.",
+  ERR_APPROVER_IS_REQUESTER: "Anda pengaju, jadi tidak dapat memutuskan permintaan sendiri.",
 };
 const REASON: Record<string, string> = {
   nurse_delegation_not_configured: "Delegasi keputusan untuk perawat belum diatur. Minta dokter atau penanggung jawab klinik memutuskan.",
@@ -36,6 +37,7 @@ const REASON: Record<string, string> = {
   same_item: "Tukar Treatment harus memilih item lain.",
   item_request_pending: "Item ini sudah punya permintaan yang menunggu keputusan.",
   item_removed: "Item rencana ini sudah dihapus.",
+  item_started: "Tindakan untuk item ini sudah dimulai atau selesai di kunjungan ini, jadi tidak dapat diubah atau ditukar. Bila perlu tindakan lagi, ajukan Tindakan Tambahan.",
   visit_closed: "Kunjungan sudah ditutup.",
   plan_closed: "Rencana sudah ditutup.",
   no_examination: "Pemeriksaan untuk kunjungan ini belum dimulai.",
@@ -46,10 +48,10 @@ const REASON: Record<string, string> = {
   session_changed: "Sudah diputuskan atau sesinya berubah. Muat ulang.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
-const next = (p: RequestFormState, s: RequestFormState): RequestFormState => ({ ...s, n: (p.n ?? 0) + 1 });
+const next = (p: RequestFormState, s: RequestFormState): RequestFormState => ({ saved: p.saved, ...s, n: (p.n ?? 0) + 1 });
 // HYG-AUDIT-95: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an
 // unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
-const stay = (p: RequestFormState, s: RequestFormState): RequestFormState => ({ ...s, n: p.n ?? 0 });
+const stay = (p: RequestFormState, s: RequestFormState): RequestFormState => ({ saved: p.saved, ...s, n: p.n ?? 0 });
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
@@ -105,7 +107,7 @@ export async function createRequestAction(p: RequestFormState, f: FormData): Pro
   }
   return run(p, f, "Permintaan dikirim ke dokter.", (db, key) => createRequest(db, key, visit, {
     kind, planId: plan, catalogVersionId: version, stage, qty, reason, ...(kind !== "addition" ? { targetItemId: target } : {}), ...(dose ?? {}),
-  }), (r) => ({ id: r.requestId }));
+  }), (r) => ({ id: r.requestId, saved: (p.saved ?? 0) + 1 }));
 }
 
 export async function decideRequestAction(p: RequestFormState, f: FormData): Promise<RequestFormState> {

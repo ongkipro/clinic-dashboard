@@ -1,90 +1,86 @@
 // Stok ▸ Kartu (UX-11, 19 §2.9 Kartu Stok; Hybrid shadcn/ui Admin):
-// Searchable FormCombobox item picker (replaces wrapped pill-pile) + bordered movement list.
+// a searchable item picker, then the item's movements as a table, newest first.
+import { Download, Printer } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
+import { RakKosongScene } from "../../../../components/art/scenes";
+import { BranchSelect } from "../../../../components/shell/branch-select";
+import { DataTable, Pager } from "../../../../components/templates/data-table";
+import { PersonCell } from "../../../../components/templates/person";
 import { ListPage } from "../../../../components/templates/templates";
 import { buttonVariants } from "../../../../components/ui/button";
 import { FormCombobox } from "../../../../components/ui/form-select";
 import { LoadingList } from "../../../../components/ui/states";
-import { loadCard } from "../data";
-import { BranchChips, NotOkState, segments } from "../frame";
-import { date, MOVE_LABEL, qty, REASON_LABEL, ROLE_LABEL, when } from "../labels";
+import { CARD_LIMIT, loadCard } from "../data";
+import { branchQ, NotOkState, otherPages, Two, wideRole } from "../frame";
+import { balances, CARD_EXPORTERS, CardPeriodFields, exportHref, refusalText } from "./period";
+import { date, MOVE_LABEL, otherSide, qty, REASON_LABEL, ROLE_LABEL, when } from "../labels";
 
 export const metadata: Metadata = { title: "Kartu Stok — Clinic Dashboard" };
 
+const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
+type Move = Extract<Awaited<ReturnType<typeof loadCard>>, { kind: "ok" }>["rows"][number];
+
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
-  const d = await loadCard(typeof q.item === "string" ? q.item : undefined, typeof q.cabang === "string" ? q.cabang : undefined);
-  if (d.kind !== "ok") return <NotOkState d={d} title="Kartu Stok" />;
-  const wide = !["manager", "pharmacist"].includes(d.stock.role);
+  const d = await loadCard(one(q.item), one(q.cabang), one(q.dari), one(q.sampai));
+  if (d.kind !== "ok") return <NotOkState d={d} title="Kartu Stok" page="/stok/kartu" art />;
+  const wide = wideRole(d.stock.role);
   const p = d.pick;
+  const rows = d.rows.slice(0, CARD_LIMIT);
+  const { from, to } = d.period;
+  const filtered = Boolean(from || to);
+  const unfiltered = `/stok/kartu?item=${p?.id ?? ""}${wide ? `&cabang=${d.branch.id}` : ""}`;
+  const refusal = refusalText(one(q.ekspor));
+  const csv = p && CARD_EXPORTERS.has(d.stock.role) ? [{ label: "Unduh CSV", href: exportHref({ item: p.id, branch: wide ? d.branch.id : null, from, to }), icon: <Download />, download: true },
+    { label: "Cetak Kartu", href: exportHref({ item: p.id, branch: wide ? d.branch.id : null, from, to }).replace("/ekspor?", "/cetak?"), icon: <Printer /> }] : [];
+  const by = (m: Move) => (m.created_by_name ? <PersonCell name={m.created_by_name} role={ROLE_LABEL[m.created_as]} detail={ROLE_LABEL[m.created_as]} /> : "Sistem");
   return (
-    <div className="grid min-w-0 gap-4">
-      <ListPage
-        as="section"
-        title={`Kartu Stok · ${d.branch.name}`}
-        filters={segments("kartu", d.branch.id, wide)}
-        state={d.items.length === 0 ? { kind: "empty", message: "Belum ada item di Master Item." } : { kind: "rows" }}
-      >
-        <div className="grid min-w-0 gap-4">
-          <div className="flex min-w-0 flex-wrap items-end justify-between gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-            {d.items.length > 0 && (
-              <form method="get" action="/stok/kartu" aria-label="Pilih item" className="flex min-w-0 flex-[1_1_18rem] flex-wrap items-end gap-2">
-                {wide && <input type="hidden" name="cabang" value={d.branch.id} />}
-                <label className="grid min-w-0 flex-1 gap-1.5 text-sm font-medium text-foreground">
-                  Item stok
-                  <FormCombobox name="item" defaultValue={p?.id ?? ""} searchPlaceholder="Cari item stok…">
-                    {d.items.map((i) => (
-                      <option key={i.id} value={i.id}>{i.name}</option>
-                    ))}
-                  </FormCombobox>
-                </label>
-                <button type="submit" className={buttonVariants({ variant: "secondary", size: "default" })}>
-                  Lihat Kartu
-                </button>
-              </form>
-            )}
-            {wide && <BranchChips path="/stok/kartu" branches={d.stock.branches} active={d.branch.id} extra={p ? `&item=${p.id}` : ""} />}
-          </div>
-
-          {!p || d.rows.length === 0 ? (
-            <div role="status" className="rounded-[var(--radius-group)] border border-border bg-card p-4 text-sm text-muted-foreground shadow-xs">
-              Belum ada mutasi untuk item ini di cabang ini.
-            </div>
-          ) : (
-            <div className="grid min-w-0 gap-3">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="m-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">{p.name}</h2>
-                <p className="m-0 tabular-nums text-sm text-muted-foreground">
-                  {`Total ${qty(p.quantity, p.unit)} · layak ${qty(p.fit_quantity, p.unit)}`}
-                </p>
-              </div>
-              <ul aria-label="Mutasi" className="m-0 grid min-w-0 list-none divide-y divide-border overflow-hidden rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
-                {d.rows.map((m) => (
-                  <li key={m.id} className="grid min-w-0 gap-1 px-4 py-3">
-                    <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3">
-                      <strong className="text-sm font-semibold text-foreground">{MOVE_LABEL[m.kind] ?? m.kind}</strong>
-                      <span className="tabular-nums text-sm font-semibold text-foreground">
-                        {`${m.quantity > 0 ? "+" : ""}${qty(m.quantity, p?.unit)} → ${qty(m.balance_after)}`}
-                      </span>
-                    </div>
-                    <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                      {`Batch ${m.batch_no} · ED ${date(m.expiry)} · ${when(m.created_at)} · ${m.created_by_name ?? "—"} (${ROLE_LABEL[m.created_as] ?? m.created_as})${m.reason ? ` · ${REASON_LABEL[m.reason] ?? m.reason}` : ""}`}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      </ListPage>
-    </div>
+    <ListPage as="section" title="Kartu Stok" subtitle="Riwayat stok masuk dan keluar satu item, yang terbaru di atas." {...otherPages(d.stock.role, "kartu", d.branch.id, csv)}
+      branch={<BranchSelect ctx={d.ctx} branches={d.stock.branches} active={d.branch.id} path="/stok/kartu" keep={{ item: p?.id, dari: from ?? undefined, sampai: to ?? undefined }} />}
+      toolbar={d.items.length > 0 && (
+        <form method="get" action="/stok/kartu" aria-label="Pilih item" className="flex min-w-0 flex-[1_1_18rem] flex-wrap items-center gap-2">
+          {wide && <input type="hidden" name="cabang" value={d.branch.id} />}
+          <label className="grid min-w-0 flex-[1_1_12rem] @t4/page:max-w-[32em]">
+            <span className="sr-only">Item stok</span>
+            <FormCombobox name="item" defaultValue={p?.id ?? ""} searchPlaceholder="Cari item stok…">
+              {d.items.map((i) => (
+                <option key={i.id} value={i.id}>{i.name}</option>
+              ))}
+            </FormCombobox>
+          </label>
+          <CardPeriodFields from={from} to={to} all={unfiltered} />
+          <button type="submit" className={buttonVariants({ variant: "outline", size: "default" })}>Lihat Kartu</button>
+        </form>
+      )}
+      state={!p ? { kind: "empty", art: <RakKosongScene />, message: "Belum ada item di Master Item." }
+        : rows.length === 0 && filtered ? { kind: "filtered-empty", message: "Tidak ada stok masuk atau keluar pada periode ini.", clearHref: unfiltered }
+        : rows.length === 0 ? { kind: "empty", message: `Belum ada stok ${p.name} yang masuk atau keluar di cabang ini.`, action: "Buka Item", actionHref: `/stok/item/${p.id}${branchQ(d.stock.role, d.branch.id)}` } : { kind: "rows" }}>
+      {p && (
+        <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-2 text-sm tabular-nums text-muted-foreground">
+          <Link href={`/stok/item/${p.id}${branchQ(d.stock.role, d.branch.id)}`} className="inline-flex min-h-[var(--target)] min-w-[var(--target)] items-center font-medium text-foreground no-underline underline-offset-2 hover:underline [overflow-wrap:anywhere]">{p.name}</Link>
+          <span>{`Total ${qty(p.quantity, p.unit)}, layak pakai ${qty(p.fit_quantity, p.unit)}`}</span>
+        </p>
+      )}
+      {refusal && <p role="alert" className="m-0 text-sm text-destructive [overflow-wrap:anywhere]">{refusal}</p>}
+      {p && filtered && <p className="m-0 text-sm font-medium tabular-nums [overflow-wrap:anywhere]">{balances({ unit: p.unit, from, to, opening: d.opening, closing: d.closing })}</p>}
+      <DataTable caption="Stok masuk dan keluar" rows={rows} rowKey={(m) => m.id} columns={[
+        { id: "jenis", label: "Jenis", cell: (m) => <Two a={MOVE_LABEL[m.kind] ?? "Lainnya"} b={[otherSide(m), m.reason && (REASON_LABEL[m.reason] ?? m.reason)].filter(Boolean).join(", ") || null} /> },
+        { id: "jumlah", label: "Jumlah", numeric: true, cell: (m) => <span className="whitespace-nowrap">{`${m.quantity > 0 ? "+" : ""}${qty(m.quantity, p?.unit)}`}</span> },
+        { id: "saldo", label: "Sisa batch", numeric: true, cell: (m) => <span className="whitespace-nowrap">{qty(m.balance_after, p?.unit)}</span> },
+        { id: "batch", label: "Batch", cell: (m) => <Two a={m.batch_no} b={`Kedaluwarsa ${date(m.expiry)}${m.depot ? `, ${m.depot}` : ""}`} /> },
+        { id: "waktu", label: "Waktu", cell: (m) => when(m.created_at) },
+        { id: "oleh", label: "Dicatat oleh", cell: by },
+      ]} />
+      {d.rows.length > CARD_LIMIT && <Pager shown={CARD_LIMIT} total="lebih" noun={filtered ? "catatan terbaru pada periode ini" : "catatan terbaru"} />}
+    </ListPage>
   );
 }
 
 export default function KartuPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={5} />}><Body searchParams={searchParams} /></Suspense>
     </main>
   );

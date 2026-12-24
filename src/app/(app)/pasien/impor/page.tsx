@@ -2,35 +2,33 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { PageTitle } from "../../../../components/templates/templates";
-import { LoadingList, PermissionState } from "../../../../components/ui/states";
+import { ListPage, PageTitle } from "../../../../components/templates/templates";
+import { LoadingList } from "../../../../components/ui/states";
 import { loadImportWorkspace } from "./data";
 import { ImportWorkspaceView } from "./view";
 
-export const metadata: Metadata = { title: "Impor Data Awal — Clinic Dashboard" };
+export const metadata: Metadata = { title: "Impor Pasien — Clinic Dashboard" };
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">{children}</main>;
+  return (
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <PageTitle title="Impor Pasien" subtitle="Masukkan data awal dari sistem lama: uji coba, setujui, lalu terapkan." />
+      {children}
+    </main>
+  );
 }
 
 async function Body() {
   const loaded = await loadImportWorkspace();
   if (loaded.kind === "redirect") redirect(loaded.to);
-  if (loaded.kind === "forbidden") {
-    return (
-      <Shell>
-        <PageTitle title="Impor Data Awal" />
-        <PermissionState object="impor data awal" />
-      </Shell>
-    );
-  }
+  if (loaded.kind === "forbidden") return <ListPage title="Impor Pasien" state={{ kind: "permission", object: "impor pasien", page: "/pasien/impor" }} />;
   return (
     <Shell>
-      <PageTitle title="Impor Data Awal" />
       <ImportWorkspaceView
         ctx={loaded.ctx}
         gateBlockers={loaded.gateBlockers}
         batches={loaded.batches}
+        branches={loaded.branches}
         syntheticOnly={loaded.syntheticOnly}
       />
     </Shell>
@@ -42,7 +40,6 @@ export default function Page() {
     <Suspense
       fallback={
         <Shell>
-          <PageTitle title="Impor Data Awal" />
           <LoadingList label="Memuat ruang kerja impor data awal" />
         </Shell>
       }

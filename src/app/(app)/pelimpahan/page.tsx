@@ -1,0 +1,80 @@
+// Pelimpahan Tindakan (0231; RULES-BUILD P22, CLINICAL-31): the written delegations of the active branch per nurse and treatment type, the finished
+// delegated treatments a doctor still has to confirm, and the rule for a missing paper. A nurse reads their own delegations.
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { Suspense } from "react";
+import { FormSection } from "../../../components/templates/form-page";
+import { ItemCell, PersonCell } from "../../../components/templates/person";
+import { TableOrRows, WorkRow } from "../../../components/templates/rows";
+import { ListPage } from "../../../components/templates/templates";
+import { LoadingList } from "../../../components/ui/states";
+import { StatusBadge } from "../../../components/ui/status-badge";
+import { CATEGORY_LABEL } from "../../../modules/catalog/service/labels";
+import type { Delegation, ToConfirm } from "../../../modules/safety/delegation";
+import { OUTCOME_LABEL } from "../ruang/labels";
+import { loadDelegations } from "./data";
+import { ConfirmForm, DelegationForm, HoldForm, RevokeForm } from "./forms";
+import { date, STATE, when } from "./labels";
+
+const TITLE = "Pelimpahan Tindakan";
+export const metadata: Metadata = { title: "Pelimpahan Tindakan — Clinic Dashboard" };
+const muted = "m-0 text-sm text-muted-foreground";
+
+async function Body() {
+  const d = await loadDelegations();
+  if (d.kind === "redirect") redirect(d.to);
+  if (d.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "pelimpahan tindakan", page: "/pelimpahan", role: d.role }} />;
+  if (d.kind === "no-branch") return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Pilih cabang aktif dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
+  const { o, ctx } = d;
+  const badge = (x: Delegation) => <StatusBadge tone={STATE[x.state].tone}>{STATE[x.state].label}</StatusBadge>;
+  const what = (x: Delegation) => `${x.staff_name}, ${CATEGORY_LABEL[x.category] ?? x.category}`;
+  const span = (x: Delegation) => `${date(x.valid_from)} sampai ${date(x.valid_until)}`;
+  const revoke = (x: Delegation) => o.can_write && x.state !== "revoked" && x.state !== "expired" && <RevokeForm ctx={ctx} id={x.id} name={what(x)} />;
+  const result = (x: ToConfirm) => [OUTCOME_LABEL[x.outcome as keyof typeof OUTCOME_LABEL], x.stop_reason].filter(Boolean).join(": ");
+  const confirm = (x: ToConfirm) => <ConfirmForm ctx={ctx} id={x.execution_id} name={`${x.treatment}, ${x.patient_name}`} />;
+  const held = o.hold_from !== null;
+  return (
+    <ListPage as="section" title={TITLE} subtitle="Surat dokter yang memberi izin tertulis kepada perawat atau terapis untuk melakukan satu jenis tindakan."
+      actionSlot={o.can_write && o.staff.some((s) => s.categories.length > 0) && <DelegationForm ctx={ctx} o={o} />} state={{ kind: "rows" }}>
+      {o.role === "doctor" && (
+        <FormSection stacked title="Menunggu konfirmasi dokter" description="Tindakan yang selesai dengan supervisi dalam 30 hari terakhir. Baca hasilnya lalu konfirmasi.">
+          {o.to_confirm.length === 0 ? <p className={muted}>Tidak ada tindakan yang menunggu konfirmasi.</p> : (
+            <TableOrRows label="Tindakan yang menunggu konfirmasi" rows={o.to_confirm} rowKey={(x) => x.execution_id} columns={[
+              { id: "pasien", label: "Pasien", cell: (x) => <ItemCell name={x.patient_name} code={x.patient_mrn} /> },
+              { id: "tindakan", label: "Tindakan", cell: (x) => <ItemCell name={x.treatment} href={`/ruang/${x.visit_id}`} code={result(x)} badge={x.mine && <StatusBadge tone="neutral">Supervisi Anda</StatusBadge>} /> },
+              { id: "pelaksana", label: "Pelaksana", cell: (x) => x.performer_name },
+              { id: "selesai", label: "Selesai", cell: (x) => <span className="whitespace-nowrap">{when(x.finished_at)}</span> },
+              { id: "aksi", label: "Aksi", cell: confirm },
+            ]} row={(x) => <WorkRow key={x.execution_id} name={x.patient_name} href={`/ruang/${x.visit_id}`} badge={x.mine && <StatusBadge tone="neutral">Supervisi Anda</StatusBadge>} detail={`${x.treatment} oleh ${x.performer_name}, selesai ${when(x.finished_at)}. ${result(x)}`} more={confirm(x)} />} />
+          )}
+        </FormSection>
+      )}
+      <FormSection stacked title={o.can_write ? "Surat pelimpahan" : "Surat pelimpahan saya"}>
+        {o.delegations.length === 0 ? <p className={muted}>{o.can_write ? "Belum ada surat pelimpahan yang dicatat di cabang ini." : "Belum ada surat pelimpahan untuk Anda di cabang ini. Minta dokter mencatatnya."}</p> : (
+          <TableOrRows label="Surat pelimpahan" rows={o.delegations} rowKey={(x) => x.id} columns={[
+            { id: "staf", label: "Staf", cell: (x) => <PersonCell name={x.staff_name} /> },
+            { id: "jenis", label: "Jenis tindakan", cell: (x) => CATEGORY_LABEL[x.category] ?? x.category },
+            { id: "dokter", label: "Dokter", cell: (x) => <ItemCell name={x.doctor_name} code={x.paper_ref} /> },
+            { id: "berlaku", label: "Berlaku", cell: span },
+            { id: "status", label: "Status", cell: (x) => <span className="grid min-w-0 justify-items-start gap-1">{badge(x)}{x.revoke_reason && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{x.revoke_reason}</span>}</span> },
+            ...(o.can_write ? [{ id: "aksi", label: "Aksi", cell: revoke }] : []),
+          ]} row={(x) => <WorkRow key={x.id} person name={x.staff_name} badge={badge(x)} detail={[CATEGORY_LABEL[x.category] ?? x.category, span(x), x.doctor_name, x.paper_ref, x.revoke_reason].filter(Boolean).join(" · ")} more={revoke(x)} />} />
+        )}
+      </FormSection>
+      {o.can_write && (
+        <FormSection stacked title="Bila surat tidak ada" action={o.can_hold && <HoldForm ctx={ctx} today={o.today} from={o.hold_from} />}
+          description={held ? `Mulai ${date(o.hold_from!)}, tindakan dengan supervisi menunggu sampai suratnya dicatat.` : "Ruang Tindakan memberi peringatan dan tindakan tetap bisa dimulai."}>
+          <p className={muted}>{o.can_hold ? "Anda dapat mengubah aturan ini untuk cabang ini." : "Penanggung Jawab Klinik dapat mengubah aturan ini."}</p>
+        </FormSection>
+      )}
+    </ListPage>
+  );
+}
+
+export default function PelimpahanPage() {
+  return (
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <Suspense fallback={<LoadingList rows={4} label="Memuat pelimpahan tindakan" />}><Body /></Suspense>
+    </main>
+  );
+}

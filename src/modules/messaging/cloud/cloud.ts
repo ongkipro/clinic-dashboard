@@ -4,7 +4,7 @@
 // local run ever calls Meta. Message bodies are built here, at send time, from the params the definers return (ids-only outbox). Errors
 // carry the operation and HTTP status only: never the token, the recipient or a provider body.
 import type { PublicBookingOtpPort } from "../../public-site/booking/db";
-import type { InboxPort, RemoteTemplate, SendInput, TemplateCategory } from "../inbox/port";
+import type { InboxPort, RemoteTemplate, SendFailure, SendInput, TemplateCategory } from "../inbox/port";
 import type { WhatsappConfig } from "./config";
 
 export const GRAPH_ORIGIN = "https://graph.facebook.com";
@@ -13,10 +13,18 @@ type Fetch = typeof fetch;
 
 export class CloudApiError extends Error {
   override name = "CloudApiError";
-  constructor(readonly op: string, readonly status: number | null) {
+  constructor(readonly op: string, readonly status: number | null, readonly outcome: SendFailure = "refused") {
     super(`whatsapp ${op} failed${status === null ? " (network or timeout)" : ` (HTTP ${status})`}`);
   }
 }
+// The connection was never made (no address, refused, no route in time), so nothing was sent. Any other network error may have come after Meta
+// took the request: unknown.
+const NEVER_CONNECTED = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT"]);
+// `syscall: "connect"` covers the unreachable networks; a host with several addresses fails with one error per address.
+const neverConnected = (c: unknown): boolean => c instanceof AggregateError ? c.errors.length > 0 && c.errors.every(neverConnected)
+  : NEVER_CONNECTED.has(String((c as { code?: unknown } | null | undefined)?.code)) || (c as { syscall?: unknown } | null | undefined)?.syscall === "connect";
+const networkOutcome = (e: unknown): SendFailure => (neverConnected((e as { cause?: unknown } | null)?.cause) ? "not_sent" : "unknown");
+const httpOutcome = (status: number): SendFailure => (status === 429 ? "not_sent" : status >= 500 || status === 408 ? "unknown" : "refused");
 
 const ID = /^\d{5,32}$/;
 const digits = (to: string) => {
@@ -62,26 +70,26 @@ export function createCloudInboxPort(cfg: Pick<WhatsappConfig, "graphVersion">, 
     let res: Response;
     try {
       res = await f(url, { ...init, redirect: "error", signal: AbortSignal.timeout(TIMEOUT_MS) });
-    } catch {
-      throw new CloudApiError(op, null);
+    } catch (e) {
+      throw new CloudApiError(op, null, networkOutcome(e));
     }
     if (!res.ok) {
-      await res.body?.cancel();
-      throw new CloudApiError(op, res.status);
+      await res.body?.cancel().catch(() => undefined); // the status is the answer, whatever happens to the body
+      throw new CloudApiError(op, res.status, httpOutcome(res.status));
     }
     try {
       return await res.json();
     } catch {
-      throw new CloudApiError(op, res.status);
+      throw new CloudApiError(op, res.status, "unknown");
     }
   }
   return {
-    // No retry: a send is not idempotent at Meta; the outbox records the failure and a later claim decides (runOutboundDispatch).
+    // No retry here: a send is not idempotent at Meta. The error's outcome tells runOutboundDispatch what the queue does with the message.
     async sendMessage(i) {
       const r = buildSendRequest(cfg.graphVersion, i);
-      const out = (await call("send", r.url, r.init)) as { messages?: { id?: unknown }[] };
-      const id = out.messages?.[0]?.id;
-      if (typeof id !== "string" || !/^wamid\.[A-Za-z0-9_=+/-]{4,200}$/.test(id)) throw new CloudApiError("send_response", 200);
+      const out = (await call("send", r.url, r.init)) as { messages?: { id?: unknown }[] } | null;
+      const id = out?.messages?.[0]?.id;
+      if (typeof id !== "string" || !/^wamid\.[A-Za-z0-9_=+/-]{4,200}$/.test(id)) throw new CloudApiError("send_response", 200, "unknown");
       return { providerMessageId: id };
     },
     // lazy: the first 100 templates only (no paging); a clinic has a handful. Upgrade = follow paging.next.

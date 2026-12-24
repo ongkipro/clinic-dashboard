@@ -66,8 +66,9 @@ export function assessBranch(raw: Raw, b: Raw["branches"][number]): BranchSetup 
   if (here.length === 0) issues.push({ key: "staf", text: "Belum ada staf", href: "/staf" });
   const today = raw.today[b.id] ?? "";
   const clinical = here.filter((s) => s.roles.some((r) => CLINICAL_ROLES.includes(r.role) && r.branchIds.includes(b.id)));
-  const missing = clinical.filter((s) => !credentialsComplete(raw.credentials.filter((c) => c.staffId === s.staffId), today)).length;
-  if (missing > 0) issues.push({ key: "kredensial", text: `${n(missing)} staf klinis kredensialnya belum lengkap`, href: "/staf?segmen=kredensial" });
+  const missing = clinical.filter((s) => !credentialsComplete(raw.credentials.filter((c) => c.staffId === s.staffId), today));
+  // Named, so nobody has to look for the one that is left (d-start); the refusal is treatment_start_check's: no valid STR and SIP, no treatment.
+  if (missing.length > 0) issues.push({ key: "kredensial", text: `${n(missing.length)} staf belum punya STR dan SIP yang sudah diperiksa: ${missing.slice(0, 3).map((s) => s.name).join(", ")}${missing.length > 3 ? ", dan lainnya" : ""}. Tanpa itu tindakan tidak bisa dimulai atas nama mereka`, href: "/staf?segmen=kredensial" });
   if (!b.licenceComplete) issues.push({ key: "izin", text: "Data izin belum lengkap", href: `${base}#izin` });
   return { id: b.id, name: b.name, code: b.code, timezone: b.timezone, published: b.published, issues, href: base };
 }

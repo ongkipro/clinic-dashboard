@@ -1,0 +1,125 @@
+/* Own icons, scenes and portraits (src/components/art, DESIGN.md Icons, Illustration and Motion). A drawing uses only
+   currentColor, --surface and the tokens below; they follow the clinic's accent, declared again where an inline --tint is set. */
+:root,
+[style*="--tint:"] {
+  --art-main: var(--tint);
+  --art-mid: color-mix(in srgb, var(--tint) 45%, var(--surface));
+  --art-soft: var(--tint-done); /* the pale fills stand on the ground's hue: no beige or pink drawing under a warm accent */
+  --art-tone: color-mix(in srgb, var(--tint-select-active) 55%, transparent);
+  --art-ink: #171717;
+  --art-warm: #C8C8C8; /* once gold; neutral since the Volum look */
+  --art-skin-1: #EDBE98;
+  --art-skin-2: #CB9067;
+  --art-skin-3: #A56C4B;
+}
+
+[data-art] {
+  pointer-events: none;
+}
+/* An icon is one colour in two strengths, whatever it stands on; its moving part may leave the 24 grid. */
+[data-art="icon"] {
+  --art-tone: color-mix(in srgb, currentColor 20%, transparent);
+  overflow: visible;
+}
+
+/* The one moving part of each drawing: how far it moves. Lengths are viewBox units. The still picture is complete, so
+   no motion, or an interrupted one, leaves nothing half-drawn. */
+[data-move] {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+}
+/* Icons */
+[data-move="pointer"] { --art-move: rotate(-58deg); transform-origin: 0 100%; }
+[data-move="bell"] { --art-move: translateY(2px); }
+[data-move="slot"] { --art-move: scale(0.8); }
+[data-move="rear"] { --art-move: translateX(2px); }
+[data-move="lens"] { --art-move: rotate(14deg); transform-origin: 0 50%; }
+[data-move="towel"] { --art-move: translateX(3px); }
+[data-move="receipt"] { --art-move: translateY(-2.2px); }
+[data-move="lid"] { --art-move: translateY(-2px) rotate(-9deg); }
+[data-move="cap"] { --art-move: translateY(-2px) rotate(9deg); }
+[data-move="card"] { --art-move: rotate(10deg); transform-origin: 50% 0; }
+[data-move="bubble"] { --art-move: scale(0.8); }
+[data-move="coin"] { --art-move: translateY(-2.5px); }
+[data-move="bars"] { --art-move: scaleY(0.55); transform-origin: 50% 100%; }
+[data-move="stamp"] { --art-move: translateY(2.5px); }
+[data-move="piece"] { --art-move: translateX(2px); }
+[data-move="knob"] { --art-move: translateX(6px); }
+[data-move="person"] { --art-move: translateY(2px); }
+/* Icons of the figures (components/art/figures.tsx) */
+[data-move="drop"] { --art-move: translateY(3px); }
+[data-move="spark"] { --art-move: scale(0.6) rotate(30deg); }
+[data-move="hand"] { --art-move: rotate(50deg); transform-origin: 0 69%; }
+[data-move="voucher"] { --art-move: rotate(-8deg); }
+/* Scenes */
+[data-move="door"] { --art-move: scaleX(0.8); transform-origin: 0 50%; }
+[data-move="plant"] { --art-move: translateY(-4px); }
+[data-move="cup"] { --art-move: translateY(-3px); }
+[data-move="flower"] { --art-move: rotate(6deg); transform-origin: 0 100%; }
+[data-move="page"] { --art-move: rotate(2deg); transform-origin: 50% 0; }
+[data-move="carton"] { --art-move: translateX(4px); }
+[data-move="bubble-a"] { --art-move: scale(0.9); }
+[data-move="bubble-b"] { --art-move: scale(0.9); animation-delay: 80ms; }
+[data-move="sign"] { --art-move: rotate(-4deg); }
+[data-move="lamp"] { --art-move: rotate(8deg); transform-origin: 50% 0; }
+[data-move="map"] { --art-move: scaleX(0.92); }
+/* Portraits */
+[data-move="head"] { --art-move: translateY(1.5px); }
+[data-move="eyes"] { --art-move: scaleY(0.15); }
+
+/* There and back, once. */
+@keyframes art-react {
+  38% { transform: var(--art-move); }
+}
+/* Into place, once. */
+@keyframes art-settle {
+  from { transform: var(--art-move); }
+}
+
+/* Longhands, so the delay above survives. Nothing loops, and reduced motion gets no animation at all. An icon reacts when the
+   control it names is pointed at, focused or pressed: a link, a button, or a box that is one link as a whole (.tile-host). */
+@media (prefers-reduced-motion: no-preference) {
+  :is(a[href], button, summary, [role="button"], [role="tab"]):is(:focus-visible, :active) [data-art="icon"] [data-move],
+  .tile-host:has(a[href]:is(:focus-visible, :active)) [data-art="icon"] [data-move],
+  [data-highlighted] [data-art="icon"] [data-move] {
+    animation-name: art-react;
+    animation-duration: var(--t-react);
+    animation-timing-function: var(--spring-snap);
+  }
+  @media (hover: hover) {
+    :is(a[href], button, summary, [role="button"], [role="tab"], .tile-host):hover [data-art="icon"] [data-move] {
+      animation-name: art-react;
+      animation-duration: var(--t-react);
+      animation-timing-function: var(--spring-snap);
+    }
+  }
+  [data-art="scene"] [data-move] {
+    animation-name: art-settle;
+    animation-duration: 500ms;
+    animation-timing-function: var(--spring);
+    animation-fill-mode: backwards;
+  }
+  [data-art="portrait"] [data-move] {
+    animation-name: art-react;
+    animation-duration: 400ms;
+    animation-timing-function: var(--spring);
+  }
+}
+
+@media print {
+  :is([data-art="scene"], [data-art="portrait"]) {
+    display: none;
+  }
+}
+/* System colours: the line of an icon stays; tone, scenes and portraits go. */
+@media (forced-colors: active) {
+  :is([data-art="scene"], [data-art="portrait"]) {
+    display: none;
+  }
+  [data-art="icon"] {
+    --surface: Canvas;
+  }
+  [data-art="icon"] [data-tone] {
+    fill: none;
+  }
+}

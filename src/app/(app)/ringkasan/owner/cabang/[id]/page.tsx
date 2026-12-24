@@ -3,10 +3,12 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
+import { DashboardSkeleton } from "../../../../../../components/dashboard/skeleton";
 import { ListPage } from "../../../../../../components/templates/templates";
-import { LoadingList } from "../../../../../../components/ui/states";
+import { BRANCH_LOADING } from "../../cells";
 import { leagueHref } from "../../compose";
 import { loadDetail } from "../../data";
+import { periodTabs } from "../../period";
 import { BranchDetail } from "../../view";
 
 export const metadata: Metadata = { title: "Detail Cabang — Clinic Dashboard" };
@@ -18,19 +20,15 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
   const r = await loadDetail(id, { periode: typeof sp.periode === "string" ? sp.periode : undefined });
   if (r.kind === "redirect") redirect(r.to);
   if (r.kind === "not-found") notFound();
-  if (r.kind !== "ok") return <ListPage as="section" title="Cabang" state={{ kind: "permission", object: "cabang" }} />;
-  const bulan = r.periods.kind === "bulan";
-  const filters = [
-    { label: "Minggu ini", href: `/ringkasan/owner/cabang/${r.branch.id}?periode=minggu`, active: !bulan },
-    { label: "Bulan ini", href: `/ringkasan/owner/cabang/${r.branch.id}?periode=bulan`, active: bulan },
-  ];
-  return <BranchDetail as="section" branch={r.branch.name} backHref={leagueHref(r.periods.kind)} filters={filters} period={{ label: r.periods.label, basis: r.periods.basis, previousLabel: r.periods.previousLabel }} state={{ kind: "ready", data: r.data }} />;
+  if (r.kind !== "ok") return <ListPage as="section" title="Cabang" state={{ kind: "permission", object: "cabang", page: "/ringkasan/owner" }} />;
+  const filters = periodTabs(r.periods.kind, (k) => `/ringkasan/owner/cabang/${r.branch.id}?periode=${k}`);
+  return <BranchDetail as="section" branch={r.branch.name} backHref={leagueHref(r.periods.kind)} filters={filters} period={{ label: r.periods.label, basis: r.periods.basis, previousLabel: r.periods.previousLabel, comparison: r.periods.comparison }} state={{ kind: "ready", data: r.data }} />;
 }
 
 export default function CabangDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<SP> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <Suspense fallback={<LoadingList rows={6} label="Memuat cabang" />}>
+    <main className="mx-auto grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <Suspense fallback={<DashboardSkeleton title="Cabang" cells={BRANCH_LOADING} detail foot />}>
         <Body params={params} searchParams={searchParams} />
       </Suspense>
     </main>

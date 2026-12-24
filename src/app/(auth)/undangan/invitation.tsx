@@ -5,11 +5,12 @@ import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { INVITE_RETURN_COOKIE, LINK_KEEP_SECONDS } from "../../../auth/link-token";
 import { forgetLinkToken, useLinkToken } from "../../../auth/link-token-client";
+import { GoneNotice } from "../gone-notice";
 import { SignOutLink } from "../sign-out-link";
 import { AcceptForm } from "./accept-form";
 import { AcceptSignedInForm } from "./accept-signed-in";
 import { type InvitationView, viewInvitationAction } from "./actions";
-import { GONE } from "./copy";
+import { GONE_ASK, GONE_WHAT } from "./copy";
 import s from "../auth.module.css";
 
 const BASE = "/undangan";
@@ -27,7 +28,8 @@ const toSignIn = (e: React.MouseEvent<HTMLAnchorElement>) => {
   location.assign("/masuk");
 };
 
-export function Invitation() {
+// `scene`: the drawing above an open invitation, made on the server (undangan/page.tsx).
+export function Invitation({ scene }: { scene?: React.ReactNode }) {
   const token = useLinkToken(BASE);
   // Keyed by the token it answers, so a second link pasted into the tab never shows the first one's answer.
   const [answer, setAnswer] = useState<{ token: string; view: InvitationView }>();
@@ -49,6 +51,7 @@ export function Invitation() {
   if (view.kind === "gone") return <Gone />;
   return (
     <>
+      {scene}
       {view.owner ? (
         <p className={s.lead}>
           <strong>{view.displayName}</strong>, Anda didaftarkan sebagai Owner {view.clinic}.
@@ -63,16 +66,7 @@ export function Invitation() {
   );
 }
 
-function Gone() {
-  return (
-    <div className={s.group} role="status">
-      <p className={s.lead}>{GONE}</p>
-      <Link prefetch={false} className={s.secondary} href="/masuk">
-        Ke halaman Masuk
-      </Link>
-    </div>
-  );
-}
+const Gone = () => <GoneNotice what={GONE_WHAT} ask={GONE_ASK} />;
 
 function Accept({ token, view }: { token: string; view: Extract<InvitationView, { kind: "open" }> }) {
   if (view.session === "anonymous") {
@@ -108,7 +102,7 @@ function Accept({ token, view }: { token: string; view: Extract<InvitationView, 
     return (
       <div className={s.group} role="status">
         <p className={s.lead}>Selesaikan masuk ke akun Anda dulu; setelah itu Anda kembali ke undangan ini.</p>
-        <Link prefetch={false} className={s.secondary} href="/masuk" onClick={toSignIn}>
+        <Link prefetch={false} className={`${s.secondaryButton} ${s.cardAction}`} href="/masuk" onClick={toSignIn}>
           Ke halaman Masuk
         </Link>
       </div>

@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Ringkasan Admin Pusat — Clinic Das
 async function Body() {
   const r = await loadAdminHome();
   if (r.kind === "redirect") redirect(r.to);
-  if (r.kind === "forbidden") return <AdminHome state={{ kind: "permission", object: "ringkasan Admin Pusat" }} />;
+  if (r.kind === "forbidden") return <AdminHome state={{ kind: "permission", object: "ringkasan Admin Pusat", page: "/ringkasan/admin-pusat" }} />;
   return <AdminHome state={{ kind: "ready", data: r.data }} />;
 }
 

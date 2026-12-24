@@ -1,123 +1,185 @@
 "use client";
 // Templat Dokumen and Surat forms (UX-54, PR-74; T-058). Every write form posts its rendered context (HYG-009 B2-1)
-// and a fresh idempotency key (remounted after every answer: n); forms stay mounted after success so the result
-// shows. One prominent action per form.
+// and an idempotency key (a new one after a database answer, the same after an unknown outcome: n); forms stay mounted after success so the result
+// shows, except a new template, which opens its own page. One prominent action per form.
+import { Check, FileText, Plus } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useId, useRef, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
+import { FormFoot, FormSection } from "../../../components/templates/form-page";
 import { Button } from "../../../components/ui/button";
+import { Disclosure } from "../../../components/ui/disclosure";
+import { Field } from "../../../components/ui/field";
+import { SubmitButton } from "../../../components/ui/submit-button";
+import { FormNotice } from "../../../components/ui/form-notice";
+import { blanksIn, clearDraftMark, isDraftText } from "../../../lib/draft-text";
 import type { RenderedContext } from "../../../modules/org/context/context";
-import { CORRECT_TOTP_HINT, StepUpSign, TotpField } from "../pemeriksaan/forms";
+import { CORRECT_TOTP_HINT, ShownVersion, StepUpSign, TotpField, useShownVersion } from "../pemeriksaan/forms";
 import { useTrackUnsaved } from "../../../components/ui/unsaved";
 import { correctLetterAction, createLetterAction, type DocFormState, retireTemplateAction, saveLetterAction, saveTemplateAction, signLetterAction } from "./actions";
-import { KIND_LABEL, LETTER_TYPE_LABEL, PAPER_LABEL, PLACEHOLDER_HINT } from "./labels";
+import { FIELDS, type Fields, fieldText, hasField, KIND_LABEL, KIND_PURPOSE, LETTER_TYPE_LABEL, PAPER_LABEL, PLACEHOLDER_HINT } from "./labels";
+import { starterOf, untouched } from "./starters";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
-import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
+import { FIELD_HINT, FIELD_INPUT, FIELD_TEXTAREA, SURFACE_CARD } from "../../../components/ui/form-styles";
 
-const input = FIELD_INPUT;
-const area = `${FIELD_TEXTAREA} min-h-[240px] font-mono text-sm`;
-const hint = "m-0 text-xs text-muted-foreground";
+const bodyArea = `${FIELD_TEXTAREA} min-h-[240px]`;
 
-function Notice({ s }: { s: DocFormState }) {
-  return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{s.ok}</p>}
-    </>
-  );
-}
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
 }
-function Placeholders({ required, allowed }: { required: string[]; allowed: string[] }) {
+// The fields a template may hold, each a button that puts its code where the cursor stands: nobody types a code by hand.
+function FieldButtons({ fields, body, onInsert }: { fields: Fields; body: string; onInsert: (field: string) => void }) {
+  const id = useId();
+  const more = fields.allowed.filter((k) => !fields.required.includes(k));
+  const row = (keys: string[]) => (
+    <div className="flex min-w-0 flex-wrap gap-2">
+      {keys.map((k) => {
+        const there = hasField(body, k);
+        return (
+          <Button key={k} type="button" variant="outline" size="sm" onClick={() => onInsert(k)}>
+            {there ? <Check aria-hidden="true" className="text-success" /> : <Plus aria-hidden="true" className="text-muted-foreground" />}
+            <span className="min-w-0 [overflow-wrap:anywhere]">{PLACEHOLDER_HINT[k] ?? k}{there && <span className="sr-only">, sudah ada</span>}</span>
+          </Button>
+        );
+      })}
+    </div>
+  );
   return (
-    <details className="min-w-0">
-      <summary className="flex min-h-[44px] cursor-pointer items-center text-[var(--tint)]">Daftar isian</summary>
-      <ul className="m-0 grid min-w-0 list-none gap-1 p-0 pt-2">
-        {allowed.map((k) => (
-          <li key={k} className="min-w-0 [overflow-wrap:anywhere]">
-            <code>{`{{${k}}}`}</code> — {PLACEHOLDER_HINT[k] ?? k}{required.includes(k) ? " (wajib)" : ""}
-          </li>
-        ))}
-      </ul>
-    </details>
+    <div className="grid min-w-0 content-start gap-3">
+      <div role="group" aria-labelledby={`${id}-w`} className="grid min-w-0 gap-1.5">
+        <p id={`${id}-w`} className="m-0 text-sm font-medium">
+          Wajib ada <span className="font-normal text-muted-foreground">{`(${fields.required.filter((k) => hasField(body, k)).length} dari ${fields.required.length} sudah ada)`}</span>
+        </p>
+        {row(fields.required)}
+      </div>
+      {more.length > 0 && <Disclosure summary="Isian lain" count={more.length}><div className="pt-1">{row(more)}</div></Disclosure>}
+    </div>
   );
 }
 
-// Simpan Versi for an existing template, or the first version of a new one (kinds offered by role).
+// Simpan Versi for an existing template, or the first version of a new one (kinds offered by role), which opens the template's page.
+// What is typed lives here, outside the form that remounts after every answer, so a refusal keeps it.
 // The example name follows the kind being created (a receipt is not a letter).
 const NAME_EXAMPLE: Record<string, string> = {
-  receipt: "Contoh: Struk Standar", consent: "Contoh: Persetujuan Tindakan Laser", letter: "Contoh: Surat Keterangan Kunjungan", legal: "Contoh: Kebijakan Privasi",
+  receipt: "Contoh: Struk Standar", letter: "Contoh: Surat Keterangan Kunjungan",
 };
 
-export function TemplateForm({ ctx, template, kinds, body, paper, kind, required, allowed, used }: {
-  ctx: RenderedContext; template: string | null; kinds: string[]; body: string; paper: string; kind: string | null;
-  required: string[]; allowed: string[]; used: boolean;
+export function TemplateForm({ ctx, template, kinds, body, paper, kind, fields, used, shown }: {
+  ctx: RenderedContext; template: string | null; kinds: string[]; body: string; paper: string; kind: string; fields?: Fields; used: boolean; shown?: string;
 }) {
   const [s, act, pending] = useActionState<DocFormState, FormData>(saveTemplateAction, {});
-  const [k, setK] = useState(kind ?? kinds[0]);
-  const id = useId();
+  const [v, setV] = useState({ kind, name: "", letter: "surat_keterangan", paper, body });
+  const [said, setSaid] = useState("");
+  const set = (part: Partial<typeof v>) => setV((cur) => ({ ...cur, ...part }));
+  // Another kind or letter type: a starting text nobody changed follows the choice; the user's own text stays.
+  const pick = (part: Partial<typeof v>) => setV((cur) => {
+    const to = { ...cur, ...part };
+    return cur.body.trim() && untouched(cur.body) ? { ...to, body: starterOf(to.kind, to.letter) ?? "" } : to;
+  });
+  const starter = starterOf(v.kind, v.letter);
+  const draft = v.kind === "letter" && isDraftText(v.body);
+  const blanks = v.kind === "letter" ? blanksIn(v.body).length : 0;
+  const area = useRef<HTMLTextAreaElement>(null);
+  const visited = useRef<HTMLTextAreaElement>(null); // until the text is visited its cursor stands at 0, so a field goes to the end
+  const insert = (field: string) => {
+    const el = area.current;
+    if (!el) return;
+    const [from, to] = visited.current === el ? [el.selectionStart, el.selectionEnd] : [el.value.length, el.value.length];
+    el.setRangeText(fieldText(el.value.slice(0, from), field), from, to, "end");
+    visited.current = el;
+    set({ body: el.value });
+    setSaid(`${PLACEHOLDER_HINT[field] ?? field} disisipkan.`);
+  };
   return (
-    <form action={act} key={`t${s.n ?? 0}`} aria-label={template ? "Simpan versi templat" : "Buat templat"} className="grid min-w-0 gap-3">
+    <form action={act} key={`t${s.n ?? 0}`} aria-label={template ? "Simpan versi templat" : "Buat templat"} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <ContextFields ctx={ctx} /><Key />
-      {template && <input type="hidden" name="template" value={template} />}
-      {used && <p role="note" className="m-0 rounded-[var(--radius-field)] bg-[var(--warning-soft)] px-3 py-2 text-[var(--warning)]">Versi sudah dipakai — buat versi baru. Versi lama tetap tersimpan.</p>}
-      {!template && (
-        <>
-          <div className="grid min-w-0 content-start gap-1">
-            <label htmlFor={`${id}-k`} className="font-semibold">Jenis</label>
-            <FormSelect id={`${id}-k`} name="kind" value={k} onChange={(e) => setK(e.target.value)}>
-              {kinds.map((x) => <option key={x} value={x}>{KIND_LABEL[x]}</option>)}
-            </FormSelect>
-          </div>
-          {k === "letter" && (
-            <div className="grid min-w-0 content-start gap-1">
-              <label htmlFor={`${id}-l`} className="font-semibold">Jenis surat</label>
-              <FormSelect id={`${id}-l`} name="letter_type" defaultValue="surat_keterangan">
+      {template && <><input type="hidden" name="template" value={template} /><input type="hidden" name="kind" value={kind} />{shown && <input type="hidden" name="shown" value={shown} />}</>}
+      {/* Only a receipt has a choice of paper (template_save refuses the rest). */}
+      {v.kind !== "receipt" && <input type="hidden" name="paper" value="a4" />}
+      {(!template || v.kind === "receipt") && (
+        <FormSection title="Rincian">
+          {!template && (
+            <Field label="Jenis dokumen" help={KIND_PURPOSE[v.kind]}>{(c) => (
+              <FormSelect {...c} name="kind" value={v.kind} onChange={(e) => pick({ kind: e.target.value })}>
+                {kinds.map((x) => <option key={x} value={x}>{KIND_LABEL[x]}</option>)}
+              </FormSelect>
+            )}</Field>
+          )}
+          {!template && v.kind === "letter" && (
+            <Field label="Jenis surat">{(c) => (
+              <FormSelect {...c} name="letter_type" value={v.letter} onChange={(e) => pick({ letter: e.target.value })}>
                 {Object.entries(LETTER_TYPE_LABEL).map(([x, l]) => <option key={x} value={x}>{l}</option>)}
               </FormSelect>
-            </div>
+            )}</Field>
           )}
-          <div className="grid min-w-0 content-start gap-1">
-            <label htmlFor={`${id}-n`} className="font-semibold">Nama templat</label>
-            <input id={`${id}-n`} name="name" required minLength={3} maxLength={120} placeholder={NAME_EXAMPLE[k] ?? "Contoh: Surat Keterangan Kunjungan"} className={input} />
-          </div>
-        </>
+          {!template && (
+            <Field label="Nama templat">{(c) => (
+              <input {...c} name="name" required minLength={3} maxLength={120} value={v.name} onChange={(e) => set({ name: e.target.value })}
+                placeholder={NAME_EXAMPLE[v.kind]} className={FIELD_INPUT} />
+            )}</Field>
+          )}
+          {v.kind === "receipt" && (
+            <Field label="Ukuran kertas">{(c) => (
+              <FormSelect {...c} name="paper" value={v.paper} onChange={(e) => set({ paper: e.target.value })}>
+                {Object.entries(PAPER_LABEL).map(([x, l]) => <option key={x} value={x}>{l}</option>)}
+              </FormSelect>
+            )}</Field>
+          )}
+        </FormSection>
       )}
-      <div className="grid min-w-0 content-start gap-1">
-        <label htmlFor={`${id}-p`} className="font-semibold">Ukuran kertas</label>
-        <FormSelect id={`${id}-p`} name="paper" defaultValue={paper}>
-          {Object.entries(PAPER_LABEL).filter(([x]) => k === "receipt" || x === "a4").map(([x, l]) => <option key={x} value={x}>{l}</option>)}
-        </FormSelect>
-      </div>
-      <div className="grid min-w-0 content-start gap-1">
-        <label htmlFor={`${id}-b`} className="font-semibold">Isi templat</label>
-        <textarea id={`${id}-b`} name="body" required minLength={10} maxLength={20000} defaultValue={body} placeholder="Tulis isi templat menggunakan isian seperti {{pasien.nama}}" className={area} />
-        <p className={hint}>Gunakan isian seperti {"{{pasien.nama}}"}; jangan menulis data pasien langsung.</p>
-      </div>
-      {required.length > 0 && <Placeholders required={required} allowed={allowed} />}
-      <Notice s={s} />
-      {!template && s.id && <Link href={`/templat/dokumen/${s.id}`} className="inline-flex min-h-[44px] items-center font-semibold text-[var(--tint)]">Buka templat</Link>}
-      {/* Content width on desktop, full width on phones; a new template is saved as itself ("Simpan Templat"), later edits as a version. */}
-      <Button type="submit" size="lg" aria-disabled={pending} className="justify-self-start max-md:w-full">{pending ? "Menyimpan…" : template ? "Simpan Versi" : "Simpan Templat"}</Button>
+      <FormSection stacked title={template ? "Ubah templat" : "Teks dokumen"}
+        description="Tulis teks yang selalu sama. Untuk data yang berganti, letakkan kursor lalu tekan tombol isian; sistem mengisinya saat dokumen dibuat.">
+        {used && <p role="note" className="m-0 rounded-lg border border-warning/25 bg-warning-soft/40 px-3 py-2 text-sm text-foreground">Versi ini sudah dipakai. Perubahan Anda disimpan sebagai versi baru, dan versi lama tetap tersimpan.</p>}
+        {starter && !v.body.trim() && (
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+            <Button type="button" variant="outline" onClick={() => { set({ body: starter }); setSaid("Teks awal dimasukkan."); area.current?.focus(); }}><FileText aria-hidden="true" /> Pakai Teks Awal</Button>
+            <span className={FIELD_HINT}>{v.kind === "receipt" ? "Susunan struk standar, lalu ubah seperlunya." : "Contoh isi surat yang sudah lengkap isiannya, lalu ubah seperlunya."}</span>
+          </div>
+        )}
+        {draft && (
+          <div role="note" className="grid min-w-0 justify-items-start gap-2 rounded-lg border border-warning/25 bg-warning-soft/40 px-3 py-2 text-sm text-foreground">
+            <p className="m-0">Teks ini masih draf dan belum diperiksa. Baca bersama dokter penanggung jawab dan ahli hukum, lalu hapus tandanya. Selama masih draf, dokter belum dapat memakainya.</p>
+            <Button type="button" variant="outline" size="sm" onClick={() => { set({ body: clearDraftMark(v.body) }); setSaid("Tanda draf dihapus. Simpan untuk memakainya."); area.current?.focus(); }}>Sudah Diperiksa, Hapus Tanda Draf</Button>
+          </div>
+        )}
+        {blanks > 0 && <p className={FIELD_HINT}>{`Bagian [isi: …] (${blanks}) dilengkapi dokter pada setiap surat. Surat tidak dapat ditandatangani sebelum semuanya ditulis.`}</p>}
+        <div className="@container min-w-0">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @min-[52rem]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            <Field label="Isi templat" help="Jangan menulis data pasien.">{(c) => (
+              <textarea ref={area} {...c} name="body" required minLength={10} maxLength={20000} value={v.body}
+                onFocus={(e) => { visited.current = e.currentTarget; }} onChange={(e) => set({ body: e.target.value })}
+                placeholder="Tulis isi dokumen di sini" className={`${bodyArea} ${v.kind === "receipt" ? "font-mono" : ""}`} />
+            )}</Field>
+            <FieldButtons fields={fields ?? FIELDS[v.kind]} body={v.body} onInsert={insert} />
+          </div>
+        </div>
+        <p role="status" className="sr-only">{said}</p>
+      </FormSection>
+      {/* A new template is saved as itself ("Simpan Templat"), later edits as a version. */}
+      <FormNotice answer={s} />
+      <FormFoot>
+        <Button asChild variant="ghost"><Link href={`/templat/dokumen?jenis=${v.kind}`}>Batal</Link></Button>
+        <SubmitButton aria-disabled={pending}>{draft ? "Simpan Draf" : template ? "Simpan Versi" : "Simpan Templat"}</SubmitButton>
+      </FormFoot>
     </form>
   );
 }
 
 export function RetireForm({ ctx, template, active }: { ctx: RenderedContext; template: string; active: boolean }) {
-  const [s, act, pending] = useActionState<DocFormState, FormData>(retireTemplateAction, {});
-  if (!active) return <Notice s={{ ok: s.ok }} />;
+  const [s, act] = useActionState<DocFormState, FormData>(retireTemplateAction, {});
+  if (!active) return s.ok ? <FormNotice answer={s} /> : null;
   return (
-    <details className="min-w-0">
-      <summary className="flex min-h-[44px] cursor-pointer items-center text-[var(--danger)]">Pensiunkan Templat</summary>
-      <form action={act} key={`r${s.n ?? 0}`} aria-label="Pensiunkan templat" className="grid min-w-0 gap-2 pt-2">
-        <ContextFields ctx={ctx} /><Key /><input type="hidden" name="template" value={template} />
-        <p className={hint}>Templat tidak dapat dipakai untuk surat baru. Surat dan versi yang sudah ada tetap tersimpan.</p>
-        <Notice s={s} />
-        <Button type="submit" variant="destructive" aria-disabled={pending}>Pensiunkan</Button>
-      </form>
-    </details>
+    <div className={SURFACE_CARD}>
+      <Disclosure summary="Pensiunkan Templat" tone="danger">
+        <form action={act} key={`r${s.n ?? 0}`} aria-label="Pensiunkan templat" className="grid min-w-0 justify-items-start gap-2 pt-2">
+          <ContextFields ctx={ctx} /><Key /><input type="hidden" name="template" value={template} />
+          <p className={FIELD_HINT}>Templat ini tidak dapat dipakai lagi untuk dokumen baru dan tidak dapat diaktifkan kembali. Dokumen dan versi yang sudah ada tetap tersimpan.</p>
+          <FormNotice answer={s} />
+          <SubmitButton variant="destructive" pendingLabel="Memproses…">Pensiunkan</SubmitButton>
+        </form>
+      </Disclosure>
+    </div>
   );
 }
 
@@ -125,28 +187,29 @@ export type LetterVisit = { visit_id: string; label: string; disabled: boolean }
 export function NewLetterForm({ ctx, visits, templates, preset }: {
   ctx: RenderedContext; visits: LetterVisit[]; templates: { version_id: string; label: string }[]; preset: string | null;
 }) {
-  const [s, act, pending] = useActionState<DocFormState, FormData>(createLetterAction, {});
-  const id = useId();
+  const [s, act] = useActionState<DocFormState, FormData>(createLetterAction, {});
   return (
-    <form action={act} key={`c${s.n ?? 0}`} aria-label="Buat surat" className="grid min-w-0 gap-3">
+    <form action={act} key={`c${s.n ?? 0}`} aria-label="Buat surat" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t5/page:max-w-[64em]">
       <ContextFields ctx={ctx} /><Key />
-      <div className="grid min-w-0 content-start gap-1">
-        <label htmlFor={`${id}-v`} className="font-semibold">Pasien</label>
-        <FormCombobox id={`${id}-v`} name="visit" required defaultValue={preset ?? ""} searchPlaceholder="Cari pasien…">
-          <option value="" disabled>Pilih pasien kunjungan hari ini</option>
-          {visits.map((v) => <option key={v.visit_id} value={v.visit_id} disabled={v.disabled}>{v.label}</option>)}
-        </FormCombobox>
-      </div>
-      <div className="grid min-w-0 content-start gap-1">
-        <label htmlFor={`${id}-t`} className="font-semibold">Templat</label>
-        <FormCombobox id={`${id}-t`} name="template_version" required defaultValue="" searchPlaceholder="Cari templat…">
-          <option value="" disabled>Pilih templat surat</option>
-          {templates.map((t) => <option key={t.version_id} value={t.version_id}>{t.label}</option>)}
-        </FormCombobox>
-      </div>
-      <Notice s={s} />
-      {s.id && <Link href={`/templat/surat/${s.id}`} className="inline-flex min-h-[44px] items-center font-semibold text-[var(--tint)]">Buka draf surat</Link>}
-      <Button type="submit" size="lg" aria-disabled={pending || visits.length === 0 || templates.length === 0} className="justify-self-start max-md:w-full">{pending ? "Membuat…" : "Buat Surat"}</Button>
+      <FormSection title="Surat baru" description="Isi surat disusun dari templat dan masih dapat Anda ubah sebelum ditandatangani.">
+        <Field label="Pasien">{(c) => (
+          <FormCombobox {...c} name="visit" required defaultValue={s.values?.visit ?? preset ?? ""} searchPlaceholder="Cari pasien…">
+            <option value="" disabled>Pilih pasien kunjungan hari ini</option>
+            {visits.map((v) => <option key={v.visit_id} value={v.visit_id} disabled={v.disabled}>{v.label}</option>)}
+          </FormCombobox>
+        )}</Field>
+        <Field label="Templat">{(c) => (
+          <FormCombobox {...c} name="template_version" required defaultValue={s.values?.template_version ?? ""} searchPlaceholder="Cari templat…">
+            <option value="" disabled>Pilih templat surat</option>
+            {templates.map((t) => <option key={t.version_id} value={t.version_id}>{t.label}</option>)}
+          </FormCombobox>
+        )}</Field>
+      </FormSection>
+      <FormNotice answer={s} />
+      <FormFoot>
+        <Button asChild variant="ghost"><Link href="/templat/surat">Batal</Link></Button>
+        <SubmitButton pendingLabel="Membuat…">Buat Surat</SubmitButton>
+      </FormFoot>
     </form>
   );
 }
@@ -154,33 +217,33 @@ export function NewLetterForm({ ctx, visits, templates, preset }: {
 // The draft editor (author only); the signed letter shows the correction form instead. The draft's id (letterFormId) lets Tanda
 // Tangani wait for its unsaved edits and offer Simpan Draf (HYG-AUDIT-86).
 const letterFormId = (letter: string, mode: "draft" | "correct") => `surat-${letter}${mode === "correct" ? "-koreksi" : ""}`;
-export function LetterBodyForm({ ctx, letter, body, mode }: { ctx: RenderedContext; letter: string; body: string; mode: "draft" | "correct" }) {
-  const [s, act, pending] = useActionState<DocFormState, FormData>(mode === "draft" ? saveLetterAction : correctLetterAction, {});
+export function LetterBodyForm({ ctx, letter, body, version, mode }: { ctx: RenderedContext; letter: string; body: string; version: string; mode: "draft" | "correct" }) {
+  const [s, act] = useActionState<DocFormState, FormData>(mode === "draft" ? saveLetterAction : correctLetterAction, {});
   const id = useId();
   const ref = useRef<HTMLFormElement>(null);
   useTrackUnsaved(letterFormId(letter, mode), ref, s);
+  const shown = useShownVersion(s, version);
   return (
     <form ref={ref} id={letterFormId(letter, mode)} action={act} key={`b${s.n ?? 0}`} aria-label={mode === "draft" ? "Ubah draf surat" : "Koreksi surat"} className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="letter" value={letter} />
-      <div className="grid min-w-0 content-start gap-1">
-        <label htmlFor={`${id}-b`} className="font-semibold">{mode === "draft" ? "Isi surat" : "Isi surat yang dikoreksi"}</label>
-        <textarea id={`${id}-b`} name="body" required minLength={10} maxLength={40000} defaultValue={s.values?.body ?? body} placeholder="Tulis isi surat" className={area} />
-      </div>
+      {mode === "draft" && <ShownVersion editor={letterFormId(letter, mode)} version={shown} />}
+      <Field label={mode === "draft" ? "Isi surat" : "Isi surat yang dikoreksi"}>{(c) => (
+        <textarea {...c} name="body" required minLength={10} maxLength={40000} defaultValue={s.values?.body ?? body} placeholder="Tulis isi surat" className={bodyArea} />
+      )}</Field>
       {mode === "correct" && (
-        <div className="grid min-w-0 content-start gap-1">
-          <label htmlFor={`${id}-r`} className="font-semibold">Alasan koreksi</label>
-          <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} defaultValue={s.values?.reason} placeholder="Tulis alasan koreksi surat" className={input} />
-        </div>
+        <Field label="Alasan koreksi">{(c) => (
+          <input {...c} name="reason" required minLength={3} maxLength={500} defaultValue={s.values?.reason} placeholder="Tulis alasan koreksi surat" className={FIELD_INPUT} />
+        )}</Field>
       )}
       {mode === "correct" && <TotpField id={id} hint={CORRECT_TOTP_HINT} />}
-      <Notice s={s} />
-      <Button type="submit" variant={mode === "draft" ? "secondary" : "default"} aria-disabled={pending}>{pending ? "Menyimpan…" : mode === "draft" ? "Simpan Draf" : "Simpan Koreksi"}</Button>
+      <FormNotice answer={s} />
+      <SubmitButton variant={mode === "draft" ? "outline" : "default"} className="justify-self-start max-md:w-full">{mode === "draft" ? "Simpan Draf" : "Simpan Koreksi"}</SubmitButton>
     </form>
   );
 }
 
 // Tanda Tangani of a draft letter (D-04): the shared step-up form; the draft's saved body is what is signed, so it waits for unsaved
-// edits of the draft (HYG-AUDIT-86).
+// edits of the draft (HYG-AUDIT-86) and posts the version of the text the draft editor shows (`shown`, HYG-AUDIT-90).
 export function SignLetter({ ctx, letter }: { ctx: RenderedContext; letter: string }) {
   return (
     <StepUpSign action={signLetterAction} label="Tanda tangani surat" editor={{ form: letterFormId(letter, "draft"), save: "Simpan Draf" }}

@@ -1,6 +1,6 @@
 // Satisfaction surveys (PR-78; T-098, migration 0113, DEC-110). One survey per closed visit, a score 1–5 and nothing else (no free text:
 // no clinical content). A score of 2 or less opens the visit branch manager's "Skor survei rendah" follow-up in the same transaction and is
-// never review-eligible; a score of 4 or more is review-eligible (no review request is sent in T-098). The database decides who records
+// shows nothing else: no score decides who is asked for a review (0243, rulebook 189; review_eligible is false for new surveys). The database decides who records
 // and who reads (and the identity each reader sees); the readers give K26 (average score and % ≤ 2 by visit branch).
 import type pg from "pg";
 import { CommandError, runCommand, type ErrorCode } from "../../../lib/command";

@@ -4,15 +4,13 @@
 //   dashboard_kpi k14 (T-107)  → % answered within the SLA in effect at entry (sla_mix = the label), within 15 min, median
 //   lead_list('new', …) (0107) → open unanswered leads and today's new leads; unassigned count
 //   survey_summary (0113)      → low-score surveys (central_cs allowed)
-// What no existing reader gives with this authority stays UNAVAILABLE with its reason — never 0 (see SEAMS):
+//   readCsOpenWork (open-work.ts) → reservations not confirmed yet, per branch, and the overdue complaints this person reported
 // The overdue list (Scenario PR-33e) uses the settled K14 basis (0126 dashboard_kpi k14, Panel 2 decision 3): a lead that ENTERED while its
 // branch was open (branch_is_open at created_at, weekly hours minus closures; a lead without a branch is outside the population), still
 // unanswered, past the SLA — lead_list's own `sla_overdue` (wall-clock since entry vs today's SET-20, the live inbox target). Minutes shown are
 // wall-clock since entry. CURRENT SEMANTICS: open-at-entry, wall-clock wait ("only opening-hours minutes count" would need a SQL helper —
 // a migration outside T-113).
-//   - unconfirmed appointments for a tenant-wide CS (appointments_window is per branch and needs a branch);
-//   - open service complaints: complaint_list admits central_cs but complaint_readable lets it read only the ones it flagged itself,
-//     so a count would understate silently.
+// The clinic's own count of overdue complaints is not CS's to read (complaint_readable: only the ones it reported), so the label says whose.
 // Today's SET-20 (lead_list.sla_minutes) is carried for the CURRENT inbox only; the historical K14 share is labelled by its sla_mix.
 // A K14 / K13 reader that refuses the role is "Tidak tersedia untuk peran ini"; a branch outside scope propagates (ERR_NOT_FOUND).
 import type pg from "pg";
@@ -22,11 +20,8 @@ import { leadList, type LeadRow } from "../../../../modules/crm/leads/leads";
 import { surveySummary } from "../../../../modules/crm/surveys/surveys";
 import { periods, weekLabel } from "../owner/period";
 import type { Count, CsSummaryData, FunnelRow, LeadSource, Ratio } from "./model";
+import { type CsOpenWork, readCsOpenWork } from "./open-work";
 
-export const SEAMS = {
-  unconfirmed: "Janji belum dikonfirmasi belum tersedia untuk semua cabang",
-  complaints: "Keluhan layanan hanya terbaca oleh manajer cabang",
-} as const;
 export const FORBIDDEN = "Tidak tersedia untuk peran ini";
 
 const value = (n: number): Count => ({ state: "value", n });
@@ -108,8 +103,16 @@ export function waitingOf(open: readonly LeadRow[], now: string | null, opened: 
   };
 }
 
+// One item per branch, because no page lists the reservations of several branches: each number equals the list it opens (pure). The branch
+// is named only where several are in view; a refused reader is one unread item, never a missing one.
+export function unconfirmedFrom(u: CsOpenWork["unconfirmed"], branchId: string | null): CsSummaryData["unconfirmed"] {
+  if (!u) return [{ key: "unconfirmed", count: off(FORBIDDEN) }];
+  return u.branches.map((b) => (branchId ? { key: "unconfirmed", count: value(b.n), href: b.href } : { key: `unconfirmed-${b.id}`, count: value(b.n), href: b.href, detail: b.name }));
+}
+
 export async function readCsSummary(db: pg.ClientBase, w: CsWindow): Promise<CsSummaryData> {
   const branchId = w.branchId ?? null;
+  const work = await readCsOpenWork(db, branchId); // first: it takes no staff_access lock (DEC-220), readers below may
   const k13 = await part(db, () => kpi(db, { kpi: "k13", from: w.from, to: w.to, branchId }));
   const k14 = await part(db, () => kpi(db, { kpi: "k14", from: w.from, to: w.to, branchId }));
   const leads = await part(db, () => leadList(db, "new", "all"));
@@ -124,8 +127,8 @@ export async function readCsSummary(db: pg.ClientBase, w: CsWindow): Promise<CsS
     unassigned: leads === "forbidden" ? off(FORBIDDEN) : value(open.filter((l) => l.assignee_staff_id === null).length),
     newToday: leads === "forbidden" ? off(FORBIDDEN) : value(open.filter((l) => local(l.created_at) === w.today).length),
     inboxHref: { unassigned: "/lead?tahap=new&lingkup=unassigned", overdue: "/lead?tahap=new" },
-    unconfirmed: { count: off(SEAMS.unconfirmed), href: "/jadwal" },
-    complaints: { count: off(SEAMS.complaints), href: "/pesan" },
+    unconfirmed: unconfirmedFrom(work.unconfirmed, branchId),
+    ...(work.reportedOverdue ? { complaints: { count: value(work.reportedOverdue.n), href: work.reportedOverdue.href } } : {}),
     // HYG-AUDIT-49: each low survey opens a 'survey_low' follow-up in the CS queue (0113), worked on Lead › Tindak Lanjut.
     lowSurveys: surveys === "forbidden"
       ? { count: off(FORBIDDEN) }

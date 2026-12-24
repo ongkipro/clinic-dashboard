@@ -5,15 +5,22 @@
 // new answer, an identical one included, inserts the alert again; a re-render with the same state (typing, a toggle, pending) keeps it.
 // The count is adjusted while rendering (React's "storing information from previous renders"), never written to a ref.
 // Without children it renders the error as the forms did; with children, a <div role="alert"> around them (the error and its details).
+// FormNotice (form-notice.tsx) keys its panels with the same count.
 import { useState } from "react";
+
+/** The number of answers seen: it moves on with every new state object (an identical answer included), never on a re-render. */
+export function useAnswerCount(state: object): number {
+  const [seen, setSeen] = useState({ state, n: 0 });
+  if (seen.state !== state) setSeen({ state, n: seen.n + 1 });
+  return seen.n;
+}
 
 export function RefusalAlert({ state, className = "m-0 text-[var(--danger)] [overflow-wrap:anywhere]", children }: {
   state: { error?: string }; className?: string; children?: React.ReactNode;
 }) {
-  const [seen, setSeen] = useState({ state, n: 0 });
-  if (seen.state !== state) setSeen({ state, n: seen.n + 1 });
+  const n = useAnswerCount(state);
   if (!state.error) return null;
   return children === undefined
-    ? <p key={seen.n} role="alert" className={className}>{state.error}</p>
-    : <div key={seen.n} role="alert" className={className}>{children}</div>;
+    ? <p key={n} role="alert" className={className}>{state.error}</p>
+    : <div key={n} role="alert" className={className}>{children}</div>;
 }

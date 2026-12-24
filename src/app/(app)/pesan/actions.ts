@@ -1,21 +1,23 @@
 "use server";
 // Pesan actions (UX-17; T-090): Balas, Pilih Templat, Tugaskan, Ambil, Arahkan ke Cabang, Cocokkan Pasien (POST search, PR-76), Selesai /
-// Buka Lagi, Tandai Keluhan (an inbound message → a Klinis or Layanan task, T-091); Templat: Simpan Draf, Sinkronkan dari Meta. Each refuses a
-// form rendered in another context first (HYG-009 B2-1), carries the form's idempotency key where the command is keyed (rotated after every
-// answer: n) and lets the database decide authority, the 24 h window and consent (DEC-102, DEC-103).
+// Buka Lagi; Templat: Simpan Draf, Sinkronkan dari Meta. Each refuses a
+// form rendered in another context first (HYG-009 B2-1), carries the form's idempotency key where the command is keyed (rotated after a
+// database answer, kept after an unknown outcome or a refusal before the database call: n) and lets the database decide authority, the 24 h
+// window and consent (DEC-102, DEC-103).
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
-import type { ServiceCategory, Triage } from "../../../modules/clinical/complaints/complaints";
-import { flagMessage } from "../../../modules/messaging/inbox/flag";
-import { saveTemplate, sendInboxMessage, syncTemplates, updateConversation } from "../../../modules/messaging/inbox/inbox";
+import { type InTx, type MatchReason, saveTemplate, sendInboxMessage, type SendResult, syncTemplates, updateConversation } from "../../../modules/messaging/inbox/inbox";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { searchPatients } from "../../../modules/patients/search/search";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
+import { known } from "../kasir/retry";
 
-export type PesanState = { error?: string; ok?: string; n?: number; values?: Record<string, string> };
+// needsReason (P27): the chat's number is not on the picked patient, so the form asks why
+// unanswered: the error is WhatsApp's missing answer; the message is stored, so the form offers a reload instead of another press
+export type PesanState = { error?: string; ok?: string; n?: number; values?: Record<string, string>; unanswered?: true; needsReason?: true };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Peran ini tidak dapat melakukan aksi ini.",
@@ -27,9 +29,13 @@ const COPY: Record<string, string> = {
   ERR_NOT_AVAILABLE: "Koneksi WhatsApp belum tersedia di lingkungan ini.",
 };
 const REASON: Record<string, string> = {
-  window_closed: "Jendela 24 jam habis — pilih templat.",
+  window_closed: "Jendela 24 jam habis. Pilih templat.",
   template_not_approved: "Templat ini belum disetujui Meta.",
-  marketing_consent_required: "Pasien tidak setuju promosi. Templat promosi tidak dapat dikirim.",
+  promo_not_allowed: "Promo tidak dapat dikirim ke nomor ini.",
+  review_template: "Ajakan ulasan dikirim otomatis, sama untuk semua pasien. Tidak dapat dikirim satu per satu.",
+  promo_hours: "Promo hanya dapat dikirim pukul 07.00 sampai 21.00 waktu cabang.",
+  campaign_sending: "Kirim promo masih dikunci untuk klinik ini. Balasan biasa tetap dapat dikirim.",
+  match_reason_required: "Nomor chat ini tidak tercatat pada pasien itu. Pilih alasannya, lalu tekan Pilih lagi.",
   number_not_sending: "Nomor WhatsApp ini sedang tidak dapat mengirim.",
   already_routed: "Percakapan ini sudah diarahkan ke cabang.",
   "branch not found": "Cabang tidak ditemukan.",
@@ -39,16 +45,14 @@ const REASON: Record<string, string> = {
   template_name_taken: "Nama templat sudah dipakai.",
   no_waba: "Hubungkan WhatsApp Business terlebih dahulu.",
   body: "Tulis pesan (maksimal 4.096 karakter).",
-  // complaint_flag_from_message (0106)
+  contact_cleared: "Data orang ini sudah dihapus, jadi chat ini tidak dapat dipakai lagi.",
   "message not found": "Pesan tidak ditemukan. Muat ulang halaman.",
-  inbound_message_required: "Hanya pesan dari pasien yang dapat ditandai keluhan.",
-  route_first: "Arahkan percakapan ke cabang lebih dulu.",
-  match_patient_first: "Cocokkan percakapan dengan pasien lebih dulu.",
-  already_flagged: "Pesan ini sudah ditandai keluhan dan belum selesai ditangani.",
-  complaint: "Tulis ringkasan keluhan (3–1.000 karakter) dan pilih jenisnya.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: PesanState, s: PesanState): PesanState => ({ ...s, n: (p.n ?? 0) + 1 });
+// HYG-AUDIT-118 (the HYG-AUDIT-95 rule): a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after
+// an unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
+const stay = (p: PesanState, s: PesanState): PesanState => ({ ...s, n: p.n ?? 0 });
 const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$") && k !== "key")) as Record<string, string>;
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data sungguhan (persyaratan go-live belum lengkap).";
@@ -57,20 +61,33 @@ const message = (e: unknown) => {
   console.error("pesan: action failed", { error: e instanceof Error ? e.name : "unknown" });
   return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
 };
-type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
-async function run(p: PesanState, f: FormData, fn: (db: Db, key: string) => Promise<unknown>, ok: string, keyed: boolean, path: string, go?: string): Promise<PesanState> {
+const UNANSWERED = "WhatsApp belum menjawab. Pesan mungkin sudah terkirim. Muat ulang halaman sebelum menulis pesan baru.";
+// The message is stored as failed and surely did not go out: the next press is a new message under a fresh key.
+const NOT_SENT: Record<NonNullable<SendResult["failure"]> | "replayed", string> = {
+  refused: "WhatsApp menolak pesan ini. Pesan tidak terkirim.",
+  not_sent: "Pesan tidak terkirim karena WhatsApp sedang tidak dapat dihubungi. Coba kirim lagi.",
+  replayed: "Pesan ini tidak terkirim. Coba kirim lagi.",
+};
+async function run(p: PesanState, f: FormData, fn: (tx: InTx, key: string) => Promise<unknown>, ok: string, keyed: boolean, path: string, go?: string): Promise<PesanState> {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
-  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  if (rc.kind === "blocked") return stay(p, { error: COPY.ERR_FORBIDDEN, values: keep(f) });
+  if (staleContext(f, rc.active.context)) return stay(p, { error: STALE_CONTEXT, values: keep(f) });
   const key = str(f, "key");
   if (keyed && !UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT, values: keep(f) });
+  let r: unknown;
   try {
-    await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
+    const pool = await appPool();
+    r = await fn((g) => withTenantContext(pool, rc.active.context, g), key);
   } catch (e) {
-    return next(p, { error: message(e), values: keep(f) });
+    // Unknown outcome: keep n (and so the form's key), so pressing Kirim again replays a message that was stored.
+    return (known(e) ? next : stay)(p, { error: message(e), values: keep(f) });
   }
   revalidatePath(path);
+  // WhatsApp did not answer: the message is stored as such and the kept key only replays it (sendInboxMessage), so it is not sent twice
+  const sent = r as Partial<SendResult> | null | undefined;
+  if (sent?.status === "unknown") return stay(p, { error: UNANSWERED, unanswered: true, values: keep(f) });
+  if (sent?.status === "failed") return next(p, { error: NOT_SENT[sent.failure ?? "replayed"], values: keep(f) });
   // a form that disappears on success (Ambil, Arahkan) cannot show its own notice: the page shows it from the flag
   if (go) redirect(go);
   return next(p, { ok });
@@ -79,33 +96,34 @@ async function run(p: PesanState, f: FormData, fn: (db: Db, key: string) => Prom
 export async function replyAction(p: PesanState, f: FormData): Promise<PesanState> {
   const c = str(f, "conversation");
   const body = str(f, "body");
-  if (!UUID.test(c)) return next(p, { error: COPY.ERR_INVALID_INPUT });
-  if (!body || body.length > 4096) return next(p, { error: REASON.body, values: keep(f) });
-  return run(p, f, (db, key) => sendInboxMessage(db, key, c, { kind: "text", body }), "Pesan terkirim.", true, `/pesan/${c}`);
+  if (!UUID.test(c)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!body || body.length > 4096) return stay(p, { error: REASON.body, values: keep(f) });
+  return run(p, f, (tx, key) => sendInboxMessage(tx, key, c, { kind: "text", body }), "Pesan terkirim.", true, `/pesan/${c}`);
 }
 export async function templateSendAction(p: PesanState, f: FormData): Promise<PesanState> {
   const c = str(f, "conversation");
   const t = str(f, "template");
   const params = f.getAll("param").map((v) => (typeof v === "string" ? v.trim() : ""));
-  if (!UUID.test(c) || !UUID.test(t)) return next(p, { error: "Pilih templat." });
-  if (params.some((x) => !x || x.length > 200)) return next(p, { error: "Isi semua bagian templat.", values: keep(f) });
-  return run(p, f, (db, key) => sendInboxMessage(db, key, c, { kind: "template", templateId: t, params }), "Templat terkirim.", true, `/pesan/${c}`);
+  if (!UUID.test(c) || !UUID.test(t)) return stay(p, { error: "Pilih templat." });
+  if (params.some((x) => !x || x.length > 200)) return stay(p, { error: "Isi semua bagian templat.", values: keep(f) });
+  return run(p, f, (tx, key) => sendInboxMessage(tx, key, c, { kind: "template", templateId: t, params }), "Templat terkirim.", true, `/pesan/${c}`);
 }
 export async function conversationAction(p: PesanState, f: FormData): Promise<PesanState> {
   const c = str(f, "conversation");
   const action = str(f, "action");
   const target = str(f, "target");
-  if (!UUID.test(c)) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!UUID.test(c)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   const a =
     action === "assign" && UUID.test(target) ? { action: "assign" as const, staffId: target }
     : action === "unassign" ? { action: "unassign" as const }
     : action === "route" && UUID.test(target) ? { action: "route" as const, branchId: target }
-    : action === "match" && UUID.test(target) ? { action: "match" as const, patientId: target }
+    : action === "match" && UUID.test(target) ? { action: "match" as const, patientId: target, ...(str(f, "reason") ? { reason: str(f, "reason") as MatchReason } : {}) }
     : action === "close" ? { action: "close" as const }
     : action === "reopen" ? { action: "reopen" as const }
     : null;
-  if (!a) return next(p, { error: action === "route" ? "Pilih cabang." : COPY.ERR_INVALID_INPUT });
-  return run(p, f, (db) => updateConversation(db, c, a), "", false, `/pesan/${c}`, `/pesan/${c}?ok=${a.action}`);
+  if (!a) return stay(p, { error: action === "route" ? "Pilih cabang." : COPY.ERR_INVALID_INPUT });
+  const s = await run(p, f, (tx) => tx((db) => updateConversation(db, c, a)), "", false, `/pesan/${c}`, `/pesan/${c}?ok=${a.action}`);
+  return s.error === REASON.match_reason_required ? { ...s, needsReason: true } : s;
 }
 
 // Cocokkan Pasien: the query travels in the POST body only (PR-76); patient_search decides roles and the rate limit.
@@ -128,34 +146,16 @@ export async function findPatientAction(p: FindState, f: FormData): Promise<Find
   }
 }
 
-// Tandai Keluhan (PR-43 inbox flag; T-091): the staff's own summary becomes a Klinis task (clinicians on duty) or a Layanan task (the branch
-// manager); the message body is never copied. Keyed; the database decides the roles (a manager flags Layanan only) and the conversation's state.
-const TRIAGE = ["merah", "kuning", "hijau"];
-const CATEGORY = ["waktu_tunggu", "tagihan", "sikap_staf", "lainnya"];
-export async function flagAction(p: PesanState, f: FormData): Promise<PesanState> {
-  const c = str(f, "conversation");
-  const m = str(f, "message");
-  const kind = str(f, "kind");
-  const summary = str(f, "summary");
-  if (!UUID.test(c) || !UUID.test(m)) return next(p, { error: COPY.ERR_INVALID_INPUT });
-  if (summary.length < 3 || summary.length > 1000) return next(p, { error: REASON.complaint, values: keep(f) });
-  const flag = kind === "klinis" && (!str(f, "triage") || TRIAGE.includes(str(f, "triage")))
-    ? { kind: "klinis" as const, summary, triage: (str(f, "triage") || undefined) as Triage | undefined }
-    : kind === "layanan" && CATEGORY.includes(str(f, "category")) ? { kind: "layanan" as const, summary, category: str(f, "category") as ServiceCategory }
-    : null;
-  if (!flag) return next(p, { error: kind === "layanan" ? "Pilih kategori keluhan layanan." : REASON.complaint, values: keep(f) });
-  return run(p, f, (db, key) => flagMessage(db, key, m, flag), "Keluhan dicatat dan diteruskan. Lihat statusnya di Keluhan.", true, `/pesan/${c}`);
-}
 export async function saveTemplateAction(p: PesanState, f: FormData): Promise<PesanState> {
   const name = str(f, "name");
   const category = str(f, "category");
   const body = str(f, "body");
   const params = (body.match(/\{\{\d+\}\}/g) ?? []).length;
-  if (!/^[a-z][a-z0-9_]{1,127}$/.test(name)) return next(p, { error: "Nama: huruf kecil, angka dan garis bawah (contoh: pengingat_janji).", values: keep(f) });
-  if (!["utility", "marketing", "authentication"].includes(category)) return next(p, { error: "Pilih kategori.", values: keep(f) });
-  if (!body || body.length > 1024) return next(p, { error: "Tulis isi templat (maksimal 1.024 karakter).", values: keep(f) });
-  return run(p, f, (db, key) => saveTemplate(db, key, { name, category, body, paramCount: params }), "Draf templat disimpan.", true, "/pesan/templat");
+  if (!/^[a-z][a-z0-9_]{1,127}$/.test(name)) return stay(p, { error: "Nama: huruf kecil, angka dan garis bawah (contoh: pengingat_janji).", values: keep(f) });
+  if (!["utility", "marketing", "authentication"].includes(category)) return stay(p, { error: "Pilih kategori.", values: keep(f) });
+  if (!body || body.length > 1024) return stay(p, { error: "Tulis isi templat (maksimal 1.024 karakter).", values: keep(f) });
+  return run(p, f, (tx, key) => tx((db) => saveTemplate(db, key, { name, category, body, paramCount: params })), "Draf templat disimpan.", true, "/pesan/templat");
 }
 export async function syncTemplatesAction(p: PesanState, f: FormData): Promise<PesanState> {
-  return run(p, f, (db) => syncTemplates(db), "Templat disinkronkan dari Meta.", false, "/pesan/templat");
+  return run(p, f, (tx) => tx((db) => syncTemplates(db)), "Templat disinkronkan dari Meta.", false, "/pesan/templat");
 }

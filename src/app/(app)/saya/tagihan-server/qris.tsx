@@ -11,10 +11,10 @@ export function QrisCode({ payload, label }: { payload: string; label: string })
   }
   return (
     <div className="grid min-w-0 gap-2">
-      <p className="m-0">Pindai kode QRIS ini dengan aplikasi bank atau dompet digital:</p>
+      <p className="m-0 text-sm">Pindai kode QRIS ini dengan aplikasi bank atau dompet digital:</p>
       {path ? (
         <svg role="img" aria-label={label} viewBox={`0 0 ${path.size} ${path.size}`} shapeRendering="crispEdges"
-          className="h-auto w-full max-w-[16rem] rounded-[var(--radius-field)] bg-white">
+          className="h-auto w-full max-w-[16rem] rounded-lg bg-white">
           <rect width={path.size} height={path.size} fill="#fff" />
           <path d={path.d} fill="#000" />
         </svg>
@@ -22,8 +22,8 @@ export function QrisCode({ payload, label }: { payload: string; label: string })
         <p className="m-0" role="alert">Kode QRIS tidak dapat ditampilkan. Gunakan kode teks di bawah.</p>
       )}
       <details className="min-w-0">
-        <summary className="inline-flex min-h-[var(--target)] cursor-pointer items-center font-semibold">Tampilkan kode teks</summary>
-        <pre tabIndex={0} className="m-0 min-w-0 overflow-auto whitespace-pre-wrap rounded-[var(--radius-field)] bg-white p-2 text-[0.82rem] [overflow-wrap:anywhere]">{payload}</pre>
+        <summary className="inline-flex min-h-[var(--target)] cursor-pointer items-center text-sm font-medium">Tampilkan kode teks</summary>
+        <pre tabIndex={0} className="m-0 min-w-0 overflow-auto whitespace-pre-wrap rounded-lg bg-white p-2 text-xs [overflow-wrap:anywhere]">{payload}</pre>
       </details>
     </div>
   );

@@ -3,6 +3,7 @@
 import * as React from "react";
 import { cn } from "cn";
 import { ToggleGroup as ToggleGroupPrimitive } from "radix-ui";
+import { onFormReset } from "./form-reset";
 
 export type SegmentedOption = {
   value: string;
@@ -60,10 +61,10 @@ export function FormSegmented({
   React.useEffect(() => {
     const form = rootRef.current?.closest("form");
     if (!form) return;
-    const onReset = () => {
+    const offReset = onFormReset(form, () => {
       if (!isControlled) setInternal(null);
       setRequiredInvalid(false);
-    };
+    });
     const onSubmit = (e: SubmitEvent) => {
       if (required && !disabled && current === "") {
         e.preventDefault();
@@ -72,10 +73,9 @@ export function FormSegmented({
         rootRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
       }
     };
-    form.addEventListener("reset", onReset);
     form.addEventListener("submit", onSubmit, true);
     return () => {
-      form.removeEventListener("reset", onReset);
+      offReset();
       form.removeEventListener("submit", onSubmit, true);
     };
   }, [isControlled, required, disabled, current]);
@@ -111,8 +111,8 @@ export function FormSegmented({
         data-slot="form-segmented"
         className={cn(
           clinical ? "min-h-[var(--target-clinical)]" : "min-h-[var(--target)]",
-          "inline-flex w-full min-w-0 flex-wrap items-stretch gap-1 rounded-[10px] bg-[var(--surface-2)] p-1 ring-1 ring-inset ring-black/[0.05]",
-          requiredInvalid && "ring-destructive",
+          "chip-track inline-flex w-full min-w-0 flex-wrap items-stretch rounded-lg bg-muted p-[3px] text-muted-foreground",
+          requiredInvalid && "ring-1 ring-inset ring-destructive",
           className,
         )}
       >
@@ -123,7 +123,7 @@ export function FormSegmented({
             disabled={o.disabled}
             data-option-value={o.value}
             // Compact (< 768 px, the --target breakpoint) and coarse pointers: each segment is itself a 44 px target, not the 36 px inside the padded track; a clinical segment is a 52 px cell (DESIGN.md).
-            className={cn(clinical ? "min-h-[var(--target-clinical)]" : "max-md:min-h-[var(--target)] pointer-coarse:min-h-[var(--target)]", "flex min-w-0 flex-1 basis-24 cursor-pointer items-center justify-center rounded-[7px] px-2.5 py-1 text-center text-[length:var(--control-text)] leading-5 font-medium text-muted-foreground transition-[background-color,color,box-shadow] outline-none select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=on]:bg-background data-[state=on]:font-semibold data-[state=on]:text-foreground data-[state=on]:shadow-xs data-[state=on]:ring-1 data-[state=on]:ring-black/[0.06] disabled:pointer-events-none disabled:opacity-50")}
+            className={cn(clinical ? "min-h-[var(--target-clinical)]" : "max-md:min-h-[var(--target)] pointer-coarse:min-h-[var(--target)]", "chip-item flex min-w-0 flex-1 basis-24 cursor-pointer items-center justify-center rounded-md px-2.5 py-1 text-center text-[length:var(--control-text)] leading-5 font-medium transition-[background-color,color] duration-[var(--dur-press)] active:duration-0 select-none hover:text-foreground data-[state=off]:active:bg-pressed focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:text-muted-foreground")}
           >
             <span className="break-words">{o.label}</span>
           </ToggleGroupPrimitive.Item>

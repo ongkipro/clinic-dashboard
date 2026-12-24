@@ -1,5 +1,5 @@
 "use server";
-// Profil Pasien actions (UX-29, PR-49, T-040): Catat Persetujuan, Tarik Persetujuan, Ubah Data (HYG-AUDIT-22) and Ganti BC Pendamping
+// Profil Pasien actions (UX-29, PR-49, T-040): Catat Persetujuan, Tarik Persetujuan, Ubah Data (HYG-AUDIT-22) and Ganti BC Pembimbing
 // (HYG-AUDIT-44). Each refuses a
 // form rendered in another context first (HYG-009 B2-1); the database decides authority (the six
 // recorders), the shown text and the rules (care notice not withdrawable). Every write carries the
@@ -11,8 +11,10 @@ import { CommandError } from "../../../../lib/command";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { type ConsentChannel, type GrantablePurpose, grantConsent } from "../../../../modules/patients/consents/consents";
-import { correctIdentity, PATIENT_EDIT_KINDS, type PatientEdit, type PatientEditKind, updatePatient } from "../../../../modules/patients/patients";
+import { NO_OCCUPATION, NOT_FILLED } from "../../../../modules/patients/empty";
+import { completePatient, correctIdentity, normaliseIdentity, PATIENT_EDIT_KINDS, type PatientEdit, type PatientEditKind, updatePatient } from "../../../../modules/patients/patients";
 import { withdrawFromProfile } from "../../../../modules/patients/profile";
+import { HOST_PATH } from "../../pemeriksaan/_media/labels";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
 import { replaceGuidingBc } from "../../../../modules/commission/commission";
 
@@ -30,6 +32,7 @@ const COPY: Record<string, string> = {
   ERR_VERSION_CONFLICT: "Data sudah berubah. Muat ulang halaman.",
   consent_text_changed: "Teks persetujuan baru saja diperbarui. Muat ulang dan tunjukkan teks terbaru ke pasien.",
   already_granted: "Persetujuan ini sudah aktif.",
+  under_age: "Persetujuan promo hanya untuk pasien 18 tahun ke atas.",
   not_withdrawable: "Pemberitahuan layanan & rekam medis tidak dapat ditarik.",
   already_withdrawn: "Persetujuan ini sudah ditarik.",
   reason: "Tulis alasan penarikan (minimal 3 huruf).",
@@ -59,6 +62,8 @@ async function write(prev: ConsentState, f: FormData, work: (db: Parameters<Para
     return done(prev, { error: message(e), values });
   }
   revalidatePath(`/pasien/${patient}`);
+  const path = str(f, "path"); // recorded on the photo card of a visit
+  if (HOST_PATH.test(path)) revalidatePath(path);
   return done(prev, { ok });
 }
 
@@ -139,7 +144,9 @@ export async function updateAction(prev: EditState, f: FormData): Promise<EditSt
   if (rc.kind === "blocked") return done(prev, { error: EDIT_COPY.ERR_FORBIDDEN, values });
   if (staleContext(f, rc.active.context)) return done(prev, { error: STALE_CONTEXT, values });
   const after: PatientEdit = {
-    full_name: values.full_name, birth_date: values.birth_date, sex: values.sex, religion: values.religion, occupation: values.occupation,
+    full_name: values.full_name, birth_date: values.birth_date, sex: values.sex, religion: values.religion,
+    // Left empty while nobody has answered it: the field stays as it is (0226).
+    occupation: values.occupation || (NO_OCCUPATION.includes(before.occupation) ? before.occupation : ""),
     education: values.education, marital_status: values.marital_status, address: values.address || null, phone: values.phone,
   };
   let changed: string[];
@@ -152,6 +159,34 @@ export async function updateAction(prev: EditState, f: FormData): Promise<EditSt
   }
   revalidatePath(`/pasien/${patient}`);
   return done(prev, { ok: `Data pasien diperbarui (${changed.length} isian berubah).` });
+}
+
+// Lengkapi Data: what nobody has answered yet, in one form at the first visit. Only posted fields are filled; an empty one stays open.
+const OPEN_FIELDS = ["religion", "occupation", "education", "marital_status", "address"] as const;
+export async function completeAction(prev: EditState, f: FormData): Promise<EditState> {
+  const values: Record<string, string> = Object.fromEntries(OPEN_FIELDS.map((k) => [k, str(f, k)]));
+  const keys = { data: str(f, "key"), nik: str(f, "key_nik") };
+  const patient = str(f, "patient");
+  const before = parseBefore(str(f, "before"));
+  if (!UUID.test(keys.data) || !UUID.test(keys.nik) || !UUID.test(patient) || !before) return done(prev, { error: EDIT_COPY.ERR_VERSION_CONFLICT, values });
+  const filled: Partial<PatientEdit> = Object.fromEntries(OPEN_FIELDS.filter((k) => values[k] && values[k] !== NOT_FILLED).map((k) => [k, values[k]]));
+  const nik = str(f, "nik");
+  if (!nik && Object.keys(filled).length === 0) return done(prev, { error: "Isi dulu data yang sudah ditanyakan ke pasien.", values });
+  if (nik && !normaliseIdentity("nik", nik)) return done(prev, { error: NIK_COPY.nik_format, values });
+  const rc = await requestContext();
+  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "blocked") return done(prev, { error: EDIT_COPY.ERR_FORBIDDEN, values });
+  if (staleContext(f, rc.active.context)) return done(prev, { error: STALE_CONTEXT, values });
+  let masked: string | null;
+  try {
+    ({ masked } = await withTenantContext(await appPool(), rc.active.context, (db) => completePatient(db, keys, rc.active.context.tenantId, patient, before, filled, nik || null)));
+  } catch (e) {
+    const reason = (e as { reason?: string }).reason ?? "";
+    const unknown = !(e instanceof CommandError || e instanceof GoLiveBlockedError) || (e as CommandError).code === "ERR_IDEMPOTENCY_CONFLICT";
+    return done(prev, { error: reason in NIK_COPY && !(reason in EDIT_COPY) ? nikMessage(e) : editMessage(e), values, keep: unknown });
+  }
+  revalidatePath(`/pasien/${patient}`);
+  return done(prev, { ok: masked ? `Data pasien tersimpan. NIK ${masked}.` : "Data pasien tersimpan." });
 }
 
 // ── Koreksi NIK (HYG-AUDIT-57, migration 0170) ─────────────────────────────────────────────────────────
@@ -204,22 +239,22 @@ export async function correctNikAction(prev: EditState, f: FormData): Promise<Ed
   return done(prev, { ok: completed ? `NIK pasien dicatat: ${masked}.` : `NIK dikoreksi menjadi ${masked}.` });
 }
 
-// ── Ganti BC Pendamping (HYG-AUDIT-44, migration 0182) ──────────────────────────────────────────────────
+// ── Ganti BC Pembimbing (HYG-AUDIT-44, migration 0182) ──────────────────────────────────────────────────
 // The manager of the active branch asks to replace a plan's guiding BC with a required reason; guiding_bc_replace refuses every other
 // role and opens the attribution_correction approval (decided in Persetujuan by the owner or another manager). The key rotates after a
 // known answer and is kept after an unknown one, so a resend replays.
 const GUIDING_COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Hanya manajer cabang ini yang dapat mengajukan penggantian BC Pendamping.",
+  ERR_FORBIDDEN: "Hanya manajer cabang ini yang dapat mengajukan penggantian BC Pembimbing.",
   ERR_NOT_FOUND: "Rencana tidak ditemukan di cabang ini. Muat ulang halaman.",
   ERR_TENANT_SUSPENDED: "Klinik sedang tidak menerima perubahan ini.",
   ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Rencana sudah berubah. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali isian.",
   reason: "Tulis alasan penggantian (3–500 karakter).",
-  same_bc: "BC yang dipilih sudah menjadi BC Pendamping rencana ini.",
+  same_bc: "BC yang dipilih sudah menjadi BC Pembimbing rencana ini.",
   not_a_bc: "Pilih staf yang berperan BC.",
   pending: "Penggantian lain untuk rencana ini masih menunggu persetujuan.",
-  no_active: "Rencana ini belum punya BC Pendamping. BC menetapkannya dari Pendampingan.",
+  no_active: "Rencana ini belum punya BC Pembimbing. BC menetapkannya dari Pendampingan.",
   plan_closed: "Rencana sudah ditutup. Muat ulang halaman.",
 };
 const guidingMessage = (e: unknown) => {
@@ -249,5 +284,5 @@ export async function replaceGuidingAction(prev: EditState, f: FormData): Promis
     return done(prev, { error: guidingMessage(e), values });
   }
   revalidatePath(`/pasien/${patient}`);
-  return done(prev, { ok: "Penggantian BC Pendamping diajukan. Menunggu persetujuan di Persetujuan." });
+  return done(prev, { ok: "Penggantian BC Pembimbing diajukan. Menunggu persetujuan di Persetujuan." });
 }

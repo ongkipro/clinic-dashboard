@@ -1,4 +1,5 @@
 "use client";
+import { LogIn } from "lucide-react";
 import { useState } from "react";
 import { callAuth } from "../client";
 import { PasswordInput } from "../password-input";
@@ -59,6 +60,7 @@ export function SignInForm({ base, home = "/", verify = "/verifikasi" }: { base?
         <PasswordInput id="password" name="password" autoComplete="current-password" placeholder="Masukkan kata sandi" required />
       </div>
       <button className={s.primary} type="submit" aria-disabled={busy}>
+        <LogIn aria-hidden="true" />
         {busy ? "Memeriksa…" : "Masuk"}
       </button>
     </form>

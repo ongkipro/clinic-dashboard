@@ -7,18 +7,19 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
-import { addMedia, compareMedia, type Comparison, type PhotoAngle, removeMedia } from "../../../../modules/clinical/media/media";
+import { addMedia, compareMedia, type Comparison, type IntimateTerms, type PhotoAngle, type PhotoArea, removeMedia } from "../../../../modules/clinical/media/media";
 import { sniff } from "../../../../modules/clinical/media/image";
-import { MEDIA_MAX_BYTES, PHOTO_ANGLES, THUMB_MAX_BYTES } from "../../../../modules/clinical/schema";
-import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
+import { MEDIA_MAX_BYTES, PHOTO_ANGLES, PHOTO_AREAS, THUMB_MAX_BYTES } from "../../../../modules/clinical/schema";
+import { SESSION_LOCKED, STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { consentActive } from "../../../../modules/patients/consents/consents";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
 import { nAfter } from "../../kasir/retry";
 import { HOST_PATH, NO_CONSENT } from "./labels";
 
-export type MediaState = { error?: string; ok?: string; n?: number };
-export type CompareState = { error?: string; result?: Comparison };
+// `values`: what the refused form held, its defaults again after React's form reset.
+export type MediaState = { error?: string; ok?: string; n?: number; values?: Record<string, string> };
+export type CompareState = { error?: string; result?: Comparison; values?: Record<string, string> };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
@@ -35,6 +36,9 @@ const REASON_COPY: Record<string, string> = {
   examination_signed: "Foto ini bagian dari pemeriksaan yang sudah ditandatangani dan tidak dapat dihapus.",
   // media_add (0164): the consent was withdrawn between the action's read and the insert, or the visit belongs to another patient.
   no_photo_consent: NO_CONSENT,
+  bc_face_only: "Peran Anda hanya mengambil foto wajah. Minta dokter atau perawat untuk foto lain.",
+  intimate: "Lengkapi persetujuan lisan, wajah tidak terlihat, dan pendamping sebelum menyimpan foto area pribadi.",
+  intimate_doctor: "Foto area pribadi hanya atas permintaan dokter. Pemeriksaan dokter untuk kunjungan ini belum dimulai.",
   exif: "Foto masih membawa data kamera atau lokasi. Ambil ulang lewat tombol Ambil Foto di halaman ini.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
@@ -57,6 +61,8 @@ async function write(p: MediaState, f: FormData, ok: string, fn: (db: Db, key: s
   const path = str(f, "path");
   if (!UUID.test(key) || !HOST_PATH.test(path)) return refuse(p, COPY.ERR_INVALID_INPUT);
   const rc = await requestContext();
+  // In place (HYG-AUDIT-120): the photo, and text typed elsewhere on the sheet, stay on the page; the key too, nothing reached the database.
+  if (rc.kind === "redirect" && rc.to === "/terkunci") return { error: SESSION_LOCKED, n: p.n ?? 0 };
   if (rc.kind === "redirect") redirect(rc.to);
   if (rc.kind === "blocked") return refuse(p, COPY.ERR_FORBIDDEN);
   if (staleContext(f, rc.active.context)) return refuse(p, STALE_CONTEXT);
@@ -76,22 +82,32 @@ export async function uploadAction(p: MediaState, f: FormData): Promise<MediaSta
   const visit = str(f, "visit");
   const patient = str(f, "patient");
   const angle = str(f, "angle") as PhotoAngle;
+  const area = str(f, "area") as PhotoArea;
   const full = file(f, "full");
   const thumb = file(f, "thumb");
   if (!UUID.test(visit) || !UUID.test(patient) || !PHOTO_ANGLES.includes(angle)) return refuse(p, COPY.ERR_NOT_FOUND);
+  if (!PHOTO_AREAS.includes(area)) return refuse(p, "Pilih yang terlihat di foto.");
+  const companion = str(f, "companion");
+  const ready = str(f, "agreed") === "1" && str(f, "no_face") === "1" && (companion === "present" || companion === "declined");
+  if (area === "intimate" && !ready) return refuse(p, REASON_COPY.intimate);
+  const intimate = area === "intimate" ? ({ agreed: true, no_face: true, companion } as IntimateTerms) : undefined;
   if (!full || full.size > MEDIA_MAX_BYTES || (thumb && thumb.size > THUMB_MAX_BYTES)) return refuse(p, COPY.ERR_INVALID_INPUT);
   const bytes = Buffer.from(await full.arrayBuffer());
   const small = thumb ? Buffer.from(await thumb.arrayBuffer()) : undefined;
   const ext = ({ "image/webp": "webp", "image/jpeg": "jpg", "image/png": "png" } as Record<string, string>)[sniff(bytes)?.contentType ?? ""] ?? "bin";
-  return write(p, f, "Foto tersimpan.", async (db, key) => {
+  return write(p, f, area === "intimate" ? "Foto tersimpan. Hanya dokter yang menangani dan Penanggung Jawab Klinik yang dapat membukanya." : "Foto tersimpan.", async (db, key) => {
     if (!(await consentActive(db, patient, "clinical_photo"))) return NO_CONSENT;
-    await addMedia(db, key, { visitId: visit, kind: "photo", angle, fileName: `foto-${angle}.${ext}`, bytes, thumb: small });
+    await addMedia(db, key, { visitId: visit, kind: "photo", angle, fileName: `foto-${angle}.${ext}`, bytes, thumb: small, area, intimate });
     return null;
   });
 }
 
 // Hapus Foto: hidden with a reason, never deleted (media_remove; history kept). The uploader or a facility head of the branch.
 export async function removeAction(p: MediaState, f: FormData): Promise<MediaState> {
+  const r = await remove(p, f);
+  return r.error ? { ...r, values: { reason: str(f, "reason") } } : r; // after an unknown outcome the kept key needs the same reason
+}
+async function remove(p: MediaState, f: FormData): Promise<MediaState> {
   const media = str(f, "media");
   const reason = str(f, "reason");
   if (!UUID.test(media)) return refuse(p, COPY.ERR_NOT_FOUND);
@@ -108,6 +124,7 @@ export async function compareAction(_p: CompareState, f: FormData): Promise<Comp
   const b = str(f, "b");
   if (!UUID.test(a) || !UUID.test(b) || a === b) return { error: "Pilih dua foto yang berbeda." };
   const rc = await requestContext();
+  if (rc.kind === "redirect" && rc.to === "/terkunci") return { error: SESSION_LOCKED, values: { a, b } };
   if (rc.kind === "redirect") redirect(rc.to);
   if (rc.kind === "blocked") return { error: COPY.ERR_FORBIDDEN };
   if (staleContext(f, rc.active.context)) return { error: STALE_CONTEXT };

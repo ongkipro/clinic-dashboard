@@ -9,19 +9,21 @@
 //   last day; K22 / K23 / K25 / K27 also give a table (rows the page shows under the header). Their roles are the readers' own;
 // - K17 in a branch view → `branch_unattributed` (slice 3, K17 preflight 2026-11-20): dashboard_kpi drops branch-less rows under a branch
 //   scope (0126:434) and the net actually paid sits on the payout line with no branch, so a branch-scoped total is accrued + adjusted
-//   only — the gross, not what is owed. Same conservative rule as T-114: decided on the scope the reader APPLIED (r.branch_id: an explicit
+//   only — the gross, not what is owed (batches paid since 0269 have their branches; one from before it still has none, and a branch answer
+//   cannot say so). Same conservative rule as T-114: decided on the scope the reader APPLIED (r.branch_id: an explicit
 //   branch, or a manager bound to its branch — the reader echoes both); the consolidated total stays signed. Until a branch rule for paid
 //   commission is decided, no branch K17 is shown, even where no payout exists yet.
 // A branch outside the actor's scope is refused by the reader (ERR_NOT_FOUND / ERR_FORBIDDEN) and surfaces as the page's not-found.
 import type pg from "pg";
 import { CommandError } from "../../../lib/command";
-import { kpi, type Kpi, type KpiResult, type K12Extra, type K14Extra, type K15Extra, type K4Extra } from "../dashboards/dashboards";
+import { kpi, type Kpi, type KpiResult, type K12Extra, type K14Extra, type K15Extra, type K17Extra, type K18Extra, type K4Extra } from "../dashboards/dashboards";
 import { listTargets, type TargetList } from "../../commission/targets/targets";
-import { BY_ID, type KpiId, REPORTS, type ReportId } from "./dictionary";
+import { type KpiId, REPORTS, type ReportId } from "./dictionary";
+import { CANCEL_CAUSE_LABEL } from "../review/review";
 import { count, duration, type Metric, money, noData, pending, ratio, show, type Unavailable } from "./metrics";
 import { read } from "./readers";
 
-export type LiveKpi = { id: KpiId; label?: string; metric: Metric; basis: string };
+export type LiveKpi = { id: KpiId; label?: string; metric: Metric; unit?: string; basis: string }; // unit: what a count counts ("item")
 export type LiveCell = string | Metric;
 export type LiveTable = { kpi: KpiId; caption: string; columns: { id: string; label: string; numeric?: boolean }[]; rows: Record<string, LiveCell>[] };
 export type LiveReport = { report: ReportId; from: string; to: string; branchId: string | null; kpis: LiveKpi[]; tables: LiveTable[]; allForbidden: boolean };
@@ -43,15 +45,70 @@ const safeRatio = (num: number, den: number): Metric =>
   Number.isSafeInteger(num) && Number.isSafeInteger(den) ? ratio(num, den) : off("invalid");
 // money totals: the reader's total is the sum of the money parts, null when there are none — a real Rp0 for a flow over the period
 const total = (r: KpiResult): Metric => (r.total === null ? money(0) : money(n(r.total)));
-const K17_BRANCH = "Komisi yang sudah dibayar tidak tercatat per cabang; lihat Semua Cabang";
-const basis = (id: KpiId, note?: string) => [BY_ID.get(id)!.attribution, note].filter(Boolean).join(" · ");
+const K17_BRANCH = "Komisi dari batch lama yang sudah dibayar hanya tercatat untuk seluruh klinik";
+// The line under a figure says what was counted ("0 dari 8 pasien aktif"), or in general terms when the payload has no such count. Which
+// branch a figure belongs to is a rule of the definition: it stays in the Kamus KPI (dictionary.ts `attribution`).
+const BASIS: Record<KpiId, string> = {
+  K1: "Pembayaran diterima dikurangi refund uang",
+  K2: "Tindakan, produk dan konsultasi yang sudah diberikan, tanpa PPN",
+  K3: "Tagihan dan paket yang dijual, setelah diskon dan refund, tanpa PPN",
+  K4: "Tagihan yang belum dibayar, umurnya sejak tanggal tagihan",
+  K5: "Sudah dibayar, belum diberikan",
+  K6: "Sisa paket yang pindah ke Saldo Pasien",
+  K7: "Layanan selesai dikurangi biaya bahan, produk dan komisi pelaksana",
+  K8: "Kunjungan konsultasi dengan pembelian pada kunjungan itu",
+  K9: "Rencana perawatan yang dipilih dalam 30 hari",
+  K10: "Kunjungan pada periode ini",
+  K11: "Pasien baru yang datang lagi",
+  K12: "Tidak datang atau dibatalkan pasien kurang dari 24 jam",
+  K13: "Lead yang sampai membayar",
+  K14: "Waktu sampai jawaban pertama untuk lead yang masuk pada jam buka",
+  K15: "Menit terisi dibanding menit jadwal",
+  K16: "Kunjungan tindakan dengan penjualan produk",
+  K17: "Hak komisi yang belum dibayar",
+  K18: "Risiko stok",
+  K19: "Nilai closing dibanding target bulanan",
+  K20: "Penjualan dibagi jumlah tagihan",
+  K21: "Pasien aktif yang tidak datang lagi",
+  K22: "Menurut total penjualan sejak kunjungan pertama",
+  K23: "Shift pada periode ini, rincian di tabel",
+  K24: "Nilai tengah (median) dari masuk antrean sampai diserahkan",
+  K25: "Kode promo yang dipakai pada tagihan",
+  K26: "Survei setelah kunjungan",
+  K27: "Rincian per dokter di tabel",
+};
+const basis = (id: KpiId, note?: string) => note || BASIS[id];
+const nf = new Intl.NumberFormat("id-ID");
+// "1 dari 8 pasien baru"; no sentence for a value that is not a number or an empty total (the figure itself says so)
+const of = (num: number, den: number, what: string) => (Number.isSafeInteger(num) && Number.isSafeInteger(den) && den > 0 ? `${nf.format(num)} dari ${nf.format(den)} ${what}` : undefined);
+const day = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`)); // "23 Des 2026"
+// the day a shift was opened, "(2)" for the second one of that day at that branch
+const shiftName = (rows: { shift: string | null; branch: string; day: string | null }[], i: number) => {
+  const x = rows[i];
+  const nth = rows.slice(0, i + 1).filter((y) => y.shift !== null && y.day === x.day && y.branch === x.branch).length;
+  return `${day(x.day!)}${nth > 1 ? ` (${nth})` : ""}`;
+};
+const monthName = (ym: string) => new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${ym}-01T00:00:00Z`));
+
+// shortages and surpluses are never set off against each other (rulebook 84); their value only for a role that reads stock value
+const stockDifference = (x: K18Extra | null) => {
+  if (!x || x.short === undefined) return "Hitung stok yang sudah diterapkan pada periode ini";
+  const part = (word: string, c: number | undefined, value: number | undefined) => `${nf.format(n(c))} ${word}${value === undefined || n(c) === 0 ? "" : ` (${show(money(n(value)))})`}`;
+  return `${part("kurang", x.short, x.short_value)}, ${part("lebih", x.surplus, x.surplus_value)}${x.uncosted ? `. ${nf.format(x.uncosted)} belum ada harga belinya` : ""}`;
+};
+
+// Beside K17 since 0269: what staff still have to give back, never taken off it, and what the period itself earned.
+const staffDebt = (x: K17Extra | null): LiveKpi[] => (!x?.since || x.staff_debt === undefined ? [] : [
+  { id: "K17", label: "Piutang staf", metric: money(n(x.staff_debt)), basis: `Komisi dibayar yang harus dikembalikan. Dipisah dari komisi terutang sejak ${day(x.since)}` },
+  { id: "K17", label: "Komisi didapat pada periode ini", metric: money(n(x.earned_net)), basis: "Hak komisi dikurangi penyesuaian pada periode ini" },
+]);
 
 // One dashboard_kpi payload → the report rows of that KPI (pure; tested on crafted payloads and on the real reader).
 export function fromKpi(id: KpiId, r: KpiResult): LiveKpi[] {
   switch (id) {
     case "K17":
       if (r.branch_id) return [{ id, metric: off("branch_unattributed"), basis: basis(id, K17_BRANCH) }];
-      return [{ id, metric: total(r), basis: basis(id) }];
+      return [{ id, metric: total(r), basis: basis(id, `${BASIS.K17}, per ${day(r.to)}`) }, ...staffDebt(r.extra as K17Extra | null)]; // owed at the end of the period, not earned in it
     case "K1": case "K2": case "K3": case "K6":
       return [{ id, metric: total(r), basis: basis(id) }];
     case "K4": {
@@ -66,31 +123,37 @@ export function fromKpi(id: KpiId, r: KpiResult): LiveKpi[] {
     case "K5": {
       const residue = dim(r, "incomplete");
       if (!Number.isSafeInteger(residue)) return [{ id, metric: off("invalid"), basis: basis(id) }];
-      return [{ id, metric: residue > 0 ? off("incomplete") : total(r), basis: basis(id, residue > 0 ? `${residue} gerakan sebelum cutover` : undefined) }];
+      return [{ id, metric: residue > 0 ? off("incomplete") : total(r), basis: basis(id, residue > 0 ? `${residue} catatan dari sebelum klinik memakai sistem ini` : undefined) }];
     }
     case "K7": {
       const uncosted = dim(r, "uncosted"), est = dim(r, "estimasi");
       if (!Number.isSafeInteger(uncosted) || !Number.isSafeInteger(est)) return [{ id, metric: off("invalid"), basis: basis(id) }];
-      if (uncosted > 0) return [{ id, metric: off("incomplete"), basis: basis(id, `biaya belum lengkap (${uncosted})`) }];
-      return [{ id, metric: total(r), basis: basis(id, est > 0 ? "estimasi" : undefined) }];
+      if (uncosted > 0) return [{ id, metric: off("incomplete"), basis: basis(id, `Biaya belum lengkap pada ${uncosted} pemakaian`) }];
+      return [{ id, metric: total(r), basis: basis(id, est > 0 ? `${BASIS.K7} (sebagian estimasi)` : undefined) }];
     }
-    case "K8": return [{ id, metric: safeRatio(dim(r, "purchase"), dim(r, "consultation")), basis: basis(id) }];
+    case "K8": return [{ id, metric: safeRatio(dim(r, "purchase"), dim(r, "consultation")), basis: basis(id, of(dim(r, "purchase"), dim(r, "consultation"), "kunjungan konsultasi")) }];
     case "K9":
       return [
-        { id, label: "Rencana dipilih ≤ 30 hari (jumlah)", metric: safeRatio(dim(r, "selected_30_count"), dim(r, "recommended_count")), basis: basis(id) },
+        { id, label: "Rencana dipilih ≤ 30 hari (jumlah)", metric: safeRatio(dim(r, "selected_30_count"), dim(r, "recommended_count")), basis: basis(id, of(dim(r, "selected_30_count"), dim(r, "recommended_count"), "item rencana")) },
         { id, label: "Rencana dipilih ≤ 30 hari (nilai)", metric: safeRatio(dim(r, "selected_30_value"), dim(r, "recommended_value")), basis: basis(id) },
       ];
     case "K10":
       return [
-        { id, label: "Pasien baru", metric: count(dim(r, "new")), basis: basis(id) },
-        { id, label: "Pasien kembali", metric: count(dim(r, "returning")), basis: basis(id) },
+        { id, label: "Pasien baru", metric: count(dim(r, "new")), basis: "Kunjungan pertama di klinik" },
+        { id, label: "Pasien kembali", metric: count(dim(r, "returning")), basis: "Kunjungan ulang" },
       ];
-    case "K11": return [{ id, metric: safeRatio(dim(r, "second_visit"), dim(r, "new")), basis: basis(id, "batas SET-22 saat kunjungan pertama") }];
+    case "K11": return [{ id, metric: safeRatio(dim(r, "second_visit"), dim(r, "new")), basis: basis(id, of(dim(r, "second_visit"), dim(r, "new"), "pasien baru datang lagi dalam batas hari di Pengaturan")) }];
     case "K12": {
       const x = r.extra as K12Extra | null;
-      return [{ id, metric: safeRatio(n(x?.failed), n(x?.booked)), basis: basis(id) }];
+      const first: LiveKpi = { id, metric: safeRatio(n(x?.failed), n(x?.booked)), basis: basis(id, of(n(x?.failed), n(x?.booked), "janji")) };
+      // the clinic's own cancellations stand beside the figure, never in it (rulebook 20); a payload without them says nothing about them
+      if (!x || x.clinic_cause === undefined) return [first];
+      const [clinic, doctor] = [n(x.clinic_cause), n(x.doctor_decision)];
+      const parts = `${nf.format(clinic)} ${CANCEL_CAUSE_LABEL.clinic.toLowerCase()}, ${nf.format(doctor)} ${CANCEL_CAUSE_LABEL.doctor.toLowerCase()}`;
+      return [first, { id, label: "Dibatalkan klinik", metric: Number.isSafeInteger(clinic + doctor) ? count(clinic + doctor) : off("invalid"), unit: "janji",
+        basis: `${parts}. Tidak masuk angka tidak datang${x.since ? ` sejak ${day(x.since)}` : ""}` }];
     }
-    case "K13": return [{ id, metric: safeRatio(dim(r, "paid"), dim(r, "lead")), basis: basis(id, `${dim(r, "lead")} lead`) }];
+    case "K13": return [{ id, metric: safeRatio(dim(r, "paid"), dim(r, "lead")), basis: basis(id, of(dim(r, "paid"), dim(r, "lead"), "lead membayar")) }];
     case "K14": {
       const x = r.extra as K14Extra | null;
       const leads = n(x?.leads);
@@ -99,21 +162,21 @@ export function fromKpi(id: KpiId, r: KpiResult): LiveKpi[] {
       // the share against the SLA is labelled by the thresholds in effect at entry (sla_mix), never today's sla_minutes
       const mix = (x.sla_mix ?? []).map((m) => `SLA ${m.minutes} menit: ${m.within} dari ${m.leads}`).join(" · ");
       return [
-        { id, label: "Median respons", metric: duration(x.median_minutes === null ? null : Math.round(x.median_minutes * 60)), basis: basis(id, `${x.answered} dari ${x.leads} dijawab`) },
-        { id, label: "Dijawab ≤ 15 menit", metric: safeRatio(n(x.within_15m), leads), basis: basis(id) },
+        { id, label: "Median respons", metric: duration(x.median_minutes === null ? null : Math.round(x.median_minutes * 60)), basis: basis(id, of(n(x.answered), leads, "lead pada jam buka sudah dijawab")) },
+        { id, label: "Dijawab ≤ 15 menit", metric: safeRatio(n(x.within_15m), leads), basis: basis(id, of(n(x.within_15m), leads, "lead pada jam buka")) },
         { id, label: "Dijawab sesuai SLA saat lead masuk", metric: safeRatio(n(x.within_sla), leads), basis: basis(id, mix) },
       ];
     }
     case "K15": {
       const x = r.extra as K15Extra | null;
-      return [{ id, metric: safeRatio(n(x?.covered_minutes), n(x?.rostered_minutes)), basis: basis(id, "menit terisi ÷ menit jadwal") }];
+      return [{ id, metric: safeRatio(n(x?.covered_minutes), n(x?.rostered_minutes)), basis: basis(id) }];
     }
-    case "K16": return [{ id, metric: safeRatio(dim(r, "with_product"), dim(r, "treatment_visit")), basis: basis(id) }];
+    case "K16": return [{ id, metric: safeRatio(dim(r, "with_product"), dim(r, "treatment_visit")), basis: basis(id, of(dim(r, "with_product"), dim(r, "treatment_visit"), "kunjungan tindakan")) }];
     case "K18":
       return [
-        { id, label: "Di bawah minimum", metric: count(dim(r, "below_min")), basis: basis(id) },
-        { id, label: "Kedaluwarsa dekat", metric: count(dim(r, "expiring")), basis: basis(id) },
-        { id, label: "Selisih hitung", metric: count(dim(r, "variance")), basis: basis(id) },
+        { id, label: "Di bawah minimum", metric: count(dim(r, "below_min")), unit: "item", basis: "Keadaan stok saat ini" },
+        { id, label: "Kedaluwarsa dekat", metric: count(dim(r, "expiring")), unit: "batch", basis: "Keadaan stok saat ini" },
+        { id, label: "Selisih hitung", metric: count(dim(r, "variance")), unit: "batch", basis: stockDifference(r.extra as K18Extra | null) },
       ];
     default:
       return [{ id, metric: pending, basis: basis(id) }];
@@ -126,8 +189,8 @@ export function fromTargets(t: TargetList): LiveKpi[] {
   const actual = bcs.reduce((s, r) => s + n(r.closing_value_actual), 0);
   const target = bcs.reduce((s, r) => s + n(r.target!.closing_value_target), 0);
   return [
-    { id: "K19", label: "Closing vs target BC", metric: ratio(actual, target), basis: basis("K19", `${bcs.length} BC dengan target · ${t.period}`) },
-    { id: "K19", label: "Nilai closing BC", metric: money(actual), basis: basis("K19", t.period) },
+    { id: "K19", label: "Closing vs target BC", metric: ratio(actual, target), basis: basis("K19", `${bcs.length} BC dengan target · ${monthName(t.period)}`) },
+    { id: "K19", label: "Nilai closing BC", metric: money(actual), basis: basis("K19", monthName(t.period)) },
   ];
 }
 
@@ -140,18 +203,18 @@ export async function readKpi(db: pg.ClientBase, id: KpiId, o: { from: string; t
   switch (id) {
     case "K20": {
       const r = await read.k20(db, q);
-      return { kpis: [{ id, metric: r.average, basis: basis(id, `${show(r.invoices)} tagihan · K3 ${show(r.k3)}`) }] };
+      return { kpis: [{ id, metric: r.average, basis: basis(id, `${show(r.invoices)} tagihan · penjualan ${show(r.k3)}${r.k3.kind === "money" && r.k3.rupiah < 0 ? ". Di bawah nol karena refund periode ini lebih besar dari penjualannya" : ""}`) }] };
     }
     case "K21": {
       const r = await read.k21(db, { asOf: o.to, branchId: q.branchId });
-      return { kpis: [{ id, metric: r.churn, basis: basis(id, `per ${o.to} · ${show(r.churned)} dari ${show(r.active)} pasien aktif · batas ${r.dormantDays} hari (SET-22)`) }] };
+      return { kpis: [{ id, metric: r.churn, basis: basis(id, `${show(r.churned)} dari ${show(r.active)} pasien aktif tidak datang dalam ${r.dormantDays} hari terakhir, per ${day(o.to)}`) }] };
     }
     case "K22": {
       const rows = await read.k22(db, { asOf: o.to, branchId: q.branchId, limit: 10 });
       return {
-        kpis: [{ id, label: "Pasien teratas (LTV)", metric: count(rows.length), basis: basis(id, `sejak kunjungan pertama s.d. ${o.to}`) }],
+        kpis: [{ id, label: "Pasien teratas", metric: count(rows.length), unit: "pasien", basis: basis(id, `${BASIS.K22} sampai ${day(o.to)}`) }],
         table: { kpi: id, caption: "Pasien teratas", columns: [{ id: "mrn", label: "No. RM" }, ...(rows.some((x) => x.name !== null) ? [{ id: "name", label: "Nama" }] : []),
-          { id: "ltv", label: "LTV (K22)", numeric: true }],
+          { id: "ltv", label: "Total penjualan", numeric: true }],
           rows: rows.map((x) => ({ mrn: x.mrn, ...(x.name !== null ? { name: x.name } : {}), ltv: money(x.ltv) })) },
       };
     }
@@ -159,27 +222,28 @@ export async function readKpi(db: pg.ClientBase, id: KpiId, o: { from: string; t
       const r = await read.k23(db, q);
       return {
         // every shift row of the period (an opened shift without a transaction counts too — R3 7ea04efd), Tanpa shift excluded
-        kpis: [{ id, label: "Jumlah shift", metric: count(r.rows.filter((x) => x.shift !== null).length), basis: basis(id) }],
-        table: { kpi: id, caption: "Penjualan dan uang masuk per shift", columns: [{ id: "shift", label: "Shift" }, { id: "branch", label: "Cabang" },
-          { id: "k3", label: "Penjualan (K3)", numeric: true }, { id: "k1", label: "Uang masuk (K1)", numeric: true }],
-          rows: r.rows.map((x, i) => ({ shift: x.shift === null ? "Tanpa shift" : `Shift ${r.rows.slice(0, i + 1).filter((y) => y.shift !== null).length}`, branch: branchName(branches, x.branch), k3: x.k3, k1: x.k1 })) },
+        kpis: [{ id, label: "Jumlah shift", metric: count(r.rows.filter((x) => x.shift !== null).length),
+          basis: basis(id, r.rows.some((x) => x.shift === null) ? "Tanpa shift di tabel: tagihan, pembayaran atau refund yang tidak tercatat pada shift" : undefined) }],
+        table: { kpi: id, caption: "Penjualan dan uang masuk per shift", columns: [{ id: "shift", label: "Shift dibuka" }, { id: "branch", label: "Cabang" },
+          { id: "k3", label: "Penjualan", numeric: true }, { id: "k1", label: "Uang masuk", numeric: true }],
+          rows: r.rows.map((x, i) => ({ shift: x.shift === null ? "Tanpa shift" : shiftName(r.rows, i), branch: branchName(branches, x.branch), k3: x.k3, k1: x.k1 })) },
       };
     }
-    case "K24": return { kpis: [{ id, metric: await read.k24(db, q), basis: basis(id, "median") }] };
+    case "K24": return { kpis: [{ id, metric: await read.k24(db, q), basis: basis(id) }] };
     case "K25": {
       const r = await read.k25(db, q);
       return {
         kpis: [{ id, label: "Pemakaian kode promo", metric: count(r.rows.reduce((s, x) => s + (x.uses.kind === "count" ? x.uses.value : 0), 0)), basis: basis(id) }],
         table: { kpi: id, caption: "Performa kode promo", columns: [{ id: "code", label: "Kode" }, { id: "uses", label: "Pemakaian", numeric: true },
-          { id: "discount", label: "Diskon", numeric: true }, { id: "k3", label: "Penjualan (K3)", numeric: true }],
-          rows: r.rows.map((x) => ({ code: r.labels.get(x.version) ?? x.version, uses: x.uses, discount: x.discount, k3: x.k3 })) },
+          { id: "discount", label: "Diskon", numeric: true }, { id: "k3", label: "Penjualan", numeric: true }],
+          rows: r.rows.map((x) => ({ code: r.labels.get(x.version) ?? "Kode promo", uses: x.uses, discount: x.discount, k3: x.k3 })) },
       };
     }
     case "K26": {
       const r = await read.k26(db, q);
       return { kpis: [
         { id, label: "Kepuasan rata-rata", metric: r.average, basis: basis(id, `${show(r.responses)} survei`) },
-        { id, label: "Skor ≤ 2", metric: r.low, basis: basis(id) },
+        { id, label: "Skor ≤ 2", metric: r.low, basis: basis(id, r.low.kind === "ratio" ? of(r.low.num, r.low.den, "survei") : undefined) },
       ] };
     }
     case "K27": {
@@ -188,7 +252,7 @@ export async function readKpi(db: pg.ClientBase, id: KpiId, o: { from: string; t
         kpis: [{ id, label: "Dokter aktif", metric: count(r.rows.length), basis: basis(id) }],
         table: { kpi: id, caption: "Aktivitas dokter", columns: [{ id: "doctor", label: "Dokter" }, { id: "signed", label: "Ditandatangani", numeric: true },
           { id: "unsigned", label: "Belum ditandatangani > 24 jam", numeric: true }, { id: "decided", label: "Permintaan diputuskan", numeric: true },
-          { id: "median", label: "Check-in → tanda tangan", numeric: true }],
+          { id: "median", label: "Check-in sampai tanda tangan", numeric: true }],
           rows: r.rows.map((x) => ({ doctor: r.names.get(x.doctor) ?? "Dokter", signed: x.signed, unsigned: x.unsignedOver24h, decided: x.requestsDecided, median: x.checkInToSignature })) },
       };
     }
@@ -240,7 +304,7 @@ export async function loadReport(db: pg.ClientBase, report: ReportId, o: { from:
       const probePeriod = month ?? o.from.slice(0, 7);
       const t = await guarded(db, () => listTargets(db, { period: probePeriod, branchId: o.branchId ?? null }));
       if (t === "forbidden") kpis.push({ id, metric: off("forbidden"), basis: basis(id) });
-      else if (!month) { readable++; kpis.push({ id, metric: off("period_unsupported"), basis: basis(id) }); }
+      else if (!month) { readable++; kpis.push({ id, metric: off("period_unsupported"), basis: basis(id, "Pilih satu bulan penuh, misalnya Bulan lalu") }); }
       else { readable++; kpis.push(...fromTargets(t)); }
       continue;
     }

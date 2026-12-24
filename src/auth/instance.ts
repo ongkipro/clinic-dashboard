@@ -8,7 +8,7 @@
 //                      applies the strictest role across memberships (T-007), and for
 //                      each membership's SET-35 idle cutoff (PR-38)
 import "server-only";
-import { AUTH_GROUP_ROLE } from "../db/rls/context";
+import { APP_GROUP_ROLE, AUTH_GROUP_ROLE } from "../db/rls/context";
 import { openAppPool } from "../db/rls/pool";
 import { roleSource } from "../modules/org/identity";
 import { idleSource } from "./idle";
@@ -35,8 +35,8 @@ export function getAuth(): Promise<Auth> {
     const insecureOk = loopback && (env.NODE_ENV !== "production" || env.ALLOW_INSECURE_APP_URL === "1");
     if (origin.protocol !== "https:" && !insecureOk) throw new Error("APP_URL must use https");
     if (env.APP_HOST && env.APP_HOST !== origin.host) throw new Error("APP_URL host must equal APP_HOST");
-    const pool = await openAppPool({ connectionString: url, max: 5 }, AUTH_GROUP_ROLE);
-    const appPool = await openAppPool({ connectionString: appUrlDb, max: 5 });
+    const pool = await openAppPool({ connectionString: url, max: 5 }, AUTH_GROUP_ROLE, "auth");
+    const appPool = await openAppPool({ connectionString: appUrlDb, max: 5 }, APP_GROUP_ROLE, "auth-app");
     return createAuth({
       pool,
       baseURL: origin.origin,

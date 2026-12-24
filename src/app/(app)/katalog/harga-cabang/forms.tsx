@@ -2,30 +2,18 @@
 // Harga Cabang forms (UX-25, PR-42, T-035): the Owner's price form (branch, a price or "kembali ke
 // harga normal", the date it applies from in the branch's timezone, reason) and Batalkan for a
 // scheduled change. The database decides; the form only collects the input.
-import { useActionState, useId, useState } from "react";
+import { useActionState, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
-import { Button } from "../../../../components/ui/button";
+import { FormFoot } from "../../../../components/templates/form-page";
+import { Field } from "../../../../components/ui/field";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { cancelPriceAction, type HargaState, setPriceAction } from "./actions";
 import { FormSelect } from "../../../../components/ui/form-select";
-import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { FormDatePicker } from "../../../../components/ui/form-date";
-import { FormInput } from "../../../../components/ui/form-input";
+import { FormNotice } from "../../../../components/ui/form-notice";
+import { SubmitButton } from "../../../../components/ui/submit-button";
+import { RupiahField, TextField } from "../form-parts";
 import { ConfirmSubmit } from "../../kasir/confirm";
-
-const input = FIELD_INPUT;
-const hintCls = "text-xs text-muted-foreground";
-
-function Field({ label, hint, children }: { label: string; hint?: string; children: (id: string, hintId?: string) => React.ReactNode }) {
-  const id = useId();
-  return (
-    <div className="grid min-w-0 content-start gap-1">
-      <label htmlFor={id} className="font-semibold">{label}</label>
-      {children(id, hint ? `${id}-h` : undefined)}
-      {hint && <span id={`${id}-h`} className={hintCls}>{hint}</span>}
-    </div>
-  );
-}
 
 type Props = { ctx: RenderedContext; itemId: string; branches: { id: string; name: string; timezone: string }[]; today: Record<string, string> };
 
@@ -41,46 +29,48 @@ export function PriceForm(props: Props) {
   return <PriceFields key={state.n} {...props} state={state} action={action} pending={pending} />;
 }
 
-function PriceFields({ ctx, itemId, branches, today, state, action, pending }: Props & { state: HargaState; action: (f: FormData) => void; pending: boolean }) {
+function PriceFields({ ctx, itemId, branches, today, state, action, pending }: Props & { state: HargaState & { n: number }; action: (f: FormData) => void; pending: boolean }) {
   const v = state.values ?? {};
-  const [branch, setBranch] = useState(v.branch ?? branches[0]?.id ?? "");
+  const [branch, setBranch] = useState(v.branch ?? (branches.length === 1 ? branches[0].id : ""));
   const [mode, setMode] = useState(v.mode ?? "price");
   return (
-    <form action={action} className="grid min-w-0 gap-3" aria-label="Atur harga cabang">
+    <form action={action} className="grid min-w-0 gap-4" aria-label="Atur harga cabang">
       <ContextFields ctx={ctx} />
       <input type="hidden" name="item" value={itemId} />
-      <Field label="Cabang">
-        {(id) => (
-          <FormSelect id={id} name="branch" value={branch} onChange={(e) => setBranch(e.target.value)}>
-            {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </FormSelect>
-        )}
-      </Field>
-      <fieldset className="grid min-w-0 gap-1 border-0 p-0">
-        <legend className="font-semibold">Harga</legend>
-        <label className="flex min-h-[var(--target)] items-center gap-3">
-          <input type="radio" name="mode" value="price" className="size-5" checked={mode === "price"} onChange={() => setMode("price")} />
-          Harga khusus cabang
-        </label>
-        <label className="flex min-h-[var(--target)] items-center gap-3">
-          <input type="radio" name="mode" value="normal" className="size-5" checked={mode === "normal"} onChange={() => setMode("normal")} />
-          Kembali ke harga normal
-        </label>
-      </fieldset>
-      {mode === "price" && (
-        <Field label="Harga cabang (Rp)" hint="Minimal Rp1. Harga gratis hanya lewat diskon atau pembebasan.">
-          {(id, h) => <FormInput id={id} aria-describedby={h} lock="digits" name="price" defaultValue={v.price ?? ""} placeholder="Contoh: 350000" />}
+      <div className="grid min-w-0 items-start gap-4 @t2/page:grid-cols-2 @t2/page:gap-x-6 @t5/page:grid-cols-4">
+        <Field label="Cabang">
+          {(c) => (
+            <FormSelect {...c} name="branch" value={branch} onChange={(e) => setBranch(e.target.value)} required>
+              <option value="">Pilih cabang</option>
+              {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </FormSelect>
+          )}
         </Field>
-      )}
-      <Field label="Berlaku mulai" hint={`Tanggal di zona waktu cabang (${branches.find((b) => b.id === branch)?.timezone.replace("Asia/", "") ?? ""}). Hari ini berarti langsung berlaku.`}>
-        {(id, h) => <FormDatePicker id={id} aria-describedby={h} name="from" min={today[branch]} defaultValue={v.from ?? today[branch] ?? ""} key={branch}  />}
-      </Field>
-      <Field label="Alasan">
-        {(id) => <input id={id} className={input} name="reason" defaultValue={v.reason ?? ""} placeholder="Tulis alasan perubahan harga" />}
-      </Field>
-      {state.error && <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>}
-      {state.ok && <p role="status" className="m-0 text-[var(--success)]">{state.ok}</p>}
-      <div><Button type="submit" aria-disabled={pending}>Simpan Harga</Button></div>
+        <Field label="Berlaku mulai" help={branch ? `Tanggal di zona waktu cabang (${branches.find((b) => b.id === branch)?.timezone.replace("Asia/", "") ?? ""}). Hari ini berarti langsung berlaku.` : "Pilih cabang dulu."} error={state.fields?.from}>
+          {(c) => <FormDatePicker {...c} name="from" min={today[branch]} defaultValue={v.from ?? today[branch] ?? ""} key={branch}  />}
+        </Field>
+        <fieldset className="grid min-w-0 gap-1 border-0 p-0">
+          <legend className="text-sm font-medium">Harga</legend>
+          <label className="flex min-h-[var(--target)] items-center gap-3">
+            <input type="radio" name="mode" value="price" className="size-5 shrink-0" checked={mode === "price"} onChange={() => setMode("price")} />
+            Harga khusus cabang
+          </label>
+          <label className="flex min-h-[var(--target)] items-center gap-3">
+            <input type="radio" name="mode" value="normal" className="size-5 shrink-0" checked={mode === "normal"} onChange={() => setMode("normal")} />
+            Kembali ke harga normal
+          </label>
+        </fieldset>
+        {/* Hidden, not removed: a typed price is still there when the choice goes back. The action reads it only for a branch price. */}
+        <div hidden={mode !== "price"}>
+          <RupiahField name="price" label="Harga cabang (Rp)" value={v.price ?? ""} placeholder="Contoh: 350.000" help="Minimal Rp1. Harga gratis hanya lewat diskon atau pembebasan." error={state.fields?.price} />
+        </div>
+        <div className="min-w-0 @t2/page:col-span-2">
+          <TextField name="reason" label="Alasan" value={v.reason ?? ""} placeholder="Tulis alasan perubahan harga" error={state.fields?.reason} />
+        </div>
+      </div>
+      <FormNotice answer={state} />
+      {/* The remount after an answer takes the pressed button away: its successor gets the focus, unless the answer names a field. */}
+      <FormFoot><SubmitButton aria-disabled={pending} autoFocus={state.n > 0 && !state.fields}>Simpan Harga</SubmitButton></FormFoot>
     </form>
   );
 }
@@ -97,10 +87,9 @@ export function CancelScheduled({ ctx, itemId, id, label }: { ctx: RenderedConte
       <ContextFields ctx={ctx} />
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="item" value={itemId} />
-      <ConfirmSubmit key={state.n} label="Batalkan" variant="plain" pending={pending}
+      <ConfirmSubmit key={state.n} label="Batalkan" variant="ghost" pending={pending}
         ask={`Batalkan jadwal harga ${label}? Harga cabang tetap seperti sekarang pada tanggal itu.`} />
-      {state.error && <p role="alert" className="m-0 text-[var(--danger)]">{state.error}</p>}
-      {state.ok && <p role="status" className="m-0 text-[var(--success)]">{state.ok}</p>}
+      <FormNotice answer={state} />
     </form>
   );
 }

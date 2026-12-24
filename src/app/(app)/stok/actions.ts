@@ -9,9 +9,16 @@ import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import {
   cancelCount, disposeBatch, disposeVial, holdBatch, recordCount, saveItem, setLevel, startCount, submitCount, type BatchState,
-  type ReceiveReason, type Storage,
+  getCount, type PatientUse, type ReceiveReason, type Storage,
 } from "../../../modules/inventory/stock";
-import { receiveFromSupplier } from "../../../modules/purchasing/suppliers/suppliers";
+import { takeSample } from "../../../modules/inventory/samples";
+import { addFoundBatch, noteCountLine } from "../../../modules/inventory/counts/counts";
+import { releaseBatch } from "../../../modules/inventory/transfers/transfers";
+import { packLine } from "../../../modules/inventory/pack";
+import { saveDisposalPapers } from "../../../modules/inventory/papers/papers";
+import { PATIENT_USES } from "../../../modules/inventory/schema";
+import { qty as shown } from "./labels";
+import { submitReceipt } from "../../../modules/purchasing/rules/rules";
 import { QTY_HINT, qtyField } from "../../../modules/import/sheet";
 import { parseWhole } from "../../../modules/settings/spec";
 import { openVialIn, startDepotCount } from "../../../modules/inventory/depots/depots";
@@ -20,6 +27,7 @@ import { type MaterialClass, setItemClass } from "../../../modules/inventory/mat
 import { addSpecialItem, retireSpecialItem } from "../../../modules/pharmacy/pharmacy";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
+import { setRefillDays } from "../../../modules/inventory/refill";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { known } from "../kasir/retry";
 
@@ -42,10 +50,23 @@ const COPY: Record<string, string> = {
   ERR_STOCK_INSUFFICIENT: "Stok tidak cukup.",
 };
 const REASON: Record<string, string> = {
+  release_evidence: "Tambahkan catatan suhu atau jawaban pabriknya sebagai berkas sebelum melepas batch ini.",
+  file: "Berkas tidak dapat dibaca atau lebih dari 5 MB.",
+  file_type: "Berkas harus PDF, PNG, atau JPEG.",
+  pharmacist_number: "Nomor izin edar produk ini hanya diubah oleh Apoteker. Perubahan lain tetap bisa disimpan tanpa mengubah nomornya.",
+  refill_not_allowed: "Lama pakai hanya untuk kosmetik bernomor notifikasi BPOM, bukan obat atau alat.",
   "the unit is in use": "Satuan tidak dapat diubah: item sudah punya batch, batas stok, atau hitungan.",
   "vials of this item were opened": "Ukuran vial tidak dapat dihapus: vial item ini pernah dibuka.",
   "a batch without expiry cannot be received": "Batch tanpa tanggal kedaluwarsa tidak dapat diterima.",
   expired: "Batch sudah kedaluwarsa dan tidak dapat diterima.",
+  // 0234: the purchasing rules hold for a receipt recorded here too
+  special_item: "Barang ini ada di daftar khusus (narkotika, psikotropika, dan sejenisnya), jadi tidak boleh diterima.",
+  cash_medicine: "Obat tidak boleh dibeli lewat Pembelian Tunai. Pilih pemasok obat yang berizin.",
+  pharmacist_confirms: "Obat masuk stok hanya setelah dikonfirmasi Apoteker.",
+  goods_unchecked: "Obat perlu dicocokkan saat datang. Terima lewat Pembelian, Terima Barang.",
+  receipt_amount: "Nilai penerimaan ini terlalu besar. Periksa jumlah dan harganya.",
+  confirmer_paper: "Anda belum dapat mengonfirmasi obat di cabang ini. Perlu SIPA yang masih berlaku, atau surat pelimpahan dari Apoteker.",
+  supplier_unlicensed: "Izin atau sertifikat pemasok ini belum dicatat atau sudah habis. Obat hanya dibeli dari pemasok berizin.",
   recalled: "Batch ini sudah ditarik dan tidak dapat diterima lagi.",
   "a vial of this batch is already open": "Masih ada vial terbuka dari batch ini di depot itu.",
   // HYG-AUDIT-47 (0166): a lapsed open vial is wasted first.
@@ -65,10 +86,16 @@ const REASON: Record<string, string> = {
   "stock moved since the count started": "Stok bergerak sejak hitungan dimulai. Batalkan dan mulai hitungan baru.",
   "the catalog item already has a stock item": "Item katalog ini sudah ada di Master Item.",
   "the item is inactive": "Item ini nonaktif.",
+  sample: "Periksa produk, jumlah, dan keterangan sampel.",
+  sample_not_allowed: "Obat tidak boleh menjadi sampel. Pilih produk perawatan.",
+  "staff not found": "Staf ini tidak aktif di cabang ini. Pilih staf lain.",
+  "batch not found": "Batch tidak ditemukan di cabang ini. Muat ulang halaman.",
   "the batch is fit": "Batch ini masih layak pakai; pemusnahan hanya untuk batch kedaluwarsa, ditarik, dikarantina, atau suhu menyimpang.",
   "more than the batch holds": "Jumlah melebihi sisa batch.",
   "the batch no longer holds the quantity": "Sisa batch sudah berubah. Muat ulang halaman.",
   "a disposal of this batch is waiting for approval": "Pemusnahan batch ini masih menunggu persetujuan.",
+  // 0199: the room already handed it back; the decision there discards it, so it is not taken out twice.
+  "a return of this batch waits for a decision": "Batch ini ada di Pengembalian Bahan dan menunggu keputusan Anda. Putuskan di sana dulu.",
   "the witness is the requester": "Saksi harus staf lain, bukan Anda sendiri.",
   "witness not found": "Saksi tidak ditemukan atau tidak aktif di cabang ini.",
   supplier_required: "Pilih pemasok. Penerimaan selalu dicatat dengan pemasoknya; tanpa pemasok hanya untuk stok awal.",
@@ -79,6 +106,22 @@ const REASON: Record<string, string> = {
   "not listed": "Tanda obat khusus item ini sudah dicabut. Muat ulang halaman.",
   "catalog item not found": "Item katalog tidak ditemukan. Muat ulang halaman.",
   reason: "Tulis alasan (3–300 huruf).",
+  // 0217 (P16)
+  pack: "Item ini belum punya isi per kemasan, atau jumlahnya tidak bisa dihitung. Isi jumlah dalam satuan pakai.",
+  "pack price": "Harga per kemasan tidak habis dibagi isinya. Isi jumlah dan harga dalam satuan pakai.",
+  opening_closed: "Masa stok awal cabang ini sudah lewat 30 hari. Catat barang masuk sebagai penerimaan, atau lewat Hitung Stok bila barang ditemukan.",
+  opening_item_moved: "Item ini sudah pernah dipakai, dihitung, atau diterima dari pemasok, jadi stok awalnya ditutup. Catat sebagai penerimaan, atau lewat Hitung Stok bila barang ditemukan.",
+  mark_reason: "Tulis alasan mencabut tanda (3–300 huruf). Manajer cabang diberi tahu.",
+  "a line that differs needs a reason": "Masih ada batch yang jumlahnya berbeda tanpa alasan. Tulis alasannya di setiap batch itu.",
+  "line reason": "Tulis alasan selisih (3–300 huruf).",
+  "the count waits for its decision": "Hitungan ini menunggu keputusan. Alasan per batch bisa ditulis setelah diputuskan.",
+  "found stock needs a readable expiry": "Isi tanggal kedaluwarsa. Barang tanpa tanggal yang terbaca tidak dapat masuk stok.",
+  "found batch": "Periksa nomor batch, jumlah, dan keterangan tempat barang ditemukan.",
+  "the batch is already on the shelf list": "Batch ini sudah ada di daftar hitungan. Isi jumlahnya di sana.",
+  "the found batch moved": "Batch ini baru keluar atau masuk setelah hitungan dimulai. Lanjutkan hitungan tanpa batch ini, lalu catat di hitungan berikutnya.",
+  "only a pharmacist adds a batch of unknown source": "Barang yang asalnya belum jelas hanya dicatat oleh apoteker.",
+  "the disposal is not carried out": "Pemusnahan ini belum dilaksanakan, jadi berkasnya belum bisa diisi.",
+  "disposal papers": "Isi nama pengolah limbah dan nomor serah terima bersama, atau kosongkan keduanya.",
   "unit cost or delivery note": "Periksa harga satuan dan nomor surat jalan (huruf, angka, titik, garis miring, spasi atau tanda hubung).",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
@@ -125,6 +168,9 @@ const branchOf = (f: FormData) => {
 };
 
 export async function saveItemAction(p: StockFormState, f: FormData): Promise<StockFormState> {
+  return keepTyped(await saveItemForm(p, f), f, ["purchase_unit", "pack_size", "mark_reason"]);
+}
+async function saveItemForm(p: StockFormState, f: FormData): Promise<StockFormState> {
   const item = str(f, "item");
   const cat = str(f, "catalog_item");
   const unit = str(f, "unit");
@@ -137,15 +183,22 @@ export async function saveItemAction(p: StockFormState, f: FormData): Promise<St
   if ((vial === "") !== (hours === "") || (vial && !QTY.test(vial)) || (hours && !/^\d{1,4}$/.test(hours)))
     return stay(p, { error: `Untuk vial isi ukuran vial dan batas pakai (jam) bersama; kosongkan keduanya untuk item lain. ${QTY_HINT}` });
   if (!["ruang", "sejuk", "dingin"].includes(storage)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  const packUnit = str(f, "purchase_unit");
+  const packSize = dec(str(f, "pack_size"));
+  if ((packUnit === "") !== (packSize === "") || (packUnit && !/^[a-zA-Z][a-zA-Z0-9.]{0,11}$/.test(packUnit)) || (packSize && (!QTY.test(packSize) || Number(packSize) <= 0)))
+    return stay(p, { error: `Isi satuan beli dan isi per kemasan bersama, atau kosongkan keduanya. ${QTY_HINT}` });
+  const use = str(f, "patient_use");
+  if (use && !(PATIENT_USES as readonly string[]).includes(use)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   return run(p, f, item ? "Item disimpan." : "Item ditambahkan ke Master Item.", (db, key) =>
     saveItem(db, key, item || null, {
       catalogItemId: item ? undefined : cat, unit, vialSize: vial || null, openedUseHours: hours ? Number(hours) : null, storage,
       registrationNo: str(f, "registration_no") || null, highValue: f.get("high_value") === "on", active: item ? f.get("active") === "on" : true,
+      toxin: f.get("toxin") === "on", patientUse: (use || null) as PatientUse | null, purchaseUnit: packUnit || null, packSize: packSize || null, markReason: str(f, "mark_reason") || null,
     }), (r) => ({ id: r.itemId }));
 }
 
 export async function receiveAction(p: StockFormState, f: FormData): Promise<StockFormState> {
-  return keepTyped(await receive(p, f), f, ["reason", "supplier", "batch_no", "expiry", "quantity", "unit_cost", "note"]);
+  return keepTyped(await receive(p, f), f, ["reason", "supplier", "batch_no", "expiry", "quantity", "unit_cost", "note", "per"]);
 }
 async function receive(p: StockFormState, f: FormData): Promise<StockFormState> {
   const item = str(f, "item");
@@ -164,18 +217,25 @@ async function receive(p: StockFormState, f: FormData): Promise<StockFormState> 
   const costOk = typeof cost === "number" && cost >= 0 && cost <= 1_000_000_000;
   // HYG-AUDIT-46 (11: an uncosted receipt posts nothing; 0147 forces a second approval on uncosted disposals): Stok awal carries its
   // unit cost too (stock_receive_costed, Dr inventory / Cr opening_balance_equity, 0150), so opening stock is valued.
+  // N08: typed per pack (2 boxes of 100), stored in the use unit.
+  const amounts = async (db: Db) => (str(f, "per") === "pack" ? await packLine(db, item, quantity, cost as number) : { quantity, unitPrice: cost as number });
   if (reason === "stok_awal") {
-    return run(p, f, "Stok awal diterima dengan nilainya.", (db, key) =>
-      receiveCosted(db, key, branchOf(f), { itemId: item, batchNo, expiry, quantity, reason, unitCost: cost as number }), undefined, costOk ? undefined : REASON.unit_cost_required);
+    return run(p, f, "Stok awal diterima dengan nilainya.", async (db, key) => {
+      const x = await amounts(db);
+      return receiveCosted(db, key, branchOf(f), { itemId: item, batchNo, expiry, quantity: x.quantity, reason, unitCost: x.unitPrice });
+    }, undefined, costOk ? undefined : REASON.unit_cost_required);
   }
-  // DEC-145 (4) (BILL-34, 11 posting table: goods receipt → GRNI, always): a Penerimaan is a direct supplier receipt
-  // (supplier_receive: the supplier, its unit cost, Dr inventory / Cr GRNI that the supplier invoice clears). Refused by
-  // run(), after the key and rendered-context checks, so a stale form is still reported as stale.
+  // DEC-145 (4) (BILL-34, 11 posting table: goods receipt → GRNI, always): a Penerimaan names its supplier and unit cost, Dr inventory / Cr GRNI
+  // that the supplier invoice clears. It is the same receipt as Pembelian ▸ Terima Barang (goods_receipt_submit, 0234): listed there, asked of
+  // the owner from SET-43, prepared for the pharmacist where the medicine rules hold, and open to Koreksi Penerimaan. Refused by run(), after the
+  // key and rendered-context checks, so a stale form is still reported as stale.
   const supplier = str(f, "supplier");
   const note = str(f, "note");
-  return run(p, f, "Stok diterima.", (db, key) =>
-    receiveFromSupplier(db, key, branchOf(f), { supplierId: supplier, itemId: item, batchNo, expiry, quantity, unitCost: cost as number, reason, deliveryNote: note || null }),
-    undefined, !UUID.test(supplier) ? REASON.supplier_required : costOk ? undefined : REASON.unit_cost_required);
+  return run(p, f, "Stok diterima.", async (db, key) => {
+    const x = await amounts(db);
+    return submitReceipt(db, key, branchOf(f), { supplierId: supplier, deliveryNote: note || null, lines: [{ itemId: item, batchNo, expiry, quantity: x.quantity, unitCost: x.unitPrice }] });
+  },
+    (r) => (r.draftId ? { ok: "Penerimaan disiapkan. Apoteker mengonfirmasinya sebelum barang masuk stok." } : {}), !UUID.test(supplier) ? REASON.supplier_required : costOk ? undefined : REASON.unit_cost_required);
 }
 
 export async function holdAction(p: StockFormState, f: FormData): Promise<StockFormState> {
@@ -188,6 +248,13 @@ export async function holdAction(p: StockFormState, f: FormData): Promise<StockF
   if (reason.length < 3) return stay(p, { error: "Tulis alasan (minimal 3 huruf)." });
   const ok = state === "active" ? "Batch dilepas; dapat dipakai lagi." : state === "recalled" ? "Batch ditarik."
     : state === "temperature_excursion" ? "Batch ditahan: suhu menyimpang." : "Batch dikarantina.";
+  if (state === "active") { // STOCK-14: a release carries the temperature record or the maker's answer
+    const file = f.get("file");
+    if (!(file instanceof File) || file.size === 0) return stay(p, { error: REASON.release_evidence });
+    if (file.size > 5 * 1024 * 1024) return stay(p, { error: "Berkas lebih dari 5 MB. Pilih berkas yang lebih kecil." });
+    const evidence = { name: file.name, content: Buffer.from(await file.arrayBuffer()) };
+    return run(p, f, ok, (db, key) => releaseBatch(db, key, batch, reason, evidence));
+  }
   return run(p, f, ok, (db, key) => holdBatch(db, key, batch, state, reason));
 }
 
@@ -245,7 +312,68 @@ export async function recordCountAction(p: StockFormState, f: FormData): Promise
   const counted = dec(str(f, "counted"));
   if (!UUID.test(count) || !UUID.test(line)) return stay(p, { error: COPY.ERR_NOT_FOUND });
   if (!QTY.test(counted)) return stay(p, { error: `Isi jumlah terhitung (0 atau lebih). ${QTY_HINT}` });
-  return run(p, f, "Tercatat.", (db, key) => recordCount(db, key, count, line, counted));
+  const why = str(f, "note");
+  if (why && (why.length < 3 || why.length > 300)) return stay(p, { error: REASON["line reason"] });
+  // A count that shows the system quantity asks for the reason of a line that differs at once (N08); a blind one says nothing about it.
+  return run(p, f, "", async (db, key) => {
+    await recordCount(db, key, count, line, counted);
+    if (why) await noteCountLine(db, `${key}:note`, count, line, why);
+    const c = await getCount(db, count);
+    return { l: c.lines.find((x) => x.id === line), hidden: c.hidden };
+  }, ({ l, hidden }) => ({ ok: hidden || !l?.difference ? "Tercatat." : `Tercatat, selisih ${l.difference > 0 ? "+" : "−"}${shown(Math.abs(l.difference), l.unit)}.${l.note ? "" : " Tulis alasannya, lalu tekan Catat lagi."}` }));
+}
+
+// The reason of a line after the decision (a blind count cannot ask before: it would tell which line differs).
+export async function noteLineAction(p: StockFormState, f: FormData): Promise<StockFormState> {
+  const count = str(f, "count");
+  const line = str(f, "line");
+  const note = str(f, "note");
+  if (!UUID.test(count) || !UUID.test(line)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (note.length < 3 || note.length > 300) return keepTyped(stay(p, { error: REASON["line reason"] }), f, ["note"]);
+  return keepTyped(await run(p, f, "Alasan disimpan.", (db, key) => noteCountLine(db, key, count, line, note)), f, ["note"]);
+}
+
+// Barang temuan (STOCK-13, STOCK-30): a batch the system does not have, or not in this depot; always decided in Persetujuan.
+export async function addFoundAction(p: StockFormState, f: FormData): Promise<StockFormState> {
+  return keepTyped(await addFound(p, f), f, ["found_item", "batch_no", "expiry", "found_depot", "counted", "note", "source"]);
+}
+async function addFound(p: StockFormState, f: FormData): Promise<StockFormState> {
+  const [count, item, depot, batchNo, expiry, note, source] = ["count", "found_item", "found_depot", "batch_no", "expiry", "note", "source"].map((k) => str(f, k));
+  const counted = dec(str(f, "counted"));
+  if (!UUID.test(count)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (!UUID.test(item)) return stay(p, { error: "Pilih item yang ditemukan." });
+  if (depot && !UUID.test(depot)) return stay(p, { error: REASON["depot not found"] });
+  if (!/^[A-Za-z0-9][A-Za-z0-9./-]{0,39}$/.test(batchNo)) return stay(p, { error: "Tulis nomor batch (huruf, angka, titik, garis miring atau tanda hubung)." });
+  if (!DATE.test(expiry)) return stay(p, { error: REASON["found stock needs a readable expiry"] });
+  if (!QTY.test(counted) || Number(counted) <= 0) return stay(p, { error: `Jumlah harus lebih dari 0. ${QTY_HINT}` });
+  if (note.length < 3 || note.length > 300) return stay(p, { error: "Tulis di mana dan bagaimana barang ditemukan (3–300 huruf)." });
+  if (source !== "jelas" && source !== "belum") return stay(p, { error: "Pilih apakah asal barang jelas." });
+  return run(p, f, source === "jelas" ? "Barang temuan masuk hitungan ini. Stok bertambah setelah disetujui." : "Barang temuan masuk hitungan ini dan dikarantina sampai asalnya jelas.",
+    (db, key) => addFoundBatch(db, key, count, { itemId: item, batchNo, expiry, depotId: depot || null, counted, note, sourceKnown: source === "jelas" }));
+}
+
+// Sampel (P03, rulebook 26): a tester or sachet leaves stock with who used it. The database refuses a medicine.
+export async function sampleAction(p: StockFormState, f: FormData): Promise<StockFormState> {
+  const [batch, depot] = str(f, "batch").split(":");
+  const usedBy = str(f, "used_by");
+  const quantity = dec(str(f, "quantity"));
+  const note = str(f, "note");
+  if (!UUID.test(batch ?? "") || !UUID.test(depot ?? "")) return stay(p, { error: "Pilih produk yang dipakai." });
+  if (!QTY.test(quantity) || Number(quantity) <= 0) return stay(p, { error: `Jumlah harus lebih dari 0. ${QTY_HINT}` });
+  if (!UUID.test(usedBy)) return stay(p, { error: "Pilih staf yang memakai." });
+  if (note && (note.length < 3 || note.length > 300)) return stay(p, { error: "Keterangan 3–300 huruf, atau kosongkan." });
+  return run(p, f, "Sampel dicatat. Stok berkurang.", (db, key) => takeSample(db, key, { batchId: batch, depotId: depot, quantity, usedBy, note: note || null }));
+}
+
+// Berkas pemusnahan (STOCK-18): a correction is a new entry; the newest one is printed.
+export async function disposalPapersAction(p: StockFormState, f: FormData): Promise<StockFormState> {
+  const id = str(f, "disposal");
+  const handler = str(f, "handler");
+  const no = str(f, "handover_no");
+  if (!UUID.test(id)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if ((handler === "") !== (no === "")) return keepTyped(stay(p, { error: REASON["disposal papers"] }), f, ["handler", "handover_no"]);
+  return keepTyped(await run(p, f, "Berkas pemusnahan disimpan.", (db, key) =>
+    saveDisposalPapers(db, key, id, { packagingDestroyed: f.get("packaging") === "on", handlerName: handler || null, handoverNo: no || null })), f, ["handler", "handover_no"]);
 }
 
 export async function submitCountAction(p: StockFormState, f: FormData): Promise<StockFormState> {
@@ -254,7 +382,7 @@ export async function submitCountAction(p: StockFormState, f: FormData): Promise
   if (!UUID.test(count)) return stay(p, { error: COPY.ERR_NOT_FOUND });
   if (reason.length < 3) return stay(p, { error: "Tulis keterangan hitungan (minimal 3 huruf)." });
   return run(p, f, "", (db, key) => submitCount(db, key, count, reason), (r) => ({
-    ok: r.state === "applied" ? "Selisih dalam batas; penyesuaian stok diterapkan." : "Selisih melewati batas; menunggu persetujuan di Persetujuan.",
+    ok: r.state === "applied" ? "Selisih dalam batas. Stok sudah disesuaikan." : "Hitungan diajukan dan menunggu persetujuan. Stok belum berubah.",
   }));
 }
 
@@ -272,6 +400,16 @@ export async function setClassAction(p: StockFormState, f: FormData): Promise<St
   if (!UUID.test(item)) return stay(p, { error: COPY.ERR_NOT_FOUND });
   if (!["bulk", "standard", "precise"].includes(cls)) return stay(p, { error: "Pilih kelas bahan." });
   return run(p, f, "Kelas bahan disimpan; berlaku untuk permintaan bahan berikutnya.", (db, key) => setItemClass(db, key, item, cls));
+}
+
+// P27 (rulebook 147): how many days one unit of a cosmetic lasts; empty ends the refill reminder. The database refuses a medicine or a device.
+export async function refillDaysAction(p: StockFormState, f: FormData): Promise<StockFormState> {
+  const item = str(f, "item");
+  const days = str(f, "days");
+  if (!UUID.test(item)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (days && (!/^\d{1,3}$/.test(days) || Number(days) < 1 || Number(days) > 365)) return stay(p, { error: "Isi 1 sampai 365 hari, atau kosongkan.", values: { days } });
+  return keepTyped(await run(p, f, days ? "Lama pakai disimpan; berlaku untuk penyerahan berikutnya." : "Pengingat isi ulang untuk produk ini dihentikan.",
+    (db, key) => setRefillDays(db, key, item, days ? Number(days) : null)), f, ["days"]);
 }
 
 // E2-04 (CD-21, SET-43): Catat Pemusnahan on a disposal candidate; the database checks the batch, the witness and the approval level.

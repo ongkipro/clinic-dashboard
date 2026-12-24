@@ -10,9 +10,17 @@ import { CommandError } from "../../../lib/command";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { callTicket, type Found, pairDisplay, revokeDisplay, searchPatients, skipTicket, walkIn } from "../../../modules/visits/queue/queue";
+import { arrivalFactsOrNull, today, type VisitFacts } from "../../../modules/visits/visits";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
+import { READERS as PACKAGE_READERS } from "../kasir/paket-saldo/data";
+import { PURPOSE } from "./labels";
 
-export type QueueState = { error?: string; ok?: string; n?: number; number?: string; link?: string };
+// `booking`: on has_appointment, the patient's booking of today, so the form can offer Pasien Datang for it, or (separate=1) another visit.
+export type Booking = { patient: string; appointment: string; time: string; service: string; from: string; open: boolean };
+// `arrived`: after a walk-in, what to do while the patient still stands at the desk (0229).
+export type Arrived = { patient: string; missing: string[]; pack: VisitFacts["package"]; openPack: boolean };
+// `given`: the last answer (`n`) of a walk-in that gave a number; it stays through later refusals (purposeNow, labels.ts).
+export type QueueState = { arrived?: Arrived; given?: number; error?: string; ok?: string; n?: number; number?: string; link?: string; booking?: Booking };
 export type FindState = { error?: string; matches?: Found[]; q?: string; n?: number };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -24,11 +32,13 @@ const COPY: Record<string, string> = {
   ERR_TENANT_SUSPENDED: "Klinik sedang tidak melayani kunjungan.",
   ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman.",
   already_open: "Pasien ini masih punya kunjungan terbuka di cabang ini.",
+  has_appointment: "Pasien ini punya janji hari ini. Buka Hari Ini lalu tekan Pasien Datang pada janjinya.",
   already_skipped: "Nomor ini sudah dilewati.",
   ticket_done: "Kunjungan nomor ini sudah selesai.",
   already_revoked: "Layar ini sudah dicabut.",
   query: "Ketik minimal 2 huruf nama, No. RM atau nomor HP.",
   label: "Beri nama layar (2–60 huruf).",
+  purpose: "Pilih keperluan dari daftar, atau kosongkan.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const done = <S extends { n?: number }>(prev: S, s: S): S => ({ ...s, n: (prev.n ?? 0) + 1 });
@@ -48,14 +58,14 @@ async function ctxOr<S extends { n?: number; error?: string }>(prev: S, f: FormD
 // The branch posted by Owner/Admin Pusat on "Semua Cabang"; the database refuses it for the others.
 const branchOf = (f: FormData) => (UUID.test(str(f, "branch")) ? str(f, "branch") : null);
 
-async function write(prev: QueueState, f: FormData, work: (db: Parameters<Parameters<typeof withTenantContext>[2]>[0], key: string) => Promise<Partial<QueueState> | void>, ok: string) {
+async function write(prev: QueueState, f: FormData, work: (db: Parameters<Parameters<typeof withTenantContext>[2]>[0], key: string, role: string) => Promise<Partial<QueueState> | void>, ok: string) {
   const c = await ctxOr(prev, f);
   if ("stop" in c) return c.stop!;
   const key = str(f, "key");
   if (!UUID.test(key)) return done(prev, { error: COPY.ERR_VERSION_CONFLICT });
   let extra: Partial<QueueState> | void;
   try {
-    extra = await withTenantContext(await appPool(), c.ctx, (db) => work(db, key));
+    extra = await withTenantContext(await appPool(), c.ctx, (db) => work(db, key, c.ctx!.actingRole));
   } catch (e) {
     return done(prev, { error: message(e) });
   }
@@ -75,9 +85,43 @@ export async function findPatientAction(prev: FindState, f: FormData): Promise<F
   }
 }
 export async function walkInAction(prev: QueueState, f: FormData): Promise<QueueState> {
+  const s = await openWalkIn(prev, f);
+  return { ...s, given: s.number ? s.n : prev.given };
+}
+async function openWalkIn(prev: QueueState, f: FormData): Promise<QueueState> {
   const patient = str(f, "patient");
   if (!UUID.test(patient)) return done(prev, { error: COPY.ERR_NOT_FOUND });
-  return write(prev, f, async (db, key) => ({ number: (await walkIn(db, key, patient, branchOf(f))).number }), "Kunjungan dibuka.");
+  const purpose = str(f, "purpose") || null;
+  if (purpose && !Object.hasOwn(PURPOSE, purpose)) return done(prev, { error: COPY.purpose });
+  let refused = false;
+  const s = await write(prev, f, async (db, key, role) => {
+    try {
+      const w = await walkIn(db, key, patient, branchOf(f), str(f, "separate") === "1", purpose);
+      const facts = await arrivalFactsOrNull(db, branchOf(f));
+      const v = facts?.visits[w.visitId];
+      return { number: w.number, ...(v ? { arrived: { patient: v.patientId, missing: facts!.missing[v.patientId] ?? [], pack: v.package, openPack: PACKAGE_READERS.has(role) } } : {}) };
+    } catch (e) {
+      refused = (e as { reason?: string }).reason === "has_appointment";
+      throw e;
+    }
+  }, "Kunjungan dibuka.");
+  if (!refused) return s;
+  // HYG-AUDIT-117: name the booking. A second, read-only transaction (the refused one rolled back); a failed read keeps the plain message.
+  const booking = await bookingToday(f, patient).catch(() => null);
+  if (!booking) return s;
+  return { ...s, booking, error: `Pasien ini punya janji hari ini jam ${booking.time} (${booking.service}). ${booking.open
+    ? "Buka Hari Ini lalu tekan Pasien Datang pada janjinya."
+    : `Pasien Datang untuk janji ini baru bisa mulai jam ${booking.from}.`}` };
+}
+async function bookingToday(f: FormData, patient: string): Promise<Booking | null> {
+  const rc = await requestContext();
+  const branch = rc.kind === "ok" ? branchOf(f) ?? rc.active.context.activeBranchId : null;
+  if (rc.kind !== "ok" || !branch) return null;
+  const board = await withTenantContext(await appPool(), rc.active.context, (db) => today(db, branch));
+  const a = board.arrivals.find((x) => x.patientId === patient);
+  if (!a) return null;
+  const clock = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: board.timezone });
+  return { patient, appointment: a.id, time: clock.format(a.startsAt), service: a.serviceName, from: clock.format(a.checkInFrom), open: board.now >= a.checkInFrom };
 }
 export async function callAction(prev: QueueState, f: FormData): Promise<QueueState> {
   const ticket = str(f, "ticket");

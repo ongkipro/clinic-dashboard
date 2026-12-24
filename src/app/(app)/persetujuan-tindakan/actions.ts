@@ -8,6 +8,7 @@ import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { captureConsent, type GuardianRelation, reviewContraindication, withdrawConsent } from "../../../modules/clinical/consent/consent";
+import { endRefusal, refuseTreatment } from "../../../modules/clinical/consent/refusal";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
@@ -25,9 +26,16 @@ const COPY: Record<string, string> = {
 };
 const REASON: Record<string, string> = {
   plan_changed: "Rencana berubah setelah teks ditampilkan. Muat ulang halaman dan bacakan teks yang baru sebelum tanda tangan.",
+  not_explained: "Tanda tangan menunggu dokter mengonfirmasi bahwa teksnya sudah dijelaskan. Minta dokter menekan Saya Sudah Menjelaskan.",
   guardian_required: "Pasien di bawah 18 tahun atau bayi: persetujuan ditandatangani wali.",
   signature: "Tanda tangan belum terbaca. Minta pasien menandatangani di kotak, lalu simpan lagi.",
-  empty_plan: "Rencana belum berisi item.",
+  empty_plan: "Tidak ada item yang perlu ditandatangani dalam rencana ini.",
+  items: "Pilih tindakan yang ditolak.",
+  reason: "Tulis alasan pasien (3 sampai 500 huruf).",
+  item_started: "Tindakan yang dipilih sudah dimulai, jadi tidak dapat ditolak lagi. Hentikan dari Ruang Tindakan.",
+  visit_closed: "Kunjungan sudah selesai. Persetujuan dan penolakan tidak dapat diubah.",
+  refusal_not_active: "Penolakan ini sudah berakhir. Muat ulang halaman.",
+  consent_not_active: "Persetujuan ini sudah tidak berlaku. Muat ulang halaman.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: ConsentFormState, s: ConsentFormState): ConsentFormState => ({ ...s, n: (p.n ?? 0) + 1 });
@@ -68,6 +76,32 @@ export async function captureAction(p: ConsentFormState, f: FormData): Promise<C
     visitId: str(f, "visit"), planId: plan, signer, expectedHash: hash, signature: Buffer.from(sig[1], "base64"),
     ...(signer === "guardian" ? { guardianName: str(f, "guardian_name"), guardianRelation: str(f, "guardian_relation") as GuardianRelation } : {}),
   }));
+}
+
+// Pasien Menolak: the text shown is posted and hashed here, and the database compares it with the text it builds itself. A form posts line ends as CRLF.
+export async function refuseAction(p: ConsentFormState, f: FormData): Promise<ConsentFormState> {
+  const plan = str(f, "plan");
+  const items = f.getAll("item").filter((x): x is string => typeof x === "string" && UUID.test(x));
+  const reason = str(f, "reason");
+  const shown = typeof f.get("shown") === "string" ? (f.get("shown") as string).replace(/\r\n/g, "\n") : "";
+  const sig = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(str(f, "signature"));
+  if (!UUID.test(plan) || !shown) return next(p, { error: COPY.ERR_INVALID_INPUT });
+  if (items.length === 0) return next(p, { error: REASON.items });
+  if (reason.length < 3 || reason.length > 500) return next(p, { error: REASON.reason });
+  if (!sig) return next(p, { error: REASON.signature });
+  const signer = str(f, "signer") === "guardian" ? "guardian" : "patient";
+  return run(p, f, "Penolakan tercatat. Tindakan yang ditolak tidak dapat dimulai.", (db, key) => refuseTreatment(db, key, {
+    visitId: str(f, "visit"), planId: plan, items, reason, shown, signer, signature: Buffer.from(sig[1], "base64"),
+    ...(signer === "guardian" ? { guardianName: str(f, "guardian_name"), guardianRelation: str(f, "guardian_relation") as GuardianRelation } : {}),
+  }));
+}
+
+export async function endRefusalAction(p: ConsentFormState, f: FormData): Promise<ConsentFormState> {
+  const consent = str(f, "consent");
+  const reason = str(f, "reason");
+  if (!UUID.test(consent)) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (reason.length < 3) return next(p, { error: "Tulis keterangan pasien (minimal 3 huruf)." });
+  return run(p, f, "Penolakan berakhir. Minta persetujuan sebelum tindakan dimulai.", (db, key) => endRefusal(db, key, str(f, "visit"), consent, reason));
 }
 
 export async function withdrawAction(p: ConsentFormState, f: FormData): Promise<ConsentFormState> {

@@ -97,11 +97,19 @@ export async function proposeReturn(db: pg.ClientBase, key: string, requestId: s
   const out = await command<string>(db, "material_return_propose", key, { request_id: requestId, return: p }, `select material_return_propose($1, $2, $3::jsonb) as r`, [key, requestId, JSON.stringify(p)]);
   return { returnId: out.result, replayed: out.replayed };
 }
-export async function decideReturn(db: pg.ClientBase, key: string, returnId: string, outcome: "usable" | "waste", toDepotId: string | null) {
-  const out = await command(db, "material_return_decide", key, { return_id: returnId, outcome, to_depot_id: toDepotId },
-    `select material_return_decide($1, $2, $3) as r`, [returnId, outcome, toDepotId]);
+// The room's form (0199): one return per material and batch, so the pharmacist decides each on its own; all of them or none.
+export async function returnLeftovers(db: pg.ClientBase, key: string, requestId: string, r: { condition: ReturnCondition; lines: UseLine[] }) {
+  const p = { condition: r.condition, lines: toUseLines(r.lines) };
+  const out = await command<string[]>(db, "material_return_split", key, { request_id: requestId, return: p }, `select material_return_split($1, $2, $3::jsonb) as r`, [key, requestId, JSON.stringify(p)]);
+  return { returnIds: out.result, replayed: out.replayed };
+}
+export async function decideReturn(db: pg.ClientBase, key: string, returnId: string, outcome: "usable" | "waste", toDepotId: string | null, stayedCold?: boolean) {
+  // 0217 (STOCK-27): a material kept cold goes back only when the pharmacist confirms that it stayed cold.
+  const out = await command(db, "material_return_decide", key, { return_id: returnId, outcome, to_depot_id: toDepotId, ...(stayedCold ? { stayed_cold: true } : {}) },
+    `select material_return_decide($1, $2, $3, $4) as r`, [returnId, outcome, toDepotId, stayedCold ?? false]);
   return { replayed: out.replayed };
 }
+// Beside a lapsed open vial this counts as sealed stock while there is any (0190); the vial's remainder leaves with disposeVial (stock.ts).
 export async function wasteMaterials(db: pg.ClientBase, key: string, requestId: string, w: { reason: string; lines: UseLine[] }) {
   const p = { reason: w.reason, lines: toUseLines(w.lines) };
   const out = await command<string>(db, "material_waste", key, { request_id: requestId, waste: p }, `select material_waste($1, $2, $3::jsonb) as r`, [key, requestId, JSON.stringify(p)]);

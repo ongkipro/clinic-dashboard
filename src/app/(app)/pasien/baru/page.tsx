@@ -1,50 +1,67 @@
-// Pendaftaran Pasien (UX-4, 19:53, PR-5, T-037): search first, then register. FO/cashier and central CS
+// Pendaftaran Pasien (UX-4, 19:53, PR-5, T-037): two steps, search first, then register. FO/cashier and central CS
 // only (the database decides as well); central CS on "Semua Cabang" chooses the registration branch.
+// Before the clinic has started nothing can be registered: the page says so instead of showing the form.
+// ?lead=<id> (from Buat Janji of a lead): the result then leads back to that lead's booking with the new patient.
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PageTitle } from "../../../../components/templates/templates";
-import { LoadingList, PermissionState } from "../../../../components/ui/states";
+import { BlockedState, LoadingList, PermissionState } from "../../../../components/ui/states";
+import { withTenantContext } from "../../../../db/rls/context";
 import { renderedContext } from "../../../../modules/org/context/context";
-import { requestContext } from "../../../../modules/org/context/store";
-import { RegisterForm, SearchFirst } from "./forms";
+import { appPool, requestContext } from "../../../../modules/org/context/store";
+import { registrationState } from "../../../../modules/patients/patients";
+import { Registration } from "./forms";
 
 export const metadata: Metadata = { title: "Pendaftaran Pasien — Clinic Dashboard" };
 const REGISTRARS = ["fo_cashier", "central_cs"];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+type Props = { searchParams: Promise<{ lead?: string | string[] }> };
+const Main = ({ children }: { children: React.ReactNode }) => (
+  <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <PageTitle title="Pendaftaran Pasien" subtitle="Cari dulu. Bila belum ada, isi data pasien baru." />
+    {children}
+  </main>
+);
 
-async function Body() {
+async function Body({ searchParams }: Props) {
+  const { lead } = await searchParams;
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
   // The title stays (NAV-1): only the page's controls are absent for a role that may not register.
   if (rc.kind === "blocked" || !REGISTRARS.includes(rc.active.context.actingRole)) {
     return (
-      <main className="mx-auto grid w-full max-w-[760px] min-w-0 gap-5">
-        <PageTitle title="Pendaftaran Pasien" />
-        <PermissionState object="pendaftaran pasien" />
-      </main>
+      <Main>
+        <PermissionState object="pendaftaran pasien" page="/pasien/baru" role={rc.kind === "ok" ? rc.active.context.actingRole : undefined} />
+      </Main>
+    );
+  }
+  // Why it is closed stands here before anything is typed (GAPS N03.2); registerAction and the database refuse again.
+  const state = await withTenantContext(await appPool(), rc.active.context, registrationState);
+  if (state !== "open") {
+    return (
+      <Main>
+        {state === "not_live"
+          ? <BlockedState reason="Klinik belum mulai beroperasi" unblock="Pendaftaran pasien dibuka setelah persiapan selesai" />
+          : <BlockedState reason="Klinik sedang tidak menerima pasien baru" unblock="Hubungi Owner klinik" />}
+      </Main>
     );
   }
   const ctx = renderedContext(rc.active.context);
   const needsBranch = !rc.active.context.activeBranchId;
   return (
-    <main className="mx-auto grid w-full max-w-[760px] min-w-0 gap-5">
-      <PageTitle title="Pendaftaran Pasien" />
-      <section aria-labelledby="cari-dulu" className="grid min-w-0 gap-2">
-        <h2 id="cari-dulu" className="m-0 text-base font-semibold text-foreground">Cari dulu</h2>
-        <div className="rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs"><SearchFirst ctx={ctx} /></div>
-      </section>
-      <section aria-labelledby="pasien-baru" className="grid min-w-0 gap-2">
-        <h2 id="pasien-baru" className="m-0 text-base font-semibold text-foreground">Pasien baru</h2>
-        <RegisterForm ctx={ctx} branches={rc.active.branches} needsBranch={needsBranch} />
-      </section>
-    </main>
+    <Main>
+      {/* only central CS books from a lead (lead/[id]/janji) of the two roles here */}
+      <Registration ctx={ctx} branches={rc.active.branches} needsBranch={needsBranch}
+        lead={rc.active.context.actingRole === "central_cs" && typeof lead === "string" && UUID.test(lead) ? lead : undefined} />
+    </Main>
   );
 }
 
-export default function Page() {
+export default function Page(props: Props) {
   return (
-    <Suspense fallback={<LoadingList label="Memuat" />}>
-      <Body />
+    <Suspense fallback={<Main><LoadingList label="Memuat" /></Main>}>
+      <Body {...props} />
     </Suspense>
   );
 }

@@ -62,7 +62,7 @@ export function vendorOrigin(): string {
 
 export function vendorAuth(): Promise<Auth> {
   auth ??= (async () => {
-    const authPool = await openAppPool({ connectionString: env("AUTH_DATABASE_URL"), max: 3 }, AUTH_GROUP_ROLE);
+    const authPool = await openAppPool({ connectionString: env("AUTH_DATABASE_URL"), max: 3 }, AUTH_GROUP_ROLE, "vendor-auth");
     return createAuth({
       pool: authPool,
       baseURL: vendorOrigin(),
@@ -86,7 +86,7 @@ export function vendorAuth(): Promise<Auth> {
 }
 
 export function vendorPool(): Promise<pg.Pool> {
-  pool ??= openAppPool({ connectionString: env("VENDOR_DATABASE_URL"), max: 3 }, VENDOR_GROUP_ROLE).catch((e) => {
+  pool ??= openAppPool({ connectionString: env("VENDOR_DATABASE_URL"), max: 3 }, VENDOR_GROUP_ROLE, "vendor").catch((e) => {
     pool = undefined;
     throw e;
   });

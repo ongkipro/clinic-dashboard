@@ -11,7 +11,7 @@ import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { deleteSegment, type Filters, type Row, saveSegment, searchPatients } from "../../../../modules/patients/search/search";
 
 export type SearchState = { error?: string; rows?: Row[]; more?: boolean; filters?: Filters; q?: string; n?: number; searched?: boolean };
-export type SegmentState = { error?: string; ok?: string; n?: number };
+export type SegmentState = { error?: string; ok?: string; name?: string; n?: number }; // name: what was typed, after a refusal
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
@@ -72,12 +72,12 @@ export async function saveSegmentAction(prev: SegmentState, f: FormData): Promis
   const name = str(f, "name");
   const filters = filtersOf(f);
   const n = (prev.n ?? 0) + 1;
-  if (!UUID.test(key)) return { error: COPY.ERR_INVALID_INPUT, n };
-  if (name.length < 2 || name.length > 60 || Object.keys(filters).length === 0) return { error: COPY.segment, n };
+  if (!UUID.test(key)) return { error: COPY.ERR_INVALID_INPUT, name, n };
+  if (name.length < 2 || name.length > 60 || Object.keys(filters).length === 0) return { error: COPY.segment, name, n };
   try {
     await withTenantContext(await appPool(), c.ctx, (db) => saveSegment(db, key, name, filters));
   } catch (e) {
-    return { error: e instanceof CommandError && e.code === "ERR_INVALID_INPUT" ? COPY.segment : message(e), n };
+    return { error: e instanceof CommandError && e.code === "ERR_INVALID_INPUT" ? COPY.segment : message(e), name, n };
   }
   revalidatePath("/pasien");
   return { ok: "Segmen disimpan.", n };

@@ -4,7 +4,10 @@
 // /vendor/api/console/<action>; the database validates each value, writes vendor_profile_changes for profile changes and logs every
 // outcome. Files never leave the browser: only their SHA-256 (crypto.subtle) is sent and stored, as the operator writer does.
 // No inline style (SEC-21 CSP).
+import Link from "next/link";
 import { useRef, useState } from "react";
+import { Disclosure } from "../../../components/ui/disclosure";
+import { FileInput } from "../../../components/ui/file-input";
 import { NativeSelect } from "../../../components/ui/native-select";
 import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
 import { ConfirmButton } from "../_lib/confirm-button";
@@ -17,8 +20,10 @@ export type ProfileValues = Record<
 >;
 type Storage = { kind: string; provider: string; region: string; country: string };
 export type EvidenceView = {
-  obligation: string; label: string; state: "missing" | "submitted" | "approved" | "rejected" | "revoked"; validUntil: string | null;
-  sha256: string | null; decidedBy: string | null; current: boolean; mine: boolean; gates: string[];
+  obligation: string; label: string; state: "missing" | "submitted" | "approved" | "rejected" | "revoked";
+  sha256: string | null; decidedBy: string | null; current: boolean; mine: boolean;
+  until: string | null; // the last valid day, already in Indonesian
+  expired: boolean;
 };
 
 const FIELDS: { key: keyof ProfileValues; label: string; placeholder: string; type?: string }[] = [
@@ -63,24 +68,32 @@ function useRun() {
     // keeps the page's other query (e.g. ?tenant=) and sets only the notice (REVIEW-W12 n2)
     const u = new URL(window.location.href);
     u.searchParams.set("ok", ok);
+    u.searchParams.delete("ubah"); // back to the facts of the tab
     window.location.replace(u.toString());
   }
   const feedback = error && <p className={s.alert} role="alert">{error}</p>;
   return { busy, run, setError, feedback };
 }
 
-const reasonField = (id: string) => (
+const reasonField = (id: string, example: string) => (
   <div className={s.field}>
     <label className={s.label} htmlFor={id}>Alasan perubahan</label>
-    <input className={s.input} id={id} name="reason" minLength={3} maxLength={500} placeholder="Contoh: Data NIB dari akta terbaru" required />
+    <input className={s.input} id={id} name="reason" minLength={3} maxLength={500} placeholder={example} required />
     <p className={s.help}>Tercatat di riwayat perubahan profil.</p>
   </div>
 );
 
-// Simpan Profil: sends only fields that changed or are still placeholders, and the storage list only when it changed.
-export function ProfileForm({ values, placeholders, storage }: { values: ProfileValues; placeholders: string[]; storage: Storage[] }) {
+// The end of a form opened with ?ubah=: the save button and the way back to the facts.
+const formActions = (label: string, busy: boolean, cancel: string) => (
+  <div className={s.actions}>
+    <Link prefetch={false} href={cancel} className={s.plain}>Batal</Link>
+    <button type="submit" className={s.primary} aria-disabled={busy}>{busy ? "Menyimpan…" : label}</button>
+  </div>
+);
+
+// Simpan Profil: sends only fields that changed or are still placeholders.
+export function ProfileForm({ values, placeholders, cancel }: { values: ProfileValues; placeholders: string[]; cancel: string }) {
   const { busy, run, setError, feedback } = useRun();
-  const byKind = new Map(storage.map((l) => [l.kind, l]));
   return (
     <form
       method="post"
@@ -92,17 +105,12 @@ export function ProfileForm({ values, placeholders, storage }: { values: Profile
         const v = (k: string) => String(f.get(k) ?? "").trim();
         const fields: Partial<ProfileValues> = {};
         for (const { key } of FIELDS) if (v(key) !== values[key] || placeholders.includes(key)) fields[key] = v(key);
-        const next = KINDS.map(({ kind }) => ({ kind, provider: v(`${kind}.provider`), region: v(`${kind}.region`), country: v(`${kind}.country`).toUpperCase() }))
-          .filter((l) => l.provider || l.region || l.country);
-        const same = JSON.stringify(next) === JSON.stringify(storage.map(({ kind, provider, region, country }) => ({ kind, provider, region, country })));
-        if (Object.keys(fields).length === 0 && same) return setError("Belum ada perubahan untuk disimpan.");
-        run("profile-save", { fields, storage: same ? null : next, reason: v("reason") }, "profil");
+        if (Object.keys(fields).length === 0) return setError("Belum ada perubahan untuk disimpan.");
+        run("profile-save", { fields, storage: null, reason: v("reason") }, "profil");
       }}
     >
       <h2 id="ubah-profil" className={s.sectionTitle}>Ubah Profil</h2>
-      {feedback}
-      <fieldset className={s.fieldset}>
-        <legend className={s.legend}>Identitas</legend>
+      <div className={s.row2}>
         {FIELDS.map((x) => (
           <div className={s.field} key={x.key}>
             <label className={s.label} htmlFor={`p-${x.key}`}>{x.label}</label>
@@ -119,28 +127,75 @@ export function ProfileForm({ values, placeholders, storage }: { values: Profile
             {placeholders.includes(x.key) && <p className={s.help}>Masih contoh: {values[x.key]}</p>}
           </div>
         ))}
-      </fieldset>
-      <fieldset className={s.fieldset}>
-        <legend className={s.legend}>Lokasi penyimpanan data</legend>
-        <p className={s.help}>Satu lokasi untuk tiap jenis. Kode negara dua huruf, misalnya ID. Mengubah lokasi membuat bukti pendapat hukum perlu diajukan ulang.</p>
+      </div>
+      {reasonField("profile-reason", "Contoh: Data NIB dari akta terbaru")}
+      {feedback}
+      {formActions("Simpan Profil", busy, cancel)}
+    </form>
+  );
+}
+
+// The storage list goes whole, and only when it changed. One row per kind: columns with one head where the page has the room, else a
+// group per kind (Negara beside Region); every box keeps its own label ("Basis data: penyedia").
+const STORAGE_FIELDS = [
+  { name: "provider", label: "Penyedia", placeholder: "Contoh: Biznet Gio", max: 60 },
+  { name: "region", label: "Region", placeholder: "Contoh: Jakarta", max: 60 },
+  { name: "country", label: "Negara", placeholder: "ID", max: 2 },
+] as const;
+const STORAGE_COLS = "grid-cols-[minmax(0,1fr)_5rem] @min-[30rem]/console:grid-cols-[9rem_minmax(0,1fr)_minmax(0,1fr)_4.5rem]";
+export function StorageForm({ storage, cancel }: { storage: Storage[]; cancel: string }) {
+  const { busy, run, setError, feedback } = useRun();
+  const byKind = new Map(storage.map((l) => [l.kind, l]));
+  return (
+    <form
+      method="post"
+      className={s.form}
+      aria-labelledby="ubah-lokasi"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const f = new FormData(e.currentTarget);
+        const v = (k: string) => String(f.get(k) ?? "").trim();
+        const next = KINDS.map(({ kind }) => ({ kind, provider: v(`${kind}.provider`), region: v(`${kind}.region`), country: v(`${kind}.country`).toUpperCase() }))
+          .filter((l) => l.provider || l.region || l.country);
+        const same = JSON.stringify(next) === JSON.stringify(storage.map(({ kind, provider, region, country }) => ({ kind, provider, region, country })));
+        if (same) return setError("Belum ada perubahan untuk disimpan.");
+        run("profile-save", { fields: {}, storage: next, reason: v("reason") }, "profil");
+      }}
+    >
+      <div className={s.head}>
+        <h2 id="ubah-lokasi" className={s.sectionTitle}>Ubah Lokasi Penyimpanan Data</h2>
+        <p className={s.help}>Satu lokasi untuk tiap jenis. Negara ditulis dua huruf, misalnya ID. Bukti pendapat hukum perlu diajukan ulang setelah lokasi berubah.</p>
+      </div>
+      <div className="grid min-w-0 gap-4 @min-[30rem]/console:gap-2">
+        <div className={`hidden gap-3 text-xs font-semibold text-muted-foreground @min-[30rem]/console:grid ${STORAGE_COLS}`} aria-hidden="true">
+          <span>Jenis</span>
+          {STORAGE_FIELDS.map((x) => <span key={x.name}>{x.label}</span>)}
+        </div>
         {KINDS.map(({ kind, label }) => (
-          <div className={s.row2} key={kind}>
-            <div className={s.field}>
-              <label className={s.label} htmlFor={`${kind}.provider`}>{label}: penyedia</label>
-              <input className={s.input} id={`${kind}.provider`} name={`${kind}.provider`} defaultValue={byKind.get(kind)?.provider ?? ""} placeholder="Contoh: Biznet Gio" maxLength={60} />
-            </div>
-            <div className={s.field}>
-              <label className={s.label} htmlFor={`${kind}.region`}>{label}: region dan negara</label>
-              <input className={s.input} id={`${kind}.region`} name={`${kind}.region`} defaultValue={byKind.get(kind)?.region ?? ""} placeholder="Contoh: Jakarta" maxLength={60} />
-              <input className={`${s.input} ${s.inputCode}`} aria-label={`${label}: kode negara`} name={`${kind}.country`} defaultValue={byKind.get(kind)?.country ?? ""} placeholder="ID" maxLength={2} />
-            </div>
+          <div key={kind} role="group" aria-label={label} className={`grid min-w-0 items-center gap-x-3 gap-y-2 ${STORAGE_COLS}`}>
+            <p className="col-span-2 m-0 text-sm font-semibold @min-[30rem]/console:col-span-1 @min-[30rem]/console:font-medium">{label}</p>
+            {STORAGE_FIELDS.map((x) => (
+              <div className={`${s.field} ${x.name === "provider" ? "col-span-2 @min-[30rem]/console:col-span-1" : ""}`} key={x.name}>
+                <label className="text-sm @min-[30rem]/console:sr-only" htmlFor={`${kind}.${x.name}`}>
+                  <span className="sr-only">{label}: </span>
+                  {x.label}
+                </label>
+                <input
+                  className={s.input}
+                  id={`${kind}.${x.name}`}
+                  name={`${kind}.${x.name}`}
+                  defaultValue={byKind.get(kind)?.[x.name] ?? ""}
+                  placeholder={x.placeholder}
+                  maxLength={x.max}
+                />
+              </div>
+            ))}
           </div>
         ))}
-      </fieldset>
-      {reasonField("profile-reason")}
-      <div className={s.actions}>
-        <button type="submit" className={s.primary} aria-disabled={busy}>{busy ? "Menyimpan…" : "Simpan Profil"}</button>
       </div>
+      {reasonField("storage-reason", "Contoh: Cadangan pindah ke Jakarta")}
+      {feedback}
+      {formActions("Simpan Lokasi", busy, cancel)}
     </form>
   );
 }
@@ -167,7 +222,7 @@ export function IpEnforcementForm({ on, count }: { on: boolean; count: number })
       <p className={s.help}>
         {on
           ? `Konsol hanya bisa dibuka dari ${count} rentang alamat terdaftar.`
-          : `Konsol bisa dibuka dari alamat mana pun, tetap dengan verifikasi dua langkah (DEC-042). ${count} rentang alamat terdaftar.`}
+          : `Konsol bisa dibuka dari alamat mana pun, tetap dengan verifikasi dua langkah. ${count} rentang alamat terdaftar.`}
       </p>
       <div className={s.field}>
         <label className={s.label} htmlFor="ip-reason">Alasan</label>
@@ -189,7 +244,7 @@ export function IpAllowlistEditor({ ranges, on }: { ranges: AllowlistRange[]; on
   const { busy, run, feedback } = useRun();
   return (
     <div className={s.form}>
-      <h3 className={s.label}>Rentang alamat terdaftar</h3>
+      <h3 className={s.sectionTitle}>Rentang alamat terdaftar</h3>
       {feedback}
       {ranges.length === 0 ? (
         <p className={s.boxMuted}>{on ? "Belum ada rentang. Konsol menolak semua alamat." : "Belum ada rentang alamat terdaftar."}</p>
@@ -242,7 +297,7 @@ export function IpAllowlistEditor({ ranges, on }: { ranges: AllowlistRange[]; on
 }
 
 // H-02d: Pemilik Platform records the written opinion; the file's SHA-256 is computed here and the file stays with the vendor.
-export function ResidencyForm() {
+export function ResidencyForm({ cancel }: { cancel: string }) {
   const { busy, run, setError, feedback } = useRun();
   return (
     <form
@@ -260,7 +315,6 @@ export function ResidencyForm() {
       }}
     >
       <h2 id="catat-pendapat" className={s.sectionTitle}>Catat Pendapat Hukum Lokasi Data</h2>
-      {feedback}
       <div className={s.row2}>
         <div className={s.field}>
           <label className={s.label} htmlFor="ro-ref">Nomor referensi</label>
@@ -281,13 +335,12 @@ export function ResidencyForm() {
       </div>
       <div className={s.field}>
         <label className={s.label} htmlFor="ro-file">Berkas pendapat hukum</label>
-        <input className={s.input} id="ro-file" name="file" type="file" accept="application/pdf" required />
-        <p className={s.help}>Berkas tidak diunggah; hanya checksum SHA-256 yang dicatat.</p>
+        <FileInput id="ro-file" name="file" accept="application/pdf" required aria-describedby="ro-file-help" />
+        <p className={s.help} id="ro-file-help">Berkas tidak diunggah; hanya sidik digitalnya yang dicatat.</p>
       </div>
-      {reasonField("ro-reason")}
-      <div className={s.actions}>
-        <button type="submit" className={s.primary} aria-disabled={busy}>{busy ? "Menyimpan…" : "Catat Pendapat Hukum"}</button>
-      </div>
+      {reasonField("ro-reason", "Contoh: Pendapat hukum terbaru diterima")}
+      {feedback}
+      {formActions("Catat Pendapat Hukum", busy, cancel)}
     </form>
   );
 }
@@ -302,44 +355,96 @@ const STATE: Record<EvidenceView["state"], { label: string; tone: StatusTone }> 
 
 // PR-97 vendor obligations: submit (checksum + validity), approve / reject by another platform owner, revoke. The decider selects
 // the document itself; its checksum is computed here and must equal the submitted one (the server refuses `stale` otherwise). The
-// submitted checksum is never sent back as the decider's own.
-export function EvidenceRow({ e }: { e: EvidenceView }) {
+// page never sends the submitted checksum to the decider. One form is open at a time, so the list stays short.
+type Open = { obligation: string; panel: "submit" | "decide" };
+export function EvidenceList({ items }: { items: EvidenceView[] }) {
+  const [open, setOpen] = useState<Open | null>(null);
+  return (
+    <ul className={s.facts} aria-label="Bukti kepatuhan vendor">
+      {items.map((e) => (
+        <EvidenceRow key={e.obligation} e={e} panel={open?.obligation === e.obligation ? open.panel : null}
+          onPanel={(panel) => setOpen(panel && { obligation: e.obligation, panel })} />
+      ))}
+    </ul>
+  );
+}
+
+function EvidenceRow({ e, panel, onPanel }: { e: EvidenceView; panel: Open["panel"] | null; onPanel: (panel: Open["panel"] | null) => void }) {
   const { busy, run, setError, feedback } = useRun();
   const decideForm = useRef<HTMLFormElement>(null);
   // Setujui / Tolak read the same form: the decider's file (its checksum must equal the submitted one) and the reason.
-  const decide = async (decision: "approved" | "rejected") => {
+  const read = () => {
     const f = new FormData(decideForm.current ?? undefined);
-    const file = f.get("file");
-    const reason = String(f.get("reason") ?? "").trim();
-    if (!(file instanceof File) || file.size === 0) return setError("Pilih berkas bukti yang Anda periksa.");
-    if (decision === "rejected" && reason.length < 3) return setError("Tulis alasan penolakan.");
-    run("evidence-decide", { obligation: e.obligation, sha256: await sha256Of(file), decision, reason }, "keputusan");
+    return { file: f.get("file"), reason: String(f.get("reason") ?? "").trim() };
   };
-  const st = e.state === "approved" && !e.current ? { label: "Perlu diajukan ulang", tone: "warning" as StatusTone } : STATE[e.state];
+  const checked = (decision: "approved" | "rejected") => {
+    const { file, reason } = read();
+    if (!(file instanceof File) || file.size === 0) return setError("Pilih berkas bukti yang Anda periksa."), false;
+    if (decision === "rejected" && reason.length < 3) return setError("Tulis alasan penolakan."), false;
+    return true;
+  };
+  const decide = async (decision: "approved" | "rejected") => {
+    if (!checked(decision)) return;
+    const { file, reason } = read();
+    run("evidence-decide", { obligation: e.obligation, sha256: await sha256Of(file as File), decision, reason }, "keputusan");
+  };
+  // The focus follows the panel: into its first control when it opens, back to the button that opened it when it closes.
+  const [back, setBack] = useState<Open["panel"] | null>(null);
+  const show = (next: Open["panel"] | null) => {
+    setError(undefined);
+    setBack(next ? null : panel);
+    onPanel(next);
+  };
+  const st = e.state !== "approved" ? STATE[e.state]
+    : !e.current ? { label: "Perlu diajukan ulang", tone: "warning" as StatusTone }
+    : e.expired ? { label: "Masa berlaku lewat", tone: "warning" as StatusTone }
+    : STATE.approved;
+  const waiting = e.state === "submitted";
   return (
-    <li className={s.card} data-obligation={e.obligation}>
-      <div className={s.header}>
-        <p className={s.cardTitle}>{e.label}</p>
-        <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
+    <li className="grid min-w-0 gap-3 border-b border-border py-3 last:border-b-0" data-obligation={e.obligation}>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        <div className="grid min-w-0 flex-1 basis-40 gap-1">
+          <p className={s.cardTitle}>{e.label}</p>
+          <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
+          {e.state !== "missing" && (
+            <p className={s.help}>
+              {e.until ? `Berlaku sampai ${e.until}` : "Berlaku tanpa batas waktu"}
+              {e.decidedBy && !waiting ? ` · diputuskan oleh ${e.decidedBy}` : ""}
+            </p>
+          )}
+          {waiting && e.mine && <p className={s.help}>Menunggu persetujuan Pemilik Platform lain.</p>}
+        </div>
+        {!panel && (
+          <div className={s.actions}>
+            {waiting && !e.mine && (
+              <button type="button" className={s.plain} autoFocus={back === "decide"} onClick={() => show("decide")}>Periksa Bukti</button>
+            )}
+            <button type="button" className={s.plain} autoFocus={back === "submit"} onClick={() => show("submit")}>{e.state === "missing" ? "Ajukan Bukti" : "Ajukan Ulang"}</button>
+            {e.state === "approved" && (
+              <ConfirmButton
+                label="Cabut Bukti"
+                question={`Cabut bukti ${e.label}? Fitur yang memerlukannya langsung terkunci.`}
+                busy={busy}
+                onConfirm={() => run("evidence-decide", { obligation: e.obligation, sha256: e.sha256, decision: "revoked", reason: "Dicabut Pemilik Platform" }, "dicabut")}
+              />
+            )}
+          </div>
+        )}
       </div>
       {feedback}
-      <dl className={s.pairs}>
-        <div><dt>Berlaku sampai</dt><dd>{e.validUntil ?? "Tanpa batas"}</dd></div>
-        <div><dt>Diputuskan oleh</dt><dd>{e.decidedBy ?? "—"}</dd></div>
-        <div><dt>Checksum</dt><dd className={s.link}>{e.sha256 ?? "—"}</dd></div>
-      </dl>
-      {e.state === "submitted" && !e.mine && (
+      {panel === "decide" && waiting && !e.mine && (
         <form
           method="post"
           ref={decideForm}
           className={s.fieldset}
+          aria-label={`Periksa bukti ${e.label}`}
           // Round 2 (REVIEW-W12 m1): Enter in the reason field never decides; both decisions are two-step buttons below.
           onSubmit={(x) => x.preventDefault()}
         >
           <div className={s.field}>
             <label className={s.label} htmlFor={`check-${e.obligation}`}>Berkas yang Anda periksa</label>
-            <input className={s.input} id={`check-${e.obligation}`} name="file" type="file" accept="application/pdf,image/png,image/jpeg" required />
-            <p className={s.help}>Pilih dokumen yang sama dengan yang diajukan. Berkas yang berbeda ditolak.</p>
+            <FileInput id={`check-${e.obligation}`} name="file" accept="application/pdf,image/png,image/jpeg" required autoFocus aria-describedby={`check-help-${e.obligation}`} />
+            <p className={s.help} id={`check-help-${e.obligation}`}>Pilih dokumen yang sama dengan yang diajukan. Berkas yang berbeda ditolak.</p>
           </div>
           <div className={s.field}>
             <label className={s.label} htmlFor={`why-${e.obligation}`}>Alasan (wajib untuk Tolak)</label>
@@ -351,10 +456,7 @@ export function EvidenceRow({ e }: { e: EvidenceView }) {
               tone="primary"
               question={`Setujui bukti ${e.label}? Fitur yang memerlukannya terbuka.`}
               busy={busy}
-              check={() => {
-                const file = new FormData(decideForm.current ?? undefined).get("file");
-                return !(file instanceof File) || file.size === 0 ? (setError("Pilih berkas bukti yang Anda periksa."), false) : true;
-              }}
+              check={() => checked("approved")}
               onConfirm={() => void decide("approved")}
             />
             {/* HYG-AUDIT-50: a rejection is final, so it asks first (as Cabut Bukti); the confirm re-reads the form. */}
@@ -362,50 +464,49 @@ export function EvidenceRow({ e }: { e: EvidenceView }) {
               label="Tolak"
               question={`Tolak bukti ${e.label}? Bukti perlu diajukan ulang.`}
               busy={busy}
-              check={() => {
-                const f = new FormData(decideForm.current ?? undefined);
-                const file = f.get("file");
-                if (!(file instanceof File) || file.size === 0) return (setError("Pilih berkas bukti yang Anda periksa."), false);
-                if (String(f.get("reason") ?? "").trim().length < 3) return (setError("Tulis alasan penolakan."), false);
-                return true;
-              }}
+              check={() => checked("rejected")}
               onConfirm={() => void decide("rejected")}
             />
+            <button type="button" className={s.plain} onClick={() => show(null)}>Tutup</button>
           </div>
         </form>
       )}
-      {e.state === "submitted" && e.mine && <p className={s.boxMuted}>Menunggu persetujuan Pemilik Platform lain.</p>}
-      {e.state === "approved" && (
-        <ConfirmButton
-          label="Cabut Bukti"
-          question={`Cabut bukti ${e.label}? Fitur yang memerlukannya langsung terkunci.`}
-          busy={busy}
-          onConfirm={() => run("evidence-decide", { obligation: e.obligation, sha256: e.sha256, decision: "revoked", reason: "Dicabut Pemilik Platform" }, "dicabut")}
-        />
+      {panel === "submit" && (
+        <form
+          method="post"
+          className={s.fieldset}
+          aria-label={`Ajukan bukti ${e.label}`}
+          onSubmit={async (x) => {
+            x.preventDefault();
+            const f = new FormData(x.currentTarget);
+            const file = f.get("file");
+            if (!(file instanceof File) || file.size === 0) return setError("Pilih berkas bukti.");
+            run("evidence-submit", { obligation: e.obligation, sha256: await sha256Of(file), validUntil: f.get("validUntil") || null }, "diajukan");
+          }}
+        >
+          <div className={s.row2}>
+            <div className={s.field}>
+              <label className={s.label} htmlFor={`file-${e.obligation}`}>Berkas bukti</label>
+              <FileInput id={`file-${e.obligation}`} name="file" accept="application/pdf,image/png,image/jpeg" required autoFocus aria-describedby={`file-help-${e.obligation}`} />
+              <p className={s.help} id={`file-help-${e.obligation}`}>PDF, PNG, atau JPG. Berkas tidak diunggah; hanya sidik digitalnya yang dicatat.</p>
+            </div>
+            <div className={s.field}>
+              <label className={s.label} htmlFor={`until-${e.obligation}`}>Berlaku sampai (opsional)</label>
+              <input className={s.input} id={`until-${e.obligation}`} name="validUntil" type="date" />
+            </div>
+          </div>
+          <div className={s.actions}>
+            <button type="submit" className={s.primary} aria-disabled={busy}>{busy ? "Mengajukan…" : "Ajukan Bukti"}</button>
+            <button type="button" className={s.plain} onClick={() => show(null)}>Batal</button>
+          </div>
+        </form>
       )}
-      <form
-        method="post"
-        className={s.fieldset}
-        onSubmit={async (x) => {
-          x.preventDefault();
-          const f = new FormData(x.currentTarget);
-          const file = f.get("file");
-          if (!(file instanceof File) || file.size === 0) return setError("Pilih berkas bukti.");
-          run("evidence-submit", { obligation: e.obligation, sha256: await sha256Of(file), validUntil: f.get("validUntil") || null }, "diajukan");
-        }}
-      >
-        <div className={s.row2}>
-          <div className={s.field}>
-            <label className={s.label} htmlFor={`file-${e.obligation}`}>Berkas bukti</label>
-            <input className={s.input} id={`file-${e.obligation}`} name="file" type="file" accept="application/pdf,image/png,image/jpeg" required />
-          </div>
-          <div className={s.field}>
-            <label className={s.label} htmlFor={`until-${e.obligation}`}>Berlaku sampai (opsional)</label>
-            <input className={s.input} id={`until-${e.obligation}`} name="validUntil" type="date" />
-          </div>
-        </div>
-        <button type="submit" className={s.plain} aria-disabled={busy}>{e.state === "missing" ? "Ajukan Bukti" : "Ajukan Ulang"}</button>
-      </form>
+      {!panel && e.sha256 && (
+        <Disclosure summary="Detail teknis">
+          <p className={s.help}>Sidik digital berkas (SHA-256)</p>
+          <p className={s.link}>{e.sha256}</p>
+        </Disclosure>
+      )}
     </li>
   );
 }

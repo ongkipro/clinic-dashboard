@@ -1,7 +1,7 @@
-/* DESIGN.md tokens (Hybrid shadcn/ui Admin Dashboard, D-15 light only, D-16 tenant accent).
-   Values mirror src/styles/tokens.ts; tests/ui/tokens.spec.ts keeps them equal.
-   Tenant accent: a server-validated hex (checkAccent) may override --tint and
-   --tint-soft on <html>; nothing else is tenant-overridable (UI-8). */
+/* DESIGN.md tokens (Volum Admin structure, D-15 light only, D-16 tenant accent) with the colour, motion and depth layer.
+   Values mirror src/styles/tokens.ts; tests/ui/tokens.spec.ts keeps them equal and proves the contrast for every accent.
+   One input: --tint, a server-validated hex (checkAccent). It may be set on <html> or, inline, on a wrapper; nothing else is
+   tenant-overridable (UI-8). Every pale surface, the companions of the accent and the shadows follow it below. */
 /* Tailwind scans src only (HYG-AUDIT-98): with no source it read every file outside .gitignore, tests, scripts and
    Markdown included, so a class-like word there shipped as CSS. The path is relative to this file. */
 @import "tailwindcss" source("../");
@@ -9,44 +9,45 @@
    file stays a source. */
 @source "../../tests/ui/nfr4-regressions.test.ts";
 
+/* Registered as a colour, so choosing another clinic colour fades through the whole app. The first value may not be a var(). */
+@property --tint {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0A6E86;
+}
+
 :root {
   color-scheme: only light;
 
+  /* Ink, boundaries and status: the same for every clinic. */
   --bg: #FFFFFF;
-  --bg-grouped: #F2F2F7;
   --surface: #FFFFFF;
-  --surface-2: #E9E9EE;
-  --label: #000000;
-  --label-2: #636366;
-  --label-3: #8A8A8E;
-  --separator: #C6C6C8;
-  --control-border: #7C7C80;
+  --label: #101418;
+  --label-2: #585E67;
+  --label-3: #7F848C;
+  --control-border: #7F848C;
+  --control-border-hover: #484D55; /* darker than rest: a hovered field never fades */
   --tint: #0A6E86;
   --on-tint: #FFFFFF;
-  --tint-soft: #E2EEF0;
-  /* Hover/pressed fill: the accent darkened 8% (pressedOf in tokens.ts). Overridden
-     together with --tint when a tenant accent is applied. */
-  --tint-pressed: color-mix(in srgb, var(--tint) 92%, #000000);
-  --danger: #C4281C;
-  --danger-soft: #FDECEA;
-  --danger-pressed: #FBE2DF;
-  --secondary-pressed: var(--separator); /* hover/pressed fill of the secondary button */
-  --warning: #A14F00;
-  --warning-soft: #FFF1DF;
-  --success: #1E7A34;
-  --success-soft: #E7F5EA;
-  --locked: #4B3FB5;
-  --locked-soft: #EEEBFB;
-  --neutral: #3A3A3C;
-  --neutral-soft: #E9E9EE;
-  --badge: #D70015;
-  --chart-1: #0072B2;
-  --chart-2: #D55E00;
-  --chart-3: #009E73;
-  --chart-4: #B5568C;
+  --danger: #B42525;
+  --danger-soft: #FCEBE9;
+  --danger-pressed: #F8DCD9;
+  --danger-active: #F5D2CE;
+  --warning: #8A5200;
+  --warning-soft: #FDEDC0;
+  --success: #276B3C;
+  --success-soft: #E8F3E9;
+  --neutral: #4A4F58;
+  --neutral-soft: #F3F5F8;
+  --locked: var(--neutral); /* signed or closed: neutral ink with the lock and its word; violet belongs to the care subject */
+  --locked-soft: var(--neutral-soft);
+  --badge: #C2152A;
+  --support: var(--neutral); /* quiet icon ink */
+  --support-mark: var(--label-3); /* comparison period in a chart */
 
-  /* Radius, spacing, motion (DESIGN.md + design/admin-contract.json). */
+  /* Radius, spacing (DESIGN.md + design/admin-contract.json). */
   --radius-group: 10px;
+  --radius-panel: 14px; /* the inset content panel */
   --radius-sheet: 16px;
   --radius-field: 8px;
   --radius-capsule: 999px;
@@ -68,55 +69,206 @@
   --page-narrow: 760px;
   --page-standard: 1200px;
   --page-wide: 1280px;
-  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
-  --dur-sheet: 300ms;
-  --dur-press: 120ms;
-  --dur-fade: 200ms;
+
+  /* Motion. A name says what it is for; curves and durations are written here only (DESIGN.md Motion). */
+  --spring: cubic-bezier(0.22, 1, 0.36, 1); /* bounce 0 */
+  --spring-snap: cubic-bezier(0.3, 1.2, 0.5, 1); /* bounce .15 */
+  --t-hover: 0.15s; /* colour in and out; a press is 0s in */
+  --t-release: 0.32s; /* a pressed button comes back */
+  --t-glide: 0.38s; /* the chip, the visit step */
+  --t-react: 0.42s; /* one part of an icon, once */
+  --t-menu: 0.26s;
+  --t-menu-out: 0.12s;
+  --t-sheet: 0.42s;
+  --t-sheet-out: 0.2s;
+  --t-arrive: 0.2s; /* a page or a changed part fades in */
+  --t-wash: 1.4s; /* the green receipt behind a row */
+  --t-hold: 1600ms; /* a result cannot be pressed for this long: time, not motion */
+  /* Names from before the layer. */
+  --ease-sheet: var(--spring);
+  --dur-sheet: var(--t-sheet);
+  --dur-press: var(--t-hover);
+  --dur-fade: var(--t-arrive);
 
   /* Sidebar geometry tokens (defined in CSS so Vendor CSP never requires inline style). */
   --sidebar-width: 16rem;
   --sidebar-width-icon: 3rem;
   --sidebar-width-mobile: 18rem;
 
-  /* shadcn/ui semantic names mapped onto the DESIGN.md tokens (UI-9). */
+  /* shadcn/ui semantic names of the fixed tokens (UI-9). */
   --background: var(--bg);
   --foreground: var(--label);
   --card: var(--surface);
   --card-foreground: var(--label);
   --popover: var(--surface);
   --popover-foreground: var(--label);
-  --primary: var(--tint);
   --primary-foreground: var(--on-tint);
-  --secondary: var(--surface-2);
-  --secondary-foreground: var(--label);
-  --muted: var(--surface-2);
   --muted-foreground: var(--label-2);
-  --accent: var(--tint-soft);
-  --accent-foreground: var(--tint);
+  --accent-foreground: var(--label);
   --destructive: var(--danger);
   --destructive-foreground: var(--on-tint);
-  --border: color-mix(in srgb, var(--separator) 72%, transparent);
   --input: var(--control-border);
-  --ring: var(--tint);
   --radius: var(--radius-field);
-
-  /* shadcn/ui sidebar semantic tokens */
-  --sidebar: var(--surface);
   --sidebar-foreground: var(--label);
-  --sidebar-primary: var(--tint);
   --sidebar-primary-foreground: var(--on-tint);
-  --sidebar-accent: var(--tint-soft);
-  --sidebar-accent-foreground: var(--tint);
-  --sidebar-border: var(--border);
-  --sidebar-ring: var(--tint);
+  --sidebar-accent-foreground: var(--label);
 }
+/* The spring model (mass 1, stiffness (2pi/d)^2, damping 4pi(1-bounce)/d), sampled. */
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --spring: linear(0, 0.004 1%, 0.02 2.3%, 0.082 5%, 0.158 7.5%, 0.46 16.5%, 0.555 19.8%, 0.637 23%, 0.707 26.3%, 0.77 29.8%, 0.82 33.3%, 0.863 37%, 0.902 41.5%, 0.931 46.3%, 0.955 51.7%, 0.973 58%, 0.992 73.3%, 1);
+    --spring-snap: linear(0, 0.006 1.3%, 0.026 2.8%, 0.057 4.3%, 0.096 5.8%, 0.191 8.8%, 0.514 18%, 0.613 21.3%, 0.698 24.5%, 0.765 27.5%, 0.825 30.8%, 0.873 34%, 0.914 37.5%, 0.946 41.3%, 0.971 45.5%, 0.989 50.2%, 1 55.8%, 1.006 67.8%, 1);
+  }
+}
+
+/* Everything that follows the clinic's accent, aliases included. A var() resolves on the element that declares it, so all of
+   it is declared again wherever an inline --tint is set (the public shell's wrapper), not on <html> alone.
+   The hex values are the default accent's: a browser without relative colour keeps those cool grounds under any accent. */
+:root,
+[style*="--tint:"] {
+  /* The accent, solid. */
+  --tint-pressed: color-mix(in srgb, var(--tint) 88%, #000000); /* hover of a filled button (name kept) */
+  --tint-active: color-mix(in srgb, var(--tint) 74%, #000000); /* pressed or sending */
+  --tint-ink: color-mix(in oklab, var(--tint) 80%, #000000); /* text on a pale accent fill */
+
+  /* The four subjects: what a menu area, a page tile or a figure is about. Never a status (DESIGN.md Subjects). */
+  --s-main: var(--tint);
+  --s-office: #2166BB;
+  --s-care: #734FB1;
+  --s-goods: #9D3E82;
+
+  /* The ground, pale to strong. */
+  --bg-grouped: #F0FAFE; /* the app frame */
+  --frame-2: #F3F7FF; /* lower end of the frame's gradient */
+  --sidebar-hover: #EAF8FD; /* under the pointer */
+  --pressed: #D0EEF8; /* pressed; the marked row of a list being typed in */
+  --surface-2: #E7F5FA; /* tracks, nested fills */
+  --separator: #D9E5EA; /* hairline */
+  --tint-soft: #D4F3FE; /* soft button, chosen row; text in --tint-ink */
+  --tint-select-hover: #C3EDFC;
+  --tint-select-active: #AFE5F7;
+  --tint-done: #B9E7F6; /* finished visit step */
+  --glow: linear-gradient(100deg, #D6F4FE, #E7EFFF); /* behind title and tabs of home and summary pages; the one lit card */
+
+  /* Depth: a shadow carries the ground's hue, never pure black. */
+  --shade: color-mix(in srgb, var(--tint) 40%, #14161C);
+  --scrim: color-mix(in srgb, var(--shade) 25%, rgb(16 18 22 / 0.42));
+  --e-control: 0 1px 2px color-mix(in srgb, var(--shade) 12%, transparent);
+  --e-accent: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 1px 2px color-mix(in srgb, var(--shade) 30%, transparent), 0 3px 8px color-mix(in srgb, var(--tint) 24%, transparent); /* the filled button */
+  --e-chip: 0 0 0 0.5px color-mix(in srgb, var(--shade) 12%, transparent), 0 1px 2px color-mix(in srgb, var(--shade) 14%, transparent), 0 3px 8px color-mix(in srgb, var(--shade) 9%, transparent);
+  --e-panel: 0 0 0 0.5px color-mix(in srgb, var(--shade) 9%, transparent), 0 1px 3px color-mix(in srgb, var(--shade) 8%, transparent), 0 10px 30px color-mix(in srgb, var(--shade) 7%, transparent);
+  --e-over: 0 0 0 0.5px color-mix(in srgb, var(--shade) 18%, transparent), 0 6px 16px color-mix(in srgb, var(--shade) 14%, transparent), 0 24px 56px color-mix(in srgb, var(--shade) 20%, transparent);
+  --shadow-control: var(--e-control);
+  --shadow-panel: var(--e-panel);
+  --shadow-overlay: var(--e-over);
+
+  /* The same colours under the names the app already uses. */
+  --rail: var(--bg-grouped);
+  --border: var(--separator);
+  --support-soft: var(--surface-2);
+  --support-border: var(--separator);
+  --support-fill: var(--tint-soft);
+  --support-hover: var(--tint-select-hover);
+  --support-active: var(--tint-select-active);
+  --tint-select: var(--tint-soft);
+  --primary: var(--tint);
+  --ring: var(--tint);
+  --secondary: var(--support-fill);
+  --secondary-pressed: var(--support-hover); /* hover fill of the secondary button */
+  --secondary-foreground: var(--tint-ink);
+  --muted: var(--surface-2);
+  --accent: var(--sidebar-hover); /* shadcn's hover fill; the clinic's accent is --primary */
+  --chart-1: var(--s-main);
+  --chart-2: var(--s-care);
+  --chart-3: var(--s-office);
+  --chart-4: var(--s-goods);
+  --sidebar: var(--rail);
+  --sidebar-primary: var(--tint);
+  --sidebar-ring: var(--tint);
+  --sidebar-accent: var(--pressed); /* the older name; the current row wears the chip (layer.css) */
+  --sidebar-border: var(--border);
+}
+
+@supports (color: oklch(from #fff 0.5 0.1 calc(mod(h, 360) + 1))) {
+  :root,
+  [style*="--tint:"] {
+    /* Switches, 0 or 1; the 99999 makes a step. c and h get their value where the variable is used, inside oklch(from …): is the
+       accent a real colour, and does it stand in the window of hues of a companion. */
+    --is-colour: clamp(0, (c - 0.04) * 99999, 1);
+    --near-office: clamp(0, (21 - max(h - 256, 256 - h)) * 99999, 1);
+    --near-care: clamp(0, (21 - max(h - 298, 298 - h)) * 99999, 1);
+    --near-goods: clamp(0, (26.5 - max(mod(h - 345.5 + 180, 360) - 180, 180 - mod(h - 345.5 + 180, 360))) * 99999, 1);
+    /* The companions stand at 256, 298 and 340. Only one that would sit beside the accent moves, to 205. */
+    --s-office: oklch(from var(--tint) 0.515 0.15 calc(256 - 51 * var(--near-office) * var(--is-colour)));
+    --s-care: oklch(from var(--tint) 0.515 0.15 calc(298 - 93 * var(--near-care) * var(--is-colour)));
+    --s-goods: oklch(from var(--tint) 0.515 0.15 calc(340 - 135 * var(--near-goods) * var(--is-colour)));
+    /* The ground: the accent's own hue from teal to violet; a red, orange, yellow, green or grey accent gets a cool one (268), so a
+       pale surface is never beige, pink or grey and never looks like a status. */
+    --warm: clamp(0, (97.5 - max(mod(h - 77.5 + 180, 360) - 180, 180 - mod(h - 77.5 + 180, 360))) * 99999, 1);
+    --gh: calc(h + (268 - h) * max(var(--warm), 1 - var(--is-colour)));
+    --bg-grouped: oklch(from var(--tint) 0.979 0.012 var(--gh));
+    --frame-2: oklch(from var(--tint) 0.977 0.012 calc(var(--gh) + 45));
+    --sidebar-hover: oklch(from var(--tint) 0.97 0.016 var(--gh));
+    --pressed: oklch(from var(--tint) 0.93 0.034 var(--gh));
+    --surface-2: oklch(from var(--tint) 0.962 0.016 var(--gh));
+    --separator: oklch(from var(--tint) 0.915 0.015 var(--gh));
+    --tint-soft: oklch(from var(--tint) 0.946 0.036 var(--gh));
+    --tint-select-hover: oklch(from var(--tint) 0.922 0.048 var(--gh));
+    --tint-select-active: oklch(from var(--tint) 0.89 0.06 var(--gh));
+    --tint-done: oklch(from var(--tint) 0.9 0.052 var(--gh));
+    --glow: linear-gradient(100deg, oklch(from var(--tint) 0.948 0.034 var(--gh)), oklch(from var(--tint) 0.952 0.026 calc(var(--gh) + 45)));
+  }
+}
+
+/* A subject on an element: --c is its ink, the others its pale strengths and its lift. f0 is a figure or a thing without a subject. */
+.f0 { --c: var(--label-2); }
+.f1 { --c: var(--s-main); }
+.f2 { --c: var(--s-office); }
+.f3 { --c: var(--s-care); }
+.f4 { --c: var(--s-goods); }
+:is(.f0, .f1, .f2, .f3, .f4) {
+  --c-soft: color-mix(in oklab, var(--c) 14%, #FFFFFF); /* tile at rest */
+  --c-foot: color-mix(in oklab, var(--c) 9%, #FFFFFF); /* foot of a figure card */
+  --c-line: color-mix(in oklab, var(--c) 55%, #FFFFFF); /* its edge under the pointer */
+  --c-lit: color-mix(in oklab, var(--c) 86%, #FFFFFF); /* light end of a solid tile */
+  --e-lift: 0 6px 18px color-mix(in srgb, var(--c) 16%, transparent);
+}
+@supports (color: oklch(from #fff l c h)) {
+  :is(.f2, .f3, .f4) {
+    --c-soft: oklch(from var(--c) 0.93 min(c, 0.042) h);
+    --c-foot: oklch(from var(--c) 0.965 min(c, 0.02) h);
+  }
+}
+/* The accent's own pale fills stand on the ground's hue: a rose, red or brown accent never paints a pink or beige tile. */
+.f1 { --c-soft: var(--tint-soft); --c-foot: var(--sidebar-hover); }
+.f0 { --c-soft: var(--surface-2); --c-foot: var(--surface); }
+/* People: round, initials, one of three cool fills by name (tile.tsx personTone). It tells neighbours apart and means nothing. */
+.p1 { --p: #0A5566; --ps: #D3F1FA; }
+.p2 { --p: #264A8E; --ps: #DFEAFF; }
+.p3 { --p: #503D88; --ps: #EAE5FF; }
 
 /* Increased contrast (DESIGN.md). */
 @media (prefers-contrast: more) {
-  :root {
+  :root,
+  [style*="--tint:"] {
+    --label-2: #3A4048;
+    --control-border: #484D55;
+    --separator: #7F848C;
+  }
+}
+
+/* Paper is neutral: receipts, shift summaries and labels print black on white, without fills. */
+@media print {
+  :root,
+  [style*="--tint:"] {
+    --bg-grouped: #FFFFFF;
+    --surface-2: #FFFFFF;
+    --neutral-soft: #FFFFFF;
+    --label: #000000;
     --label-2: #3A3A3C;
-    --separator: var(--control-border);
-    --border: var(--control-border);
+    --neutral: #000000;
+    --separator: #8A8A8E;
+    --border: #C6C6C8;
   }
 }
 
@@ -139,6 +291,7 @@
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
+  --color-input-hover: var(--control-border-hover);
   --color-ring: var(--ring);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
@@ -146,13 +299,33 @@
   --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
   --color-sidebar-accent: var(--sidebar-accent);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-hover: var(--sidebar-hover);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
+  --color-tint-ink: var(--tint-ink);
+  --color-s-main: var(--s-main);
+  --color-s-office: var(--s-office);
+  --color-s-care: var(--s-care);
+  --color-s-goods: var(--s-goods);
   --color-tint-pressed: var(--tint-pressed);
+  --color-tint-active: var(--tint-active);
+  --color-tint-select: var(--tint-select);
+  --color-tint-select-hover: var(--tint-select-hover);
+  --color-tint-select-active: var(--tint-select-active);
+  --color-tint-done: var(--tint-done);
+  --color-pressed: var(--pressed);
+  --color-support: var(--support);
+  --color-support-soft: var(--support-soft);
+  --color-support-hover: var(--support-hover);
+  --color-support-active: var(--support-active);
+  --color-support-border: var(--support-border);
+  --color-support-mark: var(--support-mark);
+  --color-scrim: var(--scrim);
+  --color-danger-active: var(--danger-active);
   --color-grouped: var(--bg-grouped);
   --color-label-2: var(--label-2);
   --color-success: var(--success);
@@ -169,8 +342,24 @@
   --radius-sm: 6px;
   --radius-md: var(--radius-field);
   --radius-lg: var(--radius-group);
-  --radius-xl: var(--radius-sheet);
+  --radius-xl: var(--radius-panel);
+  /* Depth: button and field, chip, menu and popover, dialog and sheet. */
+  --shadow-xs: var(--e-control);
+  --shadow-sm: var(--e-chip);
+  --shadow-md: var(--e-over);
+  --shadow-lg: var(--e-over);
+  --ease-spring: var(--spring);
+  --ease-snap: var(--spring-snap);
   --font-sans: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+/* Steps of the page width (ADAPTIVE.md). em = body text, so large text and an open menu count. Used as @t3/page:… */
+@theme {
+  --container-t2: 40em;
+  --container-t3: 60em;
+  --container-t4: 78em;
+  --container-t5: 104em;
+  --container-t6: 144em;
 }
 
 /* Standard 16 px root; desktop admin precision (14 px body), mobile touch ergonomics. */
@@ -187,7 +376,7 @@ body {
 }
 .tabular { font-variant-numeric: tabular-nums; }
 
-/* Placeholders use --label-2 (5.99:1 on white, WCAG 2.2 AA) and never replace a visible label (DESIGN.md). */
+/* Placeholders use --label-2 (6.54:1 on white, WCAG 2.2 AA) and never replace a visible label (DESIGN.md). */
 @layer base {
   * {
     border-color: var(--border);
@@ -239,25 +428,32 @@ body {
 }
 html.reduce-transparency .bar-glass { background: #FFFFFF; backdrop-filter: none; }
 
-/* Sheets (vaul) use the DESIGN.md motion: 300 ms, cubic-bezier(0.32, 0.72, 0, 1). */
+/* Sheets that vaul moves: in on a spring, out fast. The unfolding of a wide sheet is .overlay-sheet in layer.css. */
 [data-vaul-drawer] {
-  animation-duration: var(--dur-sheet) !important;
-  animation-timing-function: var(--ease-sheet) !important;
-  transition-duration: var(--dur-sheet) !important;
-  transition-timing-function: var(--ease-sheet) !important;
+  animation-duration: var(--t-sheet) !important;
+  animation-timing-function: var(--spring) !important;
+  transition-duration: var(--t-sheet) !important;
+  transition-timing-function: var(--spring) !important;
+}
+[data-vaul-drawer][data-state="closed"] {
+  animation-duration: var(--t-sheet-out) !important;
+  animation-timing-function: ease-in !important;
 }
 [data-vaul-overlay] {
-  animation-duration: var(--dur-fade) !important;
-  transition-duration: var(--dur-fade) !important;
+  animation-duration: var(--t-arrive) !important;
+  transition-duration: var(--t-arrive) !important;
 }
 @keyframes sheet-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes sheet-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  html { transition: --tint 0.4s ease-out; } /* choosing another clinic colour */
+}
 @media (prefers-reduced-motion: reduce) {
   :root { --dur-press: 1ms; }
   [data-vaul-drawer] {
     transform: none !important;
     transition-property: opacity !important;
-    animation-duration: var(--dur-fade) !important;
+    animation-duration: var(--t-arrive) !important;
     animation-timing-function: linear !important;
   }
   [data-vaul-drawer][data-state="open"] { animation-name: sheet-fade-in !important; }

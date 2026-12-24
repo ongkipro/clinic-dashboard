@@ -1,28 +1,29 @@
 "use server";
 // Pendampingan actions (UX-7, PR-9, CLIN-001–003; T-051): Mulai Pendampingan (open the intake), Simpan Draf,
 // Kirim ke Dokter, and Konfirmasi & Kirim ke Kasir (C-01). Each refuses a form rendered in another context first (HYG-009 B2-1), carries the form's
-// idempotency key (rotated after every answer: n; BC Pendamping keeps it after an unknown outcome or a refusal before the database
+// idempotency key (rotated after every answer: n; BC Pembimbing keeps it after an unknown outcome or a refusal before the database
 // call, below), and lets the database decide authority. A refused score,
 // diagnosis or signing field comes back as a value (audited, nothing written), shown in words.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
-import { type FactInput, NO_ALLERGY, openIntake, saveIntake, sendIntake } from "../../../modules/clinical/intake/intake";
+import { type FactInput, openIntake, saveIntake, sendIntake, visitIntake } from "../../../modules/clinical/intake/intake";
 import { confirmSelection, type SelectionItem } from "../../../modules/pharmacy/pharmacy";
 import { assignGuidingBc } from "../../../modules/commission/commission";
 import { known, nAfter } from "../kasir/retry";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
-import { CHIP_ORDER, FACT_ORDER, REFUSAL } from "./labels";
+import { type Asked, INTAKE_QUESTION, intakeQuestions, isNotKnown, NO_TEXT, NOT_KNOWN, YES } from "../pemeriksaan/safety";
+import { CHIP_ORDER, FACT_LABEL, FACT_ORDER, priorFact, REFUSAL } from "./labels";
 import { qtyField } from "../../../modules/import/sheet";
 
 export type IntakeState = { error?: string; ok?: string; n?: number };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
-  ERR_FORBIDDEN: "Hanya BC cabang ini yang membuka pendampingan, dan hanya BC pembimbingnya yang mengubah.",
+  ERR_FORBIDDEN: "Hanya BC cabang ini yang membuka pendampingan, dan hanya BC yang mengisi intake yang mengubahnya.",
   ERR_NOT_FOUND: "Kunjungan tidak ditemukan di cabang ini. Muat ulang halaman.",
   ERR_VERSION_CONFLICT: "Intake sudah terkirim atau kunjungan sudah selesai. Muat ulang halaman.",
   ERR_INVALID_INPUT: "Periksa kembali isian. Keluhan wajib diisi (3–1000 huruf) sebelum dikirim.",
@@ -31,7 +32,7 @@ const COPY: Record<string, string> = {
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: IntakeState, s: IntakeState): IntakeState => ({ ...s, n: (p.n ?? 0) + 1 });
-// HYG-AUDIT-96 (the HYG-AUDIT-95 rule, BC Pendamping only): a refusal before the database call keeps n, so the form keeps its key (unused,
+// HYG-AUDIT-96 (the HYG-AUDIT-95 rule, BC Pembimbing only): a refusal before the database call keeps n, so the form keeps its key (unused,
 // or the one to keep after an unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
 const stay = (p: IntakeState, s: IntakeState): IntakeState => ({ ...s, n: p.n ?? 0 });
 const message = (e: unknown) => {
@@ -64,18 +65,33 @@ export async function openAction(p: IntakeState, f: FormData): Promise<IntakeSta
 }
 
 // The form's fields: complaint; per fact kind `fact_<kind>` (a new value) or `same_<kind>` (the history fact id
-// confirmed unchanged); chips `chip` (repeated); `note`. Sent as given; the database decides.
+// confirmed unchanged), and for a safety question `ans_<kind>` (yes, no, unknown; rule 126) whose "yes" carries its text; chips `chip` (repeated); `note`. Sent as given; the database decides.
 function payload(f: FormData) {
   const facts: FactInput[] = [];
-  for (const kind of FACT_ORDER) {
+  for (const kind of [...FACT_ORDER, "change" as const]) {
     const same = str(f, `same_${kind}`);
-    // The structured "Tidak ada alergi" choice writes the one value the caution readers know is not an allergy.
-    const value = kind === "allergy" && str(f, "no_allergy") === "1" ? NO_ALLERGY : str(f, `fact_${kind}`);
+    const answer = str(f, `ans_${kind}`);
+    // "Tidak" writes a fixed text (for an allergy the one value the caution readers know is not an allergy), "Tidak tahu" too.
+    const value = answer === "no" && kind in NO_TEXT ? NO_TEXT[kind as Asked] : answer === "unknown" ? NOT_KNOWN : str(f, `fact_${kind}`) || (answer === "yes" ? YES : "");
     if (UUID.test(same) && !value) facts.push({ kind, same_as: same });
     else if (value) facts.push({ kind, value });
   }
   const chips = f.getAll("chip").filter((c): c is string => typeof c === "string" && CHIP_ORDER.includes(c));
   return { complaint: str(f, "complaint") || null, facts, observation: { chips: chips as never, note: str(f, "note") || null } };
+}
+
+// The questions still without an explicit answer (rule 126). "Same as last visit" answers one unless that answer was itself "Tidak tahu";
+// "Ya" without its text answers only pregnancy.
+async function unanswered(db: Parameters<Parameters<typeof withTenantContext>[2]>[0], visitId: string, facts: FactInput[]): Promise<string[]> {
+  const page = await visitIntake(db, visitId);
+  const asked = intakeQuestions({ category: page.visit.serviceCategory, sex: page.patient.sex, birthDate: page.patient.birthDate, on: page.visit.checkedInAt.toISOString(), before: page.visitsBefore.length > 0 });
+  return asked.filter((kind) => {
+    const x = facts.find((y) => y.kind === kind);
+    if (!x) return true;
+    if ("value" in x) return x.value === YES && kind !== "pregnancy";
+    const h = page.history.find((y) => y.id === x.same_as);
+    return !h || isNotKnown(priorFact(h).text);
+  }).map((kind) => (facts.some((y) => y.kind === kind && "value" in y) ? `${FACT_LABEL[kind]}: ${INTAKE_QUESTION[kind].detail.toLowerCase()}` : INTAKE_QUESTION[kind].ask));
 }
 
 export async function saveAction(p: IntakeState, f: FormData): Promise<IntakeState> {
@@ -90,14 +106,16 @@ export async function saveAction(p: IntakeState, f: FormData): Promise<IntakeSta
   if (send && (!body.complaint || body.complaint.length < 3)) return next(p, { error: "Isi keluhan utama pasien sebelum dikirim ke dokter." });
   const r = await inContext(f, async (db, key) => {
     const saved = await saveIntake(db, key, intake, body);
-    if (!saved.ok) return saved;
-    if (send) await sendIntake(db, sendKey, intake);
-    return saved;
+    if (!saved.ok || !send) return { saved, missing: [] };
+    const missing = await unanswered(db, visit, body.facts);
+    if (missing.length === 0) await sendIntake(db, sendKey, intake);
+    return { saved, missing };
   });
   if (r.error) return next(p, { error: r.error });
-  if (r.value && !r.value.ok) return next(p, { error: REFUSAL[r.value.code] ?? COPY.ERR_INVALID_INPUT });
+  if (r.value && !r.value.saved.ok) return next(p, { error: REFUSAL[r.value.saved.code] ?? COPY.ERR_INVALID_INPUT });
   revalidatePath(`/pendampingan/${visit}`);
   revalidatePath("/pendampingan");
+  if (r.value?.missing.length) return next(p, { error: `Draf tersimpan, tetapi belum terkirim. Jawab dulu: ${r.value.missing.join(" ")}` });
   return next(p, { ok: send ? "Terkirim ke dokter. Dokter melihat intake ini di pemeriksaan." : "Draf tersimpan." });
 }
 
@@ -110,6 +128,8 @@ const SELECTION_REASON: Record<string, string> = {
   "services and products only": "Paket dibeli di Kasir, bukan lewat pilihan ini.",
   "the selection of this visit is confirmed": "Pilihan kunjungan ini sudah dikonfirmasi.",
   "the visit is closed": "Kunjungan sudah selesai.",
+  item_held: "Dokter menahan salah satu tindakan yang dipilih karena kontraindikasi. Muat ulang halaman, lalu pilih yang lain.",
+  item_refused: "Pasien menolak salah satu tindakan yang dipilih. Muat ulang halaman, lalu pilih yang lain.",
   quantity: "Jumlah diisi angka lebih dari 0 (paling banyak 1000).",
 };
 export async function confirmAction(p: IntakeState, f: FormData): Promise<IntakeState> {
@@ -133,14 +153,14 @@ export async function confirmAction(p: IntakeState, f: FormData): Promise<Intake
   return next(p, { ok: "Pilihan dikonfirmasi dan dikirim ke Kasir (Siap ditagih)." });
 }
 
-// BC Pendamping (HYG-AUDIT-42; K17/K19 commission, guiding_bc_assign): the acting BC becomes the guiding BC of an active care plan that has
+// BC Pembimbing (HYG-AUDIT-42; K17/K19 commission, guiding_bc_assign): the acting BC becomes the guiding BC of an active care plan that has
 // none (applies at once). Replacing another BC opens an attribution_correction approval whose requesters are FO/cashier, manager and
 // finance (0022), not the BC, so the card offers no replacement: the BC asks the manager, who replaces it from Profil Pasien (HYG-AUDIT-44).
 // Keyed by the form; a known refusal rotates the key, an unknown outcome keeps it so a retry replays the stored answer (nAfter).
 const GUIDING_REASON: Record<string, string> = {
-  reason: "Rencana ini sudah punya BC Pendamping lain. Muat ulang halaman.",
+  reason: "Rencana ini sudah punya BC Pembimbing lain. Muat ulang halaman.",
   plan_closed: "Rencana sudah ditutup. Muat ulang halaman.",
-  not_a_bc: "Hanya BC yang dapat menjadi BC Pendamping.",
+  not_a_bc: "Hanya BC yang dapat menjadi BC Pembimbing.",
   "care plan not found": "Rencana tidak ditemukan di cabang ini. Muat ulang halaman.",
 };
 export async function guidingAction(p: IntakeState, f: FormData): Promise<IntakeState> {
@@ -157,7 +177,7 @@ export async function guidingAction(p: IntakeState, f: FormData): Promise<Intake
   try {
     await withTenantContext(await appPool(), rc.active.context, (db) => assignGuidingBc(db, key, plan, me));
     revalidatePath(`/pendampingan/${visit}`);
-    return next(p, { ok: "Anda tercatat sebagai BC Pendamping rencana ini." });
+    return next(p, { ok: "Anda tercatat sebagai BC Pembimbing rencana ini." });
   } catch (e) {
     const why = e instanceof CommandError ? GUIDING_REASON[(e as { reason?: string }).reason ?? ""] : undefined;
     // A known refusal may mean the plan changed (another BC set meanwhile): re-render so the card shows the current state.

@@ -65,6 +65,7 @@ export const catalogVersions = pgTable(
     controlValidityDays: integer("control_validity_days"),
     bookingDpEnabled: boolean("booking_dp_enabled").notNull().default(false),
     bookingDpAmount: bigint("booking_dp_amount", { mode: "number" }),
+    bookingDpNewOnly: boolean("booking_dp_new_only").notNull().default(false), // P08 (0277): only patients who never came pay it
     minDpPct: integer("min_dp_pct"),
     installmentsAllowed: boolean("installments_allowed").notNull().default(false),
     validityDays: integer("validity_days"),
@@ -113,6 +114,7 @@ export const catalogVersions = pgTable(
     check("catalog_versions_price_check", sql`${t.normalPrice} >= 0 and ${t.normalPrice} <= 1000000000000`),
     check("catalog_versions_control_check", sql`${t.controlCount} between 0 and 20 and (${t.controlValidityDays} is null or ${t.controlValidityDays} between 1 and 365) and (${t.controlCount} = 0) = (${t.controlValidityDays} is null)`),
     check("catalog_versions_dp_check", sql`(${t.bookingDpEnabled} = (${t.bookingDpAmount} is not null)) and (${t.bookingDpAmount} is null or ${t.bookingDpAmount} between 1 and ${t.normalPrice})`),
+    check("catalog_versions_dp_new_only_check", sql`not ${t.bookingDpNewOnly} or ${t.bookingDpEnabled}`),
     check("catalog_versions_min_dp_check", sql`${t.minDpPct} is null or ${t.minDpPct} between 0 and 100`),
     check("catalog_versions_validity_check", sql`${t.validityDays} is null or ${t.validityDays} between 30 and 1095`),
     check("catalog_versions_formula_check", sql`jsonb_typeof(${t.materialFormula}) = 'array'`),

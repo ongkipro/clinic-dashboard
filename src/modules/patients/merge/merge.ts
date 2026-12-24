@@ -39,6 +39,34 @@ export async function mergePatients(db: pg.ClientBase, key: string, survivorId: 
 export const unmergePatients = (db: pg.ClientBase, key: string, mergeId: string, reason: string) =>
   command<null>(db, "patients.unmerge", key, { merge: mergeId, reason }, `select patient_unmerge($1, $2) as r`, [mergeId, reason]);
 
+// The undo with its money (P19, rulebook 33). `Choice` = a visit, bill or top-up the officer says belongs to the second person; whatever is not
+// named stays with the kept data. `stamp` is what the page showed: money that moved since then refuses with reason money_changed.
+export type Choice = { kind: string; id: string };
+export type Undone = { merge_id: string; moved: number; short: number };
+export const unmergeWithMoney = (db: pg.ClientBase, key: string, mergeId: string, reason: string, choices: Choice[], stamp: string) =>
+  command<Undone>(db, "patients.unmerge_money", key, { merge: mergeId, reason, choices, stamp },
+    `select patient_unmerge_money($1, $2, $3::jsonb, $4) as r`, [mergeId, reason, JSON.stringify(choices), stamp]);
+
+export type Who = "survivor" | "merged";
+export type MergeItem = { item: "balance_entry" | "package" | "booking_deposit" | "receivable" | "refund" | "package_session"; kind: string; amount: number };
+export type MergeRow = { kind: string; id: string; day: string; branch: string | null; timezone: string | null; person: Who; asked: boolean; items: MergeItem[] };
+export type MergeView = {
+  id: string; merged_at: string; undone_at: string | null; visits: number;
+  /** on the kept name since the merge: visits not closed yet, appointments still to come */
+  open_visits: number; appointments: number;
+  survivor: { id: string; name: string; mrn: string }; merged: { id: string; name: string; mrn: string };
+  /** before the undo: what would happen with these answers */
+  outcome?: { moved: number; left: number; short: number; short_person: Who | null; stamp: string }; rows?: MergeRow[];
+  /** after it: what happened */
+  moved?: number; counts?: Partial<Record<"package" | "booking_deposit" | "receivable" | "refund" | "instalment_schedule" | "invoice", number>>;
+  shortage?: { person: Who; amount: number; state: "open" | "restored" | "refused" } | null;
+};
+export const mergeView = (db: pg.ClientBase, mergeId: string, choices: Choice[]) =>
+  call(async () => (await db.query(`select patient_unmerge_view($1, $2::jsonb) as r`, [mergeId, JSON.stringify(choices)])).rows[0].r as MergeView);
+/** Before a merge: running packages of the data that would be folded away (a warning); a balance or an open bill (the merge is refused). */
+export const mergeCheck = (db: pg.ClientBase, survivorId: string, mergedId: string) =>
+  call(async () => (await db.query(`select patient_merge_check($1, $2) as r`, [survivorId, mergedId])).rows[0].r as { packages: number; balance: boolean; receivable: boolean });
+
 export type Merge = {
   id: string; survivorId: string; mergedId: string; reason: string; mergedBy: string; mergedAt: Date;
   undoneAt: Date | null; undoneBy: string | null; undoReason: string | null;

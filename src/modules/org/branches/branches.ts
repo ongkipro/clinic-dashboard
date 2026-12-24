@@ -77,8 +77,9 @@ export async function weeklyHours(db: pg.ClientBase, branchId: string): Promise<
 }
 
 export type Closure = { id: string; date: string; from: string | null; until: string | null; reason: string };
-export async function addClosure(db: pg.ClientBase, branchId: string, c: { date: string; from?: string | null; until?: string | null; reason: string }): Promise<string> {
-  return (await call(() => db.query(`select branch_closure_add($1, $2::date, $3::time, $4::time, $5) as id`, [branchId, c.date, c.from ?? null, c.until ?? null, c.reason]))).rows[0].id;
+// HYG-AUDIT-117: refused `appointment_conflict` over a live appointment unless overAppointments (an emergency closure) is set.
+export async function addClosure(db: pg.ClientBase, branchId: string, c: { date: string; from?: string | null; until?: string | null; reason: string; overAppointments?: boolean }): Promise<string> {
+  return (await call(() => db.query(`select branch_closure_add($1, $2::date, $3::time, $4::time, $5, $6) as id`, [branchId, c.date, c.from ?? null, c.until ?? null, c.reason, c.overAppointments ?? false]))).rows[0].id;
 }
 export async function removeClosure(db: pg.ClientBase, id: string): Promise<void> {
   await call(() => db.query(`select branch_closure_remove($1)`, [id]));

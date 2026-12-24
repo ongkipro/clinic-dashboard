@@ -1,15 +1,31 @@
 // Kasir ▸ Siap Ditagih (UX-12, 19:111): open visits with a confirmed selection and no issued tagihan, then the
 // tagihan paid in the last two days. Row → Buat Tagihan (visit) or the tagihan. Also (HYG-AUDIT-2 R3): visits with an approved
 // Tindakan Tambahan not yet billed (E1-05) and consultation visits owing the SET-6 fee (E1-08).
+import { cn } from "cn";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
-import { ListPage, Row, RowList } from "../../../components/templates/templates";
+import { BranchSelect } from "../../../components/shell/branch-select";
+import { WorkRow } from "../../../components/templates/rows";
+import { ListPage, RowList } from "../../../components/templates/templates";
+import { buttonVariants } from "../../../components/ui/button";
+import { Disclosure } from "../../../components/ui/disclosure";
 import { LoadingList } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { loadQueue } from "./data";
 import { ConsultationForms } from "./forms";
-import { BranchChips, Main, NotOkState, wide } from "./frame";
-import { PAYERS, patientLabel, payState, rp, SEGMENTS, time, when } from "./labels";
+import { ListCard, Main, NotOkState, wide } from "./frame";
+import { InvoiceTable } from "./invoice-table";
+import { arrived, PAYERS, rp, SEGMENTS } from "./labels";
+import { NoneYet } from "./split";
+import { packageSale } from "./visit-next";
+
+// Why a consultation fee is not the next thing to bill yet (kasir_queue `waits`). The fee can still be billed for a patient who goes home now.
+const WAITS = {
+  package: "Paket yang dipilih belum terjual",
+  bill: "Pilihan pasien atau obat belum ditagih",
+  unsigned: "Pemeriksaan belum ditandatangani dokter",
+} as const;
 
 export const metadata: Metadata = { title: "Kasir — Clinic Dashboard" };
 
@@ -18,77 +34,100 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const d = await loadQueue(typeof sp.cabang === "string" ? sp.cabang : undefined);
   if (d.kind !== "ok") return <NotOkState d={d} title="Kasir" />;
   const q = d.q;
+  const packages = q.packages ?? [];
+  const due = [...q.consultation_due.filter((r) => !r.waits), ...q.consultation_due.filter((r) => r.waits)]; // what can be billed now first
   const keep = wide(d.role) ? `?cabang=${q.branch.id}` : "";
+  const pays = PAYERS.has(d.role);
+  const who = (p: { name: string | null; mrn: string } | null) => ({ name: p ? p.name ?? "Pasien" : "Penjualan langsung", person: p !== null });
+  const about = (p: { mrn: string } | null, ...rest: string[]) => [p?.mrn, ...rest].filter(Boolean).join(" · ");
+  const bill = (label: string, name: string, href: string) => pays && (
+    <Link href={href} aria-label={`${label} ${name}`} className={`${buttonVariants({ variant: "secondary", size: "sm" })} no-underline`}>{label}</Link>
+  );
   return (
-    <ListPage as="section" title={`Kasir · ${q.branch.name}`} filters={SEGMENTS("kasir", d.role, keep)} state={{ kind: "rows" }}>
-      {wide(d.role) && <BranchChips path="/kasir" branches={d.branches} active={q.branch.id} />}
-      <div className="grid min-w-0 gap-6">
-        {/* The tab's own list always renders, so "nothing waiting" is said, never inferred from an absent section. */}
-        <section aria-label="Siap ditagih" className="grid min-w-0 gap-2">
-          <h2 className="m-0 text-base font-semibold text-foreground">{`Siap ditagih (${q.ready.length})`}</h2>
-          {q.ready.length === 0 ? (
-            <p role="status" className="m-0 rounded-[var(--radius-group)] border border-border bg-card p-4 text-sm text-muted-foreground shadow-xs">
-              Tidak ada kunjungan yang menunggu tagihan.
-            </p>
-          ) : (
-            <RowList label="Siap ditagih">
-              {q.ready.map((r) => (
-                <Row key={r.visit_id} href={r.draft_id ? `/kasir/${r.draft_id}` : `/kasir/kunjungan/${r.visit_id}`} title={patientLabel(r.patient)}
-                  subtitle={`Datang ${time(r.checked_in_at)}`} />
-              ))}
-            </RowList>
-          )}
-        </section>
-        {d.additions.length > 0 && (
-          <section aria-label="Tindakan tambahan" className="grid min-w-0 gap-2">
-            <h2 className="m-0 text-base font-semibold text-foreground">{`Tindakan tambahan (${d.additions.length})`}</h2>
-            <RowList label="Tindakan tambahan">
-              {d.additions.map((r) => (
-                <Row key={r.visit_id} href={`/kasir/kunjungan/${r.visit_id}`} title={patientLabel(r.patient)}
-                  subtitle={`${r.unbilled} belum ditagih${r.unreleased ? ` · ${r.unreleased} belum diizinkan mulai` : ""} · datang ${time(r.checked_in_at)}`}
-                  trailing={r.counted ? <StatusBadge tone="warning">Tambahan belum ditagih</StatusBadge> : undefined} />
-              ))}
-            </RowList>
-          </section>
+    <ListPage as="section" title="Kasir" subtitle="Kunjungan yang siap ditagih dan tagihan yang baru selesai." tabs={SEGMENTS("kasir", d.role, keep)}
+      branch={wide(d.role) && <BranchSelect ctx={d.ctx} branches={d.branches} active={q.branch.id} path="/kasir" />} state={{ kind: "rows" }}>
+      {/* From t5 the lists of work stand at the left, what is finished beside them; the reading order stays. */}
+      <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4", q.recent.length > 0 && "@t5/page:grid-cols-2")}>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      {/* The tab's own list always renders, so "nothing waiting" is said, never inferred from an absent section. */}
+      <ListCard title="Siap ditagih" note={q.ready.length === 0 ? undefined : `${q.ready.length} kunjungan menunggu tagihan`}>
+        {q.ready.length === 0 ? <NoneYet message="Tidak ada kunjungan yang menunggu tagihan." /> : (
+          <RowList label="Siap ditagih">
+            {q.ready.map((r) => {
+              const w = who(r.patient);
+              const href = r.draft_id ? `/kasir/${r.draft_id}` : `/kasir/kunjungan/${r.visit_id}`;
+              return <WorkRow key={r.visit_id} {...w} href={href} detail={about(r.patient, `Datang ${arrived(r.checked_in_at, q.now)}`)} next={bill(r.draft_id ? "Buka Draf" : "Buat Tagihan", w.name, href)} />;
+            })}
+          </RowList>
         )}
-        {q.consultation_due.length > 0 && (
-          <section aria-label="Biaya konsultasi" className="grid min-w-0 gap-2">
-            <h2 className="m-0 text-base font-semibold text-foreground">{`Biaya konsultasi (${q.consultation_due.length})`}</h2>
-            <p className="m-0 text-xs text-muted-foreground">Kunjungan konsultasi tanpa pembelian. Tagih biaya konsultasi atau bebaskan dengan kontrol gratis atau keluhan kontrol gratis sebelum kunjungan ditutup.</p>
-            <ul aria-label="Biaya konsultasi" className="m-0 grid min-w-0 list-none gap-2 p-0">
-              {q.consultation_due.map((r) => (
-                <li key={r.visit_id} className="grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-                  <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
-                    <span className="font-semibold [overflow-wrap:anywhere]">{patientLabel(r.patient)}</span>
-                    <span className="text-sm tabular-nums">{`${rp(r.amount)} · datang ${time(r.checked_in_at)}`}</span>
-                  </div>
-                  {PAYERS.has(d.role) && <ConsultationForms ctx={d.ctx} visit={r.visit_id} controls={d.controls[r.visit_id] ?? []} complaints={d.complaints[r.visit_id] ?? []} />}
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-        {/* kasir_queue 'recent': issued in the last two days and nothing left to pay (paid, or voided). */}
-        {q.recent.length > 0 && (
-          <section aria-label="Lunas atau dibatalkan, 2 hari terakhir" className="grid min-w-0 gap-2">
-            <h2 className="m-0 text-base font-semibold text-foreground">Lunas atau dibatalkan · 2 hari terakhir</h2>
-            <RowList label="Lunas atau dibatalkan, 2 hari terakhir">
-              {q.recent.map((r) => {
-                const st = payState(r.total, r.outstanding, r.state);
-                return (
-                  <Row key={r.id} href={`/kasir/${r.id}`} title={patientLabel(r.patient)}
-                    subtitle={`${r.number ?? "Draf"}${r.issued_at ? ` · terbit ${when(r.issued_at)}` : ""}`}
-                    trailing={
-                      <span className="flex shrink-0 flex-col items-end gap-1">
-                        <span className="text-sm font-semibold tabular-nums">{rp(r.total)}</span>
-                        <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
-                      </span>
-                    } />
-                );
-              })}
-            </RowList>
-          </section>
-        )}
+      </ListCard>
+      {/* P03: a product or medicine no bill has yet, also after the first bill was paid. The apotek hands it over once it is paid. */}
+      {q.products.length > 0 && (
+        <ListCard title="Produk dan obat belum ditagih" note="Apotek menyerahkannya setelah dibayar.">
+          <RowList label="Produk dan obat belum ditagih">
+            {q.products.map((r) => {
+              const w = who(r.patient);
+              const href = r.draft_id ? `/kasir/${r.draft_id}` : `/kasir/kunjungan/${r.visit_id}`;
+              return <WorkRow key={r.visit_id} {...w} href={href} detail={about(r.patient, `Datang ${arrived(r.checked_in_at, q.now)}`)} next={bill(r.draft_id ? "Buka Draf" : "Buat Tagihan", w.name, href)}
+                badge={r.handed ? <StatusBadge tone="warning">Sudah diserahkan</StatusBadge> : undefined} />;
+            })}
+          </RowList>
+        </ListCard>
+      )}
+      {/* P17: the rest or a repeat of a prescription has no visit, so it stands in no list above */}
+      {d.pickups > 0 && (
+        <ListCard title="Resep menunggu tagihan" note={`${d.pickups} obat dari sisa atau ulangan resep, sudah diperiksa apoteker.`}>
+          <Link href={`/kasir/jual-cepat${keep}`} className={`${buttonVariants({ variant: "secondary", size: "sm" })} justify-self-start no-underline`}>Buka di Jual Cepat</Link>
+        </ListCard>
+      )}
+      {d.additions.length > 0 && (
+        <ListCard title="Tindakan tambahan" note={`${d.additions.length} kunjungan dengan tindakan yang ditambahkan dokter`}>
+          <RowList label="Tindakan tambahan">
+            {d.additions.map((r) => {
+              const w = who(r.patient);
+              const href = `/kasir/kunjungan/${r.visit_id}`;
+              return (
+                <WorkRow key={r.visit_id} {...w} href={href} next={bill("Buat Tagihan", w.name, href)}
+                  detail={about(r.patient, `${r.unbilled} belum ditagih`, r.unreleased ? `${r.unreleased} belum diizinkan mulai` : "", `Datang ${arrived(r.checked_in_at, q.now)}`)}
+                  badge={r.counted ? <StatusBadge tone="warning">Tambahan belum ditagih</StatusBadge> : undefined} />
+              );
+            })}
+          </RowList>
+        </ListCard>
+      )}
+      {/* N01: a package of the doctor's plan the patient takes. It has its own bill, so the row leads to Jual Paket with everything filled in. */}
+      {packages.length > 0 && (
+        <ListCard title="Paket dipilih" note="Paket yang dipilih pasien bersama BC. Paket dijual dengan tagihan sendiri.">
+          <RowList label="Paket dipilih">
+            {packages.map((r) => {
+              const w = who(r.patient);
+              const href = r.patient ? packageSale(r) : undefined;
+              return <WorkRow key={`${r.visit_id}:${r.item_id}`} {...w} href={href} detail={about(r.patient, r.name ?? "Paket", `Datang ${arrived(r.checked_in_at, q.now)}`)} next={href && bill("Jual Paket", w.name, href)} />;
+            })}
+          </RowList>
+        </ListCard>
+      )}
+      {q.consultation_due.length > 0 && (
+        <ListCard title="Biaya konsultasi" note="Ditagih bila pasien tidak membeli apa pun di kunjungan ini, sebelum kunjungan ditutup. Bebaskan bila pasien punya kontrol gratis.">
+          <RowList label="Biaya konsultasi">
+            {due.map((r) => {
+              const forms = pays && <ConsultationForms ctx={d.ctx} visit={r.visit_id} controls={d.controls[r.visit_id] ?? []} complaints={d.complaints[r.visit_id] ?? []} />;
+              return (
+                <WorkRow key={r.visit_id} {...who(r.patient)} detail={about(r.patient, rp(r.amount), `Datang ${arrived(r.checked_in_at, q.now)}`, r.waits ? WAITS[r.waits] : "")}>
+                  {r.waits && forms ? <Disclosure summary="Pasien pulang sekarang">{forms}</Disclosure> : forms}
+                </WorkRow>
+              );
+            })}
+          </RowList>
+        </ListCard>
+      )}
+      </div>
+      {/* kasir_queue 'recent': issued in the last two days and nothing left to pay (paid, or voided). */}
+      {q.recent.length > 0 && (
+        <ListCard title="Lunas atau dibatalkan" note={`${q.recent.length} tagihan dalam 2 hari terakhir`}>
+          <InvoiceTable caption="Lunas atau dibatalkan, 2 hari terakhir" rows={q.recent} />
+        </ListCard>
+      )}
       </div>
     </ListPage>
   );

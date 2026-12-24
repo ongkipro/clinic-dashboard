@@ -1,5 +1,5 @@
 "use server";
-// Piutang & Refund actions (UX-14; T-078): Ajukan Refund (balance default, cash exception), Bayar Refund, Jadikan Piutang,
+// Piutang & Refund actions (UX-14; T-078; P02, P05): Ajukan Refund, Batalkan Item, Cairkan Saldo, Tarik Refund, Bayar Refund, Jadikan Piutang,
 // Terima Pembayaran, Ajukan Hapus Buku and Hapus Buku. Each refuses a form rendered in another context first (HYG-009),
 // carries the form's idempotency key (rotated after every answer: n), and lets the database decide authority and money.
 import { revalidatePath } from "next/cache";
@@ -8,14 +8,17 @@ import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import {
   collectReceivable, convertToReceivable, payRefund, requestRefund, requestWriteOff, writeOffAsOwner,
+  type RefundAccount, type RefundCause,
 } from "../../../modules/cashier/receivables/receivables";
+import { requestPayout, takeOffLine, withdrawRefund } from "../../../modules/cashier/refunds/refunds";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { rp } from "../kasir/labels";
 import { nAfter } from "../kasir/retry";
 
-export type PiutangState = { error?: string; ok?: string; n?: number; go?: string }; // go: a server redirect, never returned
+// go: a server redirect, never returned; fields: the refused input's name -> its message (FormNotice and Field; the same refusal, located)
+export type PiutangState = { error?: string; ok?: string; n?: number; go?: string; fields?: Record<string, string> };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Peran ini tidak dapat melakukan aksi ini.",
@@ -42,8 +45,25 @@ const REASON: Record<string, string> = {
   overpayment: "Jumlah melebihi sisa piutang.",
   method_disabled: "Metode ini dimatikan di Pengaturan › Uang & Kasir.",
   returned_quantity: "Jumlah barang kembali melebihi yang diserahkan.",
+  // 0249 (P02, P05)
+  patient_agreed: "Tanyakan dulu ke pasien. Centang Pasien setuju ke saldo, atau pilih Uang.",
+  account: "Isi bank, nama pemilik dan nomor rekening (5 sampai 30 angka).",
+  paid_from_balance: "Bagian ini dibayar dari saldo, jadi kembalinya ke saldo.",
+  not_paid_in_cash: "Pembayarannya bukan tunai, jadi tidak bisa dikembalikan tunai. Pilih Transfer.",
+  cash_part_only: "Hanya sebagian yang dulu dibayar tunai. Pilih Tunai dan transfer.",
+  no_split: "Refund ini tidak perlu dibagi. Pilih Tunai atau Transfer.",
+  refund_absorbed_by_fee: "Refund ini habis untuk biaya konsultasi, jadi tidak ada uang yang dibayarkan. Ajukan ulang ke saldo.",
+  above_balance: "Jumlah melebihi saldo yang bisa dicairkan.",
+  owner_payout: "Owner menyetujui pencairan. Staf lain yang mengajukan.",
+  quantity_left: "Jumlahnya melebihi yang belum diberikan.",
+  invoice_not_issued: "Tagihan ini tidak aktif.", consultation_line: "Biaya konsultasi tidak dibatalkan di sini.",
+  discount_pending: "Diskon item ini masih menunggu persetujuan.", charge_pending: "Ada pembayaran online yang belum selesai. Batalkan dulu di tagihan.",
+  refund_pending: "Item ini punya refund yang belum selesai.", line_paid: "Item ini sudah lunas. Gunakan Ajukan Refund.",
+  delivered: "Item ini sudah diberikan ke pasien.", treatment_running: "Tindakannya sedang berjalan.",
   reason: "Tulis alasan (3–500 karakter).",
 };
+const CAUSE = new Set(["clinic", "doctor", "patient"]);
+const PICK_CAUSE = "Pilih penyebabnya: klinik, dokter atau pasien.";
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const money = (s: string) => Number(s.replace(/[.\s]/g, "").replace(/^Rp/i, ""));
 const okMoney = (n: number) => Number.isInteger(n) && n >= 1 && n <= 1_000_000_000_000;
@@ -55,9 +75,10 @@ const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) {
     const r = (e as { reason?: string }).reason ?? "";
-    if (/owner refunds to balance/.test(r)) return "Owner merefund ke saldo; refund tunai diajukan staf lain.";
+    if (/owner refunds to balance/.test(r)) return "Owner mengembalikan ke saldo. Pengembalian uang diajukan staf lain.";
     if (/only the owner/.test(r)) return "Hanya Owner yang dapat menghapus buku piutang.";
     if (/reason of at least 10/.test(r)) return "Tulis alasan minimal 10 karakter.";
+    if (/^complaint not found/.test(r)) return "Keluhan ini belum dinilai dokter atau bukan milik pasien ini.";
     return REASON[r.split(" ")[0]] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
   }
   console.error("piutang: action failed", { error: e instanceof Error ? e.name : "unknown" });
@@ -79,6 +100,7 @@ async function run<R>(p: PiutangState, f: FormData, fn: (db: Db, key: string) =>
     return { error: message(e), n: nAfter(p, e) };
   }
   revalidatePath("/piutang", "layout");
+  revalidatePath("/kasir", "layout"); // the balance and the bill change with a refund
   const out = done(r);
   // A write that opens its result page redirects on the server: the form that sent it may unmount on revalidation
   // (the last refundable line, the converted visit), so a client-side push would be lost.
@@ -86,29 +108,99 @@ async function run<R>(p: PiutangState, f: FormData, fn: (db: Db, key: string) =>
   return next(p, out);
 }
 
+// The account a refund is transferred to: all three or none. null: something is missing or wrong.
+function account(f: FormData): RefundAccount | undefined | null {
+  const [bank, holder, number] = [str(f, "acc_bank"), str(f, "acc_holder"), str(f, "acc_number").replace(/[\s-]/g, "")];
+  if (!bank && !holder && !number) return undefined;
+  return bank.length >= 2 && holder.length >= 2 && /^\d{5,30}$/.test(number) ? { bank, holder, number } : null;
+}
+const badAccount = (f: FormData) => {
+  const at = str(f, "acc_bank").length < 2 ? "acc_bank" : str(f, "acc_holder").length < 2 ? "acc_holder" : "acc_number";
+  return { error: REASON.account, fields: { [at]: REASON.account } };
+};
+type Asked = { cause: RefundCause; destination: "balance" | "cash"; patientAgreed?: boolean; account?: RefundAccount };
+/** Cause, destination, agreement and account, as the three request forms send them; else the refusal. */
+function asked(f: FormData): Asked | PiutangState {
+  const cause = str(f, "cause") as RefundCause;
+  const destination = str(f, "destination") === "cash" ? "cash" as const : "balance" as const;
+  if (!CAUSE.has(cause)) return { error: PICK_CAUSE, fields: { cause: PICK_CAUSE } };
+  const patientAgreed = str(f, "agreed") === "on";
+  if (destination === "balance" && cause !== "patient" && !patientAgreed) return { error: REASON.patient_agreed, fields: { destination: REASON.patient_agreed } };
+  const acc = destination === "cash" ? account(f) : undefined;
+  if (acc === null) return badAccount(f);
+  return { cause, destination, ...(destination === "balance" && cause !== "patient" ? { patientAgreed } : {}), ...(acc ? { account: acc } : {}) };
+}
+const refused = (a: Asked | PiutangState): a is PiutangState => !("cause" in a);
+
 export async function refundAction(p: PiutangState, f: FormData): Promise<PiutangState> {
   const line = str(f, "line");
   const amount = money(str(f, "amount"));
-  const destination = str(f, "destination") === "cash" ? "cash" : "balance";
   const reason = str(f, "reason");
-  const qty = str(f, "returned") === "on" ? Number(str(f, "qty") || "1") : undefined;
+  const returned = str(f, "returned") === "on";
+  const qty = returned ? Number(str(f, "qty") || "1") : undefined;
+  const complaint = str(f, "complaint");
   if (!UUID.test(line)) return stay(p, { error: "Pilih baris tagihan." });
-  if (!okMoney(amount)) return stay(p, { error: "Isi jumlah refund." });
-  if (reason.length < 3 || reason.length > 500) return stay(p, { error: REASON.reason });
-  if (qty !== undefined && (!Number.isInteger(qty) || qty < 1 || qty > 10000)) return stay(p, { error: "Isi jumlah barang kembali." });
-  return run(p, f, (db, key) => requestRefund(db, key, line, { amount, destination, reason, returnedQuantity: qty }),
+  const a = asked(f);
+  if (refused(a)) return stay(p, a);
+  if (!okMoney(amount)) return stay(p, { error: "Isi jumlah refund.", fields: { amount: "Isi jumlah refund." } });
+  if (reason.length < 3 || reason.length > 500) return stay(p, { error: REASON.reason, fields: { reason: REASON.reason } });
+  if (qty !== undefined && (!Number.isInteger(qty) || qty < 1 || qty > 10000)) return stay(p, { error: "Isi jumlah barang kembali.", fields: { qty: "Isi jumlah barang kembali." } });
+  if (complaint && !UUID.test(complaint)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  return run(p, f, (db, key) => requestRefund(db, key, line, { amount, reason, ...a, returnedQuantity: qty, ...(returned ? { goodsLeft: str(f, "goods") !== "inside" } : {}), ...(complaint ? { complaintId: complaint } : {}) }),
     (r) => r.state === "paid"
       ? { ok: `Refund ${rp(amount)} masuk ke saldo pasien.`, go: `/piutang/refund/${r.refund_id}` }
-      : { ok: "Refund tunai diajukan. Menunggu persetujuan.", go: `/piutang/refund/${r.refund_id}` });
+      : { ok: "Refund diajukan. Menunggu persetujuan.", go: `/piutang/refund/${r.refund_id}` });
+}
+/** Batalkan Item: an undelivered item leaves an issued, part-paid bill. */
+export async function takeOffAction(p: PiutangState, f: FormData): Promise<PiutangState> {
+  const line = str(f, "line");
+  const quantity = Number(str(f, "qty") || "1");
+  const reason = str(f, "reason");
+  if (!UUID.test(line)) return stay(p, { error: "Pilih item yang dibatalkan." });
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10000) return stay(p, { error: "Isi jumlah yang dibatalkan.", fields: { qty: "Isi jumlah yang dibatalkan." } });
+  // Nothing is left to give back: the server covers the other items or only cancels, so there is no choice to ask for.
+  const a = f.has("destination") ? asked(f) : CAUSE.has(str(f, "cause")) ? { cause: str(f, "cause") as RefundCause, destination: "balance" as const } : { error: PICK_CAUSE, fields: { cause: PICK_CAUSE } };
+  if (refused(a)) return stay(p, a);
+  if (reason.length < 3 || reason.length > 500) return stay(p, { error: REASON.reason, fields: { reason: REASON.reason } });
+  return run(p, f, (db, key) => takeOffLine(db, key, line, { quantity, reason, ...a }), (r) => {
+    const rest = r.moved - r.covered;
+    return {
+      ok: ["Item dibatalkan.", r.cancelled > 0 && `${rp(r.cancelled)} tidak ditagih lagi.`, r.covered > 0 && `${rp(r.covered)} dipakai membayar item lain di tagihan ini.`,
+        rest > 0 && (r.payout_id ? `${rp(rest)} diajukan untuk dikembalikan. Menunggu persetujuan.` : `${rp(rest)} masuk saldo pasien.`)].filter(Boolean).join(" "),
+      ...(r.payout_id ? { go: `/piutang/refund/${r.payout_id}` } : {}),
+    };
+  });
+}
+/** Cairkan Saldo: asked here, approved by another person, paid on the refund's page. */
+export async function payoutAction(p: PiutangState, f: FormData): Promise<PiutangState> {
+  const patient = str(f, "patient");
+  const branch = str(f, "branch");
+  const amount = money(str(f, "amount"));
+  const cause = str(f, "cause") as RefundCause;
+  const reason = str(f, "reason");
+  if (!UUID.test(patient) || (branch && !UUID.test(branch))) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!okMoney(amount)) return stay(p, { error: "Isi jumlah yang dicairkan.", fields: { amount: "Isi jumlah yang dicairkan." } });
+  if (!CAUSE.has(cause)) return stay(p, { error: PICK_CAUSE, fields: { cause: PICK_CAUSE } });
+  if (reason.length < 3 || reason.length > 500) return stay(p, { error: REASON.reason, fields: { reason: REASON.reason } });
+  const acc = account(f);
+  if (acc === null) return stay(p, badAccount(f));
+  return run(p, f, (db, key) => requestPayout(db, key, patient, branch || null, { amount, cause, reason, ...(acc ? { account: acc } : {}) }),
+    (r) => ({ ok: `Pencairan ${rp(amount)} diajukan. Menunggu persetujuan.`, go: `/piutang/refund/${r.refund_id}` }));
+}
+export async function withdrawRefundAction(p: PiutangState, f: FormData): Promise<PiutangState> {
+  const refund = str(f, "refund");
+  if (!UUID.test(refund)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  return run(p, f, (db, key) => withdrawRefund(db, key, refund), () => ({ ok: "Refund ditarik. Tidak ada uang yang keluar." }));
 }
 export async function payRefundAction(p: PiutangState, f: FormData): Promise<PiutangState> {
   const refund = str(f, "refund");
-  const method = str(f, "method") === "transfer" ? "transfer" : "cash";
+  const m = str(f, "method");
+  const method = m === "transfer" || m === "split" ? m : "cash";
   const bank = str(f, "bank");
   const reference = str(f, "reference");
   if (!UUID.test(refund)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
-  if (method === "transfer" && (!bank || !reference)) return stay(p, { error: "Isi bank dan nomor referensi transfer." });
-  return run(p, f, (db, key) => payRefund(db, key, refund, method, method === "transfer" ? { bank, reference } : undefined), () => ({ ok: "Refund tunai dibayar." }));
+  if (method !== "cash" && (!bank || !reference)) return stay(p, { error: "Isi bank dan nomor referensi transfer.", fields: { [bank ? "reference" : "bank"]: "Isi bank dan nomor referensi transfer." } });
+  return run(p, f, (db, key) => payRefund(db, key, refund, method, method === "cash" ? undefined : { bank, reference }), () => ({ ok: "Refund dibayar." }));
 }
 export async function convertAction(p: PiutangState, f: FormData): Promise<PiutangState> {
   const visit = str(f, "visit");
@@ -120,12 +212,14 @@ export async function collectAction(p: PiutangState, f: FormData): Promise<Piuta
   const receivable = str(f, "receivable");
   const method = str(f, "method");
   const amount = money(str(f, "amount"));
-  if (!UUID.test(receivable) || !["cash", "edc", "transfer", "balance"].includes(method)) return stay(p, { error: "Pilih metode bayar." });
-  if (!okMoney(amount)) return stay(p, { error: "Isi jumlah pembayaran." });
+  const refuse = (error: string, field: string | null) => stay(p, { error, ...(field ? { fields: { [field]: error } } : {}) });
+  if (!UUID.test(receivable) || !["cash", "edc", "transfer", "balance"].includes(method)) return refuse("Pilih metode bayar.", UUID.test(receivable) ? "method" : null);
+  if (!okMoney(amount)) return refuse("Isi jumlah pembayaran.", "amount");
   const tendered = method === "cash" ? money(str(f, "tendered") || String(amount)) : undefined;
-  if (tendered !== undefined && (!okMoney(tendered) || tendered < amount)) return stay(p, { error: "Uang diterima kurang dari jumlah." });
+  if (tendered !== undefined && (!okMoney(tendered) || tendered < amount)) return refuse("Uang diterima kurang dari jumlah.", "tendered");
   return run(p, f, (db, key) => collectReceivable(db, key, receivable, { method: method as "cash" | "edc" | "transfer" | "balance", amount, cashTendered: tendered }),
-    (r) => ({ ok: `Pembayaran piutang diterima. Struk ${r.number}.${r.change > 0 ? ` Kembalian ${rp(r.change)}.` : ""}` }));
+    // Paid in full: the form leaves the page with its answer, so the receipt opens (amount and change, to print).
+    (r) => ({ ok: `Pembayaran piutang diterima. Struk ${r.number}.${r.change > 0 ? ` Kembalian ${rp(r.change)}.` : ""}`, ...(r.open === 0 ? { go: `/kasir/struk/${r.receipt_id}?dari=${receivable}` } : {}) }));
 }
 export async function requestWriteOffAction(p: PiutangState, f: FormData): Promise<PiutangState> {
   const receivable = str(f, "receivable");

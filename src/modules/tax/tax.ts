@@ -39,6 +39,17 @@ export async function setTaxProfile(db: pg.ClientBase, key: string, i: TaxProfil
 export type TaxProfile = {
   npwp: string | null; is_pkp: boolean; pkp_effective_from: string | null; pkp_now: boolean; vat_gate_open: boolean; can_change: boolean;
   turnover_12m: number; as_of: string; warning: "none" | "near" | "over";
+  // 0261 (rulebook 95): the current book year with the figure finance added, and the day of the first bill here
+  book_year?: number; turnover_year?: number; turnover_opening?: { amount: number; source: string; at: string; by: string | null } | null; data_since?: string | null;
+  year_over?: boolean; can_add_turnover?: boolean;
   history: { id: string; npwp: string | null; is_pkp: boolean; pkp_effective_from: string | null; reason: string; changed_at: string; changed_by: string }[];
 };
 export const getTaxProfile = (db: pg.ClientBase) => call(async () => (await db.query(`select tax_profile_get() as r`)).rows[0].r as TaxProfile);
+
+// Turnover of this book year from before the clinic used this software (0261): one figure with its source; a later one replaces it, the old one stays.
+export async function recordTurnoverOpening(db: pg.ClientBase, key: string, o: { amount: number; source: string }) {
+  const out = await call(() => runCommand<string>(db, { command: "tax_turnover_opening_record", key, body: { amount: o.amount, source: o.source } }, async (c) =>
+    (await c.query(`select tax_turnover_opening_record($1, $2, $3) as r`, [key, o.amount, o.source])).rows[0].r));
+  if (!out.ok) throw out.error;
+  return { id: out.result, replayed: out.replayed };
+}

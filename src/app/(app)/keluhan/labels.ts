@@ -8,14 +8,32 @@ export const TRIAGE: Record<string, { tone: Tone; label: string }> = {
   kuning: { tone: "warning", label: "Kuning" },
   hijau: { tone: "success", label: "Hijau" },
 };
-// What each level means; the response time is the tenant's SET-31 value (`triageHint`), the target the task then runs on.
-const TRIAGE_MEANS: Record<string, string> = { merah: "Dugaan komplikasi berat", kuning: "", hijau: "Keluhan ringan" };
+// The signs of each level and what to do at once when it is MERAH (rulebook 113). PROVISIONAL until the responsible doctor confirms them; 119 is the national
+// number for an ambulance (Permenkes 19/2016).
+export const TRIAGE_SIGNS: Record<string, string> = {
+  merah: "Sulit bernapas, menelan atau berbicara; wajah atau lidah bengkak; pingsan, kejang atau bingung; pandangan terganggu; lemah satu sisi atau sakit kepala hebat mendadak; kulit pucat, kebiruan, berpola jaring, menghitam, baal atau makin nyeri setelah filler; demam dengan kemerahan yang cepat meluas.",
+  kuning: "Lepuh, nanah, atau nyeri dan bengkak yang memburuk.",
+  hijau: "Kemerahan ringan, kulit kering, memar kecil, atau pertanyaan.",
+};
+export const EMERGENCY = [
+  "Sulit bernapas, wajah atau lidah bengkak, pingsan, kejang, pandangan terganggu, atau lemah satu sisi: pasien ke IGD terdekat sekarang atau panggil ambulans 119. Telepon dokter pada saat yang sama.",
+  "Kulit pucat, kebiruan, menghitam, baal atau makin nyeri setelah filler: hubungi dokter sekarang. Pasien datang ke klinik hanya bila dokter dan hyaluronidase ada di sana, bila tidak langsung ke rumah sakit.",
+];
+// For the patient's filler card (rulebook 118): when to go to a hospital at once. PROVISIONAL as above.
+export const FILLER_SIGNS = [
+  "Kulit pucat, kebiruan, berpola jaring atau menghitam",
+  "Nyeri yang makin hebat, atau kulit menjadi baal",
+  "Pandangan kabur, gelap atau hilang",
+  "Sulit bernapas, wajah atau lidah bengkak, pingsan, bicara sulit atau lemah satu sisi",
+] as const;
+// The longest MERAH runs, whatever value was saved before the limit (0257 complaint_due_at).
+const RED_MINUTES = 15;
+// The response time is the tenant's SET-31 value, the target the task then runs on.
 export type TriageTargets = { merah: number; kuning: number; hijau: number };
 // SET-31 units (registry): merah and kuning in minutes, hijau in working hours.
 const minutes = (m: number) => (m % 60 === 0 ? `${m / 60} jam` : m > 60 ? `${Math.floor(m / 60)} jam ${m % 60} menit` : `${m} menit`);
 export function triageHint(t: "merah" | "kuning" | "hijau", targets: TriageTargets): string {
-  const within = `ditangani dalam ${t === "hijau" ? `${targets.hijau} jam kerja` : minutes(targets[t])}`;
-  return TRIAGE_MEANS[t] ? `${TRIAGE_MEANS[t]}, ${within}.` : `${within[0].toUpperCase()}${within.slice(1)}.`;
+  return `Ditangani dalam ${t === "hijau" ? `${targets.hijau} jam kerja` : minutes(t === "merah" ? Math.min(targets.merah, RED_MINUTES) : targets[t])}.`;
 }
 export const CATEGORY_LABEL: Record<string, string> = { waktu_tunggu: "Waktu tunggu", tagihan: "Tagihan", sikap_staf: "Sikap staf", lainnya: "Lainnya" };
 export const STATE: Record<string, { tone: Tone; label: string }> = {
@@ -23,7 +41,7 @@ export const STATE: Record<string, { tone: Tone; label: string }> = {
   in_progress: { tone: "neutral", label: "Ditangani" },
   resolved: { tone: "success", label: "Selesai" },
 };
-export const SOURCE_LABEL: Record<string, string> = { visit_note: "Catatan kunjungan", staff_flag: "Laporan staf", pharmacist: "Laporan apoteker", message: "Pesan pasien" };
+export const SOURCE_LABEL: Record<string, string> = { visit_note: "Catatan kunjungan", staff_flag: "Laporan staf", pharmacist: "Laporan apoteker", message: "Pesan pasien", followup_call: "Telepon tindak lanjut" };
 export const OUTCOME_LABEL: Record<string, string> = {
   kontrol_gratis: "Kontrol gratis", edukasi: "Edukasi pasien", resep_tambahan: "Resep tambahan", rujuk: "Dirujuk",
   penjelasan: "Penjelasan kepada pasien", jadwal_ulang: "Jadwal ulang", eskalasi_tagihan: "Diteruskan ke keuangan", pembinaan_staf: "Pembinaan staf", lainnya: "Lainnya",
@@ -46,13 +64,25 @@ export function since(iso: string, now: number): string {
   return `${Math.floor(m / 1440)} hari lalu`;
 }
 // Time left to (or past) a response target, in words: "1 jam 40 menit lagi" / "lewat 25 menit".
+const span = (x: number) => (x >= 1440 ? `${Math.floor(x / 1440)} hari` : x >= 60 ? `${Math.floor(x / 60)} jam${x % 60 ? ` ${x % 60} menit` : ""}` : `${x} menit`);
+const minutesTo = (iso: string, now: number) => Math.round((new Date(iso).getTime() - now) / 60_000);
 export function left(iso: string, now: number): string {
-  const m = Math.round((new Date(iso).getTime() - now) / 60_000);
-  const span = (x: number) => (x >= 1440 ? `${Math.floor(x / 1440)} hari` : x >= 60 ? `${Math.floor(x / 60)} jam${x % 60 ? ` ${x % 60} menit` : ""}` : `${x} menit`);
+  const m = minutesTo(iso, now);
   return m >= 0 ? `${span(m)} lagi` : `lewat ${span(-m)}`;
 }
+// The badge of a task the database calls overdue: how long, never "0 menit".
+export const overdueBy = (iso: string, now: number) => `Lewat target ${span(Math.max(1, -minutesTo(iso, now)))}`;
 // Who handles which kind (DEC-066); the database decides, the pages only choose segments and controls.
 export const HANDLES: Record<string, readonly ("klinis" | "layanan")[]> = {
   doctor: ["klinis"], nurse: ["klinis"], pharmacist: ["klinis"], facility_head: ["klinis", "layanan"], manager: ["layanan"],
 };
 export const FLAGGERS = new Set(["fo_cashier", "central_cs", "bc", "doctor", "nurse", "pharmacist", "facility_head", "manager"]);
+// Who opens Keluhan: who reports, and the owner, who reads the service complaints and changes nothing (0257, owner question 24).
+export const READERS = new Set([...FLAGGERS, "owner"]);
+export const TABS: Record<string, readonly ("klinis" | "layanan")[]> = { ...HANDLES, owner: ["layanan"] };
+// The levels, least urgent first: only a doctor chooses a lower one, with a note (rulebook 114).
+export const LEVELS = ["hijau", "kuning", "merah"] as const;
+// Outcomes that need a new appointment, and the roles that ask for one in the room (Minta Jadwal Kontrol).
+export const NEW_DATE = new Set(["kontrol_gratis", "jadwal_ulang"]);
+export const ROOM_ROLES = new Set(["doctor", "nurse"]);
+export const DOCTORS = new Set(["doctor", "facility_head"]);

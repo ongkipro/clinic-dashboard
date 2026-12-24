@@ -1,5 +1,7 @@
 // Stok labels (UX-11; T-060). Copy in Bahasa Indonesia; clinic glossary (never store words).
 import type { StatusTone } from "../../../components/ui/status-badge";
+import type { OnOrder } from "../../../modules/inventory/alerts/alerts";
+import type { PatientUse } from "../../../modules/inventory/stock";
 
 export const READERS = new Set(["owner", "admin_pusat", "finance", "purchasing", "auditor", "manager", "pharmacist"]);
 // /stok lands on the role's first useful segment (plan P3-1).
@@ -8,10 +10,10 @@ export const HOME: Record<string, string> = {
   manager: "/stok/opname",
 };
 export const SEGMENTS = (active: string, q = "") => [
-  { label: "Item", href: `/stok/item${q}`, active: active === "item" },
-  { label: "Kartu", href: `/stok/kartu${q}`, active: active === "kartu" },
-  { label: "Batch", href: `/stok/batch${q}`, active: active === "batch" },
-  { label: "Hitung", href: `/stok/opname${q}`, active: active === "opname" },
+  { label: "Master Item", href: `/stok/item${q}`, active: active === "item" },
+  { label: "Kartu Stok", href: `/stok/kartu${q}`, active: active === "kartu" },
+  { label: "Batch & Kedaluwarsa", href: `/stok/batch${q}`, active: active === "batch" },
+  { label: "Hitung Stok", href: `/stok/opname${q}`, active: active === "opname" },
 ];
 export const KIND_LABEL: Record<string, string> = { material: "Bahan (BHP)", product: "Produk" };
 export const STORAGE_LABEL: Record<string, string> = { ruang: "Suhu ruang", sejuk: "Sejuk (8–15 °C)", dingin: "Dingin (2–8 °C)" };
@@ -27,8 +29,10 @@ export const BATCH_STATE: Record<string, { label: string; tone: StatusTone }> = 
   active: { label: "Aktif", tone: "success" }, quarantined: { label: "Karantina", tone: "warning" },
   temperature_excursion: { label: "Suhu menyimpang", tone: "warning" }, recalled: { label: "Ditarik", tone: "danger" },
 };
+// SET-43 decides in Persetujuan: a stock count by one of these; the pharmacist only asks.
+export const COUNT_APPROVERS = new Set(["owner", "manager"]);
 export const COUNT_STATE: Record<string, { label: string; tone: StatusTone }> = {
-  draft: { label: "Sedang dihitung", tone: "neutral" }, pending_approval: { label: "Menunggu persetujuan", tone: "warning" },
+  draft: { label: "Sedang dihitung", tone: "draft" }, pending_approval: { label: "Menunggu persetujuan", tone: "warning" },
   applied: { label: "Diterapkan", tone: "success" }, rejected: { label: "Ditolak", tone: "danger" }, cancelled: { label: "Dibatalkan", tone: "locked" },
 };
 export const ROLE_LABEL: Record<string, string> = {
@@ -36,6 +40,27 @@ export const ROLE_LABEL: Record<string, string> = {
 };
 export const CLASS_LABEL: Record<string, string> = { bulk: "Curah", standard: "Standar", precise: "Presisi" };
 const num = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 4 });
-export const qty = (n: number | null | undefined, unit?: string) => (n === null || n === undefined ? "—" : `${num.format(n)}${unit ? ` ${unit}` : ""}`);
+export const qty = (n: number | null | undefined, unit?: string) => (n === null || n === undefined ? "belum ada" : `${num.format(n)}${unit ? ` ${unit}` : ""}`);
 export const date = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${iso.slice(0, 10)}T00:00:00Z`));
+/** The clinic's day of a moment (date() above takes a calendar date). */
+export const dayOf = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(iso));
 export const when = (iso: string) => `${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso))} WIB`;
+/** Who may write a purchase order (po_save). */
+export const ORDERERS = new Set(["purchasing", "admin_pusat", "owner", "manager"]);
+/** What is on order already, so nobody orders it twice: "Sudah dipesan 40 pcs (PO-1)". A draft was not ordered yet. */
+export const orderedText = (rows: OnOrder[], unit: string) => rows.map((r) => `${r.state === "draft" ? "Ada draf PO" : "Sudah dipesan"} ${qty(r.open, unit)} (${r.number})`).join(", ");
+// The other side of a transfer on Kartu Stok (N08): "ke Depot Laser", "dari Cabang Barat".
+export const otherSide = (m: { kind: string; other: string | null; returned: boolean }) =>
+  m.returned ? "kembali, transfer dibatalkan" : m.other ? `${m.kind === "transfer_out" ? "ke" : "dari"} ${m.other}` : null;
+// Why a count waits for a decision (0217, STOCK-12, STOCK-13).
+export const WAIT_LABEL: Record<string, string> = {
+  found: "ada barang temuan yang tidak tercatat di sistem", line: "ada batch yang selisihnya melebihi batas", month: "jumlah selisih sebuah item dalam sebulan melebihi batas",
+  toxin: "ada toksin yang kurang", high_value: "ada barang bernilai tinggi yang kurang",
+};
+export const DUE_LABEL = {
+  why: { toxin: "Toksin", open_vial: "Vial terbuka", high_value: "Nilai tinggi", other: "Lainnya" }, every: { harian: "Setiap hari", mingguan: "Setiap minggu", bulanan: "Setiap bulan" },
+} as const;
+// Who may share an opened pack (0217, STOCK-07).
+export const PATIENT_USE_LABEL: Record<PatientUse, string> = {
+  one: "Satu pasien per kemasan", many: "Boleh beberapa pasien", tool: "Alat, tidak pernah dipakai bersama",
+};

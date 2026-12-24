@@ -11,6 +11,9 @@ import { roleHome, type AuditHome } from "../../../../modules/reporting/dashboar
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// Rows per list of voids, refunds, write-offs and cash counts, newest first; their amounts are summed without it.
+export const READ_LIMIT = 200;
+
 export type AuditFilters = {
   from: string;
   to: string;
@@ -37,6 +40,7 @@ export type RefundRow = {
   branchName: string;
   amount: number; // signed negative for paid cash outflow; stored positive amount shown as negative refund impact
   destination: string;
+  payout: boolean; // P02: a balance paid out, not a refund of a sale
   state: string;
   paidMethod: string | null;
   requestedAs: string | null;
@@ -85,6 +89,7 @@ export type AuditSummaryTotals = {
   manualDiscountTotal: number;
   voidTotal: number;
   paidRefundTotal: number;
+  payoutTotal: number; // balances paid out: the refund that filled the balance is already in paidRefundTotal
   writeOffTotal: number;
   cashVarianceTotal: number;
 };
@@ -203,7 +208,7 @@ export async function loadAuditInternalIn(
           and ($1::uuid is null or i.branch_id = $1::uuid)
           and (i.voided_at at time zone 'Asia/Jakarta')::date between $2::date and $3::date
         order by i.voided_at desc, i.id desc
-        limit 200`,
+        limit ${READ_LIMIT}`,
       [filters.branchId, filters.from, filters.to],
     )
   ).rows;
@@ -224,6 +229,7 @@ export async function loadAuditInternalIn(
       branch_id: string;
       amount: string;
       destination: string;
+      payout: boolean;
       state: string;
       paid_method: string | null;
       requested_as: string | null;
@@ -231,13 +237,13 @@ export async function loadAuditInternalIn(
       paid_as: string | null;
       paid_at: Date | null;
     }>(
-      `select r.id, r.branch_id, r.amount::bigint as amount, r.destination, r.state,
+      `select r.id, r.branch_id, r.amount::bigint as amount, r.destination, r.kind is not distinct from 'balance' as payout, r.state,
               r.paid_method, r.requested_as, r.requested_at, r.paid_as, r.paid_at
          from refunds r
         where ($1::uuid is null or r.branch_id = $1::uuid)
           and (coalesce(r.paid_at, r.requested_at) at time zone 'Asia/Jakarta')::date between $2::date and $3::date
         order by coalesce(r.paid_at, r.requested_at) desc, r.id desc
-        limit 200`,
+        limit ${READ_LIMIT}`,
       [filters.branchId, filters.from, filters.to],
     )
   ).rows;
@@ -247,6 +253,7 @@ export async function loadAuditInternalIn(
     branchName: branchNames.get(r.branch_id) ?? "Cabang",
     amount: -Math.abs(Number(r.amount)),
     destination: r.destination,
+    payout: r.payout,
     state: r.state,
     paidMethod: r.paid_method,
     requestedAs: r.requested_as,
@@ -269,7 +276,7 @@ export async function loadAuditInternalIn(
         where ($1::uuid is null or w.branch_id = $1::uuid)
           and (w.created_at at time zone 'Asia/Jakarta')::date between $2::date and $3::date
         order by w.created_at desc, w.id desc
-        limit 200`,
+        limit ${READ_LIMIT}`,
       [filters.branchId, filters.from, filters.to],
     )
   ).rows;
@@ -339,7 +346,7 @@ export async function loadAuditInternalIn(
           and ($1::uuid is null or c.branch_id = $1::uuid)
           and (c.counted_at at time zone 'Asia/Jakarta')::date between $2::date and $3::date
         order by c.counted_at desc, c.id desc
-        limit 200`,
+        limit ${READ_LIMIT}`,
       [filters.branchId, filters.from, filters.to],
     )
   ).rows;
@@ -388,8 +395,9 @@ export async function loadAuditInternalIn(
         and (i.voided_at at time zone 'Asia/Jakarta')::date between $2::date and $3::date`,
     [filters.branchId, filters.from, filters.to],
   );
-  const paidRefundTotalRow = await db.query<{ total: string }>(
-    `select coalesce(sum(-abs(r.amount)), 0)::bigint as total
+  const paidRefundTotalRow = await db.query<{ total: string; payout: string }>(
+    `select coalesce(sum(-abs(r.amount)) filter (where r.kind is distinct from 'balance'), 0)::bigint as total,
+            coalesce(sum(-abs(r.amount)) filter (where r.kind = 'balance'), 0)::bigint as payout
        from refunds r
       where r.state = 'paid'
         and ($1::uuid is null or r.branch_id = $1::uuid)
@@ -407,6 +415,9 @@ export async function loadAuditInternalIn(
     `select coalesce(sum(c.counted_cash - c.expected_cash), 0)::bigint as total
        from cash_shift_counts c
       where c.counted_cash <> c.expected_cash
+        -- a blind first count (0197) is replaced by the count that follows it; both are listed, only one is summed
+        and (c.approval_id is not null or not exists (select 1 from cash_shift_counts n
+              where n.tenant_id = c.tenant_id and n.shift_id = c.shift_id and n.seq > c.seq))
         and ($1::uuid is null or c.branch_id = $1::uuid)
         and (c.counted_at at time zone 'Asia/Jakarta')::date between $2::date and $3::date`,
     [filters.branchId, filters.from, filters.to],
@@ -416,6 +427,7 @@ export async function loadAuditInternalIn(
     manualDiscountTotal: Number(manualDiscountTotalRow.rows[0]?.total ?? 0),
     voidTotal: Number(voidTotalRow.rows[0]?.total ?? 0),
     paidRefundTotal: Number(paidRefundTotalRow.rows[0]?.total ?? 0),
+    payoutTotal: Number(paidRefundTotalRow.rows[0]?.payout ?? 0),
     writeOffTotal: Number(writeOffTotalRow.rows[0]?.total ?? 0),
     cashVarianceTotal: Number(cashVarTotalRow.rows[0]?.total ?? 0),
   };

@@ -4,9 +4,10 @@
 // Writers go through runCommand with the caller's idempotency key and the production go-live gate. Readers
 // return the database JSON as is (snake_case, ISO dates); money is integer rupiah, doses integer micro-units.
 import type pg from "pg";
+import { type StepUp, verifyStepUp } from "../../../auth/server";
 import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
-import type { DOSE_UNITS, FACT_KINDS, MAP_LAYERS, MAP_TEMPLATES, PLAN_STATES, VERIFY_DECISIONS } from "../schema";
+import type { ALLERGY_ROLES, DOSE_UNITS, DRAFT_EVENTS, FACT_KINDS, MAP_LAYERS, MAP_TEMPLATES, PLAN_STATES, VERIFY_DECISIONS } from "../schema";
 
 const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED"]);
@@ -58,12 +59,63 @@ export async function saveExam(db: pg.ClientBase, key: string, examId: string, p
   return { replayed: out.replayed };
 }
 
-// CLIN-004: returns the verification's version (1, then +1 per changed re-decision while a draft).
-export async function verifyFact(db: pg.ClientBase, key: string, examId: string, factId: string, decision: Decision, value: string | null = null) {
-  const out = await command<number>(db, "intake_verify", key, { examination_id: examId, fact_id: factId, decision, value },
-    `select intake_verify($1, $2, $3, $4) as r`, [examId, factId, decision, value]);
+// CLIN-004: returns the verification's version (1, then +1 per changed re-decision while a draft). "confirmed" keeps the value the sheet
+// shows, an earlier doctor's correction included (0206), and on an allergy this examination cleared undoes the clearing (0190).
+// `shown` (0206): the fact's, caution's or cleared allergy's `shown` as the page rendered it (text, microseconds kept); a decision made
+// since is refused (ERR_VERSION_CONFLICT stale_version). A screen passes it; a caller without a screen (tests) decides on what is stored.
+export async function verifyFact(db: pg.ClientBase, key: string, examId: string, factId: string, decision: Decision, value: string | null = null, shown?: string) {
+  const body = { examination_id: examId, fact_id: factId, decision, value };
+  const out = shown === undefined
+    ? await command<number>(db, "intake_verify", key, body, `select intake_verify($1, $2, $3, $4) as r`, [examId, factId, decision, value])
+    : await command<number>(db, "intake_verify", key, { ...body, shown }, `select intake_verify($1, $2, $3, $4, $5::timestamptz) as r`, [examId, factId, decision, value, shown]);
   return { version: out.result, replayed: out.replayed };
 }
+
+// Rule 108 (0218): an allergy heard outside the intake. Staff on an open visit of their branch: unverified, the doctors are told. A doctor on
+// any visit of the branch, also signed or closed: recorded and verified at once. `already`: the same allergy stands (never told to front office).
+export async function addAllergy(db: pg.ClientBase, key: string, visitId: string, value: string) {
+  const out = await command<{ recorded: true; already?: true }>(db, "allergy_add", key, { visit_id: visitId, value }, `select allergy_add($1, $2) as r`, [visitId, value]);
+  return { already: out.result.already === true, replayed: out.replayed };
+}
+// Rules 108, 109 (0218): a doctor's decision on one allergy, on any visit of the branch. Clearing needs a reason. `shown`: the caution's.
+export type AllergyDecision = { decision: "confirmed" } | { decision: "corrected"; value: string } | { decision: "cleared"; reason: string };
+export async function decideAllergy(db: pg.ClientBase, key: string, visitId: string, factId: string, d: AllergyDecision, shown: string) {
+  const value = d.decision === "corrected" ? d.value : null;
+  const reason = d.decision === "cleared" ? d.reason : null;
+  const out = await command(db, "allergy_decide", key, { visit_id: visitId, fact_id: factId, decision: d.decision, value, reason, shown },
+    `select allergy_decide($1, $2, $3, $4, $5, $6::timestamptz) as r`, [visitId, factId, d.decision, value, reason, shown]);
+  return { replayed: out.replayed };
+}
+
+// Rule 126 (0219): the doctor's own safety questions. A question left out keeps its answer; "yes" to an allergy needs its name.
+export const SAFETY_QUESTIONS = ["allergy", "medication", "pregnancy", "isotretinoin", "blood_thinner", "thick_scar", "cold_sore", "infection"] as const;
+export type SafetyQuestion = (typeof SAFETY_QUESTIONS)[number];
+export type SafetyAnswers = Partial<Record<SafetyQuestion, { a: "yes" | "no" | "unknown"; note?: string }>>;
+export async function saveAnswers(db: pg.ClientBase, key: string, examId: string, answers: SafetyAnswers) {
+  const out = await command(db, "exam_answers_save", key, { examination_id: examId, answers: answers as Json }, `select exam_answers_save($1, $2::jsonb) as r`, [examId, JSON.stringify(answers)]);
+  return { replayed: out.replayed };
+}
+
+// ── Hand-over (rule 110; 0219) ─────────────────────────────────────────────────────────────────────
+// `fromId`: the doctor the page showed as the author; another one now is ERR_VERSION_CONFLICT stale_version (two doctors at once). The
+// first draft stays as an unchangeable copy; the receiver starts with an empty sheet and signs under their own name.
+export async function handOverExam(db: pg.ClientBase, key: string, examId: string, fromId: string, toId: string, reason: string) {
+  const out = await command(db, "exam_hand_over", key, { examination_id: examId, from: fromId, to: toId, reason }, `select exam_hand_over($1, $2, $3, $4) as r`, [examId, fromId, toId, reason]);
+  return { replayed: out.replayed };
+}
+// Neither the first doctor nor the facility head can be reached: another doctor takes it, with a note of the attempts.
+export async function takeOverExam(db: pg.ClientBase, key: string, examId: string, fromId: string, reason: string, contactNote: string) {
+  const out = await command(db, "exam_take_over", key, { examination_id: examId, from: fromId, reason, contact_note: contactNote }, `select exam_take_over($1, $2, $3, $4) as r`, [examId, fromId, reason, contactNote]);
+  return { replayed: out.replayed };
+}
+// The visit is closed and the first doctor can no longer sign: the facility head closes the draft as unfinished, with the step-up of signing.
+export async function closeUnfinished(db: pg.ClientBase, key: string, examId: string, fromId: string, note: string, stepUp: StepUp) {
+  if (!(await verifyStepUp(db, stepUp))) throw new ExamError("ERR_FORBIDDEN", "step_up_required");
+  const out = await command(db, "exam_close_unfinished", key, { examination_id: examId, from: fromId, note }, `select exam_close_unfinished($1, $2, $3) as r`, [examId, fromId, note]);
+  return { replayed: out.replayed };
+}
+export type HandOverOptions = { can_take: boolean; doctors: { id: string; name: string }[] };
+export const handOverOptions = (db: pg.ClientBase, examId: string) => read<HandOverOptions>(db, `select exam_hand_over_options($1) as r`, [examId]);
 
 export type MarkInput = {
   template: MapTemplate; layer: MapLayer; x: number; y: number; label: string;
@@ -101,26 +153,38 @@ export async function closePlan(db: pg.ClientBase, key: string, examId: string, 
 export type QueueVisit = {
   id: string; kind: string; checked_in_at: string; patient_id: string; patient_name: string; patient_mrn: string;
   intake: string; doctor: string; closed: boolean; intake_state: "draft" | "sent" | null;
-  exam_id: string | null; exam_state: "draft" | "signed" | null; author_id: string | null; author_name: string | null; cautions: number;
+  exam_id: string | null; exam_state: "draft" | "signed" | "unfinished" | null; author_id: string | null; author_name: string | null; cautions: number;
 };
 export type Queue = { today: string; branch_name: string; visits: QueueVisit[] };
 export const examQueue = (db: pg.ClientBase, branchId: string) => read<Queue>(db, `select pemeriksaan_visits($1) as r`, [branchId]);
 
-export type Caution = { fact_id: string; kind: "allergy"; value: string; provenance: "bc_captured_unverified" | "clinician_verified"; sent_at: string; verified_at?: string; decision?: Decision };
+export type Caution = { fact_id: string; kind: "allergy"; value: string; provenance: "bc_captured_unverified" | "staff_reported" | "clinician_verified"; reported_as?: (typeof ALLERGY_ROLES)[number]; sent_at: string; verified_at?: string; decision?: Decision; shown: string };
+// `value`: the text in force before this examination (the BC's, or a later doctor's correction, 0206); `verification`: this examination's
+// own decision while it is the latest one. `shown`: when the decision in force was made, else when the intake was sent (verifyFact).
 export type SheetFact = {
   id: string; kind: (typeof FACT_KINDS)[number]; value: string; provenance: string; prior: boolean;
   verification: null | { decision: Decision; corrected_value: string | null; version: number; verified_at: string; provenance: "clinician_verified" };
+  shown: string;
 };
 export type Mark = { id: string; template: MapTemplate; layer: MapLayer; x: number; y: number; label: string; catalog_version_id?: string; dose_micro?: number; dose_unit?: DoseUnit };
 export type PlanItem = {
   id: string; stage: number; item_id: string; version_id: string; name: string; kind: string; qty: number; unit_price: number | null; line_total: number | null;
   dose_micro?: number; dose_unit?: DoseUnit; note?: string; examination_id?: string;
+  held?: true; // the doctor holds this item back for a contraindication (0310): not offered for sale, not to start
+  refused?: true; // the patient refuses this item in writing (0248): not offered for sale, not to start
 };
 export type Plan = { id: string; title: string; state: PlanState; created_at: string; condition?: string; created_exam_id?: string; items: PlanItem[] };
+export type DraftCopy = {
+  id: string; kind: (typeof DRAFT_EVENTS)[number]; reason: string | null; contact_note: string | null; created_at: string; author_name: string; to_name: string | null; by_name: string;
+  content: { subjective: string | null; objective: string | null; assessment: string | null; plan_note: string | null; template_key: string | null; template_values: Record<string, string>;
+    vitals: Record<string, number>; icd10_codes: string[]; marks: { label: string }[]; safety_answers?: SafetyAnswers };
+};
 export type Sheet = {
-  visit: { id: string; branch_id: string; checked_in_at: string; closed: boolean; intake: string; doctor: string };
+  visit: { id: string; branch_id: string; checked_in_at: string; closed: boolean; intake: string; doctor: string; service_category: string | null; past_day: boolean };
   patient: { id: string; name: string; mrn: string; birth_date: string | null; sex: string };
   cautions: Caution[];
+  // Allergies this draft cleared that the sheet no longer shows (0190): verifyFact(…, "confirmed") puts `value` back.
+  cleared_allergies: { fact_id: string; value: string; shown: string }[];
   intake: null | {
     id: string; state: "draft" | "sent"; complaint: string | null; sent_at: string | null; author_id: string; author_name: string;
     observation: { chips: string[]; note: string | null } | null; facts: SheetFact[];
@@ -129,9 +193,13 @@ export type Sheet = {
     id: string; author_id: string; author_name: string; subjective: string | null; objective: string | null; assessment: string | null;
     plan_note: string | null; template_key: string | null; template_values: Record<string, string>; vitals: Record<string, number>; icd10_codes: string[];
     updated_at: string; marks: Mark[];
+    // 0219: the safety answers; signed after the day of the visit (no correction window); the parts changed after the visit closed; the copies of the draft.
+    safety_answers: SafetyAnswers; signed_late: boolean; added_after_close: string[]; copies: DraftCopy[];
   } & (
     // A signed examination (T-053) shows its latest version's content with the signature and version (exam_sheet, 0071).
     | { state: "draft"; signed_at: null; signed_as: null; version: null; content_hash: null }
+    // Closed by the facility head because its doctor could no longer sign (0219): final, never signed.
+    | { state: "unfinished"; signed_at: null; signed_as: null; version: null; content_hash: null }
     | { state: "signed"; signed_at: string; signed_as: "doctor"; version: number; content_hash: string }
   );
   earlier: { visit_id: string; checked_in_at: string; branch_name: string; complaint: string | null; assessment: string | null; icd10_codes: string[] | null; author_name: string | null }[];

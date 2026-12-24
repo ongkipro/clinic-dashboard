@@ -3,6 +3,9 @@
 import { redirect } from "next/navigation";
 import { KOREKSI_HREF } from "./target";
 
+// Only a redirect: there is no shell to paint, so Next does not check this segment for an instant one.
+export const instant = false;
+
 export default function KoreksiPage() {
   redirect(KOREKSI_HREF);
 }

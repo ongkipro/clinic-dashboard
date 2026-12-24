@@ -14,14 +14,24 @@ const KINDS = [
   { value: "syarat-ketentuan", label: "Syarat & Ketentuan" },
   { value: "kebijakan-pembatalan", label: "Kebijakan Pembatalan" },
 ] as const;
-const TOKENS = ["{{klinik.nama}}", "{{klinik.alamat}}", "{{klinik.kontak}}", "{{klinik.email}}", "{{vendor.nama}}"] as const;
+// The button names the data; the text gets the code the public site fills in.
+const TOKENS = [
+  { label: "Nama klinik", token: "{{klinik.nama}}" },
+  { label: "Alamat", token: "{{klinik.alamat}}" },
+  { label: "Kontak", token: "{{klinik.kontak}}" },
+  { label: "Email", token: "{{klinik.email}}" },
+  { label: "Nama vendor", token: "{{vendor.nama}}" },
+] as const;
 
 export type TemplateStart = Record<string, { version: number | null; body: string }>;
 
 export function TemplateSaveForm({ current = {} }: { current?: TemplateStart }) {
   const router = useRouter();
   const [kind, setKind] = useState<string>(KINDS[0].value);
-  const [body, setBody] = useState(current[KINDS[0].value]?.body ?? "");
+  // What was typed, per kind: changing the kind loses nothing, and a saved text gives way to the text in use, as the line above says.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const body = drafts[kind] ?? current[kind]?.body ?? "";
+  const setBody = (text: string) => setDrafts((d) => ({ ...d, [kind]: text }));
   const [activate, setActivate] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +52,7 @@ export function TemplateSaveForm({ current = {} }: { current?: TemplateStart }) 
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setError(null);
     setNotice(null);
     setBusy(true);
@@ -51,7 +62,8 @@ export function TemplateSaveForm({ current = {} }: { current?: TemplateStart }) 
         setError(res.message);
         return;
       }
-      setBody("");
+      setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([k]) => k !== kind)));
+      setActivate(false); // each version asks again
       const ver = typeof res.data.version === "number" ? `v${res.data.version}` : "versi baru";
       setNotice(`Templat ${ver} berhasil disimpan${res.data.isActive ? " dan diaktifkan" : ""}.`);
       router.refresh();
@@ -67,10 +79,7 @@ export function TemplateSaveForm({ current = {} }: { current?: TemplateStart }) 
         <NativeSelect
           id="tpl-kind"
           value={kind}
-          onChange={(e) => {
-            setKind(e.target.value);
-            setBody(current[e.target.value]?.body ?? "");
-          }}
+          onChange={(e) => setKind(e.target.value)}
           wrapperClassName="max-w-xs"
         >
           {KINDS.map((k) => (
@@ -82,13 +91,13 @@ export function TemplateSaveForm({ current = {} }: { current?: TemplateStart }) 
         <label className={s.label} htmlFor="tpl-body">Isi templat (teks polos)</label>
         {start && (
           <p className={s.help} id="tpl-start">
-            {start.version ? `Versi aktif: v${start.version}. Isian dimulai dari versi ini.` : "Versi aktif: bawaan. Isian dimulai dari templat bawaan."}
+            {start.version ? `Isi awal dari versi aktif, v${start.version}.` : "Isi awal dari templat bawaan, yang dipakai situs publik sampai ada versi yang diaktifkan."}
           </p>
         )}
         <textarea
           id="tpl-body"
-          className={s.input}
-          rows={10}
+          className={`${s.input} max-[699px]:h-[calc(14lh+14px)]`}
+          rows={20}
           required
           minLength={20}
           maxLength={50000}
@@ -97,11 +106,11 @@ export function TemplateSaveForm({ current = {} }: { current?: TemplateStart }) 
           placeholder="Tulis isi kebijakan…"
           aria-describedby="tpl-start tpl-tokens"
         />
-        <p className={s.help} id="tpl-tokens">Sisipkan data klinik (tag HTML ditolak):</p>
-        <div className={s.chips} role="group" aria-label="Sisipkan data klinik">
+        <p className={s.help} id="tpl-tokens">Sisipkan data ke dalam teks. Kode HTML tidak bisa dipakai.</p>
+        <div className={s.actions} role="group" aria-label="Sisipkan data">
           {TOKENS.map((t) => (
-            <button key={t} type="button" className={s.chip} onClick={() => insert(t)}>
-              {t}
+            <button key={t.token} type="button" className={s.plain} onClick={() => insert(t.token)}>
+              {t.label}
             </button>
           ))}
         </div>
@@ -116,8 +125,8 @@ export function TemplateSaveForm({ current = {} }: { current?: TemplateStart }) 
       {error ? <p className={s.alert} role="alert">{error}</p> : null}
       {notice ? <p className={s.notice} role="status">{notice}</p> : null}
       <div className={s.actions}>
-        <button type="submit" className={s.primary} disabled={busy} aria-disabled={busy}>
-          {busy ? "Menyimpan..." : "Simpan Versi Templat"}
+        <button type="submit" className={s.primary} aria-disabled={busy}>
+          {busy ? "Menyimpan…" : "Simpan Versi Templat"}
         </button>
         <p className={s.help}>Perlu verifikasi dua langkah dalam 10 menit terakhir.</p>
       </div>

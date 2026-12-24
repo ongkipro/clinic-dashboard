@@ -2,14 +2,16 @@
 import "server-only";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
+import { settlementDesk, type SettlementDesk } from "../../../../modules/accounting/cash/bank";
+import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { loadMutasiIn, parseMutasiFilters, type MutasiData } from "./data";
 
 export type MutasiPageResult =
   | { kind: "redirect"; to: string }
-  | { kind: "forbidden" }
+  | { kind: "forbidden"; role?: string }
   | { kind: "not-found" }
-  | { kind: "ok"; data: MutasiData };
+  | { kind: "ok"; data: MutasiData; ctx: RenderedContext; desk: SettlementDesk };
 
 export async function loadMutasiPage(
   sp: Record<string, string | string[] | undefined>,
@@ -17,18 +19,17 @@ export async function loadMutasiPage(
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
   const ctx = rc.kind === "ok" ? rc.active.context : null;
-  if (!ctx || ctx.actingRole !== "finance") return { kind: "forbidden" };
+  if (!ctx || ctx.actingRole !== "finance") return { kind: "forbidden", role: ctx?.actingRole };
 
   const parsed = parseMutasiFilters(sp);
   if (!parsed.ok) return { kind: "not-found" };
 
   try {
-    const data = await withTenantContext(await appPool(), ctx, (db) =>
-      loadMutasiIn(db, parsed.filters),
-    );
-    return { kind: "ok", data };
+    return await withTenantContext(await appPool(), ctx, async (db) => ({
+      kind: "ok" as const, ctx: renderedContext(ctx), data: await loadMutasiIn(db, parsed.filters), desk: await settlementDesk(db, parsed.filters),
+    }));
   } catch (e) {
-    if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden" };
+    if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden", role: ctx.actingRole };
     if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") return { kind: "not-found" };
     if (e instanceof CommandError && e.code === "ERR_INVALID_INPUT") return { kind: "not-found" };
     throw e;

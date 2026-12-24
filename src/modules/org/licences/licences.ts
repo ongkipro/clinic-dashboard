@@ -7,12 +7,14 @@
 // Folder name: `licences` (DEC-062).
 import type pg from "pg";
 import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
+import { countEachTenant } from "../../../lib/each-tenant";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
 import type { CREDENTIAL_KINDS, CREDENTIAL_STATES, PROFESSIONS } from "./schema";
 
 const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
 const KNOWN = new Set([
   "ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_APPROVER_IS_REQUESTER", "ERR_CREDENTIAL_INVALID",
+  "ERR_INVALID_FILE",
 ]);
 
 export class CredentialError extends CommandError {
@@ -21,7 +23,7 @@ export class CredentialError extends CommandError {
   }
 }
 
-async function call<T>(fn: () => Promise<T>): Promise<T> {
+export async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (e) {
@@ -31,7 +33,7 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
     throw e;
   }
 }
-async function command<T extends Json>(db: pg.ClientBase, command: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
+export async function command<T extends Json>(db: pg.ClientBase, command: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
   await assertProductionGoLive(db);
   const out = await call(() => runCommand<T>(db, { command, key, body }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T));
   if (!out.ok) throw out.error;
@@ -71,6 +73,7 @@ export type Credential = {
   validFrom: string; expiresOn: string | null; evidenceNote: string | null; replaces: string | null; state: CredentialState;
   recordedBy: string; recordedAt: Date; decidedBy: string | null; decidedAt: Date | null; decisionReason: string | null;
   endedBy: string | null; endedAt: Date | null; endReason: string | null;
+  selfChecked: boolean; // checked by the only Owner although they hold, recorded or invited it (licences/alone.ts)
   superseded: boolean; // no longer the current one of its line (see listCredentials)
   replaced: boolean; // has any live replacement (pending included): never decided again
 };
@@ -99,14 +102,15 @@ export async function listCredentials(db: pg.ClientBase, staffIds?: readonly str
     id: r.id, staffId: r.staff_id, kind: r.kind, number: r.number, issuer: r.issuer, profession: r.profession, scope: r.scope, branchId: r.branch_id,
     validFrom: r.vf, expiresOn: r.eo, evidenceNote: r.evidence_note, replaces: r.replaces, state: r.state, recordedBy: r.recorded_by,
     recordedAt: r.recorded_at, decidedBy: r.decided_by, decidedAt: r.decided_at, decisionReason: r.decision_reason, endedBy: r.ended_by,
-    endedAt: r.ended_at, endReason: r.end_reason, superseded: r.superseded, replaced: r.replaced,
+    endedAt: r.ended_at, endReason: r.end_reason, selfChecked: r.self_checked === true, superseded: r.superseded, replaced: r.replaced,
   }));
 }
 
 // Per credential, may the caller verify it now, and if not why (review r1 P2-1): the database answers with
 // the same rules the writer applies (role and scope, the Owner only without another facility head, never the
-// holder, the recorder or the inviter). A credential with a live replacement is never decided.
-export type Decidable = { ok: boolean; why: "role" | "scope" | "facility_head" | "holder" | "recorder" | "inviter" | null };
+// holder, the recorder or the inviter). A credential with a live replacement is never decided. "alone" (0213): this Owner may not verify
+// it the normal way and nobody else can, so they may check it themselves with a file and a note (licences/alone.ts).
+export type Decidable = { ok: boolean; why: "role" | "scope" | "facility_head" | "holder" | "recorder" | "inviter" | "alone" | null };
 export async function decidable(db: pg.ClientBase, ids: readonly string[]): Promise<Map<string, Decidable>> {
   if (ids.length === 0) return new Map();
   const { rows } = await call(() => db.query(`select credential_id, ok, why from credential_decidable($1::uuid[])`, [[...ids]]));
@@ -166,8 +170,8 @@ export async function assertCredentialValid(db: pg.ClientBase, staffId: string, 
   if (!(await credentialValid(db, staffId, branchId, at))) throw new CredentialError("ERR_CREDENTIAL_INVALID");
 }
 
-// The daily expiry scan; `today` (YYYY-MM-DD) overrides each credential's local date (tests, catch-up).
+// The daily expiry scan; `today` (YYYY-MM-DD) overrides each credential's local date (tests, catch-up). One clinic per
+// transaction (HYG-AUDIT-118).
 export async function runCredentialAlerts(worker: pg.Pool | pg.ClientBase, today?: string): Promise<number> {
-  const { rows } = await worker.query<{ n: number }>(`select credential_alert_scan($1::date) as n`, [today ?? null]);
-  return rows[0]?.n ?? 0;
+  return countEachTenant(worker, "org.credentials", `select credential_alert_scan_tenant($1, $2::date) as n`, today ?? null);
 }

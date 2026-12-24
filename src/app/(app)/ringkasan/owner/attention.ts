@@ -1,6 +1,6 @@
-// Ringkasan Owner (UX-20 §1), T-109: "Perlu ditangani" — the six required items, each answered by an existing, AUTHORIZED reader for the owner, or shown as
+// Ringkasan Owner (UX-20 §1), T-109: "Perlu ditangani" — the required items, each answered by an existing, AUTHORIZED reader for the owner, or shown as
 // `unavailable` with the exact reason. A missing answer is never an empty queue (Sol decision 2), and a count the reader may have truncated is never shown as
-// the true count. The six are matched below; the gaps are the System Map delta's "Perlu ditangani" list.
+// the true count. They are matched below; the gaps are the System Map delta's "Perlu ditangani" list.
 //
 //   persetujuan   approvals `listInbox('owner')`  — measured (≥ the cap when `more`: shown as unavailable, not as 200).
 //   lead_sla      `leadList('open','all')` → `sla_overdue` — measured; the reader lists ≤ 200 leads, so a full page is unavailable.
@@ -12,6 +12,9 @@
 //                 refuses on; DEC-057 "Payment until the cashier") and were checked in BEFORE that branch's own today (the reader's `today`, in the branch timezone) — measured per tenant: a branch that cannot be read
 //                 makes the item unavailable (never a partial sum). A visit with no bill yet ("belum ditagih") is NOT counted: the board reads the payment column only. No link: /hari-ini
 //                 shows one branch's board and is not in the owner's menu.
+//   selisih_transfer  `transfer_difference_list(branch)` per branch, each transfer once — the ones the Selisih part of /pembelian/transfer lists (a decision, an approval
+//                 or a disposal still open). The owner has no menu row for that page, so this item is the way there; one alone opens itself. Read last: its reader takes
+//                 the staff_access lock (DEC-220).
 import type pg from "pg";
 import { guarded } from "./guard";
 import type { Attention, AttentionKey } from "./model";
@@ -19,18 +22,20 @@ import { INBOX_LIMIT, listInbox } from "../../../../modules/approvals/inbox";
 import { register } from "../../../../modules/compliance/compliance";
 import { leadList } from "../../../../modules/crm/leads/leads";
 import { monitor } from "../../../../modules/integrations/satusehat/satusehat";
+import { openTransfers } from "../../../../modules/inventory/transfers/transfers";
 import type { KpiResult } from "../../../../modules/reporting/dashboards/dashboards";
 import { localDate } from "../../../../modules/tax/policy";
 import { today as boardOf, unpaid } from "../../../../modules/visits/visits";
 import type { Role } from "../../../../auth/policy";
 
-// Only destinations that (1) exist on main, (2) are in the OWNER's navigation (nav.ts) and (3) list the same population as the count. /satusehat and /stok/item show ONE
-// branch while these counts are clinic-wide, and /lead and /stok/item are not in the owner's menu (nav "CS BC MK" / "PH PU AP": the page would admit the owner but the
-// menu never offers it) — so those carry no link (outstanding drill-down contract). /persetujuan and /kepatuhan?status=expired list exactly what is counted.
-const LINK: Partial<Record<AttentionKey, string>> = { persetujuan: "/persetujuan", kepatuhan: "/kepatuhan?status=expired" };
+// Only destinations that exist, admit the owner and show the matter that is counted. /persetujuan and /kepatuhan?status=expired list exactly what is counted;
+// /laporan/stok answers from the same K18 reader, per branch; /lead lists the clinic's open leads with the overdue ones marked (the owner reads it, although the menu
+// does not offer it). /satusehat shows ONE branch, so its link opens the first branch that has a failure (the page switches branch). belum_bayar has none: /kasir/terbuka
+// lists unpaid bills of one branch, today's included, which is another population.
+const LINK: Partial<Record<AttentionKey, string>> = { persetujuan: "/persetujuan", kepatuhan: "/kepatuhan?status=expired", stok_klinis: "/laporan/stok", selisih_transfer: "/pembelian/transfer", lead_sla: "/lead" };
 const LEAD_CAP = 200; // lead_list LIMIT 200 (0107): a full page may hide more
 const none = (reason: string, key: AttentionKey): Attention => ({ key, state: "unavailable", reason });
-const count = (key: AttentionKey, n: number): Attention => (LINK[key] ? { key, count: n, href: LINK[key] } : { key, count: n });
+const count = (key: AttentionKey, n: number, href = LINK[key]): Attention => (href ? { key, count: n, href } : { key, count: n });
 
 const UNPAID_DOWN = "Papan kunjungan belum dapat dibaca untuk semua cabang";
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -55,6 +60,18 @@ async function unpaidBeforeToday(db: pg.ClientBase, branchIds: string[]): Promis
   return count("belum_bayar", n);
 }
 
+const TRANSFER_DOWN = "Selisih transfer belum dapat dibaca untuk semua cabang";
+async function openDifferences(db: pg.ClientBase, branchIds: string[]): Promise<Attention> {
+  const ids = new Set<string>(); // both branches of a transfer list it
+  for (const b of branchIds) {
+    const rows = await guarded(db, "transfer differences", () => openTransfers(db, b));
+    if (rows === null) return none(TRANSFER_DOWN, "selisih_transfer"); // no partial sum
+    for (const t of rows) ids.add(t.id);
+  }
+  if (branchIds.length === 0) return none(TRANSFER_DOWN, "selisih_transfer");
+  return count("selisih_transfer", ids.size, ids.size === 1 ? `/pembelian/transfer/${[...ids][0]}` : undefined);
+}
+
 // `k18` is the summary's own K18 answer (already read for the stock-risk card): not read twice.
 export async function loadAttention(db: pg.ClientBase, role: Role, branchIds: string[], k18: KpiResult | null): Promise<Attention[]> {
   const out: Attention[] = [];
@@ -74,17 +91,22 @@ export async function loadAttention(db: pg.ClientBase, role: Role, branchIds: st
 
   // one monitor call per branch; if any branch cannot be read the tenant total is not known
   let failed = 0;
+  let firstFailed: string | undefined;
   let unreadable = false;
   for (const b of branchIds) {
     const m = await guarded(db, "satusehat", () => monitor(db, b));
     if (m === null) { unreadable = true; continue; }
-    failed += Object.entries(m.links).filter(([s]) => /^(failed|exception)(:|$)/.test(s)).reduce((a, [, n]) => a + n, 0);
+    const n = Object.entries(m.links).filter(([s]) => /^(failed|exception)(:|$)/.test(s)).reduce((a, [, x]) => a + x, 0);
+    if (n > 0) firstFailed ??= b;
+    failed += n;
   }
-  out.push(unreadable || branchIds.length === 0 ? none("Status kiriman SATUSEHAT belum dapat dibaca untuk semua cabang", "satusehat") : count("satusehat", failed));
+  out.push(unreadable || branchIds.length === 0 ? none("Status kiriman SATUSEHAT belum dapat dibaca untuk semua cabang", "satusehat") : count("satusehat", failed, firstFailed && `/satusehat?cabang=${firstFailed}`));
 
   const reg = await guarded(db, "compliance", () => register(db));
   out.push(reg === null ? none("Daftar kepatuhan belum dapat dibaca", "kepatuhan")
     : count("kepatuhan", reg.filter((r) => r.status === "expired").length));
+
+  out.splice(out.findIndex((a) => a.key === "stok_klinis") + 1, 0, await openDifferences(db, branchIds)); // shown beside the stock item, read last
 
   return out;
 }

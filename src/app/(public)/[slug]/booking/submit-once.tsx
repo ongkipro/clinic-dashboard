@@ -34,7 +34,7 @@ export function SubmitOnce({ label, busy, className }: { label: string; busy: st
     };
   }, []);
   return (
-    <button ref={ref} type="submit" aria-disabled={sent || undefined} className={className}>
+    <button ref={ref} type="submit" aria-disabled={sent || undefined} aria-busy={sent || undefined} className={className}>
       {sent ? busy : label}
     </button>
   );

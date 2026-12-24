@@ -10,6 +10,9 @@
   "admin_pusat": "limited",
   "manager": "limited",
   "facility_head": "limited",
+  "fo_cashier": "limited",
+  "central_cs": "limited",
+  "bc": "limited",
   "pharmacist": "limited"
  },
  "Patient identity": {
@@ -65,6 +68,7 @@
   "nurse": "limited"
  },
  "Complaint tasks": {
+  "owner": "limited",
   "manager": "limited",
   "facility_head": "full",
   "fo_cashier": "limited",
@@ -78,6 +82,24 @@
   "doctor": "full",
   "nurse": "full",
   "therapist": "full"
+ },
+ "Incident report (own reports; facility head, owner and auditor read the register)": {
+  "owner": "full",
+  "admin_pusat": "full",
+  "manager": "full",
+  "facility_head": "full",
+  "records_officer": "full",
+  "fo_cashier": "full",
+  "central_cs": "full",
+  "bc": "full",
+  "doctor": "full",
+  "nurse": "full",
+  "therapist": "full",
+  "pharmacist": "full",
+  "finance": "full",
+  "purchasing": "full",
+  "marketing": "full",
+  "auditor": "limited"
  },
  "Prescribe / dispense": {
   "doctor": "limited",
@@ -180,6 +202,7 @@
  "Public site & promos": {
   "owner": "full",
   "admin_pusat": "full",
+  "facility_head": "limited",
   "marketing": "full",
   "auditor": "limited"
  },

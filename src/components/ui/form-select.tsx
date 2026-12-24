@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import { cn } from "cn";
-import { Dialog as DialogPrimitive } from "radix-ui";
 import { CheckIcon, ChevronDownIcon, ChevronsUpDownIcon, SearchIcon, XIcon } from "lucide-react";
 import {
   Command,
@@ -12,6 +11,7 @@ import {
   CommandItem,
   CommandList,
 } from "./command";
+import { PickerSheet } from "./picker-sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 import {
   Select,
@@ -22,6 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "./select";
+import { onFormReset } from "./form-reset";
 import { useIsMobile } from "./use-mobile";
 
 export type FormSelectOption = {
@@ -212,7 +213,9 @@ export function FormSelect({
 
   const parsed = React.useMemo(() => parseFormSelectOptions(options, children), [options, children]);
   const items = parsed.items;
-  const effectivePlaceholder = placeholder ?? parsed.placeholder ?? "Pilih…";
+  // A placeholder, given as a prop or as a disabled empty option, leaves nothing chosen: the first option is never sent unseen.
+  const lead = placeholder ?? parsed.placeholder;
+  const effectivePlaceholder = lead ?? "Pilih…";
 
   const controlledScalar = toScalar(value);
   const defaultScalar = toScalar(defaultValue);
@@ -220,9 +223,9 @@ export function FormSelect({
 
   const initialUncontrolled = React.useMemo(() => {
     if (defaultScalar !== undefined) return defaultScalar;
-    if (parsed.placeholder) return "";
+    if (lead) return "";
     return items.find((o) => !o.disabled)?.value ?? "";
-  }, [defaultScalar, parsed.placeholder, items]);
+  }, [defaultScalar, lead, items]);
 
   // null follows the current defaultValue, as a native field follows its default until the user changes it; a form reset
   // returns to null. React resets a form after every action in the commit that carries the refreshed defaults, before this
@@ -234,12 +237,12 @@ export function FormSelect({
   const hasMatch = items.some((o) => o.value === rawValue);
   const resolvedValue = React.useMemo(() => {
     if (isControlled) return rawValue;
-    if (rawValue === "" && (parsed.placeholder || items.some((o) => o.value === ""))) return "";
+    if (rawValue === "" && (lead || items.some((o) => o.value === ""))) return "";
     if (hasMatch) return rawValue;
     if (defaultScalar !== undefined && items.some((o) => o.value === defaultScalar)) return defaultScalar;
-    if (parsed.placeholder) return "";
+    if (lead) return "";
     return items.find((o) => !o.disabled)?.value ?? "";
-  }, [isControlled, rawValue, hasMatch, defaultScalar, parsed.placeholder, items]);
+  }, [isControlled, rawValue, hasMatch, defaultScalar, lead, items]);
 
   const selectedOption = items.find((o) => o.value === resolvedValue);
   const hasEmptyOption = items.some((o) => o.value === "" && !o.disabled);
@@ -259,10 +262,10 @@ export function FormSelect({
     const onResetStart = (e: Event) => {
       if (e.target === form) resetEvent.current = e;
     };
-    const onReset = () => {
+    const offReset = onFormReset(form, () => {
       if (!isControlled) setInternalValue(null);
       setRequiredInvalid(false);
-    };
+    });
 
     const onSubmit = (e: SubmitEvent) => {
       if (required && !disabled && resolvedValue === "") {
@@ -274,11 +277,10 @@ export function FormSelect({
     };
 
     doc.addEventListener("reset", onResetStart, true);
-    form.addEventListener("reset", onReset);
     form.addEventListener("submit", onSubmit, true);
     return () => {
       doc.removeEventListener("reset", onResetStart, true);
-      form.removeEventListener("reset", onReset);
+      offReset();
       form.removeEventListener("submit", onSubmit, true);
     };
   }, [isControlled, required, disabled, resolvedValue]);
@@ -316,10 +318,12 @@ export function FormSelect({
   const isInvalid = Boolean(
     requiredInvalid || (ariaInvalid !== undefined && ariaInvalid !== false && ariaInvalid !== "false"),
   );
+  // "Pilih cabang" on a field that must be filled is not a value yet, so it looks like one that is still open.
+  const unset = !selectedOption || (required && resolvedValue === "");
   const displayLabel = selectedOption ? selectedOption.label : effectivePlaceholder;
   const triggerBaseClass = cn(
     clinical ? "min-h-[var(--target-clinical)]" : "min-h-[var(--target)]",
-    "flex w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-input bg-background px-3 py-1.5 text-left text-[length:var(--control-text)] leading-5 text-foreground shadow-xs transition-[border-color,box-shadow,background-color] outline-none select-none hover:border-foreground/30 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-60 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 data-placeholder:text-muted-foreground",
+    "flex w-full min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-background px-3 py-1.5 text-left text-[length:var(--control-text)] leading-5 text-foreground shadow-xs transition-[border-color,box-shadow,background-color] outline-none select-none hover:border-input-hover focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none aria-invalid:border-destructive data-placeholder:text-muted-foreground",
     className,
   );
 
@@ -350,144 +354,123 @@ export function FormSelect({
         className={cn("inline-grid w-full min-w-0 gap-1", wrapperClassName)}
       >
         {hiddenInput}
-        <DialogPrimitive.Root open={open} onOpenChange={handleOpenChange}>
-          <DialogPrimitive.Trigger asChild>
-            <button
-              ref={triggerRef}
-              type="button"
-              id={id}
-              role="combobox"
-              aria-expanded={open}
-              aria-controls={listboxId}
-              aria-haspopup="listbox"
-              aria-required={required || undefined}
-              aria-invalid={isInvalid || undefined}
-              aria-label={ariaLabel}
-              aria-labelledby={ariaLabelledBy}
-              aria-describedby={ariaDescribedBy}
-              disabled={disabled}
-              data-slot={useSearch ? "combobox-trigger" : "select-trigger"}
-              data-placeholder={!selectedOption ? "" : undefined}
-              className={triggerBaseClass}
-            >
-              <span className="truncate">{displayLabel}</span>
-              {useSearch ? (
-                <ChevronsUpDownIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-              ) : (
-                <ChevronDownIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-              )}
-            </button>
-          </DialogPrimitive.Trigger>
-          <DialogPrimitive.Portal>
-            <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/25 transition-opacity" />
-            <DialogPrimitive.Content
-              data-slot="picker-sheet"
-              onClick={(e) => e.stopPropagation()}
-              onCloseAutoFocus={(e) => {
-                if (triggerRef.current?.isConnected) {
-                  e.preventDefault();
-                  triggerRef.current.focus();
-                }
-              }}
-              className="fixed inset-x-0 bottom-0 z-50 flex max-h-[82dvh] flex-col rounded-t-[var(--radius-sheet)] bg-[var(--bg-grouped)] text-foreground shadow-xl ring-1 ring-black/[0.08] outline-none pb-[max(0.75rem,env(safe-area-inset-bottom))]"
-            >
-              <div
-                aria-hidden="true"
-                className="mx-auto mt-2.5 mb-1 h-[5px] w-9 shrink-0 rounded-full bg-[var(--label-3)]"
-              />
-              <div className="flex items-center justify-between gap-3 border-b border-border/80 bg-[var(--bg-grouped)] px-4 py-2.5">
-                <DialogPrimitive.Title className="truncate text-base font-semibold text-foreground">
-                  {titleText}
-                </DialogPrimitive.Title>
-                <DialogPrimitive.Description className="sr-only">
-                  Pilih salah satu opsi dari daftar.
-                </DialogPrimitive.Description>
-                <DialogPrimitive.Close
-                  type="button"
-                  className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg px-2 text-sm font-semibold text-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring outline-none"
-                >
-                  Tutup
-                </DialogPrimitive.Close>
-              </div>
-              {useSearch && (
-                <div className="border-b border-border/60 bg-[var(--bg-grouped)] px-4 py-2.5">
-                  <div className="flex items-center gap-2 rounded-[10px] bg-[var(--surface-2)] px-3">
-                    <SearchIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-                    <input
-                      type="text"
-                      inputMode="search"
-                      enterKeyHint="search"
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                      placeholder={searchPlaceholder}
-                      aria-label={searchPlaceholder}
-                      autoComplete="off"
-                      className="min-h-[44px] w-full min-w-0 border-0 bg-transparent text-base text-foreground outline-none focus-visible:shadow-none"
-                    />
-                    {query && (
-                      <button
-                        type="button"
-                        onClick={() => setQuery("")}
-                        aria-label="Hapus pencarian"
-                        className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-background/70"
-                      >
-                        <XIcon className="size-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-              <div id={listboxId} role="listbox" aria-label={titleText} className="overflow-y-auto px-4 py-3">
-                {filtered.length === 0 ? (
-                  <p className="m-0 py-8 text-center text-sm text-muted-foreground">{emptyText}</p>
-                ) : (
-                  <div className="grid gap-3">
-                    {grouped.map((bucket, idx) => (
-                      <div key={bucket.group ?? `g-${idx}`} className="grid gap-1.5">
-                        {bucket.group && (
-                          <p className="m-0 px-2 text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                            {bucket.group}
-                          </p>
-                        )}
-                        <div className="overflow-hidden rounded-[var(--radius-group)] border border-border/70 bg-card divide-y divide-border/60">
-                          {bucket.items.map((o) => {
-                            const active = o.value === resolvedValue;
-                            return (
-                              <button
-                                key={`${o.group ?? ""}:${o.value}`}
-                                type="button"
-                                role="option"
-                                aria-selected={active}
-                                data-option-value={o.value}
-                                disabled={o.disabled}
-                                onClick={() => handleSelect(o.value)}
-                                className={cn(
-                                  clinical ? "min-h-[var(--target-clinical)]" : "min-h-[44px]",
-                                  "flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-base leading-5 transition-colors outline-none focus-visible:bg-accent disabled:pointer-events-none disabled:opacity-50",
-                                  active ? "bg-accent/70 font-semibold text-accent-foreground" : "text-foreground active:bg-muted/70",
-                                )}
-                              >
-                                <span className="min-w-0 flex-1">
-                                  <span className="block break-words">{o.label}</span>
-                                  {o.hint && (
-                                    <span className="block text-xs font-normal text-muted-foreground tabular">
-                                      {o.hint}
-                                    </span>
-                                  )}
-                                </span>
-                                {active && <CheckIcon aria-hidden="true" className="size-4 shrink-0 text-primary" />}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+        <button
+          ref={triggerRef}
+          type="button"
+          id={id}
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={listboxId}
+          aria-haspopup="listbox"
+          aria-required={required || undefined}
+          aria-invalid={isInvalid || undefined}
+          aria-label={ariaLabel}
+          aria-labelledby={ariaLabelledBy}
+          aria-describedby={ariaDescribedBy}
+          disabled={disabled}
+          onClick={() => handleOpenChange(true)}
+          data-slot={useSearch ? "combobox-trigger" : "select-trigger"}
+          data-placeholder={unset ? "" : undefined}
+          className={triggerBaseClass}
+        >
+          <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{displayLabel}</span>
+          {useSearch ? (
+            <ChevronsUpDownIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          ) : (
+            <ChevronDownIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          )}
+        </button>
+        <PickerSheet
+          slot="picker-sheet"
+          open={open}
+          onOpenChange={handleOpenChange}
+          title={titleText}
+          description="Pilih salah satu opsi dari daftar."
+          onCloseAutoFocus={(e) => {
+            if (triggerRef.current?.isConnected) {
+              e.preventDefault();
+              triggerRef.current.focus();
+            }
+          }}
+          className="max-h-[82dvh]"
+        >
+          {useSearch && (
+            <div className="border-b border-border bg-[var(--bg-grouped)] px-4 py-2.5">
+              <div className="flex items-center gap-2 rounded-[10px] bg-[var(--surface-2)] px-3">
+                <SearchIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                <input
+                  type="text"
+                  inputMode="search"
+                  enterKeyHint="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={searchPlaceholder}
+                  aria-label={searchPlaceholder}
+                  autoComplete="off"
+                  className="min-h-[44px] w-full min-w-0 border-0 bg-transparent text-base text-foreground outline-none focus-visible:shadow-none"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => setQuery("")}
+                    aria-label="Hapus pencarian"
+                    className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-background/70"
+                  >
+                    <XIcon className="size-3.5" />
+                  </button>
                 )}
               </div>
-            </DialogPrimitive.Content>
-          </DialogPrimitive.Portal>
-        </DialogPrimitive.Root>
+            </div>
+          )}
+          <div id={listboxId} role="listbox" aria-label={titleText} className="overflow-y-auto px-4 py-3">
+            {filtered.length === 0 ? (
+              <p className="m-0 py-8 text-center text-sm text-muted-foreground">{emptyText}</p>
+            ) : (
+              <div className="grid gap-3">
+                {grouped.map((bucket, idx) => (
+                  <div key={bucket.group ?? `g-${idx}`} className="grid gap-1.5">
+                    {bucket.group && (
+                      <p className="m-0 px-2 text-xs font-medium text-muted-foreground">
+                        {bucket.group}
+                      </p>
+                    )}
+                    <div className="overflow-hidden rounded-[var(--radius-group)] border border-border bg-card divide-y divide-border">
+                      {bucket.items.map((o) => {
+                        const active = o.value === resolvedValue;
+                        return (
+                          <button
+                            key={`${o.group ?? ""}:${o.value}`}
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            data-option-value={o.value}
+                            disabled={o.disabled}
+                            onClick={() => handleSelect(o.value)}
+                            className={cn(
+                              clinical ? "min-h-[var(--target-clinical)]" : "min-h-[44px]",
+                              "flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-base leading-5 transition-colors duration-[var(--dur-press)] active:duration-0 focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:text-muted-foreground",
+                              "text-foreground hover:bg-accent active:bg-pressed",
+                            )}
+                          >
+                            <span className="min-w-0 flex-1">
+                              <span className="block break-words">{o.label}</span>
+                              {o.hint && (
+                                <span className="block text-xs font-normal text-muted-foreground tabular">
+                                  {o.hint}
+                                </span>
+                              )}
+                            </span>
+                            {active && <CheckIcon aria-hidden="true" className="size-4 shrink-0 text-primary" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </PickerSheet>
         {invalidNote}
       </span>
     );
@@ -519,10 +502,10 @@ export function FormSelect({
               aria-describedby={ariaDescribedBy}
               disabled={disabled}
               data-slot="combobox-trigger"
-              data-placeholder={!selectedOption ? "" : undefined}
+              data-placeholder={unset ? "" : undefined}
               className={triggerBaseClass}
             >
-              <span className="truncate">{displayLabel}</span>
+              <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{displayLabel}</span>
               <ChevronsUpDownIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
             </button>
           </PopoverTrigger>
@@ -532,7 +515,7 @@ export function FormSelect({
             className="w-auto min-w-[max(var(--radix-popover-trigger-width),18rem)] max-w-[min(32rem,calc(100vw-2rem))] p-0"
           >
             <Command>
-              <CommandInput placeholder={searchPlaceholder} />
+              <CommandInput placeholder={searchPlaceholder} value={query} onValueChange={setQuery} />
               <CommandList id={listboxId}>
                 <CommandEmpty>{emptyText}</CommandEmpty>
                 {grouped.map((bucket, idx) => (
@@ -548,8 +531,8 @@ export function FormSelect({
                           data-option-value={o.value}
                           onSelect={() => handleSelect(o.value)}
                           className={cn(
-                            clinical ? "min-h-[44px]" : "min-h-[34px]",
-                            "rounded-lg py-1.5 pr-8 pl-2.5",
+                            clinical ? "min-h-[44px]" : "min-h-8",
+                            "py-1.5",
                           )}
                         >
                           <span className="min-w-0 flex-1 leading-snug break-words">{o.label}</span>
@@ -597,13 +580,14 @@ export function FormSelect({
           aria-label={ariaLabel}
           aria-labelledby={ariaLabelledBy}
           aria-describedby={ariaDescribedBy}
+          {...(unset && { "data-placeholder": "" })}
           className={className}
         >
           <SelectValue placeholder={effectivePlaceholder} />
         </SelectTrigger>
         <SelectContent position="popper" onClick={(e) => e.stopPropagation()}>
           {items.length === 0 ? (
-            <p className="m-0 px-2.5 py-3 text-center text-sm text-muted-foreground">{emptyText}</p>
+            <p className="m-0 px-2 py-3 text-center text-sm text-muted-foreground">{emptyText}</p>
           ) : (
             grouped.map((bucket, idx) => (
               <SelectGroup key={bucket.group ?? `sg-${idx}`}>

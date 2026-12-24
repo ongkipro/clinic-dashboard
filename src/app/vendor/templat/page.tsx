@@ -4,11 +4,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { PintuKhususScene } from "../../../components/art/scenes";
+import { Disclosure } from "../../../components/ui/disclosure";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { listLegalTemplates } from "../../../modules/vendor/console/console";
 import { DEFAULT_LEGAL_TEMPLATES } from "../../../modules/public-site/legal-templates";
 import { consoleGate, vendorPool } from "../_lib/server";
-import { ConsoleShell, mayOpen, PermissionState, RefusedScreen, tenantParam, whenWib } from "../_lib/shell";
+import { ConsoleShell, ListEmpty, mayOpen, PermissionState, RefusedScreen, tenantParam, whenWib } from "../_lib/shell";
 import s from "../_lib/console.module.css";
 import { TemplateSaveForm } from "./actions";
 
@@ -16,7 +18,7 @@ export const metadata: Metadata = { title: "Templat Global" };
 
 const HREF = "/vendor/templat";
 const TITLE = "Templat Global";
-const LEAD = "Templat teks polos halaman legal situs publik klinik.";
+const LEAD = "Teks kebijakan dan ketentuan di situs publik klinik.";
 
 const KIND_LABEL: Record<string, string> = {
   "kebijakan-privasi": "Kebijakan Privasi",
@@ -30,7 +32,8 @@ export default async function TemplatPage({ searchParams }: { searchParams: Prom
   if (gate.kind === "enrol-totp") redirect("/vendor/aktifkan-2fa");
   if (gate.kind === "refused") return <RefusedScreen reason={gate.reason} />;
   const shell = (body: React.ReactNode) => <ConsoleShell user={gate.user} current={HREF}>{body}</ConsoleShell>;
-  if (!mayOpen(gate.user.roles, HREF)) return shell(<PermissionState title={TITLE} href={HREF} />);
+  const denied = () => shell(<PermissionState title={TITLE} href={HREF} art={<PintuKhususScene />} />);
+  if (!mayOpen(gate.user.roles, HREF)) return denied();
   if (tenantParam((await searchParams).tenant).kind === "invalid") notFound();
 
   let res;
@@ -47,7 +50,7 @@ export default async function TemplatPage({ searchParams }: { searchParams: Prom
     </div>
   );
   if (!res.ok) {
-    if (res.reason === "role_not_held") return shell(<PermissionState title={TITLE} href={HREF} />);
+    if (res.reason === "role_not_held") return denied();
     return shell(
       <div className={s.page}>
         {head}
@@ -73,36 +76,29 @@ export default async function TemplatPage({ searchParams }: { searchParams: Prom
   return shell(
     <div className={s.page}>
       {head}
-      <div className={`${s.section} ${s.formWidth}`}>
-        <TemplateSaveForm current={current} />
+      <TemplateSaveForm current={current} />
+      <section className={s.section} aria-labelledby="versi">
+        <h2 id="versi" className={s.sectionTitle}>Riwayat Versi</h2>
         {rows.length === 0 ? (
-          <div className={s.box} role="status" data-state="empty">
-            <p className={s.boxText}>Belum ada versi templat legal global tersimpan.</p>
-            <p className={s.boxMuted}>Situs publik memakai templat bawaan sampai Anda menyimpan versi pertama di atas.</p>
-          </div>
+          <ListEmpty title="Belum ada versi tersimpan." />
         ) : (
-          <section className={s.section} aria-labelledby="versi">
-            <h2 id="versi" className={s.sectionTitle}>Versi tersimpan</h2>
-            <ul className={`${s.cards} ${s.cardsAlways}`} aria-label="Daftar templat legal global">
-              {rows.map((r) => (
-                <li key={r.id} className={s.card} data-kind={r.kind} data-version={r.version}>
-                  <div className={s.header}>
-                    <p className={s.cardTitle}>{`${KIND_LABEL[r.kind] ?? r.kind} · v${r.version}`}</p>
-                    <StatusBadge tone={r.isActive ? "success" : "neutral"}>{r.isActive ? "Aktif" : "Arsip"}</StatusBadge>
-                  </div>
-                  <p className={s.help}>
-                    Disimpan {whenWib(r.updatedAt)} · SHA-256 <span title={r.sha256}>{r.sha256.slice(0, 12)}</span>
-                  </p>
-                  <details className={s.disclosure}>
-                    <summary>Lihat isi</summary>
-                    <pre className={s.templateBody}>{r.body}</pre>
-                  </details>
-                </li>
-              ))}
-            </ul>
-          </section>
+          <ul className={`${s.cards} ${s.cardsAlways}`} aria-label="Riwayat versi templat">
+            {rows.map((r) => (
+              <li key={r.id} className={s.card} data-kind={r.kind} data-version={r.version}>
+                <div className={s.header}>
+                  <p className={s.cardTitle}>{`${KIND_LABEL[r.kind] ?? r.kind} · v${r.version}`}</p>
+                  <StatusBadge tone={r.isActive ? "success" : "neutral"}>{r.isActive ? "Aktif" : "Arsip"}</StatusBadge>
+                </div>
+                <p className={s.help}>Disimpan {whenWib(r.updatedAt)}</p>
+                <Disclosure summary="Lihat isi">
+                  <pre className={s.templateBody}>{r.body}</pre>
+                  <p className={`${s.help} mt-2`}>Detail teknis: sidik digital (SHA-256) {r.sha256}</p>
+                </Disclosure>
+              </li>
+            ))}
+          </ul>
         )}
-      </div>
+      </section>
     </div>,
   );
 }

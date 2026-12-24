@@ -10,13 +10,15 @@ import { MAX_BYTES } from "../../../../modules/compliance/compliance";
 import { type ExpenseFunding, recordExpense, reverseExpense, saveExpenseCategory } from "../../../../modules/expenses/expenses";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
+import { parseWhole } from "../../../../modules/settings/spec";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
 import { nAfter } from "../../kasir/retry";
 
-export type BiayaState = { error?: string; ok?: string; n?: number; values?: Record<string, string>; go?: string }; // go: a server redirect
+// go: a server redirect; fields: the refused input's name -> its message (FormNotice and Field; the same refusal, located)
+export type BiayaState = { error?: string; ok?: string; n?: number; values?: Record<string, string>; fields?: Record<string, string>; go?: string };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const FUNDINGS = ["petty_cash", "cash", "bank", "unpaid"];
+const FUNDINGS = ["petty_cash", "bank", "unpaid"]; // 0273: no new expense from the drawer
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Peran ini tidak dapat melakukan aksi ini.",
   ERR_NOT_FOUND: "Data tidak ditemukan. Muat ulang halaman.",
@@ -26,12 +28,13 @@ const COPY: Record<string, string> = {
   ERR_IDEMPOTENCY_CONFLICT: "Isian ini sudah dikirim dengan isi lain. Muat ulang halaman.",
 };
 const REASON: Record<string, string> = {
-  receipt_required: "Biaya kas kecil dan tunai wajib dilampiri bukti.",
+  receipt_required: "Biaya dari kas kecil wajib dilampiri bukti.",
   receipt: "Bukti harus foto (JPEG/PNG) atau PDF, maksimal 5 MB.",
   supplier_required: "Pilih pemasok untuk biaya yang belum dibayar.",
   business_date: "Tanggal biaya tidak boleh di masa depan.",
   category: "Pilih kategori biaya.",
   expense: "Periksa jumlah dan keterangan biaya (3–200 karakter).",
+  above_petty: "Jumlahnya melebihi saldo kas kecil cabang ini. Catat dulu pengisian di Kas Kecil, atau pilih sumber dana lain.",
   reason: "Tulis alasan (3–300 karakter).",
   category_name_taken: "Nama kategori sudah dipakai.",
   duplicate_invoice_number: "Nomor faktur pemasok ini sudah tercatat.",
@@ -41,7 +44,9 @@ const REASON: Record<string, string> = {
   "supplier not found": "Pemasok tidak ditemukan atau sudah nonaktif.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
-const money = (s: string) => Number(s.replace(/[.\s]/g, "").replace(/^Rp/i, ""));
+const money = (s: string) => { const v = parseWhole(s.replace(/^Rp\s*/i, ""), true); return typeof v === "number" ? v : NaN; }; // "12.50" is refused, never 1250
+// The browser empties a file input after every answer, so a refusal asks for the receipt again (an unknown outcome, n kept, says to reload).
+const AGAIN = "Pilih lagi file buktinya.";
 const next = (p: BiayaState, s: BiayaState): BiayaState => ({ ...s, n: (p.n ?? 0) + 1 });
 // HYG-AUDIT-95: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an
 // unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
@@ -87,37 +92,40 @@ export async function recordAction(p: BiayaState, f: FormData): Promise<BiayaSta
   const invoiceNo = str(f, "invoice_number");
   const description = str(f, "description");
   const file = f.get("receipt");
-  const bad = (error: string) => stay(p, { error, values: keep(f) });
-  if (branch && !UUID.test(branch)) return bad("Pilih cabang.");
-  if (!UUID.test(category)) return bad(REASON.category);
-  if (!DAY.test(date)) return bad("Isi tanggal biaya.");
-  if (!Number.isInteger(amount) || amount < 1 || amount > 1_000_000_000_000) return bad("Isi jumlah biaya.");
-  if (!FUNDINGS.includes(funding)) return bad("Pilih sumber dana.");
-  if (description.length < 3 || description.length > 200) return bad("Tulis keterangan (3–200 karakter).");
-  if (funding === "unpaid" && !UUID.test(supplier)) return bad(REASON.supplier_required);
-  if (invoiceNo.length > 60) return bad("Nomor faktur maksimal 60 karakter.");
   const hasFile = file instanceof File && file.size > 0;
-  if (hasFile && (file as File).size > MAX_BYTES) return bad("Berkas lebih dari 5 MB.");
-  if (!hasFile && (funding === "petty_cash" || funding === "cash")) return bad(REASON.receipt_required);
+  const bad = (error: string, field: string) => stay(p, { error: hasFile && field !== "receipt" ? `${error} ${AGAIN}` : error, fields: { [field]: error }, values: keep(f) });
+  if (branch && !UUID.test(branch)) return bad("Pilih cabang.", "branch");
+  if (!UUID.test(category)) return bad(REASON.category, "category");
+  if (!DAY.test(date)) return bad("Isi tanggal biaya.", "date");
+  if (!Number.isInteger(amount) || amount < 1 || amount > 1_000_000_000_000) return bad("Isi jumlah biaya.", "amount");
+  if (!FUNDINGS.includes(funding)) return bad("Pilih sumber dana.", "funding");
+  if (description.length < 3 || description.length > 200) return bad("Tulis keterangan (3–200 karakter).", "description");
+  if (funding === "unpaid" && !UUID.test(supplier)) return bad(REASON.supplier_required, "supplier");
+  if (invoiceNo.length > 60) return bad("Nomor faktur maksimal 60 karakter.", "invoice_number");
+  if (hasFile && (file as File).size > MAX_BYTES) return bad("Berkas lebih dari 5 MB.", "receipt");
+  if (!hasFile && funding === "petty_cash") return bad(REASON.receipt_required, "receipt");
   const receipt = hasFile ? { fileName: (file as File).name, content: Buffer.from(await (file as File).arrayBuffer()) } : null;
-  return run(p, f, (db, key) => recordExpense(db, key, branch || null, {
+  const r = await run(p, f, (db, key) => recordExpense(db, key, branch || null, {
     categoryId: category, businessDate: date, amount, funding: funding as ExpenseFunding, description,
     supplierId: funding === "unpaid" ? supplier : null, supplierInvoiceNumber: funding === "unpaid" && invoiceNo ? invoiceNo : null, receipt,
   }), (r) => ({ ok: "Biaya dicatat.", go: `/keuangan/biaya/${r.expenseId}?tanggal=${date}&baru=1` }));
+  return r.error && hasFile && r.n !== (p.n ?? 0) ? { ...r, error: `${r.error} ${AGAIN}` } : r;
 }
 export async function reverseAction(p: BiayaState, f: FormData): Promise<BiayaState> {
   const expense = str(f, "expense");
   const reason = str(f, "reason");
   if (!UUID.test(expense)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
-  if (reason.length < 3 || reason.length > 300) return stay(p, { error: REASON.reason });
+  if (reason.length < 3 || reason.length > 300) return stay(p, { error: REASON.reason, values: keep(f) });
   return run(p, f, (db, key) => reverseExpense(db, key, expense, reason), () => ({ ok: "Biaya dibatalkan. Utangnya ikut dibatalkan bila ada." }));
 }
 export async function saveCategoryAction(p: BiayaState, f: FormData): Promise<BiayaState> {
   const id = str(f, "category");
   const name = str(f, "name");
   const active = str(f, "active");
+  const typed = { name, active }; // not keep(f): the unticked box posts 0 after the tick's 1, so its last value is always 0
   if (id && !UUID.test(id)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
-  if (name.length < 2 || name.length > 60) return stay(p, { error: "Tulis nama kategori (2–60 karakter).", values: keep(f) });
-  return run(p, f, (db, key) => saveExpenseCategory(db, key, id || null, { name, active: active === "" ? undefined : active === "1" }),
+  if (name.length < 2 || name.length > 60) return stay(p, { error: "Tulis nama kategori (2–60 karakter).", values: typed });
+  const r = await run(p, f, (db, key) => saveExpenseCategory(db, key, id || null, { name, active: active === "" ? undefined : active === "1" }),
     () => ({ ok: id ? "Kategori disimpan." : "Kategori ditambahkan." }));
+  return r.values ? { ...r, values: typed } : r;
 }

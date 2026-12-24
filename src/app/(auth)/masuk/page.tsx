@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { MasukScene } from "../../../components/art/scenes";
 import { AuthHeader } from "../auth-header";
 import { SignInForm } from "./sign-in-form";
 import s from "../auth.module.css";
@@ -31,7 +32,8 @@ async function Accepted({ searchParams }: { searchParams: Promise<Record<string,
 export default function MasukPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
     <main className={s.screen}>
-      <div className={s.panel}>
+      <div className={`${s.panel} @container`}>
+        <MasukScene className="[@media(max-height:699px)]:hidden" />
         <AuthHeader title="Masuk" lead="Gunakan akun staf dari undangan klinik Anda." />
         <Suspense>
           <Accepted searchParams={searchParams} />

@@ -1,14 +1,22 @@
 "use client";
-// Client forms for Situs Klinik admin (UX-50, PR-64, PR-65; T-123).
+// Client forms for Situs Klinik admin (UX-50, PR-64, PR-65; T-123). React resets a form after every action, which would throw away what was
+// typed when the server refuses: the two long forms stop that reset (no picker in them listens for it, HYG-AUDIT-96).
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
-import { FormInput } from "../../../components/ui/form-input";
-import { StatusBadge } from "../../../components/ui/status-badge";
-import { ConfirmSubmit } from "../kasir/confirm";
+import { FormColumns, FormFoot, FormRow, FormSection } from "../../../components/templates/form-page";
 import { Button } from "../../../components/ui/button";
+import { Disclosure } from "../../../components/ui/disclosure";
+import { Field } from "../../../components/ui/field";
+import { FormInput } from "../../../components/ui/form-input";
+import { FormNotice } from "../../../components/ui/form-notice";
+import { FIELD_HINT, FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
+import { SubmitButton } from "../../../components/ui/submit-button";
+import { useTrackUnsaved } from "../../../components/ui/unsaved";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import type { AdminServiceWebRow, SiteSettingsRow } from "../../../modules/public-site";
+import { ConfirmSubmit } from "../kasir/confirm";
+import { suggestSlug } from "./dokter/labels";
 import {
   approveWebReviewAction,
   publishSiteAction,
@@ -18,26 +26,17 @@ import {
   type SitusActionState,
 } from "./actions";
 
-function Feedback({ state }: { state: SitusActionState }) {
-  if (!state.error && !state.ok) return null;
+const keepTyped = (e: React.FormEvent<HTMLFormElement>) => e.preventDefault();
+// As many columns as fit the card itself, never the window.
+const PAIR = "grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] items-start gap-3";
+const CHECK = "flex min-h-[var(--target)] min-w-0 items-center gap-2.5 py-1 text-sm";
+
+function Check({ name, on, disabled, children }: { name: string; on: boolean; disabled?: boolean; children: React.ReactNode }) {
   return (
-    <div
-      role="status"
-      className={
-        state.error
-          ? "grid gap-1.5 rounded-[var(--radius-field)] bg-[var(--danger-soft)] px-3.5 py-2.5 text-[0.875rem] text-[var(--danger)]"
-          : "rounded-[var(--radius-field)] bg-[var(--success-soft)] px-3.5 py-2.5 text-[0.875rem] text-[var(--success)]"
-      }
-    >
-      <p className="m-0 font-medium">{state.error ?? state.ok}</p>
-      {state.violations && state.violations.length > 0 && (
-        <ul className="m-0 list-disc pl-5 text-[0.8125rem]">
-          {state.violations.map((v, i) => (
-            <li key={i}>{v}</li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <label className={`${CHECK} ${disabled ? "text-muted-foreground" : ""}`}>
+      <input type="checkbox" name={name} defaultChecked={on} disabled={disabled} className="size-4 shrink-0 accent-[var(--tint)]" />
+      <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
+    </label>
   );
 }
 
@@ -52,122 +51,62 @@ export function SiteSettingsForm({
   suggestedSlug: string;
   counselGateOpen: boolean;
 }) {
-  const [state, action, pending] = useActionState<SitusActionState, FormData>(saveSiteSettingsAction, {});
+  const [state, action] = useActionState<SitusActionState, FormData>(saveSiteSettingsAction, {});
   const slugLocked = Boolean(site?.firstPublishedAt);
+  const form = useRef<HTMLFormElement>(null);
+  useTrackUnsaved("situs-identitas", form, state); // the sections stand beside the form: a link asks before typed text is left
+  const [hex, setHex] = useState(site?.accentHex ?? "#007AFF");
 
   return (
-    <form action={action} className="grid w-full max-w-3xl min-w-0 gap-4 rounded-[var(--radius-group)] border border-border bg-card p-5 shadow-xs">
+    <form ref={form} action={action} onReset={keepTyped} aria-label="Identitas situs" className="grid min-w-0">
       <ContextFields ctx={ctx} />
       {/* F2-16: site_save_settings overwrites hero_photo with what is posted: carry the stored value through unchanged so a text
           edit never erases it. The photo itself is set by Unggah Foto Utama (media-form.tsx, HYG-AUDIT-10). */}
       <input type="hidden" name="heroPhoto" value={site?.heroPhoto ?? ""} />
-      <h2 className="m-0 text-base font-semibold text-foreground">Identitas &amp; Bagian Situs</h2>
 
-      <div className="grid min-w-0 gap-3 min-[900px]:grid-cols-2 items-start">
-        <label className="grid min-w-0 gap-1 text-[0.875rem]">
-          <span className="font-medium">Slug Situs</span>
-          <FormInput
-            name="slug"
-            lock="slug"
-            defaultValue={site?.slug ?? suggestedSlug}
-            placeholder="Contoh: klinik-estetika"
-            readOnly={slugLocked}
-            required
-            className="read-only:bg-[var(--surface-2)] read-only:text-[var(--label-2)]"
-          />
-          <span className="text-[0.8125rem] text-[var(--label-2)] [overflow-wrap:anywhere]">
-            {slugLocked
-              ? "Slug terkunci permanen setelah penerbitan pertama."
-              : "Huruf kecil, angka, dan tanda hubung. Terkunci setelah pertama kali terbit."}
-          </span>
-        </label>
-
-        <label className="grid min-w-0 gap-1 text-[0.875rem]">
-          <span className="font-medium">Nama Brand di Situs</span>
-          <input
-            name="brandName"
-            defaultValue={site?.brandName ?? ""}
-            placeholder="Contoh: Klinik Estetika Anda"
-            required
-            className="min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3 text-[0.9375rem]"
-          />
-        </label>
-
-        <label className="grid min-w-0 gap-1 text-[0.875rem]">
-          <span className="font-medium">Warna Aksen (Hex)</span>
-          <FormInput
-            name="accentHex"
-            lock="hex"
-            maxLength={7}
-            defaultValue={site?.accentHex ?? "#007AFF"}
-            placeholder="#007AFF"
-          />
-        </label>
-
-        <label className="grid min-w-0 gap-1 text-[0.875rem]">
-          <span className="font-medium">Ringkasan Satu Baris</span>
-          <input
-            name="oneLine"
-            defaultValue={site?.oneLine ?? ""}
-            placeholder="Klinik perawatan kulit dengan evaluasi dokter."
-            maxLength={160}
-            className="min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3 text-[0.9375rem]"
-          />
-        </label>
-      </div>
-
-      <fieldset className="m-0 grid gap-2 border-0 p-0">
-        <legend className="mb-1 text-[0.875rem] font-medium">Bagian Aktif</legend>
-        <label className="flex min-h-[var(--target)] items-center gap-2.5 text-[0.9375rem]">
-          <input type="checkbox" name="showTreatments" defaultChecked={site?.showTreatments ?? true} />
-          <span>Tampilkan halaman Perawatan</span>
-        </label>
-        <label className="flex min-h-[var(--target)] items-center gap-2.5 text-[0.9375rem]">
-          <input type="checkbox" name="showBranches" defaultChecked={site?.showBranches ?? true} />
-          <span>Tampilkan halaman Cabang</span>
-        </label>
-        <label className="flex min-h-[var(--target)] items-center gap-2.5 text-[0.9375rem]">
-          <input type="checkbox" name="showDoctors" defaultChecked={site?.showDoctors ?? false} />
-          <span>Tampilkan halaman Dokter (hanya dokter dengan persetujuan aktif)</span>
-        </label>
-      </fieldset>
-
-      <fieldset className="m-0 grid gap-2 border-t border-[var(--separator)] px-0 pb-0 pt-3">
-        <legend className="mb-1 text-[0.875rem] font-medium">Izin Tambahan Sesuai Pendapat Hukum Situs</legend>
-        {!counselGateOpen && (
-          <p className="m-0 text-xs text-muted-foreground">Terbuka setelah bukti pendapat hukum situs disetujui di Kepatuhan.</p>
-        )}
-        <label className={`flex min-h-[var(--target)] items-center gap-2.5 text-[0.9375rem] ${counselGateOpen ? "" : "text-muted-foreground"}`}>
-          <input
-            type="checkbox"
-            name="tariffListAllowed"
-            defaultChecked={site?.tariffListAllowed ?? false}
-            disabled={!counselGateOpen}
-          />
-          <span>Izinkan tampilan angka tarif untuk layanan yang ditandai &ldquo;Tampilkan Harga&rdquo;</span>
-        </label>
-        <label className={`flex min-h-[var(--target)] items-center gap-2.5 text-[0.9375rem] ${counselGateOpen ? "" : "text-muted-foreground"}`}>
-          <input
-            type="checkbox"
-            name="doctorTitlesAllowed"
-            defaultChecked={site?.doctorTitlesAllowed ?? false}
-            disabled={!counselGateOpen}
-          />
-          <span>Izinkan tampilan gelar tambahan dokter (terikat bukti hukum saat ini)</span>
-        </label>
-      </fieldset>
-
-      <Feedback state={state} />
-
-      <div>
-        <button
-          type="submit"
-          disabled={pending}
-          className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs hover:bg-tint-pressed disabled:opacity-50"
-        >
-          {pending ? "Menyimpan..." : "Simpan Pengaturan Situs"}
-        </button>
-      </div>
+      <FormSection title="Identitas" description="Nama, alamat dan halaman yang dilihat calon pasien."
+        foot={(
+          <div className="grid min-w-0 gap-3">
+            <FormNotice answer={state} />
+            <FormFoot note="Tampil di situs setelah diterbitkan."><SubmitButton>Simpan Pengaturan Situs</SubmitButton></FormFoot>
+          </div>
+        )}>
+        <Field label="Nama klinik di situs" help="Contoh: Klinik Estetika Anda">
+          {(c) => <input {...c} name="brandName" maxLength={120} defaultValue={site?.brandName ?? ""} placeholder="Nama klinik" required className={FIELD_INPUT} />}
+        </Field>
+        <Field label="Alamat situs" help={slugLocked ? "Terkunci sejak situs pertama kali terbit." : "Bagian akhir alamat, contoh: klinik-estetika. Terkunci setelah situs pertama kali terbit."}>
+          {(c) => (
+            <FormInput {...c} name="slug" lock="slug" defaultValue={site?.slug ?? suggestedSlug} placeholder="nama-klinik" readOnly={slugLocked} required
+              className="read-only:bg-[var(--surface-2)] read-only:text-[var(--label-2)]" />
+          )}
+        </Field>
+        <Field label="Ringkasan satu baris" optional help="Contoh: Klinik perawatan kulit dengan evaluasi dokter. Paling panjang 160 huruf.">
+          {(c) => <input {...c} name="oneLine" defaultValue={site?.oneLine ?? ""} placeholder="Tentang klinik" maxLength={160} className={FIELD_INPUT} />}
+        </Field>
+        <Field label="Warna aksen" help="Warna tombol dan tautan di situs. Pilih warnanya, atau tulis kodenya.">
+          {(c) => (
+            <div className="flex min-w-0 max-w-xs items-center gap-2">
+              {/* the picker only fills the field beside it; the field is what is posted */}
+              <input type="color" aria-label="Pilih warna aksen" value={/^#[0-9a-f]{6}$/i.test(hex) ? hex.toLowerCase() : "#007aff"} onChange={(e) => setHex(e.target.value.toUpperCase())}
+                className="size-9 max-md:size-[44px] pointer-coarse:size-[44px] shrink-0 cursor-pointer rounded-md border border-input bg-background p-1" />
+              <FormInput {...c} name="accentHex" lock="hex" maxLength={7} value={hex} onChange={(e) => setHex(e.target.value)} placeholder="#007AFF" />
+            </div>
+          )}
+        </Field>
+        <FormRow label="Halaman yang tampil" help="Beranda selalu tampil.">
+          <div role="group" aria-label="Halaman yang tampil" className="-my-1.5 grid min-w-0">
+            <Check name="showTreatments" on={site?.showTreatments ?? true}>Tampilkan halaman Perawatan</Check>
+            <Check name="showBranches" on={site?.showBranches ?? true}>Tampilkan halaman Cabang</Check>
+            <Check name="showDoctors" on={site?.showDoctors ?? false}>Tampilkan halaman Dokter (hanya dokter yang sudah setuju)</Check>
+          </div>
+        </FormRow>
+        <FormRow label="Izin dari pendapat hukum" help={counselGateOpen ? "Nyalakan hanya bila pendapat hukum situs mengizinkannya." : "Bisa dinyalakan setelah bukti pendapat hukum situs disetujui di Kepatuhan."}>
+          <div role="group" aria-label="Izin dari pendapat hukum" className="-my-1.5 grid min-w-0">
+            <Check name="tariffListAllowed" on={site?.tariffListAllowed ?? false} disabled={!counselGateOpen}>Tampilkan harga untuk perawatan yang ditandai</Check>
+            <Check name="doctorTitlesAllowed" on={site?.doctorTitlesAllowed ?? false} disabled={!counselGateOpen}>Tampilkan gelar tambahan dokter</Check>
+          </div>
+        </FormRow>
+      </FormSection>
     </form>
   );
 }
@@ -175,293 +114,200 @@ export function SiteSettingsForm({
 export function PublishControls({
   ctx,
   state: siteState,
-  counselGateOpen,
-  hasActiveBranch,
-  blockers,
+  slug,
+  blocked,
+  offline,
+  last,
 }: {
   ctx: RenderedContext;
   state: "draft" | "published" | "unpublished";
-  counselGateOpen: boolean;
-  hasActiveBranch: boolean;
-  blockers: { text: string; href: string; link: string }[];
+  slug: string | null;
+  blocked: boolean; // the notice above names what is missing, so there is no button that can only be refused
+  offline: "blocked" | "renewed" | null; // published, yet the public page answers "not found" (labels.ts)
+  last: string | null;
 }) {
-  const [pubState, pubAction, pubPending] = useActionState<SitusActionState, FormData>(publishSiteAction, {});
+  const [pubState, pubAction] = useActionState<SitusActionState, FormData>(publishSiteAction, {});
   const [unpubState, unpubAction, unpubPending] = useActionState<SitusActionState, FormData>(unpublishSiteAction, {});
+  const live = siteState === "published";
+
+  const said = [
+    offline === "blocked" ? "Situs sudah diterbitkan, tetapi sedang tidak bisa dibuka calon pasien karena hal di atas."
+      : offline === "renewed" ? "Pendapat hukum situs sudah diperbarui, jadi situs sedang tidak bisa dibuka calon pasien. Terbitkan versi baru supaya tayang lagi."
+      : live ? `Situs sedang tayang di alamat /${slug}. Perubahan isi tampil setelah situs diterbitkan lagi.`
+      : siteState === "unpublished" ? "Situs sedang diturunkan. Halaman publik dan booking online tidak bisa dibuka."
+      : "Situs belum tayang. Hanya staf yang melihat isinya.",
+    last && `Terakhir terbit ${last}.`,
+  ].filter(Boolean).join(" ");
+  // A success line stays only while it is still true.
+  const told = Boolean((pubState.error || pubState.ok) && !(pubState.ok && !live)) || Boolean((unpubState.error || unpubState.ok) && !(unpubState.ok && live));
 
   return (
-    <div className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-5 shadow-xs">
-      <h2 className="m-0 text-base font-semibold text-foreground">Penerbitan Situs</h2>
-      {blockers.length > 0 && (
-        <ul aria-label="Yang masih menghalangi penerbitan" className="m-0 grid list-none gap-1.5 p-0">
-          {blockers.map((b) => (
-            <li key={b.href} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-              <span className="text-foreground [overflow-wrap:anywhere]">Terkunci: {b.text}.</span>
-              <Link href={b.href} className="inline-flex min-h-[var(--target)] items-center font-semibold text-primary">{b.link}</Link>
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="flex flex-wrap gap-3">
-        <form action={pubAction}>
-          <ContextFields ctx={ctx} />
-          <button
-            type="submit"
-            disabled={pubPending || !counselGateOpen || !hasActiveBranch}
-            className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs hover:bg-tint-pressed disabled:opacity-45"
-          >
-            {pubPending ? "Menerbitkan..." : siteState === "published" ? "Terbitkan Versi Baru" : "Terbitkan Situs"}
-          </button>
-        </form>
-
-        {siteState === "published" && (
-          <form action={unpubAction} className="grid min-w-0">
-            <ContextFields ctx={ctx} />
-            {/* HYG-AUDIT-48: taking the whole public site (booking included) offline first asks; Batal goes back. */}
-            {/* while posting, one disabled button replaces the question, so "Ya" cannot post twice (review m2) */}
-            {unpubPending
-              ? <Button type="button" variant="destructive" disabled className="justify-self-start">Menurunkan…</Button>
-              : <ConfirmSubmit label="Turunkan Situs" pending={unpubPending}
-                  ask="Turunkan situs? Halaman publik klinik dan booking online tidak bisa dibuka sampai situs diterbitkan lagi." />}
-          </form>
+    <FormSection title="Penerbitan situs" description={said} foot={(!blocked || live || told) && (
+      <div className="grid min-w-0 gap-3">
+        {/* A refused publish lists its findings under the four checklist headings (F2-08). */}
+        {!(pubState.ok && !live) && (
+          <FormNotice answer={pubState}>
+            {pubState.violations && pubState.violations.length > 0 && (
+              <ul className="m-0 list-disc pl-5 text-[0.8125rem] font-normal">
+                {pubState.violations.map((v, i) => <li key={i}>{v}</li>)}
+              </ul>
+            )}
+          </FormNotice>
+        )}
+        {!(unpubState.ok && live) && <FormNotice answer={unpubState} />}
+        {(!blocked || live) && (
+          <FormFoot>
+            {live && (
+              <form action={unpubAction} className="grid min-w-0">
+                <ContextFields ctx={ctx} />
+                {/* HYG-AUDIT-48: taking the whole public site (booking included) offline first asks; Batal goes back. */}
+                {/* while posting, one button that says so replaces the question, so "Ya" cannot post twice (review m2) */}
+                {unpubPending
+                  ? <SubmitButton variant="destructive" aria-disabled pendingLabel="Menurunkan…">Turunkan Situs</SubmitButton>
+                  : <ConfirmSubmit label="Turunkan Situs" pending={unpubPending}
+                      ask="Turunkan situs? Halaman publik klinik dan booking online tidak bisa dibuka sampai situs diterbitkan lagi." />}
+              </form>
+            )}
+            {!blocked && (
+              <form action={pubAction} className="grid min-w-0">
+                <ContextFields ctx={ctx} />
+                <SubmitButton pendingLabel="Menerbitkan…">{live ? "Terbitkan Versi Baru" : "Terbitkan Situs"}</SubmitButton>
+              </form>
+            )}
+          </FormFoot>
         )}
       </div>
-      <Feedback state={pubState} />
-      <Feedback state={unpubState} />
-    </div>
+    )}>{null}</FormSection>
   );
 }
 
-export function ServiceWebFieldCard({
-  ctx,
-  service,
-  canApproveClinical,
-  canEdit,
-}: {
-  ctx: RenderedContext;
-  service: AdminServiceWebRow;
-  canApproveClinical: boolean;
-  canEdit: boolean;
-}) {
-  const [saveState, saveAction, savePending] = useActionState<SitusActionState, FormData>(saveWebFieldAction, {});
-  const [revState, revAction, revPending] = useActionState<SitusActionState, FormData>(approveWebReviewAction, {});
+export function ServiceWebForm({ ctx, service, tariffAllowed }: { ctx: RenderedContext; service: AdminServiceWebRow; tariffAllowed: boolean }) {
+  const [state, action] = useActionState<SitusActionState, FormData>(saveWebFieldAction, {});
   const wf = service.webField;
-  const reviewedCurrent =
-    wf !== null &&
-    wf.clinicalReviewCurrent &&
-    wf.clinicalReviewedVersion === service.activeVersion &&
-    wf.clinicalReviewedArtifactSha === wf.currentArtifactSha;
-
+  // No photo can be uploaded for a treatment yet, so its words show only where something is stored: the checklist reads them too.
+  const photo = Boolean(wf?.heroPhoto || wf?.heroAlt || wf?.caption);
+  const form = useRef<HTMLFormElement>(null);
+  useTrackUnsaved("situs-perawatan", form, state);
   return (
-    <div className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-5 shadow-xs">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="m-0 text-base font-semibold [overflow-wrap:anywhere]">{service.name}</h3>
-          <p className="m-0 text-xs text-muted-foreground">
-            Kode {service.code} · Versi katalog v{service.activeVersion}
-          </p>
+    <form ref={form} action={action} onReset={keepTyped} aria-label={`Teks situs ${service.name}`} className="grid min-w-0 gap-4">
+      <ContextFields ctx={ctx} />
+      <input type="hidden" name="itemId" value={service.itemId} />
+      {/* F2-16: site_save_web_field overwrites every column with what is posted, so the stored photo reference goes back unchanged. */}
+      <input type="hidden" name="heroPhoto" value={wf?.heroPhoto ?? ""} />
+
+      <FormColumns side={(
+        <FormSection title="Tampil di situs" stacked>
+          <div className="-my-1.5 grid min-w-0">
+            <Check name="published" on={wf?.published ?? false}>Tampilkan perawatan ini di situs</Check>
+            <Check name="publishPrice" on={wf?.publishPrice ?? false}>Tampilkan harga</Check>
+            {!tariffAllowed && <p className={`${FIELD_HINT} pb-1.5`}>Harga tidak tampil sebelum izin harga dinyalakan di bagian Identitas.</p>}
+          </div>
+          <Field label="Catatan harga" optional help="Contoh: Mulai dari Rp350.000 per sesi. Ikut tampil hanya bila harga ditampilkan.">
+            {(c) => <input {...c} name="priceNote" maxLength={200} defaultValue={wf?.priceNote ?? ""} placeholder="Keterangan di samping harga" className={FIELD_INPUT} />}
+          </Field>
+        </FormSection>
+      )}>
+        <FormSection title="Isi halaman" stacked>
+          <Field label="Tujuan tindakan" help="Contoh: Membantu membersihkan pori dan menenangkan kulit berjerawat. Tanpa kata superlatif, perbandingan, atau janji hasil.">
+            {(c) => <textarea {...c} name="purpose" rows={3} maxLength={2000} defaultValue={wf?.purpose ?? ""} placeholder="Manfaat perawatan ini" required className={FIELD_TEXTAREA} />}
+          </Field>
+          <div className={PAIR}>
+            <Field label="Dilakukan oleh" help="Contoh: Dokter atau tenaga medis berwenang">
+              {(c) => <input {...c} name="performedBy" maxLength={120} defaultValue={wf?.performedBy ?? ""} placeholder="Nama peran" required className={FIELD_INPUT} />}
+            </Field>
+            <Field label="Alamat halaman" help="Bagian akhir alamat, contoh: facial-acne">
+              {(c) => <FormInput {...c} name="publicSlug" lock="slug" maxLength={128} defaultValue={wf?.publicSlug ?? (suggestSlug(service.name) || service.code.toLowerCase())} placeholder="nama-perawatan" required />}
+            </Field>
+          </div>
+        </FormSection>
+
+        <FormSection title="Pemulihan dan sesi" stacked>
+          <Field label="Masa pemulihan" optional help="Contoh: Kemerahan ringan 1–2 hari">
+            {(c) => <input {...c} name="downtime" maxLength={200} defaultValue={wf?.downtime ?? ""} placeholder="Yang dirasakan" className={FIELD_INPUT} />}
+          </Field>
+          <div className={PAIR}>
+            <Field label="Jumlah sesi" optional>
+              {(c) => <FormInput {...c} name="sessions" lock="digits" maxLength={2} defaultValue={wf?.sessions ?? ""} placeholder="Contoh: 3" />}
+            </Field>
+            <Field label="Jarak antar sesi (hari)" optional>
+              {(c) => <FormInput {...c} name="intervalDays" lock="digits" maxLength={3} defaultValue={wf?.intervalDays ?? ""} placeholder="Contoh: 14" />}
+            </Field>
+          </div>
+        </FormSection>
+
+        {photo && (
+          <FormSection title="Foto utama" description={wf?.heroPhoto ? "Foto yang terpasang tetap dipakai." : undefined} stacked>
+            <div className={PAIR}>
+              <Field label="Isi foto untuk pembaca layar" optional help="Contoh: Ruang tindakan dengan kursi perawatan">
+                {(c) => <input {...c} name="heroAlt" defaultValue={wf?.heroAlt ?? ""} maxLength={160} placeholder="Apa yang terlihat" className={FIELD_INPUT} />}
+              </Field>
+              <Field label="Keterangan foto" optional help="Contoh: Ruang tindakan cabang Kemang">
+                {(c) => <input {...c} name="caption" defaultValue={wf?.caption ?? ""} maxLength={240} placeholder="Teks di bawah foto" className={FIELD_INPUT} />}
+              </Field>
+            </div>
+          </FormSection>
+        )}
+      </FormColumns>
+
+      <FormNotice answer={state} />
+      <FormFoot>
+        <Button variant="ghost" asChild><Link href="/situs?bagian=perawatan">Batal</Link></Button>
+        <SubmitButton>Simpan Teks Perawatan</SubmitButton>
+      </FormFoot>
+    </form>
+  );
+}
+
+// The clinical review: exactly the stored revision, so the approval names its version and fingerprint (expectedVersion, expectedArtifactSha).
+export function ServiceReview({ ctx, service, webField: wf, reviewed, primary }: {
+  ctx: RenderedContext; service: AdminServiceWebRow; webField: NonNullable<AdminServiceWebRow["webField"]>; reviewed: boolean; primary: boolean;
+}) {
+  const [state, action] = useActionState<SitusActionState, FormData>(approveWebReviewAction, {});
+  const facts: [string, string][] = [
+    ["Tujuan tindakan", wf.purpose],
+    ["Dilakukan oleh", wf.performedBy],
+    ["Durasi", service.durationMin ? `${service.durationMin} menit` : "Tidak diisi"],
+    ["Masa pemulihan", wf.downtime ?? "Tidak diisi"],
+    ["Jumlah sesi", wf.sessions ? `${wf.sessions} sesi` : "Tidak diisi"],
+    ["Jarak antar sesi", wf.intervalDays ? `${wf.intervalDays} hari` : "Tidak diisi"],
+    ["Kontraindikasi di katalog", service.contraindications ?? "Tidak diisi"],
+    ["Alamat halaman", `/${wf.publicSlug}`],
+    ...(wf.heroPhoto || wf.heroAlt || wf.caption
+      ? [["Foto", wf.heroPhoto ? "Terpasang" : "Belum ada"], ["Isi foto untuk pembaca layar", wf.heroAlt ?? "Tidak diisi"], ["Keterangan foto", wf.caption ?? "Tidak diisi"]] as [string, string][]
+      : []),
+  ];
+  // The approval line stays only while the stored text is still the approved one.
+  const told = Boolean(state.error || (state.ok && reviewed));
+  return (
+    <FormSection title="Tinjauan klinis" stacked
+      description={reviewed ? "Teks tersimpan ini sudah ditinjau dan boleh terbit." : "Teks tersimpan ini belum ditinjau. Situs tidak bisa memuatnya sebelum disetujui."}
+      foot={(!reviewed || told) && (
+        <div className="grid min-w-0 gap-3">
+          {told && <FormNotice answer={state} />}
+          {!reviewed && (
+            <form action={action}>
+              <ContextFields ctx={ctx} />
+              <input type="hidden" name="itemId" value={service.itemId} />
+              <input type="hidden" name="expectedVersion" value={String(service.activeVersion)} />
+              <input type="hidden" name="expectedArtifactSha" value={wf.currentArtifactSha} />
+              <FormFoot><SubmitButton variant={primary ? "default" : "outline"} pendingLabel="Menyetujui…">Setujui Teks Ini</SubmitButton></FormFoot>
+            </form>
+          )}
         </div>
-        <StatusBadge tone={reviewedCurrent ? "success" : "warning"}>
-          {reviewedCurrent ? "Sudah ditinjau klinis" : wf ? "Menunggu tinjauan klinis" : "Belum diisi"}
-        </StatusBadge>
+      )}>
+      <div className="@container min-w-0">
+        <dl className="m-0 grid min-w-0 divide-y divide-border text-sm">
+          {facts.map(([k, v]) => (
+            <div key={k} className="grid min-w-0 gap-x-6 gap-y-0.5 py-2.5 first:pt-0 @min-[36rem]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+              <dt className="text-muted-foreground">{k}</dt>
+              <dd className="m-0 min-w-0 text-foreground [overflow-wrap:anywhere]">{v}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
-
-      {!canEdit && !wf && (
-        <p className="m-0 text-sm text-muted-foreground">Konten situs untuk perawatan ini belum diisi.</p>
-      )}
-
-      {canEdit && (
-      <form action={saveAction} className="grid min-w-0 gap-3">
-        <ContextFields ctx={ctx} />
-        <input type="hidden" name="itemId" value={service.itemId} />
-        {/* F2-16: site_save_web_field overwrites every column with what is posted. No uploader exists yet, so the
-            stored hero photo reference goes back unchanged; interval, alt text and caption are editable below. */}
-        <input type="hidden" name="heroPhoto" value={wf?.heroPhoto ?? ""} />
-
-        <div className="grid min-w-0 gap-3 min-[900px]:grid-cols-2 items-start">
-          <label className="grid min-w-0 gap-1 text-[0.875rem]">
-            <span className="font-medium">Slug Halaman Perawatan</span>
-            <FormInput
-              name="publicSlug"
-              lock="slug"
-              defaultValue={wf?.publicSlug ?? service.code.toLowerCase()}
-              placeholder="Contoh: facial-acne"
-              required
-            />
-          </label>
-
-          <label className="grid min-w-0 gap-1 text-[0.875rem]">
-            <span className="font-medium">Dilakukan Oleh</span>
-            <input
-              name="performedBy"
-              defaultValue={wf?.performedBy ?? "Dokter atau tenaga medis berwenang"}
-              placeholder="Contoh: Dokter atau tenaga medis berwenang"
-              required
-              className="min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3 text-[0.9375rem]"
-            />
-          </label>
-        </div>
-
-        <label className="grid min-w-0 gap-1 text-[0.875rem]">
-          <span className="font-medium">Tujuan Tindakan</span>
-          <textarea
-            name="purpose"
-            rows={2}
-            defaultValue={wf?.purpose ?? ""}
-            placeholder="Contoh: Membantu membersihkan pori dan menenangkan kulit berjerawat"
-            required
-            className="w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] p-3 text-[0.9375rem]"
-          />
-          <span className="text-xs text-muted-foreground">Bahasa netral: tanpa superlatif, perbandingan, atau janji hasil.</span>
-        </label>
-
-        <div className="grid min-w-0 gap-3 min-[900px]:grid-cols-3 items-start">
-          <label className="grid min-w-0 gap-1 text-[0.875rem]">
-            <span className="font-medium">Masa Pemulihan</span>
-            <input
-              name="downtime"
-              defaultValue={wf?.downtime ?? ""}
-              placeholder="Contoh: Kemerahan ringan 1–2 hari"
-              className="min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3 text-[0.9375rem]"
-            />
-          </label>
-          <label className="grid min-w-0 gap-1 text-[0.875rem]">
-            <span className="font-medium">Jumlah Sesi</span>
-            <FormInput
-              name="sessions"
-              lock="digits"
-              maxLength={2}
-              defaultValue={wf?.sessions ?? ""}
-              placeholder="Contoh: 3"
-            />
-          </label>
-          <label className="grid min-w-0 gap-1 text-[0.875rem]">
-            <span className="font-medium">Jarak Antar Sesi (Hari)</span>
-            <FormInput
-              name="intervalDays"
-              lock="digits"
-              maxLength={3}
-              defaultValue={wf?.intervalDays ?? ""}
-              placeholder="Contoh: 14"
-            />
-          </label>
-        </div>
-
-        <label className="grid min-w-0 gap-1 text-[0.875rem]">
-          <span className="font-medium">Catatan Tarif (Hanya Jika Tarif Terbit)</span>
-          <input
-            name="priceNote"
-            defaultValue={wf?.priceNote ?? ""}
-            placeholder="Contoh: Mulai dari Rp350.000 per sesi"
-            className="min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3 text-[0.9375rem]"
-          />
-        </label>
-
-        <fieldset className="m-0 grid min-w-0 gap-3 border-t border-[var(--separator)] px-0 pb-0 pt-3">
-          <legend className="mb-1 text-[0.875rem] font-medium">Foto Utama</legend>
-          <p className="m-0 text-[0.8125rem] text-[var(--label-2)] [overflow-wrap:anywhere]">
-            {wf?.heroPhoto
-              ? "Foto sudah terpasang dan tetap dipakai saat konten ini disimpan."
-              : "Belum ada foto. Unggah foto belum tersedia di halaman ini."}
-          </p>
-          <div className="grid min-w-0 gap-3 min-[900px]:grid-cols-2 items-start">
-            <label className="grid min-w-0 gap-1 text-[0.875rem]">
-              <span className="font-medium">Teks Alternatif Foto</span>
-              <input
-                name="heroAlt"
-                defaultValue={wf?.heroAlt ?? ""}
-                maxLength={160}
-                placeholder="Contoh: Ruang tindakan dengan kursi perawatan"
-                className="min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3 text-[0.9375rem]"
-              />
-            </label>
-            <label className="grid min-w-0 gap-1 text-[0.875rem]">
-              <span className="font-medium">Keterangan Foto</span>
-              <input
-                name="caption"
-                defaultValue={wf?.caption ?? ""}
-                maxLength={240}
-                placeholder="Contoh: Ruang tindakan cabang Kemang"
-                className="min-h-[var(--target)] w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] px-3 text-[0.9375rem]"
-              />
-            </label>
-          </div>
-        </fieldset>
-
-        <div className="flex flex-wrap gap-5">
-          <label className="flex min-h-[var(--target)] items-center gap-2 text-[0.9375rem]">
-            <input type="checkbox" name="published" defaultChecked={wf?.published ?? false} />
-            <span>Tampilkan di Situs Publik</span>
-          </label>
-          <label className="flex min-h-[var(--target)] items-center gap-2 text-[0.9375rem]">
-            <input type="checkbox" name="publishPrice" defaultChecked={wf?.publishPrice ?? false} />
-            <span>Tampilkan Harga (perlu izin tarif dalam bukti pendapat hukum situs)</span>
-          </label>
-        </div>
-
-        <Feedback state={saveState} />
-
-        <div className="flex flex-wrap gap-3">
-          <button
-            type="submit"
-            disabled={savePending}
-            className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg border border-border bg-secondary px-4 text-sm font-medium text-secondary-foreground hover:bg-secondary-pressed disabled:opacity-45"
-          >
-            {savePending ? "Menyimpan..." : "Simpan Konten Layanan"}
-          </button>
-        </div>
-      </form>
-      )}
-
-      {!canEdit && wf && reviewedCurrent && (
-        <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-          Teks yang sudah ditinjau: {wf.purpose}
-        </p>
-      )}
-
-      {canApproveClinical && wf && !reviewedCurrent && (
-        <form action={revAction} className="grid min-w-0 gap-3 border-t border-[var(--separator)] pt-3">
-          <ContextFields ctx={ctx} />
-          <input type="hidden" name="itemId" value={service.itemId} />
-          <input type="hidden" name="expectedVersion" value={String(service.activeVersion)} />
-          <input type="hidden" name="expectedArtifactSha" value={wf.currentArtifactSha} />
-          <div className="grid min-w-0 gap-1.5 rounded-[var(--radius-field)] border border-[var(--separator)] bg-[var(--bg)] p-3 text-[0.8125rem]">
-            <p className="m-0 font-semibold text-[var(--label)]">
-              Revisi tersimpan yang akan disetujui (v{service.activeVersion} · {wf.currentArtifactSha.slice(0, 12)})
-            </p>
-            <p className="m-0 text-[var(--label-2)] [overflow-wrap:anywhere]">
-              <strong>Nama:</strong> {service.name} · <strong>Slug:</strong> /{wf.publicSlug}
-            </p>
-            <p className="m-0 text-[var(--label-2)] [overflow-wrap:anywhere]">
-              <strong>Tujuan:</strong> {wf.purpose}
-            </p>
-            <p className="m-0 text-[var(--label-2)] [overflow-wrap:anywhere]">
-              <strong>Pelaksana:</strong> {wf.performedBy}
-              {service.durationMin ? ` · Durasi ${service.durationMin} menit` : ""}
-              {wf.downtime ? ` · Pemulihan: ${wf.downtime}` : ""}
-              {wf.sessions ? ` · ${wf.sessions} sesi${wf.intervalDays ? ` (jarak ${wf.intervalDays} hari)` : ""}` : ""}
-            </p>
-            <p className="m-0 text-[var(--label-2)] [overflow-wrap:anywhere]">
-              <strong>Kontraindikasi katalog:</strong> {service.contraindications ?? "Tidak ada"}
-            </p>
-            {(wf.heroPhoto || wf.heroAlt || wf.caption) && (
-              <p className="m-0 text-[var(--label-2)] [overflow-wrap:anywhere]">
-                <strong>Foto:</strong> {wf.heroPhoto ? "terpasang" : "belum ada"} · <strong>Teks alternatif:</strong> {wf.heroAlt ?? "-"} ·{" "}
-                <strong>Keterangan:</strong> {wf.caption ?? "-"}
-              </p>
-            )}
-          </div>
-          <Feedback state={revState} />
-          <div>
-            <button
-              type="submit"
-              disabled={revPending}
-              className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs hover:bg-tint-pressed disabled:opacity-45"
-            >
-              {revPending ? "Menyetujui..." : "Setujui Review Klinis Revisi Ini"}
-            </button>
-          </div>
-        </form>
-      )}
-    </div>
+      <Disclosure summary="Detail teknis">
+        <p className={`${FIELD_HINT} pb-1`}>{`Versi katalog ${service.activeVersion}. Sidik teks ${wf.currentArtifactSha}.`}</p>
+      </Disclosure>
+    </FormSection>
   );
 }

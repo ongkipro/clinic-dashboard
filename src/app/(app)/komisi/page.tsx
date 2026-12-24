@@ -2,97 +2,109 @@
 // accrued and not yet in a batch; staff receivables of members who left (B-21). Buat Batch and Tandai Dibayar (finance); Setujui Batch
 // in Persetujuan (owner; never the requester). Readers: owner, finance, auditor (DEC-099). No patient data.
 import { cn } from "cn";
+import { ListChecks } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { KpiRow, ListPage, Row, RowList } from "../../../components/templates/templates";
+import type { Role } from "../../../auth/policy";
+import { ItemCell } from "../../../components/templates/person";
+import { TableOrRows, WorkRow } from "../../../components/templates/rows";
+import { ListPage, RowList } from "../../../components/templates/templates";
 import { buttonVariants } from "../../../components/ui/button";
-import { LoadingList, SuccessNotice } from "../../../components/ui/states";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "../../../components/ui/card";
+import { LinkTabs } from "../../../components/ui/link-tabs";
+import { EmptyState, LoadingList } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
-import { lastMonth, loadBatches } from "./data";
-import { OpenBatchForm, ReceivableForm } from "./forms";
-import { BATCH, day, month, RECEIVABLE, rp } from "./labels";
+import type { BatchSummary } from "../../../modules/commission/commission";
+import { BATCH_READERS, lastMonth, loadBatches, siblings } from "./data";
+import { OpenBatchForm } from "./forms";
+import { BATCH, closes, day, month, overdue, rp } from "./labels";
+import { debtState } from "./piutang";
 
 export const metadata: Metadata = { title: "Rekap Komisi & Batch — Clinic Dashboard" };
 const TITLE = "Rekap Komisi & Batch";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
-const panel = "grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
-// The closing date of a batch period (period_end is the next period's start, exclusive).
-const closes = (end: string) => day(new Date(new Date(end).getTime() - 1).toISOString());
+
+// The recipients of a draft are fixed when it is submitted (0102), so its figures are not Rp0; the batch itself shows them as they stand (0269).
+const pending = (b: BatchSummary) => b.state === "draft" && b.recipients === 0;
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const d = await loadBatches();
   if (d.kind === "redirect") redirect(d.to);
-  if (d.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "rekap komisi" }} />;
+  if (d.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "rekap komisi", page: "/komisi", roles: [...BATCH_READERS] as Role[], role: d.role }} />;
   if (d.kind !== "ok") return <ListPage as="section" title={TITLE} state={{ kind: "error", message: "Rekap komisi belum bisa dimuat.", retryHref: "/komisi" }} />;
   const l = d.d;
-  const state = typeof sp.status === "string" && sp.status in BATCH ? sp.status : null;
+  const state = typeof sp.status === "string" && Object.hasOwn(BATCH, sp.status) ? sp.status : null;
   const rows = state ? l.batches.filter((b) => b.state === state) : l.batches;
-  const chips = [{ label: "Semua", href: "/komisi", active: !state }, ...Object.entries(BATCH).map(([k, [label]]) => ({ label, href: `/komisi?status=${k}`, active: state === k }))];
-  const open = l.receivables.filter((r) => r.state === "open");
+  const chips = [{ label: "Semua", href: "/komisi", active: !state, count: l.batches.length },
+    ...Object.entries(BATCH).map(([k, [label]]) => ({ label, href: `/komisi?status=${k}`, active: state === k, count: l.batches.filter((b) => b.state === k).length }))];
+  const open = l.receivables.filter((r) => r.state === "open" && !r.deferred);
   const adj = Number(l.unbatched.adjustments);
   return (
-    <ListPage as="section" title={TITLE} filters={chips} state={{ kind: "rows" }}>
-      <div className="flex min-w-0 flex-wrap items-start gap-2">
-        {l.can_open && <OpenBatchForm ctx={d.ctx} period={lastMonth()} max={lastMonth()} />}
-        <Link href="/komisi/aturan" className={cn(buttonVariants({ variant: "outline" }), "no-underline")}>Aturan Komisi</Link>
-      </div>
-      <section aria-label="Komisi belum masuk batch" className="grid min-w-0 gap-2">
-        <KpiRow items={[{ label: "Komisi berjalan, belum masuk batch", value: rp(Number(l.unbatched.gross) + adj),
-          basis: adj !== 0 ? `Komisi ${rp(Number(l.unbatched.gross))} · Penyesuaian ${rp(adj)}` : "Masuk batch saat bulannya ditutup" }]} />
-        <p className={muted}>Komisi dihitung saat pembayaran diterima dan tindakan selesai; refund, hapus buku dan paket yang ditutup dicatat sebagai penyesuaian.</p>
-      </section>
-      {sp.piutang === "lunas" && <SuccessNotice message="Piutang staf ditandai lunas." />}
-      {sp.piutang === "dihapuskan" && <SuccessNotice message="Piutang staf dihapuskan." />}
+    <ListPage as="section" title={TITLE} subtitle="Komisi staf dikumpulkan per bulan dalam satu batch, lalu disetujui Owner dan dibayar." tabs={siblings(l.role, "rekap-komisi")} state={{ kind: "rows" }}
+      actionSlot={l.can_open && <OpenBatchForm ctx={d.ctx} period={lastMonth()} max={lastMonth()} />}>
       {l.role === "auditor" && <p className={muted}>Mode baca: auditor melihat batch tanpa mengubahnya.</p>}
-      {l.role === "owner" && l.batches.some((b) => b.state === "pending_approval") && (
-        <Link href="/persetujuan" className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Setujui batch di Persetujuan</Link>
-      )}
-      {rows.length > 0 ? (
-        <RowList label="Batch komisi">
-          {rows.map((b) => {
-            // An empty draft of a month still running: no figure yet; say when it fills instead of "Rp0 · 0 penerima".
-            const filling = b.state === "draft" && b.open_period;
-            return (
-              <Row key={b.id} href={`/komisi/batch/${b.id}`} title={filling ? month(b.period) : `${month(b.period)} · ${rp(Number(b.net_payable))}`}
-                subtitle={(filling
-                  ? [`Terisi saat bulan ditutup (${closes(b.period_end)})`]
-                  : [`${b.recipients} penerima`, b.closing_day === "month_end" ? "Tutup akhir bulan" : `Tutup tanggal ${b.closing_day}`, b.submitted_by && `Diajukan ${b.submitted_by}`]
-                ).filter(Boolean).join(" · ")}
-                trailing={<StatusBadge tone={BATCH[b.state][1]}>{BATCH[b.state][0]}</StatusBadge>} />
-            );
-          })}
-        </RowList>
-      ) : state ? (
-        <div className={panel} role="status">
-          <p className="m-0 text-[var(--label-2)]">Tidak ada batch dengan status ini.</p>
-          <Link href="/komisi" className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Hapus Filter</Link>
-        </div>
-      ) : (
-        <div className={panel} role="status">
-          <p className="m-0 text-[var(--label-2)]">Belum ada batch komisi.</p>
-          {l.can_open && <p className={muted}>Buat batch bulan lalu setelah tanggal tutupnya lewat.</p>}
-        </div>
-      )}
+      <Card role="region" aria-label="Komisi belum masuk batch">
+        <CardContent className="flex min-w-0 flex-wrap items-center gap-x-10 gap-y-3">
+          <dl className="m-0 grid min-w-0 gap-1">
+            <dt className="text-sm font-medium text-foreground">Komisi berjalan, belum masuk batch</dt>
+            <dd className="m-0 text-2xl font-bold leading-8 tracking-tight tabular-nums [overflow-wrap:anywhere]">{rp(Number(l.unbatched.gross) + adj)}</dd>
+            <dd className="m-0 text-xs tabular-nums text-muted-foreground">{adj !== 0 ? `Komisi ${rp(Number(l.unbatched.gross))} · Penyesuaian ${rp(adj)}` : "Masuk batch saat bulannya ditutup"}</dd>
+          </dl>
+          <p className={`${muted} max-w-[65ch] flex-[1_1_20rem]`}>Komisi dihitung saat pembayaran diterima dan tindakan selesai. Refund, hapus buku dan paket yang ditutup dicatat sebagai penyesuaian.</p>
+        </CardContent>
+      </Card>
+      <Card role="region" aria-labelledby="batch-komisi" className="gap-4">
+        <CardHeader>
+          <CardTitle><h2 id="batch-komisi" className="m-0 text-base font-semibold">Batch per bulan</h2></CardTitle>
+          <CardDescription className="text-xs tabular-nums">{`Menampilkan ${rows.length} data`}</CardDescription>
+          {l.role === "owner" && l.batches.some((b) => b.state === "pending_approval") && (
+            <CardAction><Link href="/persetujuan" className={cn(buttonVariants({ variant: "outline" }), "no-underline")}><ListChecks aria-hidden="true" />Setujui di Persetujuan</Link></CardAction>
+          )}
+        </CardHeader>
+        <CardContent className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+          {l.batches.length > 0 && (
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <LinkTabs label="Status batch" ariaCurrent="true" items={chips} />
+              {state && <Link href="/komisi" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "no-underline")}>Hapus Filter</Link>}
+            </div>
+          )}
+          {rows.length > 0 ? (
+            <TableOrRows label="Batch komisi" rows={rows} rowKey={(b) => b.id} columns={[
+              { id: "bulan", label: "Bulan", cell: (b) => <ItemCell name={month(b.period)} href={`/komisi/batch/${b.id}`} /> },
+              { id: "tutup", label: "Tanggal tutup", cell: (b) => closes(b.period_end) },
+              { id: "penerima", label: "Penerima", numeric: true, off: pending, cell: (b) => (pending(b) ? "Masih berubah" : b.recipients) },
+              { id: "nilai", label: "Dibayarkan", numeric: true, off: pending, cell: (b) => (pending(b) ? "Angka sementara di dalam batch" : rp(Number(b.net_payable))) },
+              { id: "bayar", label: "Tanggal bayar", off: (b) => !b.paid_at && !b.pay_on, cell: (b) => (b.paid_at ? day(b.paid_at) : b.pay_on ? `${day(b.pay_on)}${overdue(b) ? " (sudah lewat)" : ""}` : "Belum ditentukan") },
+              { id: "pengaju", label: "Diajukan oleh", off: (b) => !b.submitted_by, cell: (b) => b.submitted_by ?? "Belum diajukan" },
+              { id: "status", label: "Status", cell: (b) => <StatusBadge tone={BATCH[b.state][1]}>{BATCH[b.state][0]}</StatusBadge> },
+            ]} row={(b) => (
+              <WorkRow key={b.id} href={`/komisi/batch/${b.id}`} name={month(b.period)} badge={<StatusBadge tone={BATCH[b.state][1]}>{BATCH[b.state][0]}</StatusBadge>}
+                detail={[`Tutup ${closes(b.period_end)}`, pending(b) ? "angka sementara di dalam batch" : `${b.recipients} penerima · ${rp(Number(b.net_payable))}`, b.pay_on && b.state !== "paid" && `bayar ${day(b.pay_on)}${overdue(b) ? ", sudah lewat" : ""}`, b.submitted_by && `diajukan ${b.submitted_by}`].filter(Boolean).join(" · ")} />
+            )} />
+          ) : (
+            // the card is the box of this state
+            <div className="[&>*]:border-0">
+              <EmptyState message={state && l.batches.length > 0 ? "Tidak ada batch dengan status ini."
+                : l.can_open ? "Belum ada batch komisi. Buat batch bulan lalu setelah tanggal tutupnya lewat." : "Belum ada batch komisi."} />
+            </div>
+          )}
+        </CardContent>
+      </Card>
       {l.receivables.length > 0 && (
         <section aria-labelledby="piutang-staf" className="grid min-w-0 gap-2">
-          <h2 id="piutang-staf" className="m-0 text-base font-semibold text-foreground">Piutang Staf</h2>
-          <p className={muted}>Sisa potongan komisi staf yang sudah keluar. Owner memutuskan lunas atau dihapuskan.</p>
-          <ul className="m-0 grid min-w-0 list-none gap-3 p-0">
+          <div className="grid min-w-0 gap-0.5">
+            <h2 id="piutang-staf" className="m-0 text-base font-semibold text-foreground">Piutang Staf</h2>
+            <p className={muted}>{`Komisi yang harus dikembalikan staf yang sudah keluar. ${open.length > 0 && l.role !== "owner" ? "Menunggu keputusan Owner." : "Owner memutuskan berapa yang diterima dan berapa yang dihapuskan."}`}</p>
+          </div>
+          <RowList label="Piutang staf">
             {l.receivables.map((r) => (
-              <li key={r.id} className={panel}>
-                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                  <p className="m-0 min-w-0 font-semibold tabular-nums [overflow-wrap:anywhere]">{`${r.staff} · ${rp(Number(r.amount))}`}</p>
-                  <StatusBadge tone={RECEIVABLE[r.state][1]}>{RECEIVABLE[r.state][0]}</StatusBadge>
-                </div>
-                {r.decision_reason && <p className={muted}>{r.decision_reason}</p>}
-                {l.role === "owner" && r.state === "open" && <ReceivableForm ctx={d.ctx} id={r.id} staff={r.staff} amount={Number(r.amount)} />}
-              </li>
+              <WorkRow key={r.id} person name={r.staff} href={`/komisi/piutang/${r.id}`} badge={<StatusBadge tone={debtState(r)[1]}>{debtState(r)[0]}</StatusBadge>}
+                detail={r.state === "open" ? `Sisa ${rp(Number(r.open))}` : [`Awalnya ${rp(Number(r.amount))}`, r.decision_reason].filter(Boolean).join(" · ")} />
             ))}
-          </ul>
-          {open.length > 0 && l.role !== "owner" && <p className={muted}>Menunggu keputusan Owner.</p>}
+          </RowList>
         </section>
       )}
     </ListPage>
@@ -101,7 +113,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
 
 export default function KomisiPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body searchParams={searchParams} />
       </Suspense>

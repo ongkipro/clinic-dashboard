@@ -13,33 +13,34 @@ import {
   getDsrLinkOptions,
   listDsrs,
 } from "../../../../modules/privacy/requests";
+import { type CopyTaskFor, copyTaskFor } from "../../../../modules/privacy/copy-tasks";
 
 export type DsrListData =
   | { kind: "redirect"; to: string }
-  | { kind: "forbidden" }
+  | { kind: "forbidden"; role?: string }
   | { kind: "ok"; ctx: RenderedContext; data: DsrListResult };
 
 export type DsrDetailData =
   | { kind: "redirect"; to: string }
-  | { kind: "forbidden" }
+  | { kind: "forbidden"; role?: string }
   | { kind: "not_found" }
-  | { kind: "ok"; ctx: RenderedContext; detail: DsrDetail; linkOptions: DsrLinkOptions };
+  | { kind: "ok"; ctx: RenderedContext; detail: DsrDetail; linkOptions: DsrLinkOptions; copy: CopyTaskFor };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function loadDsrList(): Promise<DsrListData> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
-  if (rc.kind === "blocked" || !["owner", "admin_pusat"].includes(rc.active.context.actingRole)) {
-    return { kind: "forbidden" };
-  }
+  if (rc.kind === "blocked") return { kind: "forbidden" };
+  const role = rc.active.context.actingRole;
+  if (!["owner", "admin_pusat"].includes(role)) return { kind: "forbidden", role };
   const c = rc.active.context;
   try {
     const data = await withTenantContext(await appPool(), c, (db) => listDsrs(db, { state: "all", right: null }));
     return { kind: "ok", ctx: renderedContext(c), data };
   } catch (e) {
     if (e instanceof CommandError && (e.code === "ERR_FORBIDDEN" || e.code === "ERR_TENANT_SUSPENDED")) {
-      return { kind: "forbidden" };
+      return { kind: "forbidden", role };
     }
     throw e;
   }
@@ -48,21 +49,21 @@ export async function loadDsrList(): Promise<DsrListData> {
 export async function loadDsrDetail(id: string): Promise<DsrDetailData> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
-  if (rc.kind === "blocked" || !["owner", "admin_pusat"].includes(rc.active.context.actingRole)) {
-    return { kind: "forbidden" };
-  }
+  if (rc.kind === "blocked") return { kind: "forbidden" };
+  const role = rc.active.context.actingRole;
+  if (!["owner", "admin_pusat"].includes(role)) return { kind: "forbidden", role };
   if (!UUID.test(id)) return { kind: "not_found" };
   const c = rc.active.context;
   try {
-    const { detail, linkOptions } = await withTenantContext(await appPool(), c, async (db) => {
+    const { detail, linkOptions, copy } = await withTenantContext(await appPool(), c, async (db) => {
       const detail = await getDsr(db, id);
       const linkOptions = await getDsrLinkOptions(db, id);
-      return { detail, linkOptions };
+      return { detail, linkOptions, copy: await copyTaskFor(db, id) };
     });
-    return { kind: "ok", ctx: renderedContext(c), detail, linkOptions };
+    return { kind: "ok", ctx: renderedContext(c), detail, linkOptions, copy };
   } catch (e) {
     if (e instanceof CommandError) {
-      if (e.code === "ERR_FORBIDDEN" || e.code === "ERR_TENANT_SUSPENDED") return { kind: "forbidden" };
+      if (e.code === "ERR_FORBIDDEN" || e.code === "ERR_TENANT_SUSPENDED") return { kind: "forbidden", role };
       if (e.code === "ERR_NOT_FOUND") return { kind: "not_found" };
     }
     throw e;

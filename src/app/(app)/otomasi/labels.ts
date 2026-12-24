@@ -1,26 +1,57 @@
 // Otomasi, Pengingat & Aftercare (UX-55; T-097): copy and codes.
+// The four parts of the page (?bagian=); the first is the default.
+export const PARTS = [["skenario", "Skenario"], ["pengingat", "Pengingat Cabang"], ["aftercare", "Teks Aftercare"], ["log", "Log Pesan"]] as const;
 // [key, label, unit helper]: every day value says what it counts from (one helper pattern).
 export const SCENARIOS: [string, string, string][] = [
   ["pengingat", "Pengingat janji", "hari sebelum janji"],
   ["aftercare", "Aftercare", "hari setelah kunjungan"],
-  ["kepuasan", "Tindak lanjut kepuasan", "hari setelah kunjungan"],
-  ["rencana", "Tindak lanjut rencana perawatan", "hari setelah kunjungan"],
-  ["belum_jadwal", "Belum buat janji berikutnya", "hari setelah kunjungan"],
-  ["isi_ulang", "Isi ulang produk", "hari sebelum perkiraan habis"],
+  ["kepuasan", "Survei kunjungan", "hari setelah kunjungan"],
+  ["belum_jadwal", "Kontrol yang diminta dokter", "hari setelah kunjungan"],
+  ["rencana", "Rencana yang belum dipilih", "hari setelah kunjungan"],
+  ["isi_ulang", "Isi ulang kosmetik", "hari sebelum perkiraan habis"],
 ];
-export const SCENARIO_LABEL: Record<string, string> = Object.fromEntries([...SCENARIOS.map(([k, l]) => [k, l]), ["ulang_tahun", "Ucapan ulang tahun"]]);
-export const STATE_FILTERS: [string, string][] = [["all", "Semua"], ["queued", "Antre"], ["sent", "Terkirim"], ["capped", "Batas tercapai"], ["skipped", "Dilewati"]];
+export const SCENARIO_LABEL: Record<string, string> = Object.fromEntries([...SCENARIOS.map(([k, l]) => [k, l]), ["ulang_tahun", "Ucapan ulang tahun"], ["ulasan", "Ajakan ulasan"]]);
+// P27 (rulebook 188): care or promo, and the WhatsApp template each one uses (the names automation_scan_tenant looks for).
+export const HELP: Record<string, string> = {
+  kepuasan: "Menyebut tanggal kunjungan dan cabang. Berhenti bila pasien menolak pesan.",
+  belum_jadwal: "Hanya bila dokter meminta kontrol dan janjinya belum dibuat.",
+  rencana: "Promo.", isi_ulang: "Promo. Hanya kosmetik yang lama pakainya sudah diisi di Master Item, tidak pernah obat atau alat.", ulang_tahun: "Promo.",
+};
+export const TEMPLATES: [string, string, string][] = [
+  ["pengingat", "Perawatan", "pengingat_janji"], ["aftercare", "Perawatan", "tindak_lanjut_perawatan"], ["kepuasan", "Perawatan", "survei_kunjungan"],
+  ["belum_jadwal", "Perawatan", "kontrol_dokter"], ["rencana", "Promo", "rencana_perawatan"], ["isi_ulang", "Promo", "isi_ulang_produk"],
+  ["ulang_tahun", "Promo", "sapaan_ulang_tahun"], ["ulasan", "Promo", "ajakan_ulasan"],
+];
+// what outbound_params fills in, in this order
+const NAME_PLACE = "{{1}} nama pasien, {{2}} cabang";
+export const FIELDS: Record<string, string> = {
+  pengingat: "{{1}} nama pasien, {{2}} klinik, cabang, hari dan jam janji", aftercare: `${NAME_PLACE}, {{3}} tanggal kunjungan`, kepuasan: `${NAME_PLACE}, {{3}} tanggal kunjungan`,
+  belum_jadwal: `${NAME_PLACE}, {{3}} tanggal kunjungan`, rencana: NAME_PLACE, isi_ulang: NAME_PLACE, ulang_tahun: NAME_PLACE, ulasan: NAME_PLACE,
+};
+export const ONE_FIELD = "Templat promo dengan satu isian saja: {{1}} berisi cabang, bukan nama.";
+export const LOCKED = "Kirim promo masih dikunci sampai dokumen persetujuan promo klinik disetujui. Skenario promo belum membuat pesan. Pesan perawatan tetap berjalan.";
+export const STATE_FILTERS: [string, string][] = [["all", "Semua"], ["queued", "Antre"], ["sent", "Terkirim"], ["capped", "Batas tercapai"], ["skipped", "Dilewati"], ["failed", "Gagal"], ["unknown", "Belum pasti"]];
 export const DELIVERY: Record<string, { label: string; tone: "neutral" | "success" | "warning" | "danger" }> = {
   queued: { label: "Antre", tone: "neutral" }, sending: { label: "Mengirim", tone: "neutral" }, sent: { label: "Terkirim", tone: "success" },
   failed: { label: "Gagal", tone: "danger" }, skipped: { label: "Dilewati", tone: "warning" },
+  // no answer for 15 minutes: it may have been sent, so it is never sent again by itself (DEC-106, 0193)
+  unknown: { label: "Belum pasti terkirim", tone: "warning" },
 };
+export const UNKNOWN_HELP = "Belum pasti terkirim: WhatsApp tidak menjawab. Pesan mungkin sudah terkirim dan tidak dikirim ulang otomatis. Cek percakapan pasien.";
 export const SKIP: Record<string, string> = {
   cap_horizon_exceeded: "Batas pesan per pasien tercapai selama 7 hari",
-  no_consent: "Tanpa persetujuan pemasaran",
+  no_consent: "Pasien tidak dapat menerima promo",
   patient_phone_required: "Nomor telepon pasien belum ada",
   number_not_sending: "Nomor WhatsApp klinik belum dapat mengirim",
   template_not_usable: "Templat belum disetujui",
   template_missing: "Templat belum ada",
+  // skipped when the queued message was about to go out (0193)
+  appointment_closed: "Janji sudah dibatalkan, dipindah atau lewat",
+  consent_withdrawn: "Persetujuan pemasaran sudah ditarik",
+  patient_merged: "Data pasien sudah digabung",
+  template_withdrawn: "Templat tidak lagi disetujui",
+  campaign_locked: "Kirim promo masih dikunci",
+  patient_stopped: "Pasien menolak pesan",
 };
 export const CAPPED = "Batas pesan per pasien tercapai";
 export const AFTERCARE_PENDING = "Teks aftercare belum direview klinis";

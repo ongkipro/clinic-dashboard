@@ -7,18 +7,24 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { giveVialReason } from "../../../modules/inventory/vials/vials";
 import { cancelRequest, requestMaterials } from "../../../modules/inventory/materials/materials";
+import { startWithReason } from "../../../modules/treatment/intervals";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import {
-  advanceStage, blockersOf, finishTreatment, type MaterialLine, type Outcome, pauseTreatment, resumeTreatment, type Stage, STAGES, startTreatment,
+  advanceStage, blockersOf, finishTreatment, type MaterialLine, type Outcome, pauseTreatment, resumeTreatment, type Stage, STAGES,
 } from "../../../modules/treatment/treatment";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { known } from "../kasir/retry"; // HYG-AUDIT-89 (BTN-02): the kasir rule, idempotency conflict included
+import { keepNote, signNote } from "../../../modules/treatment/record";
 import { BLOCKER_LABEL, OUTCOME_LABEL } from "./labels";
+import { NOTE_REASONS } from "./record-copy";
+import { roomProof } from "./step-up";
 import { QTY_HINT, qtyField } from "../../../modules/import/sheet";
 
-export type RoomFormState = { error?: string; ok?: string; n?: number; blockers?: string[] };
+// n counts the known answers (a new idempotency key), saved the ones that were stored (a cleared Bahan Tambahan): a refusal keeps what was filled in.
+export type RoomFormState = { error?: string; ok?: string; n?: number; saved?: number; blockers?: string[] };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const QTY = /^\d{1,10}(\.\d{1,4})?$/;
@@ -35,20 +41,24 @@ const COPY: Record<string, string> = {
 };
 const REASON: Record<string, string> = {
   special_item: "Bahan ini obat khusus (narkotika/psikotropika) dan tidak dapat diminta atau dikeluarkan untuk ruang tindakan. Permintaan yang masih terbuka hanya dapat dibatalkan.",
+  // 0217 (STOCK-07)
+  vial_second_patient: "Vial ini bertanda satu pasien dan sudah dipakai untuk pasien lain. Pakai kemasan baru, atau minta dokter menulis alasannya di halaman ini.",
+  tool_second_patient: "Alat ini sudah dipakai untuk pasien lain dan tidak boleh dipakai bersama. Pakai yang baru.",
   vial_disposal_pending: "Sisa vial batch ini menunggu persetujuan untuk dibuang; pakai stok tersegel atau minta bahan ke apoteker.",
+  vial_lapsed: "Vial terbuka batch ini sudah lewat batas pakai dan stok tersegelnya tidak cukup. Minta apoteker mengajukan Buang Sisa Vial dan mengeluarkan bahan baru.",
   material_request_open: "Masih ada permintaan bahan yang belum dikeluarkan apoteker. Minta apoteker mengeluarkannya atau batalkan permintaannya.",
   "request issued": "Apoteker sudah mengeluarkan bahan ini; permintaan tidak dapat dibatalkan lagi.",
   "request cancelled": "Permintaan bahan ini sudah dibatalkan.",
   "request prepared": "Permintaan ini dibuat dari Siapkan Bahan; apoteker mengeluarkannya, tidak dibatalkan.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
-const next = (p: RoomFormState, s: RoomFormState): RoomFormState => ({ ...s, n: (p.n ?? 0) + 1 });
+const next = (p: RoomFormState, s: RoomFormState): RoomFormState => ({ saved: p.saved, ...s, n: (p.n ?? 0) + 1 });
 // HYG-AUDIT-95: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an
 // unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
-const stay = (p: RoomFormState, s: RoomFormState): RoomFormState => ({ ...s, n: p.n ?? 0 });
+const stay = (p: RoomFormState, s: RoomFormState): RoomFormState => ({ saved: p.saved, ...s, n: p.n ?? 0 });
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
-  if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
+  if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? NOTE_REASONS[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
   console.error("ruang: action failed", { error: e instanceof Error ? e.name : "unknown" });
   return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
 };
@@ -70,7 +80,7 @@ async function run(p: RoomFormState, f: FormData, ok: string, fn: (db: Db, key: 
     return next(p, { error: message(e) });
   }
   revalidatePath("/ruang", "layout");
-  return next(p, { ok });
+  return next(p, { ok, saved: (p.saved ?? 0) + 1 });
 }
 const opt = (f: FormData, k: string) => (UUID.test(str(f, k)) ? str(f, k) : null);
 
@@ -83,10 +93,12 @@ export async function startAction(p: RoomFormState, f: FormData): Promise<RoomFo
   if (!UUID.test(visit) || !UUID.test(item)) return stay(p, { error: COPY.ERR_NOT_FOUND });
   if (!UUID.test(performer)) return stay(p, { error: "Pilih pelaksana." });
   if (str(f, "identity") !== "on") return stay(p, { error: "Konfirmasi identitas pasien terlebih dahulu." });
-  return run(p, f, "Tindakan dimulai.", (db, key) => startTreatment(db, key, visit, {
+  const reason = str(f, "early_reason");
+  if (str(f, "early") && (reason.length < 3 || reason.length > 500)) return stay(p, { error: "Tulis alasan tindakan ini lebih awal dari jarak yang disarankan (minimal 3 huruf)." });
+  return run(p, f, "Tindakan dimulai.", (db, key) => startWithReason(db, key, visit, {
     planItemId: item, performerId: performer, assistantId: opt(f, "assistant"), supervisorId: opt(f, "supervisor"), roomId: opt(f, "room"),
     materialRequestId: opt(f, "request"), identityConfirmed: true,
-  }));
+  }, str(f, "early") ? reason : null));
 }
 
 // Stage forward, Jeda, Lanjut (times only; the timer end never changes anything).
@@ -94,14 +106,21 @@ export async function timerAction(p: RoomFormState, f: FormData): Promise<RoomFo
   const execution = str(f, "execution");
   const choice = str(f, "next");
   if (!UUID.test(execution)) return stay(p, { error: COPY.ERR_NOT_FOUND });
-  if (choice === "pause") return run(p, f, "Tindakan dijeda.", (db, key) => pauseTreatment(db, key, execution));
-  if (choice === "resume") return run(p, f, "Tindakan dilanjutkan.", (db, key) => resumeTreatment(db, key, execution));
+  if (choice === "pause") return run(p, f, "Tindakan dijeda.", (db, key) => pauseTreatment(db, key, execution)).then(moved);
+  if (choice === "resume") return run(p, f, "Tindakan dilanjutkan.", (db, key) => resumeTreatment(db, key, execution)).then(moved);
   const stage = choice.replace(/^stage:/, "") as Stage;
   if (!choice.startsWith("stage:") || !STAGES.includes(stage)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
-  return run(p, f, "Tahap berpindah.", (db, key) => advanceStage(db, key, execution, stage));
+  return run(p, f, "Tahap berpindah.", (db, key) => advanceStage(db, key, execution, stage)).then(moved);
+}
+// The buttons only offer what the page shows, so a refused stage or pause means a colleague pressed first: the page is drawn again and says so.
+function moved(s: RoomFormState): RoomFormState {
+  if (s.error !== COPY.ERR_INVALID_INPUT && s.error !== COPY.ERR_VERSION_CONFLICT) return s;
+  revalidatePath("/ruang", "layout");
+  return { ...s, error: "Petugas lain sudah mengubah tahap ini. Yang tampil sekarang keadaan terbarunya." };
 }
 
-// Selesai Tindakan: one of four outcomes, a reason for a stop, material deviations only (fields m:<request>:<item>).
+// Selesai Tindakan: one of four outcomes, a reason for a stop, material deviations only (fields m:<request>:<item>). A note goes with it in the same
+// transaction (GAPS N04): signed when the person who gave the care adds the code, else kept unsigned. The finish never waits for a signature.
 export async function finishAction(p: RoomFormState, f: FormData): Promise<RoomFormState> {
   const execution = str(f, "execution");
   const outcome = str(f, "outcome") as Outcome;
@@ -109,6 +128,9 @@ export async function finishAction(p: RoomFormState, f: FormData): Promise<RoomF
   if (!UUID.test(execution)) return stay(p, { error: COPY.ERR_NOT_FOUND });
   if (!(outcome in OUTCOME_LABEL)) return stay(p, { error: "Pilih hasil tindakan." });
   if (outcome !== "completed" && reason.length < 3) return stay(p, { error: "Tulis alasan penghentian (minimal 3 huruf)." });
+  const [note, code] = [str(f, "note"), str(f, "totp_code")];
+  if (note && (note.length < 3 || note.length > 4000)) return stay(p, { error: NOTE_REASONS.body });
+  if (code && !note) return stay(p, { error: "Tulis catatan tindakan yang akan ditandatangani, atau kosongkan kodenya." });
   const materials: Record<string, MaterialLine[]> = {};
   for (const [k, v] of f.entries()) {
     const m = /^m:([0-9a-f-]{36}):([0-9a-f-]{36})$/i.exec(k);
@@ -117,8 +139,12 @@ export async function finishAction(p: RoomFormState, f: FormData): Promise<RoomF
     if (!QTY.test(q)) return stay(p, { error: `Jumlah bahan tidak valid. ${QTY_HINT}` });
     (materials[m[1]] ??= []).push({ itemId: m[2], quantity: q });
   }
-  return run(p, f, `Tindakan dicatat: ${OUTCOME_LABEL[outcome].toLowerCase()}.`, (db, key) =>
-    finishTreatment(db, key, execution, { outcome, reason: outcome === "completed" ? null : reason, ...(Object.keys(materials).length ? { materials } : {}) }));
+  const proof = code ? await roomProof(code, false) : null;
+  if (code && !proof) return stay(p, { error: "Kode autentikator salah. Tulis kode yang baru, atau kosongkan dan tandatangani catatan nanti." });
+  return run(p, f, `Tindakan dicatat: ${OUTCOME_LABEL[outcome].toLowerCase()}.${proof ? " Catatan ditandatangani." : " Catatan masih menunggu tanda tangan pelaksana."}`, async (db, key) => {
+    await finishTreatment(db, key, execution, { outcome, reason: outcome === "completed" ? null : reason, ...(Object.keys(materials).length ? { materials } : {}) });
+    if (note) await (proof ? signNote(db, key, execution, note, proof) : keepNote(db, key, execution, note));
+  });
 }
 
 // Bahan Tambahan: a new material request of the visit for this item into a ruang depot (the pharmacist issues it).
@@ -141,4 +167,14 @@ export async function cancelMaterialAction(p: RoomFormState, f: FormData): Promi
   const request = str(f, "request");
   if (!UUID.test(request)) return stay(p, { error: COPY.ERR_NOT_FOUND });
   return run(p, f, "Permintaan bahan dibatalkan.", (db, key) => cancelRequest(db, key, request));
+}
+
+// STOCK-07: the doctor's reason to use a one-patient vial for a second patient; without it Simpan Hasil is refused.
+export async function vialReasonAction(p: RoomFormState, f: FormData): Promise<RoomFormState> {
+  const request = str(f, "request");
+  const vial = str(f, "vial");
+  const reason = str(f, "reason");
+  if (!UUID.test(request) || !UUID.test(vial)) return stay(p, { error: COPY.ERR_NOT_FOUND });
+  if (reason.length < 3 || reason.length > 500) return stay(p, { error: "Tulis alasan medisnya (3–500 huruf)." });
+  return run(p, f, "Alasan disimpan. Vial ini boleh dipakai.", (db, key) => giveVialReason(db, key, request, vial, reason));
 }

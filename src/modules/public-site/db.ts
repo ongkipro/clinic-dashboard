@@ -145,7 +145,7 @@ export type PublishResult =
   | { ok: true; version: number; slug: string; dto: PublicSiteDto }
   | {
       ok: false;
-      reason: "counsel_evidence" | "slug" | "no_branch" | "invalid_media" | "invalid_template" | "violations";
+      reason: "counsel_evidence" | "slug" | "no_branch" | "no_contact" | "invalid_media" | "invalid_template" | "violations";
       violations: Violation[];
     };
 

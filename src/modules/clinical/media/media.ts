@@ -7,12 +7,12 @@ import { createHash, randomBytes } from "node:crypto";
 import type pg from "pg";
 import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
-import { MEDIA_MAX_BYTES, type MEDIA_KINDS, type PHOTO_ANGLES, THUMB_MAX_BYTES, THUMB_MAX_SIDE } from "../schema";
+import { MEDIA_MAX_BYTES, type MEDIA_KINDS, type PHOTO_ANGLES, type PHOTO_AREAS, THUMB_MAX_BYTES, THUMB_MAX_SIDE } from "../schema";
 import { hasExif, sniff } from "./image";
 import { configuredMediaStore, type MediaStore } from "./store";
 
 const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
-const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT"]);
+const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_IDEMPOTENCY_CONFLICT", "ERR_RATE_LIMITED"]);
 
 export class MediaError extends CommandError {
   constructor(code: ErrorCode, readonly reason?: string) {
@@ -38,6 +38,9 @@ async function command<T extends Json>(db: pg.ClientBase, name: string, key: str
 
 export type MediaKind = (typeof MEDIA_KINDS)[number];
 export type PhotoAngle = (typeof PHOTO_ANGLES)[number];
+export type PhotoArea = (typeof PHOTO_AREAS)[number];
+/** What is confirmed before an intimate photo (CLINICAL-26): the patient agreed aloud, the face is not in it, a companion was offered. */
+export type IntimateTerms = { agreed: true; no_face: true; companion: "present" | "declined" };
 export const TOKEN_DEFAULT_SECONDS = 300;
 export const TOKEN_MAX_SECONDS = 600;
 const sha256 = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
@@ -47,6 +50,8 @@ export type MediaInput = {
   visitId: string; kind: MediaKind; angle?: PhotoAngle; fileName: string; bytes: Buffer; takenAt?: Date; examinationId?: string;
   /** The browser-made thumbnail of a photo (DEC-153): an image, sides ≤ 512, ≤ 256 KiB, the full image's orientation and aspect (± 2 %). */
   thumb?: Buffer;
+  /** What the photo shows (0271): it decides who opens it. */
+  area?: PhotoArea; intimate?: IntimateTerms;
 };
 type Image = { contentType: string; width: number; height: number };
 // The thumbnail must look like the photo it stands for: same orientation, aspect within 2 % (cross-multiplied, integers).
@@ -77,6 +82,8 @@ export async function addMedia(db: pg.ClientBase, key: string, m: MediaInput, st
     ...(m.takenAt ? { taken_at: m.takenAt.toISOString() } : {}),
     ...(m.examinationId ? { examination_id: m.examinationId } : {}),
     ...(thumb ? { thumb_sha256: thumb.sha256, thumb_width: thumb.width, thumb_height: thumb.height } : {}),
+    ...(m.area ? { area: m.area } : {}),
+    ...(m.intimate ? { intimate: m.intimate } : {}),
   };
   const out = await command<{ media_id: string; sha256: string; object_key: string }>(db, "media_add", key, { visit_id: m.visitId, media: meta }, async (c) => {
     const { objectKey } = await store.put(c, { sha256: hash, contentType: s.contentType, bytes: m.bytes });
@@ -90,6 +97,15 @@ export async function addMedia(db: pg.ClientBase, key: string, m: MediaInput, st
 export async function removeMedia(db: pg.ClientBase, key: string, mediaId: string, reason: string) {
   const out = await command(db, "media_remove", key, { media_id: mediaId, reason }, async (c) => {
     await c.query(`select media_remove($1, $2)`, [mediaId, reason]);
+    return null;
+  });
+  return { replayed: out.replayed };
+}
+
+/** Names or corrects what a photo shows; whoever may not open such a photo no longer sees it. */
+export async function setMediaArea(db: pg.ClientBase, key: string, mediaId: string, area: PhotoArea) {
+  const out = await command(db, "media_area_set", key, { media_id: mediaId, area }, async (c) => {
+    await c.query(`select media_area_set($1, $2)`, [mediaId, area]);
     return null;
   });
   return { replayed: out.replayed };
@@ -127,7 +143,7 @@ export async function redeemToken(db: pg.ClientBase, token: string, store: Media
 export type MediaRow = {
   id: string; visit_id: string; branch_id: string; examination_id?: string; kind: MediaKind; angle?: PhotoAngle; content_type: string;
   size_bytes: number; width?: number; height?: number; file_name: string; taken_at: string; uploaded_by: string; uploaded_as: "bc" | "doctor" | "nurse";
-  thumb_width?: number; thumb_height?: number;
+  thumb_width?: number; thumb_height?: number; area?: PhotoArea;
 };
 export async function listMedia(db: pg.ClientBase, patientId: string, visitId: string | null = null): Promise<MediaRow[]> {
   return (await call(() => db.query(`select media_list($1, $2) as r`, [patientId, visitId]))).rows[0].r as MediaRow[];

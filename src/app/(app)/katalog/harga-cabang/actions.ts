@@ -8,10 +8,11 @@ import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
 import { cancelBranchPrice, effectiveFromDate, setBranchPrice } from "../../../../modules/catalog/prices/prices";
+import { parseWholeId } from "../../../../modules/import/sheet";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 
-export type HargaState = { error?: string; ok?: string; values?: Record<string, string> };
+export type HargaState = { error?: string; ok?: string; fields?: Record<string, string>; values?: Record<string, string> };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
@@ -32,25 +33,27 @@ export async function setPriceAction(_p: HargaState, f: FormData): Promise<Harga
   if (!UUID.test(branchId)) return { error: "Pilih cabang.", values: keep(f) };
   let price: number | null = null;
   if (mode !== "normal") {
-    const s = str(f, "price").replace(/[.\s]/g, "");
-    if (!/^\d{1,13}$/.test(s) || Number(s) < 1) return { error: "Isi harga dalam rupiah, minimal Rp1. Untuk gratis, gunakan diskon atau pembebasan.", values: keep(f) };
-    price = Number(s);
+    // The one number rule (DEC-192): "450.000" is 450000, "1.5" is refused, never read as 15.
+    price = parseWholeId(str(f, "price"), 9_999_999_999_999);
+    if (price === null || price < 1) {
+      return { error: "Isi harga dalam rupiah, minimal Rp1. Untuk gratis, gunakan diskon atau pembebasan.", fields: { price: "Angka bulat, minimal 1." }, values: keep(f) };
+    }
   }
-  if (reason.length < 3) return { error: "Tulis alasan perubahan harga.", values: keep(f) };
+  if (reason.length < 3) return { error: "Tulis alasan perubahan harga.", fields: { reason: "Wajib diisi, minimal 3 huruf." }, values: keep(f) };
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return { error: COPY.ERR_FORBIDDEN };
+  if (rc.kind === "blocked") return { error: COPY.ERR_FORBIDDEN, values: keep(f) };
   if (staleContext(f, rc.active.context)) return { error: STALE_CONTEXT, values: keep(f) };
   try {
     const result = await withTenantContext(await appPool(), rc.active.context, async (db) => {
       const from = await effectiveFromDate(db, branchId, str(f, "from"));
-      if (from === "invalid") return "Pilih tanggal berlaku.";
-      if (from === "backdated") return "Tanggal berlaku tidak boleh sebelum hari ini di zona waktu cabang.";
-      if (from === "no-branch") return COPY.ERR_NOT_FOUND;
+      if (from === "invalid") return { error: "Pilih tanggal berlaku.", fields: { from: "Wajib dipilih." } };
+      if (from === "backdated") return { error: "Tanggal berlaku tidak boleh sebelum hari ini di zona waktu cabang.", fields: { from: "Hari ini atau sesudahnya." } };
+      if (from === "no-branch") return { error: COPY.ERR_NOT_FOUND };
       await setBranchPrice(db, { itemId, branchId, price, effectiveFrom: from, reason });
       return null;
     });
-    if (result) return { error: result, values: keep(f) };
+    if (result) return { ...result, values: keep(f) };
   } catch (e) {
     if (e instanceof CommandError) return { error: COPY[e.code] ?? COPY.ERR_FORBIDDEN, values: keep(f) };
     console.error("harga-cabang: set failed", { error: e instanceof Error ? e.message : String(e) });

@@ -4,9 +4,10 @@
 // rendered as React text only.
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { PintuKhususScene } from "../../../components/art/scenes";
 import { listTeam } from "../../../modules/vendor/team/team";
 import { consoleGate, vendorPool } from "../_lib/server";
-import { ConsoleShell, RefusedScreen, whenWib } from "../_lib/shell";
+import { ConsoleShell, PermissionState, RefusedScreen, whenWib } from "../_lib/shell";
 import { TeamView } from "./team-view";
 import s from "../_lib/console.module.css";
 
@@ -23,14 +24,7 @@ export default async function TimVendorPage({ searchParams }: { searchParams: Pr
   if (!gate.user.roles.includes("platform_owner")) {
     return (
       <ConsoleShell user={gate.user} current="/vendor/tim">
-        <div className={`${s.page} ${s.narrow}`}>
-          <h1 className={s.title}>Tim Vendor</h1>
-          <div className={s.box} role="status">
-            <p className={s.boxText}>
-              <strong>Hanya Pemilik Platform yang mengelola Tim Vendor.</strong> Hubungi Pemilik Platform untuk menambah atau mengubah anggota.
-            </p>
-          </div>
-        </div>
+        <PermissionState title="Tim Vendor" href="/vendor/tim" art={<PintuKhususScene />} />
       </ConsoleShell>
     );
   }

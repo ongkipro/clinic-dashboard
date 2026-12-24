@@ -4,6 +4,7 @@
 import type pg from "pg";
 import type { StepState, VisitStep } from "../../components/visit-track/visit-track";
 import { CommandError, runCommand, type ErrorCode, type Json } from "../../lib/command";
+import { missingData } from "../patients/empty";
 import { assertProductionGoLive } from "../vendor/profile/profile";
 
 const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
@@ -70,6 +71,41 @@ export async function checkIn(db: pg.ClientBase, key: string, appointmentId: str
 }
 export const closeVisit = (db: pg.ClientBase, key: string, visitId: string) =>
   command<null>(db, "visit.close", key, { visit: visitId }, `select visit_close($1) as r`, [visitId]);
+
+// What stays open when this visit closes, for the question before closing (0229; rule 111, CLINICAL-04): the doctor whose examination is not
+// signed yet, and what was paid here and not started. `package`: a package session held for the visit. A warning, never a block.
+export type ClosingOpen = { doctor: string | null; undone: { name: string; quantity: number; package: boolean }[] };
+export const closingOpen = async (db: pg.ClientBase, visitId: string): Promise<ClosingOpen> =>
+  (await call(() => db.query(`select visit_closing_open($1) as r`, [visitId]))).rows[0].r;
+
+// What stands beside a name on Hari Ini and Antrean (0229). `servedAt`: the latest start of an intake, examination or treatment of the visit.
+// `missing`: the parts of the patient's record nobody filled in, by the rule the profile uses, per patient of today's visits and arrivals.
+export type VisitFacts = { patientId: string; purpose: string | null; service: string | null; servedAt: Date | null; package: "reserved" | "active" | null };
+export type ArrivalFacts = { visits: Record<string, VisitFacts>; missing: Record<string, string[]> };
+export async function arrivalFacts(db: pg.ClientBase, branchId: string | null): Promise<ArrivalFacts> {
+  const r = (await call(() => db.query(`select visit_arrival_facts($1) as r`, [branchId]))).rows[0].r as { visits: Record<string, string | null>[]; patients: Record<string, string>[] };
+  return {
+    visits: Object.fromEntries(r.visits.map((x) => [x.id, {
+      patientId: x.patient_id!, purpose: x.purpose, service: x.service, servedAt: x.served_at ? new Date(x.served_at) : null, package: x.package as VisitFacts["package"],
+    }])),
+    missing: Object.fromEntries(r.patients.map((x) => [x.id, missingData({
+      identityType: x.identity_type, religion: x.religion, education: x.education, maritalStatus: x.marital_status, occupation: x.occupation,
+    })])),
+  };
+}
+// The same under a SAVEPOINT: null when they cannot be read, and the list they stand beside opens without them.
+export async function arrivalFactsOrNull(db: pg.ClientBase, branchId: string | null): Promise<ArrivalFacts | null> {
+  await db.query("savepoint arrival_facts");
+  try {
+    const facts = await arrivalFacts(db, branchId);
+    await db.query("release savepoint arrival_facts");
+    return facts;
+  } catch (e) {
+    await db.query("rollback to savepoint arrival_facts");
+    if (!(e instanceof CommandError)) console.error("visits: arrival reader failed", { error: e instanceof Error ? e.name : "unknown" });
+    return null;
+  }
+}
 
 // The close blocker of an open visit (PR-15, UX-6), in the order the database refuses; null when none.
 // unbilled_addition (T-074): a performed addition not billed yet; the visit row does not carry it, so a caller that knows

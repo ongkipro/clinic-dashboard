@@ -10,10 +10,11 @@ import { createHash } from "node:crypto";
 import { crc32 } from "node:zlib";
 import type { StepUp } from "../../auth/server";
 import { CommandError, type ErrorCode } from "../../lib/command";
+import { EXPIRY_MS, EXPORTABLE_STATES, expiresAt, type ExportState } from "./state";
 
+export * from "./state";
 export type { StepUp };
 
-export const EXPIRY_MS = 24 * 60 * 60 * 1000; // PR-52 Scenario: 24 hours from completed_at
 export const RATE = { requests: 5, windowMs: 5 * 60 * 1000 } as const; // RATE-5: <= 5 per 5 min per user
 export const MANIFEST_PATH = "manifest.json";
 export const MAX_ATTEMPTS = 3;
@@ -22,11 +23,8 @@ export const MAX_FILE_BYTES = 20 * 1024 * 1024; // 20 MiB
 export const MAX_TOTAL_BYTES = 256 * 1024 * 1024; // 256 MiB
 export const MAX_ENTRIES = 10_000;
 
-export const STATES = ["queued", "running", "ready", "failed", "expired"] as const;
-export type ExportState = (typeof STATES)[number];
 export const FILE_KINDS = ["fhir", "pdf", "csv", "media"] as const;
 export type FileKind = (typeof FILE_KINDS)[number];
-export const EXPORTABLE_STATES = ["live", "suspended", "exit"] as const;
 
 export type ExportFile = { path: string; kind: FileKind; bytes: Uint8Array };
 export type ManifestEntry = { path: string; kind: FileKind; sha256: string; size: number };
@@ -208,23 +206,6 @@ export function verifyManifest(m: Manifest, files: readonly ExportFile[]): strin
   return out;
 }
 
-export const expiresAt = (completedAt: Date): Date => new Date(completedAt.getTime() + EXPIRY_MS);
-
-export type DownloadDecision = { ok: true } | { ok: false; code: "ERR_EXPIRED" | "ERR_VERSION_CONFLICT"; reason: string };
-
-export function canDownload(
-  e: { state: ExportState; completedAt: Date | null; purgedAt?: Date | null; tenantState?: string },
-  now: Date,
-): DownloadDecision {
-  if (e.tenantState && !(EXPORTABLE_STATES as readonly string[]).includes(e.tenantState)) {
-    return { ok: false, code: "ERR_VERSION_CONFLICT", reason: `tenant_${e.tenantState}` };
-  }
-  if (e.state === "expired" || e.purgedAt) return { ok: false, code: "ERR_EXPIRED", reason: "expired" };
-  if (e.state !== "ready" || !e.completedAt) return { ok: false, code: "ERR_VERSION_CONFLICT", reason: `not_ready:${e.state}` };
-  if (now.getTime() >= expiresAt(e.completedAt).getTime()) return { ok: false, code: "ERR_EXPIRED", reason: "expired" };
-  return { ok: true };
-}
-
 export type PurgeCandidate = {
   id: string;
   state: ExportState;
@@ -376,6 +357,8 @@ export const csvPath = (family: string): string => `csv/${family}.csv`;
 export const CSV_FAMILIES = [
   "pasien",
   "kunjungan",
+  "tindakan", // finished treatments with their signed notes (0242)
+  "bahan_tindakan", // what each finished treatment used, with batch and expiry (0280)
   "tagihan",
   "baris_tagihan",
   "pembayaran",

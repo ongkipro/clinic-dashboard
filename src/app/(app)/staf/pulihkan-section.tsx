@@ -14,7 +14,7 @@ export async function RecoverySection({ staffId, name, ctx }: { staffId: string;
   const open = await withTenantContext(await appPool(), rc.active.context, (db) => openRecovery(db, staffId));
   return (
     <div className="grid gap-3">
-      <p className="m-0 text-sm text-[var(--label-2)]">
+      <p className="m-0 text-sm text-muted-foreground">
         Untuk staf yang lupa kata sandi atau kehilangan aplikasi autentikator. Pemulihan dicatat di Log Audit dan diberitahukan ke staf
         dan Owner.
       </p>

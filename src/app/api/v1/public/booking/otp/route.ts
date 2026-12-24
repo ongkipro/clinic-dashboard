@@ -7,17 +7,21 @@ import { randomBytes, randomInt } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { appPool } from "../../../../../../modules/org/context/store";
 import {
+  INTENT_REF_RE,
+  publicBookingIntentRef,
   requestPublicBookingOtp,
   maskBookingPhone,
   resendPublicBookingOtp,
   signBookingCookiePayload,
+  verifyBookingCookiePayload,
 } from "../../../../../../modules/public-site/booking/db";
 import { isSameBookingOrigin } from "../../../../../../lib/public-origin";
 import { publicClientIp, verifyTurnstile } from "../../../../../../lib/turnstile";
-import { bookingChoices, normalizeSourceHint } from "../../../../../(public)/[slug]/booking/model";
+import { birthDate as birthDateOf, bookingChoices, isSlot, normalizeSourceHint, todayJakarta } from "../../../../../(public)/[slug]/booking/model";
 
 const INTENT_COOKIE = "cd_pub_booking_intent";
 const MASK_COOKIE = "cd_pub_booking_mask";
+const CONFIRM_COOKIE = "cd_pub_booking_confirm";
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -73,11 +77,17 @@ export async function POST(request: NextRequest) {
   const isResend = request.nextUrl.searchParams.get("ulang") === "1";
 
   if (isResend) {
-    // The step-4 form's choices (no date or slot needed there) travel back so the page keeps the treatment and branch.
-    const choices4 = bookingChoices(await request.formData().catch(() => null), ["layanan", "cabang", "dokter", "tanggal"]);
+    // The step-4 form's choices travel back so the page keeps the treatment, branch and time it shows.
+    const form4 = await request.formData().catch(() => null);
+    const choices4 = bookingChoices(form4, ["layanan", "cabang", "dokter", "tanggal", "mulai"]);
+    const ref = String(form4?.get("intent") ?? "");
     const intentToken = request.cookies.get(INTENT_COOKIE)?.value?.trim() ?? "";
-    if (!intentToken) {
-      return redirectTo("langkah=1&galat=tidak_tersedia");
+    if (!intentToken || publicBookingIntentRef(intentToken) !== ref) {
+      // HYG-AUDIT-117: this form's code was already used for a booking at this clinic (a stale step 4): show that booking, and only
+      // that one. The cookie of another person's booking on this device never gets a code from this form.
+      const done = verifyBookingCookiePayload<{ slug?: string; intent?: string }>(request.cookies.get(CONFIRM_COOKIE)?.value);
+      if (INTENT_REF_RE.test(ref) && done?.slug === slug && done.intent === ref) return redirectTo(`selesai=1&intent=${ref}`);
+      return redirectTo(intentToken ? `langkah=2&galat=sesi_berakhir&${choices4}` : "langkah=1&galat=tidak_tersedia");
     }
     const newOtpCode = String(randomInt(100000, 1000000));
     try {
@@ -99,10 +109,10 @@ export async function POST(request: NextRequest) {
         return clearBookingCookies(redirectTo("langkah=1&galat=otp_kedaluwarsa"));
       }
       if (res.state === "send_failed") {
-        return redirectTo(`langkah=4&galat=kirim_gagal&${choices4}`);
+        return redirectTo(`langkah=4&galat=kirim_gagal&intent=${ref}&${choices4}`);
       }
       // HYG-AUDIT-48: a "new code sent" notice, and the masked number re-signed for the code's new lifetime.
-      const resp = redirectTo(`langkah=4&info=kode_baru&${choices4}`);
+      const resp = redirectTo(`langkah=4&info=kode_baru&intent=${ref}&${choices4}`);
       const cookieOpts = {
         httpOnly: true,
         sameSite: "lax" as const,
@@ -120,7 +130,7 @@ export async function POST(request: NextRequest) {
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
       if (msg.includes("ERR_RATE_LIMITED")) {
-        return redirectTo(`langkah=4&galat=batas_permintaan&${choices4}`);
+        return redirectTo(`langkah=4&galat=batas_permintaan&intent=${ref}&${choices4}`);
       }
       return redirectTo("langkah=1&galat=tidak_tersedia");
     }
@@ -134,7 +144,7 @@ export async function POST(request: NextRequest) {
   const choices = bookingChoices(form);
   const back = (step: 2 | 3, code: string) => redirectTo(`langkah=${step}&galat=${code}&${choices}`);
   const turnstileToken = String(form.get("cf-turnstile-response") ?? "").trim();
-  if (!(await verifyTurnstile(turnstileToken, clientIp))) {
+  if (!(await verifyTurnstile(turnstileToken, clientIp, request.headers.get("host")))) {
     // A missing, expired or failed token (including no JavaScript) returns to step 3 with the verification message.
     return back(3, "verifikasi");
   }
@@ -145,7 +155,8 @@ export async function POST(request: NextRequest) {
   const slotStartIso = String(form.get("mulai") ?? "").trim();
   const patientName = String(form.get("nama") ?? "").trim();
   const phoneE164 = normalizePhoneId(String(form.get("hp") ?? ""));
-  const birthDate = String(form.get("tanggal_lahir") ?? "").trim();
+  const born = (k: string) => String(form.get(k) ?? "").trim();
+  const birthDate = birthDateOf(born("lahir_hari"), born("lahir_bulan"), born("lahir_tahun"), todayJakarta());
   const sexRaw = String(form.get("jenis_kelamin") ?? "").trim().toLowerCase();
   const sourceTag = normalizeSourceHint(String(form.get("sumber") ?? ""));
 
@@ -156,11 +167,11 @@ export async function POST(request: NextRequest) {
     patientName.length < 2 ||
     patientName.length > 120 ||
     !phoneE164 ||
-    !DATE_RE.test(birthDate) ||
     (sexRaw !== "female" && sexRaw !== "male")
   ) {
     return back(3, !treatmentSlug || !branchSlug || !slotStartIso ? "tidak_tersedia" : "data_diri");
   }
+  if (!birthDate) return back(3, "lahir");
 
   const intentToken = randomBytes(24).toString("base64url");
   const otpCode = String(randomInt(100000, 1000000));
@@ -192,11 +203,13 @@ export async function POST(request: NextRequest) {
 
     const p = new URLSearchParams({
       langkah: "4",
+      intent: publicBookingIntentRef(intentToken),
       layanan: treatmentSlug,
       cabang: branchSlug,
       sumber: sourceTag,
     });
     if (doctorSlug) p.set("dokter", doctorSlug);
+    if (isSlot(slotStartIso)) p.set("mulai", slotStartIso); // step 4 shows the chosen time
     // the visit date travels on so a later "slot taken" (verify) can reopen step 2 on that date
     if (DATE_RE.test(String(form.get("tanggal") ?? "").trim())) p.set("tanggal", String(form.get("tanggal")).trim());
 
@@ -218,6 +231,8 @@ export async function POST(request: NextRequest) {
       }),
       cookieOpts,
     );
+    // HYG-AUDIT-117: an earlier booking's confirmation is over once this device asks for a next code.
+    resp.cookies.set(CONFIRM_COOKIE, "", { ...cookieOpts, maxAge: 0 });
     return resp;
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";

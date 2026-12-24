@@ -120,6 +120,8 @@ export type NoticeInput = {
 };
 // The bytes go to the database only as an argument; the idempotent body names them by checksum (plan r1
 // P2-1: a Buffer is not a valid command body).
+// The letter of one breach was opened for printing (0228): the officers only, one audit row.
+export const breachLetterPrinted = (db: pg.ClientBase, id: string) => call(() => db.query(`select breach_letter_printed($1)`, [id]));
 export async function addNotice(db: pg.ClientBase, key: string, breachId: string, n: NoticeInput) {
   if (n.content.length === 0 || n.content.length > MAX_BYTES) throw new NoticeFileError("Berkas kosong atau lebih dari 5 MB.");
   const type = sniffType(n.content);

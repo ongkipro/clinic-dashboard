@@ -1,0 +1,118 @@
+/* Figures and charts (components/dashboard; DESIGN.md Subjects, States). The colour is the figure's own subject (--c and its family,
+   tokens.css): in its card, its line, its table head and its quick detail. A card answers with its edge, its plate and the line of the same
+   colour in the chart of the page; it never lifts, grows or moves a number. In @layer components, so a utility class still wins. */
+@layer components {
+  .figure {
+    border-color: var(--border);
+    padding-block: max(0.875rem, var(--kpi-pad, 1rem) - 0.375rem);
+    background: linear-gradient(var(--surface) 40%, var(--c-foot));
+    transition: border-color var(--t-hover), box-shadow var(--t-hover);
+  }
+  .figure.f0 { background: var(--surface); }
+  .figure .tile { width: min(var(--kpi-tile, 2.25rem), 56px); height: min(var(--kpi-tile, 2.25rem), 56px); }
+  /* The pressed fill lies under the text: a gradient cannot fade by itself. */
+  .figure-link { isolation: isolate; }
+  .figure-link::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--c-soft);
+    opacity: 0;
+    transition: opacity var(--t-hover);
+  }
+  .figure-link:has(> a:is(:active, [data-pressed]))::before { opacity: 1; transition-duration: 0s; }
+
+  /* The plate as a button of its own, above the link of the card; the press area is 44 px at every text size. */
+  .figure-peek {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    flex: none;
+    place-items: start end; /* where fingers make every button 44 px (globals.css), the plate keeps its corner */
+    align-self: flex-start;
+    margin-bottom: -0.5rem;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    cursor: pointer;
+  }
+  .figure-peek::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, 50% - 22px);
+  }
+  .figure-peek[aria-expanded="true"] > .tile { --surface: var(--c); color: var(--on-tint); }
+  .figure-peek[aria-expanded="true"] > .tile::before { opacity: 1; }
+
+  /* The foot of a card: a line, or the parts of the figure. At the lower edge, so the feet of a row stand at one height. */
+  .figure-foot { margin-top: auto; }
+  .figure-line { display: block; width: 100%; height: 1.75rem; overflow: visible; }
+  .figure-line path { vector-effect: non-scaling-stroke; }
+  .figure-wash { opacity: 0.6; transition: opacity var(--t-hover); }
+  .figure-stroke { fill: none; stroke: var(--c); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .figure-end { fill: none; stroke: var(--c); stroke-width: 8; stroke-linecap: round; }
+  .figure-end.figure-gap { stroke: var(--surface); stroke-width: 12; }
+  .figure-end.figure-ring { stroke-width: 20; opacity: 0; transition: opacity var(--t-hover); }
+  .figure-shares { display: flex; gap: 3px; height: 1.75rem; align-items: center; }
+  .figure-shares > i { flex: 1 1 0; min-width: 6px; height: 0.5rem; border-radius: 999px; background: var(--c-soft); }
+  .figure-shares > i[data-has] { background: var(--c); }
+  @media (max-width: 699.98px) {
+    .figure { --kpi-tile: 2rem; }
+    .figure-foot { display: none; }
+  }
+  /* A laptop window: the figures give way, so the chart and the table beside it stay in view (ADAPTIVE.md). */
+  @media (min-width: 700px) and (max-height: 820px) {
+    .figure { padding-block: 0.875rem; }
+    .figure-line, .figure-shares { height: 1.25rem; }
+  }
+
+  /* Chart: read above the plot, by pointer, finger or arrow keys (chart-reader.tsx). */
+  .chart-plot { cursor: crosshair; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  .chart-plot:focus-visible { outline: 2px solid var(--tint); outline-offset: 4px; }
+  .chart-series { transition: opacity var(--t-hover); }
+  .chart-cursor { stroke: color-mix(in oklab, var(--tint) 45%, var(--surface)); stroke-width: 1.5; }
+  .chart-point { fill: var(--surface); stroke-width: 2.5; }
+  .chart-band { fill: var(--sidebar-hover); }
+  .chart-key { transition: background-color var(--t-hover); }
+  .chart-key:active, .chart-key[aria-pressed="true"] { background: var(--pressed); transition-duration: 0s; }
+
+  /* One series in front: chosen or reached by key, or the card of the same figure is pointed at. */
+  .chart-reader:is([data-front="1"], :has(.chart-key[data-c="1"]:focus-visible)) .chart-series:not(.chart-c1),
+  .chart-reader:is([data-front="2"], :has(.chart-key[data-c="2"]:focus-visible)) .chart-series:not(.chart-c2),
+  .chart-reader:is([data-front="3"], :has(.chart-key[data-c="3"]:focus-visible)) .chart-series:not(.chart-c3),
+  .chart-reader:is([data-front="4"], :has(.chart-key[data-c="4"]:focus-visible)) .chart-series:not(.chart-c4) { opacity: 0.22; }
+
+  @media (hover: hover) {
+    .figure-link:hover { border-color: var(--c-line); box-shadow: var(--e-lift); }
+    .figure-link:hover .figure-wash { opacity: 1; }
+    .figure-link:hover .figure-ring { opacity: 0.26; }
+    .chart-key:hover:not([aria-pressed="true"]) { background: var(--sidebar-hover); }
+    .chart-reader:not([data-front]):has(.chart-key[data-c="1"]:hover) .chart-series:not(.chart-c1),
+    .chart-reader:not([data-front]):has(.chart-key[data-c="2"]:hover) .chart-series:not(.chart-c2),
+    .chart-reader:not([data-front]):has(.chart-key[data-c="3"]:hover) .chart-series:not(.chart-c3),
+    .chart-reader:not([data-front]):has(.chart-key[data-c="4"]:hover) .chart-series:not(.chart-c4),
+    [data-slot="dashboard"]:has(.figure.f1:hover) .chart-reader:has([data-c="1"]) .chart-series:not(.chart-c1),
+    [data-slot="dashboard"]:has(.figure.f3:hover) .chart-reader:has([data-c="2"]) .chart-series:not(.chart-c2) { opacity: 0.22; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .figure-go { transition: translate 0.25s var(--spring); }
+    .figure-link:has(> a:focus-visible) .figure-go { translate: 3px 0; }
+    @media (hover: hover) { .figure-link:hover .figure-go { translate: 3px 0; } }
+  }
+
+  /* System colours drop fills: lines keep their stroke pattern, bars an edge. */
+  @media (forced-colors: active) {
+    .figure-stroke, .figure-end, .chart-cursor { stroke: CanvasText; }
+    .figure-end.figure-gap { stroke: Canvas; }
+    .figure-bar, .figure-shares > i { border: 1px solid CanvasText; }
+    .figure-bar > span, .figure-shares > i[data-has] { background: CanvasText !important; } /* over the utility that colours a bar */
+    .figure-mark { border: 1px solid CanvasText; }
+    .chart-key[aria-pressed="true"] { outline: 2px solid Highlight; }
+    .chart-reader .chart-series:not(.recharts-area) path { stroke: CanvasText; }
+    .chart-band { fill: Highlight; opacity: 0.3; }
+    .chart-point { fill: Canvas; stroke: CanvasText; }
+  }
+}

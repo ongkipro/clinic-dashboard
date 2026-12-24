@@ -12,7 +12,7 @@ import { type Invalid, validate, type Value } from "./spec";
 const CODE = /^(ERR_[A-Z_]+):/;
 const KNOWN = new Set<string>([
   "ERR_SETTING_NOT_ALLOWED", "ERR_SETTING_OUT_OF_BOUNDS", "ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_IDEMPOTENCY_CONFLICT",
-  "ERR_VERSION_CONFLICT", "ERR_APPROVER_IS_REQUESTER",
+  "ERR_VERSION_CONFLICT", "ERR_APPROVER_IS_REQUESTER", "ERR_NOT_AVAILABLE",
 ]);
 
 async function call<T>(fn: () => Promise<T>): Promise<T> {
@@ -34,12 +34,15 @@ export class SettingBoundsError extends Error {
 
 // What a role may do with a row in Pengaturan: change it, draft it for someone, or nothing (hidden). A row the
 // registry hides until its feature exists (DEC-138) is nothing for every role.
-export type Access = { mode: "change" } | { mode: "draft"; approver: "owner" | "facility_head" } | null;
+// "decide": the approver of its drafts who does not change it alone (SET-48) reads the row, so Persetujuan can open it.
+export type Access = { mode: "change" } | { mode: "draft"; approver: "owner" | "facility_head" } | { mode: "decide" } | null;
 export function accessFor(def: SettingDef, role: Role): Access {
   if (def.hidden) return null;
   if (def.changers.includes(role)) return { mode: "change" };
   const d = def.drafts.find((x) => x.by === role);
-  return d ? { mode: "draft", approver: d.approver } : null;
+  if (d) return { mode: "draft", approver: d.approver };
+  // The owner is the fallback approver of a facility head's drafts (DEC-031 D2).
+  return def.drafts.some((x) => x.approver === role || (role === "owner" && x.approver === "facility_head")) ? { mode: "decide" } : null;
 }
 
 export type Version = {

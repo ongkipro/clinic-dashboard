@@ -3,24 +3,22 @@ import { Check } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ROLE_LABEL } from "../../../components/shell/nav";
-import { withTenantContext } from "../../../db/rls/context";
 import { renderedContext } from "../../../modules/org/context/context";
-import { appPool, requestContext } from "../../../modules/org/context/store";
-import { myOwnerGrants } from "../../../modules/org/roles/roles";
-import { OwnerGrant } from "./owner-grant";
+import { requestContext } from "../../../modules/org/context/store";
+import { OwnerGrants } from "./owner-grant";
 import { BlockedState } from "../../../components/ui/states";
 import { type SwitchOption, SwitchForm } from "./switch-form";
+import { waitingGrants } from "./switches";
 
 const HINT = {
-  branch: "Pilih cabang untuk berpindah. Data di semua halaman mengikuti cabang ini.",
-  role: "Pilih peran untuk berpindah. Menu dan data mengikuti peran ini.",
-  clinic: "Klinik di sini berarti perusahaan (PT) tempat akun Anda terdaftar. Pilih klinik untuk berpindah.",
+  branch: "Pilih cabang untuk berpindah.",
+  role: "Pilih peran untuk berpindah.",
+  clinic: "Pilih klinik untuk berpindah.",
 } as const;
 // The one option when there is nothing to switch to, and who can add another.
 const ONLY = {
   branch: "Anda hanya memiliki satu cabang. Cabang lain ditambahkan oleh Owner atau Admin Pusat.",
   role: "Anda hanya memiliki satu peran. Peran tambahan diberikan oleh Owner atau Admin Pusat.",
-  clinic: "Anda hanya terdaftar di satu klinik.",
 } as const;
 
 export async function SwitchBody({ kind }: { kind: "clinic" | "role" | "branch" }) {
@@ -28,6 +26,8 @@ export async function SwitchBody({ kind }: { kind: "clinic" | "role" | "branch" 
   if (rc.kind === "redirect") redirect(rc.to);
   if (rc.kind === "blocked") return <BlockedState reason="Akun Anda belum punya peran atau cabang aktif" unblock="Owner atau Admin Pusat klinik Anda dapat menambahkannya" />;
   const a = rc.active;
+  // One clinic: nothing to choose here, and the person who came for a branch lands on the page that has them.
+  if (kind === "clinic" && a.clinics.length < 2) redirect(a.branches.length > 1 ? "/saya/cabang" : "/saya");
   const ctx = renderedContext(a.context);
   let options: SwitchOption[];
   let label: string;
@@ -45,38 +45,38 @@ export async function SwitchBody({ kind }: { kind: "clinic" | "role" | "branch" 
     options = a.clinics.map((c) => ({ value: c.tenantId, label: c.name, current: a.context.tenantId === c.tenantId }));
   }
   const nothingToSwitch = options.length < 2;
-  // Owner grants waiting for this person show on Ganti Peran (DEC-031 D7).
-  const grants = kind === "role" ? await withTenantContext(await appPool(), a.context, (db) => myOwnerGrants(db)) : [];
+  // Owner grants waiting for this person show on Ganti Peran, also when they hold one role (DEC-031 D7): never hide this page.
+  const grants = kind === "role" ? await waitingGrants(a) : [];
   const when = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
   return (
-    <div className="grid gap-4">
-      <div className="grid gap-1">
-        <p className="m-0 text-[var(--label-2)]" data-slot="active-context">
+    // 35em: the check stays near its name
+    <div className="grid max-w-[35em] gap-4">
+      {/* With one role the list below already says it. */}
+      {!(kind === "role" && nothingToSwitch) && <div className="grid gap-1">
+        <p className="m-0 text-sm font-medium text-foreground" data-slot="active-context">
           Aktif: {a.clinic.name} · {a.context.activeBranchId ? a.branches.find((b) => b.id === a.context.activeBranchId)?.name : "Semua Cabang"} · Sebagai {ROLE_LABEL[a.context.actingRole]}
         </p>
         {!nothingToSwitch && <p className="m-0 text-sm text-muted-foreground">{HINT[kind]}</p>}
-        {kind === "clinic" && (
+        {kind === "clinic" && a.branches.length > 1 && (
           <p className="m-0 text-sm text-muted-foreground">
             Untuk berpindah cabang, buka{" "}
-            <Link href="/saya/cabang" prefetch={false} className="font-semibold text-[var(--tint)]">Ganti Cabang</Link>.
+            <Link href="/saya/cabang" prefetch={false} className="font-medium text-primary underline underline-offset-2">Ganti Cabang</Link>.
           </p>
         )}
-      </div>
-      {grants.map((g) => (
-        <OwnerGrant key={g.requestId} id={g.requestId} grantedBy={g.grantedBy} at={`${when.format(g.at)} WIB`} ctx={ctx} />
-      ))}
+      </div>}
+      {kind === "role" && <OwnerGrants grants={grants.map((g) => ({ id: g.requestId, grantedBy: g.grantedBy, at: `${when.format(g.at)} WIB` }))} ctx={ctx} />}
       {nothingToSwitch ? (
         <div className="grid gap-2">
           {options.length === 1 && (
-            <ul aria-label={label} className="m-0 grid list-none overflow-hidden rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
-              <li className="flex min-h-[var(--target)] items-center gap-3 px-4 py-2.5 text-sm text-foreground">
+            <ul aria-label={label} className="m-0 grid list-none overflow-hidden rounded-[var(--radius-group)] border border-border bg-card p-0">
+              <li className="flex min-h-[var(--target)] items-center gap-3 px-4 py-3 text-sm text-foreground">
                 <span className="min-w-0 flex-1 font-semibold [overflow-wrap:anywhere]">{options[0].label}</span>
                 <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />
                 <span className="sr-only">(aktif)</span>
               </li>
             </ul>
           )}
-          <p role="status" className="m-0 text-sm text-muted-foreground">{ONLY[kind]}</p>
+          <p role="status" className="m-0 text-sm text-muted-foreground">{kind !== "clinic" && ONLY[kind]}</p>
         </div>
       ) : (
         <SwitchForm kind={kind} label={label} options={options} ctx={ctx} />

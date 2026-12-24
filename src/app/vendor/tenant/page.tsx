@@ -5,7 +5,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { call, consoleGate } from "../_lib/server";
-import { ConsoleShell, RefusedScreen } from "../_lib/shell";
+import { ConsoleShell, mayOpen, RefusedScreen } from "../_lib/shell";
 import { parseStatus, type TenantRow, TenantList } from "./tenant-list";
 import s from "../_lib/console.module.css";
 
@@ -34,7 +34,7 @@ export default async function TenantPage({ searchParams }: { searchParams: Promi
             </Link>
           )}
         </div>
-        <TenantList rows={rows} status={status} />
+        <TenantList rows={rows} status={status} healthLink={mayOpen(gate.user.roles, "/vendor/kesehatan")} />
       </div>
     </ConsoleShell>
   );

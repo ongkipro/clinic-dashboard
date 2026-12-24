@@ -7,7 +7,7 @@ import type pg from "pg";
 import { type StepUp, verifyStepUp } from "../../../auth/server";
 import { CommandError, runCommand, type ErrorCode, type Json } from "../../../lib/command";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
-import type { Mark } from "../exam/exam";
+import type { Mark, SafetyAnswers, SafetyQuestion } from "../exam/exam";
 import type { CORRECTION_STATES, RECORD_VERSION_KINDS } from "../schema";
 import { renderPdf, type PdfLine } from "./pdf";
 
@@ -42,10 +42,15 @@ async function command<T extends Json>(db: pg.ClientBase, name: string, key: str
 // verifyStepUp binds it to the auth session this transaction is bound to (requestContext → withTenantContext), the
 // account it acts for, the deadline and a still-live session; a literal, cast or other session's proof is refused.
 // The database cannot verify a code: it requires the factor to be enrolled and the actor to act as Dokter.
+// `shown` (HYG-AUDIT-90, 0191): the examination's updated_at as the page showed it (text, microseconds kept); a draft saved since is
+// refused inside the signing transaction (ERR_VERSION_CONFLICT stale_version). A screen always passes it; a caller without a screen
+// (the demo seed, tests) signs what is stored.
 export type { StepUp };
-export async function signRecord(db: pg.ClientBase, key: string, examId: string, stepUp: StepUp) {
+export async function signRecord(db: pg.ClientBase, key: string, examId: string, stepUp: StepUp, shown?: string) {
   if (!(await verifyStepUp(db, stepUp))) throw new RecordError("ERR_FORBIDDEN", "step_up_required");
-  const out = await command<string>(db, "record_sign", key, { examination_id: examId }, `select record_sign($1) as r`, [examId]);
+  const out = shown === undefined
+    ? await command<string>(db, "record_sign", key, { examination_id: examId }, `select record_sign($1) as r`, [examId])
+    : await command<string>(db, "record_sign", key, { examination_id: examId, shown }, `select record_sign($1, $2::timestamptz) as r`, [examId, shown]);
   return { versionId: out.result, replayed: out.replayed };
 }
 
@@ -76,6 +81,8 @@ export async function addRecordAddendum(db: pg.ClientBase, key: string, examId: 
 export type RecordContent = {
   subjective: string | null; objective: string | null; assessment: string | null; plan_note: string | null; template_key: string | null;
   template_values: Record<string, string>; vitals: Record<string, number>; icd10_codes: string[]; marks: Mark[]; verifications: unknown[];
+  // 0219: the doctor's safety answers, and the parts written after the visit closed; absent when there are none.
+  safety_answers?: SafetyAnswers; added_after_close?: string[];
 };
 export type RecordVersion = {
   id: string; version: number; kind: (typeof RECORD_VERSION_KINDS)[number]; content: RecordContent; content_hash: string; delta?: Partial<RecordContent>;
@@ -108,25 +115,33 @@ export async function retentionUntil(db: pg.ClientBase, patientId: string): Prom
 // treatment/procedures performed and prescriptions, the plan, and the health worker's name and signature. The
 // signature is the attestation of the TOTP-signed record (Pasal 31 makes an electronic signature optional): signer,
 // role, verified SIP if stored, signed time, version and content hash. No image is drawn. Dates in the branch zone.
-type CopyData = {
+export type CopyData = {
   request_id: string; requested_at: string; clinic: string; timezone: string | null;
   patient: { name: string; mrn: string; birth_date: string };
+  scope?: { all_branches: boolean | null; consented_on: string | null; branch_name: string }; // 0248; all_branches null: made before it
   records: {
     checked_in_at: string; branch_name: string; timezone: string; author_name: string; signed_at: string; signed_as: string; signer_name: string;
     signer_sip: string | null; version: number; version_at: string; version_hash: string; content: Omit<RecordContent, "marks" | "verifications">;
-    treatments: { name: string; outcome: string; finished_at: string; performer: string | null }[];
+    treatments: { name: string; outcome: string; finished_at: string; performer: string | null;
+      notes?: { version: number; kind: string; body: string; reason: string | null; signed_at: string; signed_as: string; signed_by: string; content_hash: string }[] }[];
     prescriptions: { name: string; quantity: string | number; signa: string; external_use: boolean }[];
     addenda?: Pick<RecordAddendum, "seq" | "body" | "reason" | "content_hash" | "created_at" | "author_name">[];
   }[];
 };
 const SECTIONS: ["subjective" | "objective" | "assessment" | "plan_note", string][] = [["subjective", "Subjektif"], ["objective", "Hasil pemeriksaan (objektif)"], ["assessment", "Asesmen"], ["plan_note", "Rencana"]];
+const SAFETY: Record<SafetyQuestion, string> = { allergy: "Alergi", medication: "Obat yang dipakai", pregnancy: "Hamil atau menyusui", isotretinoin: "Isotretinoin", blood_thinner: "Pengencer darah",
+  thick_scar: "Bekas luka menebal", cold_sore: "Herpes bibir", infection: "Infeksi di area tindakan" };
+const ANSWER = { yes: "ya", no: "tidak", unknown: "tidak tahu" };
+const PARTS: Record<string, string> = { subjective: "Subjektif", objective: "Objektif", assessment: "Asesmen", plan_note: "Rencana", template_key: "Templat", template_values: "Templat", vitals: "Tanda vital",
+  icd10_codes: "Diagnosis", marks: "Peta", verifications: "Keputusan catatan pasien", safety_answers: "Pertanyaan keselamatan" };
 const VITAL_LABEL: Record<string, string> = { td_sistolik: "TD sistolik", td_diastolik: "TD diastolik", nadi: "Nadi", suhu_c10: "Suhu (x10 C)", berat_kg: "Berat (kg)" };
 const OUTCOME: Record<string, string> = { completed: "selesai", medical_stop: "dihentikan atas pertimbangan medis", clinic_stop: "dihentikan oleh klinik", patient_stop: "dihentikan atas permintaan pasien" };
-const SIGNER_ROLE: Record<string, string> = { doctor: "Dokter" };
+const SIGNER_ROLE: Record<string, string> = { doctor: "Dokter", nurse: "Perawat", therapist: "Terapis" };
+const NOTE_KIND: Record<string, string> = { original: "Catatan tindakan", correction: "Koreksi catatan tindakan", addendum: "Adendum catatan tindakan" };
 const ZONE: Record<string, string> = { "Asia/Jakarta": "WIB", "Asia/Makassar": "WITA", "Asia/Jayapura": "WIT" };
 const zone = (tz: string | null | undefined) => tz || "Asia/Jakarta";
 const day = (iso: string, tz?: string | null) => new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeZone: zone(tz) }).format(new Date(iso));
-const at = (iso: string, tz?: string | null) =>
+export const at = (iso: string, tz?: string | null) =>
   `${new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeStyle: "short", timeZone: zone(tz) }).format(new Date(iso))} ${ZONE[zone(tz)] ?? zone(tz)}`;
 
 export function copyLines(d: CopyData): PdfLine[] {
@@ -134,8 +149,11 @@ export function copyLines(d: CopyData): PdfLine[] {
     { text: `Salinan Rekam Medis - ${d.clinic}`, bold: true },
     { text: `Pasien: ${d.patient.name} (${d.patient.mrn}), lahir ${d.patient.birth_date}` },
     { text: `Dibuat ${day(d.requested_at, d.timezone)} - nomor permintaan ${d.request_id}` },
-    { text: "" },
   ];
+  // What the copy holds stands on it (ACCESS-02): a copy of one branch must not read as the whole record.
+  if (d.scope?.all_branches) lines.push({ text: `Isi: rekam medis di semua cabang, dengan persetujuan pasien tanggal ${day(`${d.scope.consented_on}T00:00:00Z`, "UTC")}` });
+  else if (d.scope?.all_branches === false) lines.push({ text: `Isi: rekam medis di cabang ${d.scope.branch_name} saja` });
+  lines.push({ text: "" });
   if (d.records.length === 0) lines.push({ text: "Belum ada rekam medis yang ditandatangani." });
   for (const r of d.records) {
     lines.push({ text: `Kunjungan ${day(r.checked_in_at, r.timezone)} - ${r.branch_name} - ${r.author_name}`, bold: true });
@@ -148,7 +166,16 @@ export function copyLines(d: CopyData): PdfLine[] {
     const vit = Object.entries(r.content.vitals ?? {});
     if (vit.length) lines.push({ text: `Tanda vital: ${vit.map(([k, v]) => `${VITAL_LABEL[k] ?? k} ${v}`).join(", ")}` });
     lines.push({ text: `Diagnosis (ICD-10): ${r.content.icd10_codes?.length ? r.content.icd10_codes.join(", ") : "-"}` });
+    const safety = (Object.keys(SAFETY) as SafetyQuestion[]).filter((q) => r.content.safety_answers?.[q]).map((q) => `${SAFETY[q]}: ${ANSWER[r.content.safety_answers![q]!.a]}${r.content.safety_answers![q]!.note ? ` (${r.content.safety_answers![q]!.note})` : ""}`);
+    if (safety.length) lines.push({ text: `Pertanyaan keselamatan: ${safety.join("; ")}` });
+    if (r.content.added_after_close?.length) lines.push({ text: `Ditulis setelah kunjungan ditutup: ${[...new Set(r.content.added_after_close.map((k) => PARTS[k] ?? k))].join(", ")}` });
     lines.push({ text: `Tindakan: ${r.treatments.length ? r.treatments.map((t) => `${t.name} (${OUTCOME[t.outcome] ?? t.outcome}, ${day(t.finished_at, r.timezone)}${t.performer ? `, oleh ${t.performer}` : ""})`).join("; ") : "-"}` });
+    // The signed notes of who gave each treatment (0242), every version, each with its own signature line.
+    for (const t of r.treatments) for (const n of t.notes ?? []) {
+      lines.push({ text: `${NOTE_KIND[n.kind] ?? n.kind} - ${t.name}, versi ${n.version}`, bold: true });
+      for (const ln of n.body.split(/\r?\n/)) lines.push({ text: ln });
+      lines.push({ text: `${n.reason ? `Alasan: ${n.reason} - ` : ""}Ditandatangani secara elektronik oleh ${n.signed_by}, ${SIGNER_ROLE[n.signed_as] ?? n.signed_as}, pada ${at(n.signed_at, r.timezone)}, sidik isi ${n.content_hash.slice(0, 16)}` });
+    }
     lines.push({ text: `Pengobatan (resep): ${r.prescriptions.length ? r.prescriptions.map((p) => `${p.name} ${p.quantity}, ${p.signa}${p.external_use ? " (obat luar)" : ""}`).join("; ") : "-"}` });
     lines.push({
       text: `Ditandatangani secara elektronik oleh ${r.signer_name}, ${SIGNER_ROLE[r.signed_as] ?? r.signed_as}${r.signer_sip ? `, SIP ${r.signer_sip}` : ""}, pada ${at(r.signed_at, r.timezone)}`
@@ -166,10 +193,11 @@ export function copyLines(d: CopyData): PdfLine[] {
 }
 
 // Logs the request (content-free), then renders the signed records of the patient's merge cluster. A retry with
-// the same key replays the logged request and renders it again.
-export async function requestRecordCopy(db: pg.ClientBase, key: string, patientId: string, reason: string) {
-  const out = await command<{ request_id: string; record_count: number }>(db, "record_copy_request", key, { patient_id: patientId, reason },
-    `select record_copy_request($1, $2) as r`, [patientId, reason]);
+// the same key replays the logged request and renders it again. `consentedOn` (YYYY-MM-DD): the day the patient agreed that records of the other
+// branches go along (ACCESS-02, 0248); without it the copy holds only the active branch's records.
+export async function requestRecordCopy(db: pg.ClientBase, key: string, patientId: string, reason: string, consentedOn: string | null = null) {
+  const out = await command<{ request_id: string; record_count: number }>(db, "record_copy_request", key, { patient_id: patientId, reason, ...(consentedOn ? { consented_on: consentedOn } : {}) },
+    `select record_copy_request($1, $2, $3::date) as r`, [patientId, reason, consentedOn]);
   const data = (await call(() => db.query(`select record_copy_data($1) as r`, [out.result.request_id]))).rows[0].r as CopyData;
   return { requestId: out.result.request_id, recordCount: out.result.record_count, pdf: renderPdf(copyLines(data)), replayed: out.replayed };
 }

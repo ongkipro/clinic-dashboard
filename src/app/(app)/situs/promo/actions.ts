@@ -110,7 +110,7 @@ async function createPromo(f: FormData): Promise<PromoActionState & { unknown?: 
 
   const res = await runPromoAction(f, async (db) => {
     await createPromoCode(db, key, code, quota, t.terms);
-    return { ok: `Kode promo ${code} tersimpan (khusus kasir & pesan langsung).` };
+    return { ok: `Kode promo ${code} tersimpan. Pakai di kasir atau kirim lewat pesan.` };
   });
   if (res.ok) revalidatePath("/situs/promo");
   return res;
@@ -134,7 +134,10 @@ export async function versionPromoAction(prev: PromoActionState, f: FormData): P
     await versionPromoCode(db, key, promoId, t.terms);
     return { ok: "Syarat baru tersimpan. Pemakaian yang sudah tercatat tetap memakai syarat lama." };
   });
-  if (res.ok) revalidatePath("/situs/promo");
+  if (res.ok) {
+    revalidatePath("/situs/promo");
+    revalidatePath(`/situs/promo/${promoId}`);
+  }
   return answer(prev, res, f);
 }
 
@@ -150,7 +153,10 @@ export async function quotaPromoAction(prev: PromoActionState, f: FormData): Pro
     await setPromoCode(db, key, promoId, { quota });
     return { ok: `Kuota diubah menjadi ${quota}.` };
   });
-  if (res.ok) revalidatePath("/situs/promo");
+  if (res.ok) {
+    revalidatePath("/situs/promo");
+    revalidatePath(`/situs/promo/${promoId}`);
+  }
   return answer(prev, res, f);
 }
 

@@ -72,10 +72,17 @@ export async function createDepotAction(prev: DepotState, f: FormData): Promise<
 
 export async function moveAction(prev: DepotState, f: FormData): Promise<DepotState> {
   // Round 3: the shared Indonesian quantity rule ("." thousands, "," decimal; 3 decimals here as before), then the depot check.
-  const i = { from: str(f, "from"), to: str(f, "to"), batch: str(f, "batch"), quantity: qtyField(str(f, "quantity"), 3) };
-  const chk = checkMove(i, null);
-  if (!chk.ok || !UUID.test(i.from) || !UUID.test(i.to) || !UUID.test(i.batch)) return { error: chk.ok ? COPY.ERR_INVALID_INPUT : chk.error, n: prev.n ?? 0 };
-  return run(prev, f, "Stok dipindahkan antar depot.", (db, key) => transferBetweenDepots(db, key, { fromDepotId: i.from, toDepotId: i.to, lines: [{ batchId: i.batch, quantity: i.quantity }] }));
+  // One row per batch, posted as repeated fields in the same order.
+  const [from, to] = [str(f, "from"), str(f, "to")];
+  const amounts = f.getAll("quantity");
+  const rows = f.getAll("batch").map((b, n) => ({ from, to, batch: String(b).trim(), quantity: qtyField(String(amounts[n] ?? "").trim(), 3) }));
+  if (rows.length === 0) rows.push({ from, to, batch: "", quantity: "" });
+  for (const i of rows) {
+    const chk = checkMove(i, null);
+    if (!chk.ok || !UUID.test(i.from) || !UUID.test(i.to) || !UUID.test(i.batch)) return { error: chk.ok ? COPY.ERR_INVALID_INPUT : chk.error, n: prev.n ?? 0 };
+  }
+  return run(prev, f, rows.length === 1 ? "Stok dipindahkan antar depot." : `${rows.length} barang dipindahkan antar depot.`,
+    (db, key) => transferBetweenDepots(db, key, { fromDepotId: from, toDepotId: to, lines: rows.map((i) => ({ batchId: i.batch, quantity: i.quantity })) }));
 }
 
 // Ubah depot (HYG-AUDIT-46): name, the treatment room of a ruang depot, and Aktif (depot_save with an id; the database refuses

@@ -62,7 +62,7 @@ export async function uploadAction(_p: EvidenceState, f: FormData): Promise<Evid
   if (r) return r;
   revalidatePath("/kepatuhan");
   revalidatePath(`/kepatuhan/${key}`);
-  return created ? { ok: "Bukti diunggah. Menunggu persetujuan." } : { error: "Berkas sama dengan versi terbaru; tidak ada versi baru." };
+  return created ? { ok: "Bukti diunggah. Siapa yang menyetujuinya tertulis di atas." } : { error: "Berkas ini sama dengan berkas terbaru, jadi tidak disimpan lagi." };
 }
 
 export async function decideAction(_p: EvidenceState, f: FormData): Promise<EvidenceState> {

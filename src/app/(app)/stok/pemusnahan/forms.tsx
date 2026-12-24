@@ -1,0 +1,28 @@
+"use client";
+// Berkas Pemusnahan (STOCK-18): what happened after the disposal: labels and packaging destroyed, and the waste handler with its hand-over
+// number. Saving again corrects it; earlier entries stay.
+import { useActionState } from "react";
+import { ContextFields } from "../../../../components/context-fields";
+import { Field } from "../../../../components/ui/field";
+import { FormNotice } from "../../../../components/ui/form-notice";
+import { FormSheet, SheetButtons } from "../../../../components/ui/form-sheet";
+import { FIELD_INPUT } from "../../../../components/ui/form-styles";
+import type { RenderedContext } from "../../../../modules/org/context/context";
+import { stay } from "../../pembelian/forms";
+import { disposalPapersAction, type StockFormState } from "../actions";
+
+export function PapersForm({ ctx, disposal, packaging, handler, handoverNo }: { ctx: RenderedContext; disposal: string; packaging: boolean; handler: string | null; handoverNo: string | null }) {
+  const [s, act] = useActionState<StockFormState, FormData>(disposalPapersAction, {});
+  return (
+    <FormSheet label="Isi Berkas" note="Isi setelah limbah diserahkan ke pengolah berizin." answer={s}>{(key, fresh) => (
+      <form action={act} onReset={stay} aria-label="Berkas pemusnahan" className="grid min-w-0 gap-3">
+        <ContextFields ctx={ctx} />{key}<input type="hidden" name="disposal" value={disposal} />
+        <label className="flex min-h-[var(--target)] items-center gap-3 text-sm"><input type="checkbox" name="packaging" defaultChecked={packaging} className="size-5 shrink-0" /> Label dan kemasan sudah dirusak</label>
+        <Field label="Pengolah limbah berizin" optional>{(c) => <input {...c} name="handler" maxLength={120} defaultValue={s.values?.handler ?? handler ?? ""} placeholder="Contoh: PT Pengolah Limbah" className={FIELD_INPUT} />}</Field>
+        <Field label="Nomor serah terima" optional>{(c) => <input {...c} name="handover_no" maxLength={60} defaultValue={s.values?.handover_no ?? handoverNo ?? ""} placeholder="Tulis nomor manifes atau berita acara" className={FIELD_INPUT} />}</Field>
+        {fresh && <FormNotice answer={s} />}
+        <SheetButtons save="Simpan Berkas" />
+      </form>
+    )}</FormSheet>
+  );
+}

@@ -22,9 +22,11 @@ export default async function VendorKeamananPage() {
   if (!me) redirect("/vendor/masuk");
   return (
     <ConsoleShell user={gate.user} current="/vendor/keamanan">
-      <div className={`${s.page} ${s.narrow}`}>
-        <h1 className={s.title}>Keamanan Akun</h1>
-        <p className={s.lead}>{me.email}</p>
+      <div className={s.page}>
+        <div className={s.head}>
+          <h1 className={s.title}>Keamanan Akun</h1>
+          <p className={s.lead}>{me.email}</p>
+        </div>
         <VendorSecurity
           email={me.email}
           totpEnabled={me.totpEnabled}

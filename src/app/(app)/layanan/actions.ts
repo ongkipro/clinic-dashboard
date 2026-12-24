@@ -13,8 +13,9 @@ import { CatalogError, type CatalogFields, publish } from "../../../modules/cata
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { QTY_HINT, parseWholeId, qtyField } from "../../../modules/import/sheet";
+import { DP_TOO_HIGH, type FieldRefusal as Refused, outsideLimits } from "../katalog/limits";
 
-export type LayananState = { error?: string; ok?: string; values?: Record<string, string> };
+export type LayananState = { error?: string; ok?: string; fields?: Record<string, string>; values?: Record<string, string> };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TAX = ["exempt_medical", "taxable_service", "taxable_goods", "non_object"] as const;
@@ -28,6 +29,7 @@ const COPY: Record<string, string> = {
   delegation_floor: "Staf & Delegasi melebihi batas hukum untuk kategori ini, atau staf yang dipilih bukan tenaga klinis aktif.",
   category_required: "Pilih kategori layanan sebelum mengatur staf yang boleh.",
   other_branch_eligibility: "Kategori ini tidak cocok untuk staf cabang lain yang sudah ditetapkan, atau staf yang dipilih bukan staf cabang Anda. Minta Owner atau Admin Pusat mengubahnya.",
+  dp_not_below_price: DP_TOO_HIGH,
   ERR_INVALID_INPUT: "Periksa kembali isian: ada nilai yang tidak valid.",
 };
 
@@ -39,15 +41,25 @@ function whole(f: FormData, k: string): number | null | "bad" {
   return parseWholeId(s, 9_999_999_999_999) ?? "bad";
 }
 
-function fieldsOf(f: FormData): CatalogFields | string {
-  const nums = ["normal_price", "control_count", "control_validity_days", "booking_dp_amount", "min_dp_pct", "validity_days", "prep_min", "treatment_min", "buffer_min", "recall_after_days"] as const;
-  const n = Object.fromEntries(nums.map((k) => [k, whole(f, k)])) as Record<(typeof nums)[number], number | null | "bad">;
-  if (Object.values(n).includes("bad")) return "Angka hanya boleh berisi digit, dengan titik sebagai pemisah ribuan (mis. 150.000).";
-  if (n.normal_price === null) return "Isi harga normal.";
-  if (n.prep_min === null || n.treatment_min === null || n.buffer_min === null) return "Isi durasi persiapan, tindakan dan jeda (menit).";
-  if (n.recall_after_days !== null && ((n.recall_after_days as number) < 1 || (n.recall_after_days as number) > 730)) return "Pengingat perawatan ulang 1–730 hari, atau kosongkan.";
+const NUMBERS = {
+  normal_price: "Harga normal", control_count: "Kontrol gratis", control_validity_days: "Berlaku kontrol", booking_dp_amount: "Nominal DP booking", min_dp_pct: "DP minimal",
+  validity_days: "Masa berlaku", prep_min: "Persiapan", treatment_min: "Tindakan", buffer_min: "Jeda", recall_after_days: "Pengingat perawatan ulang",
+};
+const refused = (field: string, error: string, atField = "Wajib diisi."): Refused => ({ error, fields: { [field]: atField } });
+
+function fieldsOf(f: FormData): CatalogFields | Refused {
+  const n = {} as Record<keyof typeof NUMBERS, number | null>;
+  const dpOn = f.get("booking_dp_enabled") === "1";
+  for (const k of Object.keys(NUMBERS) as (keyof typeof NUMBERS)[]) {
+    const x = k === "booking_dp_amount" && !dpOn ? null : whole(f, k); // an amount behind an unticked box is not read
+    if (x === "bad") return refused(k, `${NUMBERS[k]}: tulis angka bulat, titik hanya pemisah ribuan (mis. 150.000).`, "Tulis angka bulat.");
+    n[k] = x;
+  }
+  if (n.normal_price === null) return refused("normal_price", "Isi harga normal.");
+  for (const k of ["prep_min", "treatment_min", "buffer_min"] as const) if (n[k] === null) return refused(k, "Isi durasi persiapan, tindakan dan jeda (menit).");
+  if (n.recall_after_days !== null && (n.recall_after_days < 1 || n.recall_after_days > 730)) return refused("recall_after_days", "Pengingat perawatan ulang 1 sampai 730 hari, atau kosongkan.", "1 sampai 730, atau kosong.");
   const tax = str(f, "tax_category");
-  if (!(TAX as readonly string[]).includes(tax)) return "Pilih kategori pajak.";
+  if (!(TAX as readonly string[]).includes(tax)) return refused("tax_category", "Pilih kategori pajak.", "Wajib dipilih.");
   // Recipe rows: material, quantity (comma or dot decimals), unit; an empty row is skipped.
   const formula: { material: string; qty: number; unit: string }[] = [];
   for (let i = 0; f.has(`bhp_material_${i}`); i++) {
@@ -55,7 +67,10 @@ function fieldsOf(f: FormData): CatalogFields | string {
     const qty = qtyField(str(f, `bhp_qty_${i}`), 3); // round 4: one quantity rule ("." thousands, "," decimal)
     const unit = str(f, `bhp_unit_${i}`);
     if (!material && !qty && !unit) continue;
-    if (!material || !unit || !/^\d{1,6}(\.\d{1,3})?$/.test(qty) || Number(qty) <= 0) return `Setiap baris resep BHP perlu bahan, jumlah lebih dari 0 (paling banyak 3 desimal) dan satuan. ${QTY_HINT}`;
+    if (!material || !unit || !/^\d{1,6}(\.\d{1,3})?$/.test(qty) || Number(qty) <= 0) {
+      const field = !material ? "material" : !unit ? "unit" : "qty";
+      return refused(`bhp_${field}_${i}`, `Setiap baris resep BHP perlu bahan, jumlah lebih dari 0 (paling banyak 3 desimal) dan satuan. ${QTY_HINT}`, field === "qty" ? "Lebih dari 0." : "Wajib diisi.");
+    }
     formula.push({ material, qty: Number(qty), unit });
   }
   const eligibility: { role?: string; staff_id?: string; mode: string }[] = [];
@@ -64,36 +79,37 @@ function fieldsOf(f: FormData): CatalogFields | string {
     if (k.startsWith("elig_role_")) eligibility.push({ role: k.slice(10), mode: v });
     else if (k.startsWith("elig_staff_") && UUID.test(k.slice(11))) eligibility.push({ staff_id: k.slice(11), mode: v });
   }
-  const dpOn = f.get("booking_dp_enabled") === "1";
-  return {
+  const fields: CatalogFields = {
     name: str(f, "name"),
     tax_category: tax as CatalogFields["tax_category"],
     tax_basis: str(f, "tax_basis"),
-    normal_price: n.normal_price as number,
-    control_count: (n.control_count as number | null) ?? 0,
-    control_validity_days: n.control_validity_days as number | null,
+    normal_price: n.normal_price,
+    control_count: n.control_count ?? 0,
+    control_validity_days: n.control_validity_days,
     booking_dp_enabled: dpOn,
-    booking_dp_amount: dpOn ? (n.booking_dp_amount as number | null) : null,
-    min_dp_pct: n.min_dp_pct as number | null,
+    booking_dp_amount: n.booking_dp_amount,
+    booking_dp_new_only: dpOn && f.get("booking_dp_new_only") === "1",
+    min_dp_pct: n.min_dp_pct,
     installments_allowed: f.get("installments_allowed") === "1",
-    validity_days: n.validity_days as number | null,
+    validity_days: n.validity_days,
     commission_scope: f.getAll("commission_scope").filter((x): x is string => typeof x === "string" && (SCOPES as readonly string[]).includes(x)),
     indications: str(f, "indications") || null,
     contraindications: str(f, "contraindications") || null,
     consent_template: str(f, "consent_template") || null,
     delegation: str(f, "delegation") || null,
     category: str(f, "category") || null,
-    prep_min: n.prep_min as number,
-    treatment_min: n.treatment_min as number,
-    buffer_min: n.buffer_min as number,
+    prep_min: n.prep_min!,
+    treatment_min: n.treatment_min!,
+    buffer_min: n.buffer_min!,
     online_bookable: f.get("online_bookable") === "1",
     aftercare_text: str(f, "aftercare_text") || null,
-    recall_after_days: n.recall_after_days as number | null,
+    recall_after_days: n.recall_after_days,
     resources: f.getAll("resource").filter((x): x is string => typeof x === "string" && /^(room|device):[a-z_]{2,32}$/.test(x))
       .map((x) => ({ kind: x.split(":")[0] as "room" | "device", code: x.split(":")[1] })),
     eligibility,
     material_formula: formula,
   };
+  return outsideLimits(fields) ?? fields;
 }
 
 function keep(f: FormData): Record<string, string> {
@@ -106,20 +122,22 @@ export async function publishServiceAction(_p: LayananState, f: FormData): Promi
   const itemId = str(f, "item");
   const code = str(f, "code");
   const reason = str(f, "reason");
-  if (itemId && !UUID.test(itemId)) return { error: COPY.ERR_NOT_FOUND };
-  if (!itemId && !/^[A-Za-z0-9][A-Za-z0-9-]{1,31}$/.test(code)) return { error: "Isi kode layanan (huruf, angka, tanda hubung).", values: keep(f) };
-  if (reason.length < 3) return { error: "Tulis alasan perubahan.", values: keep(f) };
+  if (itemId && !UUID.test(itemId)) return { error: COPY.ERR_NOT_FOUND, values: keep(f) };
+  if (!itemId && !/^[A-Za-z0-9][A-Za-z0-9-]{1,31}$/.test(code)) return { ...refused("code", "Isi kode layanan (huruf, angka, tanda hubung).", "Huruf, angka, tanda hubung; minimal 2."), values: keep(f) };
+  if (reason.length < 3 || [...reason].length > 500) return { ...refused("reason", "Tulis alasan perubahan, 3 sampai 500 huruf.", "3 sampai 500 huruf."), values: keep(f) };
   const fields = fieldsOf(f);
-  if (typeof fields === "string") return { error: fields, values: keep(f) };
+  if ("error" in fields) return { error: fields.error, fields: fields.fields, values: keep(f) };
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return { error: COPY.ERR_FORBIDDEN };
+  if (rc.kind === "blocked") return { error: COPY.ERR_FORBIDDEN, values: keep(f) };
   if (staleContext(f, rc.active.context)) return { error: STALE_CONTEXT, values: keep(f) };
   let result;
   try {
     result = await withTenantContext(await appPool(), rc.active.context, (db) => publish(db, itemId ? { itemId } : { kind: "service", code }, fields, reason));
   } catch (e) {
-    if (e instanceof CatalogError && e.reason) return { error: COPY[e.reason] ?? COPY.ERR_INVALID_INPUT, values: keep(f) };
+    if (e instanceof CatalogError && e.reason) return { error: COPY[e.reason] ?? COPY.ERR_INVALID_INPUT, fields: e.reason === "category_required" ? { category: "Wajib dipilih." } : e.reason === "dp_not_below_price" ? { booking_dp_amount: "Terlalu besar." } : undefined, values: keep(f) };
+    // A new item's only conflict is its code (catalog_publish).
+    if (!itemId && e instanceof CommandError && e.code === "ERR_VERSION_CONFLICT") return { ...refused("code", "Kode ini sudah dipakai. Bila Anda baru saja menyimpannya, cari dulu di Katalog. Bila belum, tulis kode lain.", "Sudah dipakai."), values: keep(f) };
     if (e instanceof CommandError) return { error: COPY[e.code] ?? COPY.ERR_FORBIDDEN, values: keep(f) };
     console.error("layanan: publish failed", { error: e instanceof Error ? e.message : String(e) });
     return { error: "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.", values: keep(f) };

@@ -5,6 +5,11 @@ import type { StatusTone } from "../../../../components/ui/status-badge";
 export { rp, when } from "../labels";
 import { rp } from "../labels";
 export const signed = (n: number) => (n === 0 ? "Tidak ada selisih" : `Selisih ${n < 0 ? "−" : "+"}${rp(Math.abs(n))}`);
+// "Rina Oktaviani (FO/Kasir Kemang)": the name, and the role and branch that go to the muted line under it.
+export const nameParts = (name: string): [name: string, role: string | undefined] => {
+  const m = /^(.+?)\s*\(([^)]*)\)\s*$/.exec(name);
+  return m ? [m[1], m[2]] : [name, undefined];
+};
 export const SHIFT_STATE: Record<string, { label: string; tone: StatusTone }> = {
   open: { label: "Terbuka", tone: "warning" }, pending_approval: { label: "Menunggu persetujuan", tone: "warning" },
   recount: { label: "Hitung ulang", tone: "danger" }, closed: { label: "Selesai", tone: "success" },

@@ -1,6 +1,6 @@
 "use server";
-// Komisi actions (UX-16; T-087): Buka Batch, Ajukan Persetujuan, Tandai Dibayar, Putuskan Piutang Staf; Aturan Komisi: Siapkan Aturan,
-// Versi Baru, Berlakukan / Batalkan Draf; the simulator. Each refuses a form rendered in another context first (HYG-009 B2-1), carries the
+// Komisi actions (UX-16; T-087): Buka Batch, Ajukan Persetujuan, Tandai Dibayar, Putuskan Piutang Staf (piutang/[id]); Aturan Komisi: Siapkan Aturan,
+// Ubah Nilai (a new version), Berlakukan / Batalkan Draf / Akhiri Aturan; the simulator; Koreksi Pelaksana. Each refuses a form rendered in another context first (HYG-009 B2-1), carries the
 // form's idempotency key where the command is keyed (rotated after a database answer, kept after an unknown outcome or a refusal before
 // the database call: n) and lets the database decide authority and money
 // (DEC-099). Setujui Batch happens in Persetujuan (commission_batch; the approver is never the requester).
@@ -9,8 +9,8 @@ import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import {
-  type ContributionType, createRule, decideRuleVersion, decideStaffReceivable, markBatchPaid, newRuleVersion, openBatch, type RuleValue, type Simulation,
-  simulateRule, submitBatch,
+  type ContributionType, correctPerformer, createRule, DEBT_METHODS, type DebtMethod, decideRuleVersion, decideStaffDebt, markBatchPaid, newRuleVersion, openBatch, type RuleValue, type Simulation,
+  CommissionError, listRules, sameScope, sendBatch, simulateRule,
 } from "../../../modules/commission/commission";
 import { CATEGORIES as SERVICE_CATEGORIES } from "../../../modules/catalog/service/floor";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
@@ -36,12 +36,34 @@ const COPY: Record<string, string> = {
 const REASON: Record<string, string> = {
   period_open: "Bulan ini belum selesai. Batch diajukan setelah tanggal tutup.",
   earlier_batch_open: "Batch bulan sebelumnya belum diajukan atau disetujui.",
+  later_batch_exists: "Batch bulan sesudahnya sudah diajukan dan memuat komisi bulan ini.",
+  not_active: "Aturan ini sudah berakhir. Muat ulang halaman.",
+  same_scope: "Sudah ada aturan lain untuk staf, item, dan prioritas yang sama. Pakai Ubah Nilai di aturan itu, atau beri prioritas lain.",
   not_draft: "Batch atau draf ini sudah diproses.",
   not_approved: "Batch belum disetujui Owner.",
+  already_paid: "Batch ini sudah ditandai dibayar. Buka batchnya untuk melihat pajak yang tercatat.",
+  amounts_changed: "Angka batch berubah sejak halaman ini dibuka. Periksa angka terbaru di bawah, lalu ajukan lagi.",
+  pay_date: "Tanggal bayar di luar batas yang boleh dipilih.",
+  pay_date_missing: "Isi tanggal bayar.",
+  tax_missing: "Isi pajak untuk setiap orang. Isi 0 bila tidak ada pajak yang dipotong.",
+  tax_amount: "Pajak harus angka bulat dan tidak melebihi komisi orang itu.",
+  tax_off: "Pencatatan pajak belum aktif. Muat ulang halaman lalu tandai dibayar tanpa pajak.",
   period: "Pilih bulan.",
   period_in_future: "Bulan ini belum bisa dibuka.",
-  decided: "Piutang ini sudah diputuskan.",
+  decided: "Piutang ini sudah diputuskan. Muat ulang halaman.",
+  debt_amounts: "Isi nominal yang diterima, yang dihapuskan, atau keduanya.",
+  debt_method: "Pilih cara uang diterima.",
+  debt_reference: "Isi nomor bukti: huruf, angka, titik, garis miring atau strip, paling banyak 40 karakter.",
+  debt_date: "Tanggal terima tidak boleh sesudah hari ini atau sebelum bulan utangnya.",
+  above_debt: "Jumlahnya melebihi sisa utang. Muat ulang untuk melihat sisa terbaru.",
+  rest_open: "Diterima dan dihapuskan harus sama dengan sisa utang. Sisa hanya boleh ditunda bila staf ini masih bisa mendapat komisi dari tagihan yang dicicil.",
+  batch_waiting: "Batch komisi staf ini belum dibayar. Putuskan setelah batch itu dibayar atau ditolak.",
   decision: "Tulis alasan (3–500 karakter).",
+  record_differs: "Rekam medis menyebut pelaksana lain. Muat ulang halaman.",
+  pending: "Permintaan untuk tindakan ini sudah menunggu persetujuan.",
+  same_performer: "Komisi tindakan ini sudah tercatat untuk staf itu.",
+  not_counted: "Tindakan ini tidak dihitung, jadi tidak ada komisi yang dipindahkan.",
+  reason: "Tulis alasan (3–500 karakter).",
   rule: "Periksa jenis, nilai dan tanggal berlaku aturan.",
   simulation: "Pilih item dan isi harga.",
   "item not found": "Item tidak ditemukan atau belum aktif.",
@@ -77,6 +99,8 @@ async function run<R>(p: KomisiState, f: FormData, fn: (db: Db, key: string) => 
   } catch (e) {
     // Unknown outcome: keep n (and so the form's key) so a retry replays (HYG-AUDIT-2 review MINOR-4).
     if (!known(e)) return { ...p, error: message(e), ok: undefined, values: keep(f), n: p.n ?? 0 };
+    // the page shows the new amounts, or the days that may be picked today, beside the answer
+    if (["amounts_changed", "pay_date"].includes((e as { reason?: string }).reason ?? "")) revalidatePath("/komisi", "layout");
     return next(p, { error: message(e), values: keep(f) });
   }
   revalidatePath("/komisi", "layout");
@@ -93,23 +117,50 @@ export async function openBatchAction(p: KomisiState, f: FormData): Promise<Komi
 }
 export async function submitBatchAction(p: KomisiState, f: FormData): Promise<KomisiState> {
   const batch = str(f, "batch");
-  if (!UUID.test(batch)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
-  return run(p, f, (db, key) => submitBatch(db, key, batch), () => ({ go: `/komisi/batch/${batch}?diajukan=1` }));
+  const [seen, payOn] = [str(f, "seen"), str(f, "pay_on")];
+  if (!UUID.test(batch) || !seen) return stay(p, { error: COPY.ERR_INVALID_INPUT, values: keep(f) });
+  if (payOn ? !DAY.test(payOn) : f.has("pay_on")) return stay(p, { error: REASON.pay_date_missing, values: keep(f) });
+  return run(p, f, (db, key) => sendBatch(db, key, batch, { payOn: payOn || null, seen }), () => ({ go: `/komisi/batch/${batch}?diajukan=1` }));
 }
 export async function markPaidAction(p: KomisiState, f: FormData): Promise<KomisiState> {
   const batch = str(f, "batch");
   const method = str(f, "method");
   if (!UUID.test(batch)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
-  if (method !== "cash" && method !== "transfer") return stay(p, { error: "Pilih cara bayar." });
-  return run(p, f, (db, key) => markBatchPaid(db, key, batch, method), () => ({ go: `/komisi/batch/${batch}?dibayar=1` }));
+  if (method !== "cash" && method !== "transfer") return stay(p, { error: "Pilih cara bayar.", values: keep(f) });
+  // 0278: one field per person on /komisi/batch/[id]/bayar; an empty one is asked for, never read as 0
+  const taxes: Record<string, number> = {};
+  for (const [k, v] of f.entries()) {
+    if (!k.startsWith("tax_")) continue;
+    if (typeof v !== "string" || !v.trim()) return stay(p, { error: REASON.tax_missing, values: keep(f) });
+    const n = money(v.trim());
+    if (!Number.isSafeInteger(n) || n < 0) return stay(p, { error: REASON.tax_amount, values: keep(f) });
+    taxes[k.slice(4)] = n;
+  }
+  const typed = Object.keys(taxes).length > 0;
+  const out = await run(p, f, (db, key) => markBatchPaid(db, key, batch, method, typed ? taxes : undefined), () => ({ go: `/komisi/batch/${batch}?dibayar=1` }));
+  // the accountant's answer was approved while the short form was open: nothing was paid, and the page with the tax fields asks for the rest
+  if (!typed && out.error === REASON.tax_missing) redirect(`/komisi/batch/${batch}/bayar`);
+  return out;
 }
-export async function decideReceivableAction(p: KomisiState, f: FormData): Promise<KomisiState> {
-  const id = str(f, "receivable");
-  const state = str(f, "state");
-  const reason = str(f, "reason");
-  if (!UUID.test(id) || (state !== "settled" && state !== "waived")) return stay(p, { error: COPY.ERR_INVALID_INPUT });
-  if (reason.length < 3 || reason.length > 500) return stay(p, { error: REASON.decision, values: keep(f) });
-  return run(p, f, (db, key) => decideStaffReceivable(db, key, id, state, reason), () => ({ go: `/komisi?piutang=${state === "settled" ? "lunas" : "dihapuskan"}` }));
+// Piutang staf (0269): what was received and what is waived; the database checks both against the debt of this moment.
+export async function decideDebtAction(p: KomisiState, f: FormData): Promise<KomisiState> {
+  const [id, method, receivedOn, reference, reason] = ["receivable", "method", "received_on", "reference", "reason"].map((k) => str(f, k));
+  if (!UUID.test(id)) return stay(p, { error: COPY.ERR_INVALID_INPUT, values: keep(f) });
+  const [collected, waived] = ["collected", "waived"].map((k) => money(str(f, k) || "0"));
+  if (![collected, waived].every((n) => Number.isSafeInteger(n) && n >= 0) || collected + waived === 0) return stay(p, { error: REASON.debt_amounts, values: keep(f) });
+  if (collected > 0 && !(DEBT_METHODS as readonly string[]).includes(method)) return stay(p, { error: REASON.debt_method, values: keep(f) });
+  if (collected > 0 && !DAY.test(receivedOn)) return stay(p, { error: "Isi tanggal terima.", values: keep(f) });
+  if (collected > 0 && !reference) return stay(p, { error: REASON.debt_reference, values: keep(f) });
+  if ((waived > 0 || reason) && (reason.length < 3 || reason.length > 500)) return stay(p, { error: "Tulis alasan (3–500 karakter).", values: keep(f) });
+  return run(p, f, (db, key) => decideStaffDebt(db, key, id, { collected, waived, method: method as DebtMethod, receivedOn, reference, reason }), () => ({ go: `/komisi/piutang/${id}?diputuskan=1` }));
+}
+
+// ── Koreksi Pelaksana (0255) ──
+export async function correctPerformerAction(p: KomisiState, f: FormData): Promise<KomisiState> {
+  const [execution, staff, reason] = ["execution", "staff", "reason"].map((k) => str(f, k));
+  if (!UUID.test(execution) || !UUID.test(staff)) return stay(p, { error: COPY.ERR_INVALID_INPUT, values: keep(f) });
+  if (reason.length < 3 || reason.length > 500) return stay(p, { error: REASON.reason, values: keep(f) });
+  return run(p, f, (db, key) => correctPerformer(db, key, execution, staff, reason), () => ({ ok: "Diajukan. Komisi pindah setelah disetujui di Persetujuan." }));
 }
 
 // ── Aturan Komisi ──
@@ -150,32 +201,39 @@ export async function createRuleAction(p: KomisiState, f: FormData): Promise<Kom
   if (priority && (!/^-?\d{1,3}$/.test(priority) || Math.abs(Number(priority)) > 100)) return bad("Prioritas -100 sampai 100.");
   const v = ruleValue(f);
   if (typeof v === "string") return bad(v);
-  return run(p, f, (db, key) => createRule(db, key, { ...v, contributionType: type as ContributionType, name, role: role || null, staffId: staff || null,
-    catalogItemId: item || null, category: category || null, priority: priority ? Number(priority) : undefined }), () => ({ ok: "Draf aturan disimpan. Owner memberlakukannya." }));
+  return run(p, f, async (db, key) => {
+    const made = await createRule(db, key, { ...v, contributionType: type as ContributionType, name, role: role || null, staffId: staff || null,
+    catalogItemId: item || null, category: category || null, priority: priority ? Number(priority) : undefined });
+    // after the write, so a repeated key finds its own rule; the refusal takes the write back
+    if (sameScope((await listRules(db)).rules, made.ruleId)) throw new CommissionError("ERR_VERSION_CONFLICT", "same_scope");
+    return made;
+  }, () => ({ go: "/komisi/aturan?tersimpan=1" }));
 }
 export async function newVersionAction(p: KomisiState, f: FormData): Promise<KomisiState> {
   const rule = str(f, "rule");
   if (!UUID.test(rule)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   const v = ruleValue(f);
   if (typeof v === "string") return stay(p, { error: v, values: keep(f) });
-  return run(p, f, (db, key) => newRuleVersion(db, key, rule, v), () => ({ ok: "Draf versi baru disimpan. Owner memberlakukannya." }));
+  return run(p, f, (db, key) => newRuleVersion(db, key, rule, v), () => ({ ok: "Draf nilai baru disimpan. Owner memberlakukannya." }));
 }
 export async function decideVersionAction(p: KomisiState, f: FormData): Promise<KomisiState> {
   const version = str(f, "version");
   const action = str(f, "action");
-  if (!UUID.test(version) || (action !== "activate" && action !== "cancel")) return stay(p, { error: COPY.ERR_INVALID_INPUT });
+  if (!UUID.test(version) || (action !== "activate" && action !== "cancel" && action !== "end")) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   // the decided draft leaves the page (its form unmounts), so the answer is shown by the page itself
-  return run(p, f, (db, key) => decideRuleVersion(db, key, version, action), () => ({ go: `/komisi/aturan?${action === "activate" ? "diberlakukan" : "dibatalkan"}=1` }));
+  return run(p, f, (db, key) => decideRuleVersion(db, key, version, action), () => ({ go: `/komisi/aturan?${action === "activate" ? "diberlakukan" : action === "end" ? "diakhiri" : "dibatalkan"}=1` }));
 }
 export async function simulateAction(p: KomisiState, f: FormData): Promise<KomisiState> {
   const item = str(f, "item");
   const price = money(str(f, "price"));
   const at = str(f, "at");
+  const quantity = Number(str(f, "quantity") || "1");
   if (!UUID.test(item)) return next(p, { error: REASON.simulation, values: keep(f) });
   if (!Number.isInteger(price) || price < 1 || price > 1_000_000_000_000) return next(p, { error: REASON.simulation, values: keep(f) });
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10_000) return next(p, { error: "Isi jumlah unit 1 sampai 10.000.", values: keep(f) });
   if (at && !DAY.test(at)) return next(p, { error: "Isi tanggal penjualan.", values: keep(f) });
   const id = (k: string) => (UUID.test(str(f, k)) ? str(f, k) : null);
   // read-only: no revalidation needed, but run() revalidates harmlessly; keep the values so the form shows what was simulated
-  return run(p, f, (db) => simulateRule(db, { itemId: item, price, at: at ? `${at}T12:00:00+07:00` : null, closingBcId: id("closing"), guidingBcId: id("guiding"),
+  return run(p, f, (db) => simulateRule(db, { itemId: item, price, quantity, at: at ? `${at}T12:00:00+07:00` : null, closingBcId: id("closing"), guidingBcId: id("guiding"),
     registrarId: id("registrar"), performerId: id("performer") }), (sim) => ({ sim, values: keep(f) }), false);
 }

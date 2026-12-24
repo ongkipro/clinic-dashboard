@@ -6,8 +6,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { PintuKhususScene } from "../../../components/art/scenes";
 import { call, consoleGate } from "../_lib/server";
-import { ConsoleShell, mayOpen, PermissionState, RefusedScreen } from "../_lib/shell";
+import { ConsoleShell, ListEmpty, mayOpen, PermissionState, RefusedScreen } from "../_lib/shell";
 import type { TenantRow } from "../tenant/tenant-list";
 import s from "../_lib/console.module.css";
 
@@ -23,7 +24,7 @@ export default async function OnboardingPage() {
   if (gate.kind === "enrol-totp") redirect("/vendor/aktifkan-2fa");
   if (gate.kind === "refused") return <RefusedScreen reason={gate.reason} />;
   const shell = (body: React.ReactNode) => <ConsoleShell user={gate.user} current={HREF}>{body}</ConsoleShell>;
-  if (!mayOpen(gate.user.roles, HREF)) return shell(<PermissionState title={TITLE} href={HREF} />);
+  if (!mayOpen(gate.user.roles, HREF)) return shell(<PermissionState title={TITLE} href={HREF} art={<PintuKhususScene />} />);
   const r = await call<{ rows: TenantRow[] }>("vendor_console_tenants", gate.caller);
   if (!r.ok) throw new Error("vendor_console_tenants refused");
   const rows = r.data.rows.filter((t) => t.state === "onboarding");
@@ -34,17 +35,20 @@ export default async function OnboardingPage() {
         <p className={s.lead}>Klinik yang sedang disiapkan untuk beroperasi, dengan ceklis per klinik dan per cabang.</p>
       </div>
       {rows.length === 0 ? (
-        <div className={s.box} role="status">
-          <p className={s.boxText}>Tidak ada klinik dalam onboarding.</p>
-          <p className={s.boxMuted}>Klinik masuk ke sini setelah Mulai Onboarding di halaman Tenant. Ceklis klinik yang sudah aktif tetap dapat dibuka dari detail tenantnya.</p>
-          <Link prefetch={false} className={s.plain} href="/vendor/tenant">
-            Buka Tenant
-          </Link>
-        </div>
+        <ListEmpty
+          title="Tidak ada klinik dalam onboarding."
+          action={
+            <Link prefetch={false} className={s.plain} href="/vendor/tenant">
+              Buka Tenant
+            </Link>
+          }
+        >
+          Klinik masuk ke sini setelah Mulai Onboarding dipilih di halaman kliniknya. Ceklis klinik yang sudah aktif tetap bisa dibuka dari halaman yang sama.
+        </ListEmpty>
       ) : (
         <>
           <p className={s.lead}>{count.format(rows.length)} klinik dalam onboarding</p>
-          <ul className={`${s.cards} ${s.cardsAlways}`} aria-label="Klinik dalam onboarding">
+          <ul className={`${s.cards} ${s.cardsAlways} ${s.cardsFill}`} aria-label="Klinik dalam onboarding">
             {rows.map((t) => (
               <li key={t.id} className={s.card}>
                 <Link prefetch={false} className={s.cardLink} href={`/vendor/onboarding/${t.id}`}>

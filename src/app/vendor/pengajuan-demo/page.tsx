@@ -5,18 +5,23 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { PintuKhususScene } from "../../../components/art/scenes";
 import { LinkTabs } from "../../../components/ui/link-tabs";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { demoApplications } from "../../../modules/vendor/demo/demo";
-import { BRANCH_LABEL, DEMO_STATES, isDemoState, ROLE_LABEL, STATE_LABEL, STATE_TONE } from "../../../modules/vendor/demo/labels";
+import { BRANCH_LABEL, CLEARED_NAME, DEMO_STATES, isDemoState, KEEP_MONTHS, pastKeep, ROLE_LABEL, STATE_LABEL, STATE_TONE } from "../../../modules/vendor/demo/labels";
+import { LINKS, siteOrigin } from "../../klinikmu/_site";
 import { consoleGate, vendorPool } from "../_lib/server";
-import { ConsoleShell, mayOpen, PermissionState, RefusedScreen, whenWib } from "../_lib/shell";
+import { ConsoleShell, ListEmpty, mayOpen, PermissionState, RefusedScreen, whenWib } from "../_lib/shell";
 import s from "../_lib/console.module.css";
 
 export const metadata: Metadata = { title: "Pengajuan Demo" };
 
 const HREF = "/vendor/pengajuan-demo";
 const TITLE = "Pengajuan Demo";
+// ACCESS-14: past its keeping time and not cleared yet; a customer follows the contract file.
+const late = (a: { state: string; state_changed_at: string; contact_name: string }, now: Date) =>
+  a.state !== "jadi_tenant" && a.contact_name !== CLEARED_NAME && pastKeep(a.state_changed_at, now);
 const count = new Intl.NumberFormat("id-ID");
 
 export default async function PengajuanDemoPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -25,13 +30,15 @@ export default async function PengajuanDemoPage({ searchParams }: { searchParams
   if (gate.kind === "enrol-totp") redirect("/vendor/aktifkan-2fa");
   if (gate.kind === "refused") return <RefusedScreen reason={gate.reason} />;
   const shell = (body: React.ReactNode) => <ConsoleShell user={gate.user} current={HREF}>{body}</ConsoleShell>;
-  if (!mayOpen(gate.user.roles, HREF)) return shell(<PermissionState title={TITLE} href={HREF} />);
+  if (!mayOpen(gate.user.roles, HREF)) return shell(<PermissionState title={TITLE} href={HREF} art={<PintuKhususScene />} />);
   const raw = (await searchParams).status;
   if (raw !== undefined && !isDemoState(raw)) notFound();
   const status = raw ?? null;
   const r = await demoApplications(await vendorPool(), gate.caller, status);
   if (!r.ok) throw new Error("vendor_console_demo_applications refused");
   const { rows, counts } = r.data;
+  const now = new Date();
+  const site = siteOrigin();
   const total = DEMO_STATES.reduce((n, x) => n + (counts[x] ?? 0), 0);
   return shell(
     <div className={s.page}>
@@ -40,25 +47,36 @@ export default async function PengajuanDemoPage({ searchParams }: { searchParams
         <p className={s.lead}>Pengajuan demo dari situs KlinikMu. Buka pengajuan untuk melihat kontaknya, mengubah status dan mencatat tindak lanjut.</p>
       </div>
       {total === 0 ? (
-        <div className={s.box} role="status">
-          <p className={s.boxText}>Belum ada pengajuan demo.</p>
-          <p className={s.boxMuted}>Pengajuan muncul di sini setelah calon klinik mengisi formulir Ajukan Demo di situs KlinikMu.</p>
-        </div>
+        <ListEmpty
+          title="Belum ada pengajuan demo."
+          action={
+            site && (
+              <a className={s.plain} href={`${site}${LINKS.demo}`} target="_blank" rel="noopener noreferrer">
+                Lihat Formulir Ajukan Demo
+              </a>
+            )
+          }
+        >
+          Pengajuan muncul di sini setelah calon klinik mengisi formulir Ajukan Demo di situs KlinikMu.
+        </ListEmpty>
       ) : (
-        <>
-          <LinkTabs
-            label="Saring status"
-            ariaCurrent="true"
-            items={[
-              { label: "Semua", href: HREF, active: status === null, count: total },
-              ...DEMO_STATES.map((x) => ({ label: STATE_LABEL[x], href: `${HREF}?status=${x}`, active: status === x, count: counts[x] ?? 0 })),
-            ]}
-          />
-          <div className={s.sectionHead}>
-            <p className={s.lead}>
+        <section className={s.section} aria-labelledby="daftar">
+          <div className={s.head}>
+            <h2 id="daftar" className={s.sectionTitle}>Daftar pengajuan demo</h2>
+            <p className={s.help}>
               {status ? `${count.format(rows.length)} pengajuan · ${STATE_LABEL[status]}` : `${count.format(total)} pengajuan`}
               {rows.length === 200 ? " (200 terbaru ditampilkan)" : ""}
             </p>
+          </div>
+          <div className={s.sectionHead}>
+            <LinkTabs
+              label="Saring status"
+              ariaCurrent="true"
+              items={[
+                { label: "Semua", href: HREF, active: status === null, count: total },
+                ...DEMO_STATES.map((x) => ({ label: STATE_LABEL[x], href: `${HREF}?status=${x}`, active: status === x, count: counts[x] ?? 0 })),
+              ]}
+            />
             {status && (
               <Link prefetch={false} className={s.plain} href={HREF}>
                 Hapus Filter
@@ -66,9 +84,7 @@ export default async function PengajuanDemoPage({ searchParams }: { searchParams
             )}
           </div>
           {rows.length === 0 ? (
-            <div className={s.box} role="status">
-              <p className={s.boxMuted}>Tidak ada pengajuan untuk filter ini.</p>
-            </div>
+            <ListEmpty filtered title="Tidak ada pengajuan untuk filter ini." />
           ) : (
             <>
               <div className={s.tableWrap} role="region" aria-label="Daftar pengajuan demo" tabIndex={0}>
@@ -97,8 +113,9 @@ export default async function PengajuanDemoPage({ searchParams }: { searchParams
                         <td>
                           {a.contact_name} · {ROLE_LABEL[a.contact_role] ?? a.contact_role}
                         </td>
-                        <td>
+                        <td className="space-x-1.5 whitespace-nowrap">
                           <StatusBadge tone={STATE_TONE[a.state]}>{STATE_LABEL[a.state]}</StatusBadge>
+                          {late(a, now) && <StatusBadge tone="warning">{`Lewat ${KEEP_MONTHS} bulan`}</StatusBadge>}
                         </td>
                         <td>{whenWib(a.created_at)}</td>
                       </tr>
@@ -116,6 +133,7 @@ export default async function PengajuanDemoPage({ searchParams }: { searchParams
                         </Link>
                       </p>
                       <StatusBadge tone={STATE_TONE[a.state]}>{STATE_LABEL[a.state]}</StatusBadge>
+                      {late(a, now) && <StatusBadge tone="warning">{`Lewat ${KEEP_MONTHS} bulan`}</StatusBadge>}
                     </div>
                     <dl className={s.pairs}>
                       <div>
@@ -142,7 +160,7 @@ export default async function PengajuanDemoPage({ searchParams }: { searchParams
               </ul>
             </>
           )}
-        </>
+        </section>
       )}
     </div>,
   );

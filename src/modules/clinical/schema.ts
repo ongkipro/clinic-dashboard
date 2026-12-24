@@ -8,7 +8,7 @@
 // and text, never a grade, score or skin type (PR-9). Provenance of every fact is BC-captured, unverified:
 // never a diagnosis (CLIN-003).
 import { sql } from "drizzle-orm";
-import { bigint, check, customType, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, customType, date, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { approvals } from "../approvals/schema";
 import { messages } from "../messaging/schema";
 import { catalogVersions } from "../catalog/schema";
@@ -17,8 +17,9 @@ import { GUARDIAN_RELATIONS, patients } from "../patients/schema";
 import { visits } from "../visits/schema";
 
 export const INTAKE_STATES = ["draft", "sent"] as const;
-export const FACT_KINDS = ["allergy", "medication", "pregnancy", "condition", "skincare", "prior_treatment", "note"] as const;
-export const FACT_PROVENANCE = ["patient_reported", "bc_captured_unverified"] as const;
+export const FACT_KINDS = ["allergy", "medication", "pregnancy", "condition", "skincare", "prior_treatment", "note", "change"] as const; // "change" (0218): what changed since the last visit
+export const ALLERGY_ROLES = ["doctor", "nurse", "therapist", "pharmacist", "bc", "fo_cashier"] as const; // who may record an allergy (0218)
+export const FACT_PROVENANCE = ["patient_reported", "bc_captured_unverified", "staff_reported"] as const; // staff_reported (0218): an allergy recorded outside an intake
 export const SKIN_CHIPS = [
   "kering", "berminyak", "kombinasi", "kemerahan", "jerawat_aktif", "bekas_jerawat", "flek", "pori_besar", "garis_halus", "sensitif", "iritasi", "lainnya",
 ] as const;
@@ -64,7 +65,9 @@ export const intakeFacts = pgTable(
     id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
     tenantId: uuid("tenant_id").notNull(),
     branchId: uuid("branch_id").notNull(),
-    intakeId: uuid("intake_id").notNull(),
+    intakeId: uuid("intake_id"), // null (0218): an allergy reported outside an intake, at `visitId` by `authorRole`
+    visitId: uuid("visit_id"),
+    authorRole: text("author_role"),
     patientId: uuid("patient_id").notNull(),
     kind: text("kind", { enum: FACT_KINDS }).notNull(),
     value: text("value").notNull(),
@@ -76,6 +79,7 @@ export const intakeFacts = pgTable(
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
     foreignKey({ name: "intake_facts_intake_fk", columns: [t.tenantId, t.branchId, t.intakeId], foreignColumns: [intakes.tenantId, intakes.branchId, intakes.id] }).onDelete("restrict"),
+    foreignKey({ name: "intake_facts_visit_fk", columns: [t.tenantId, t.branchId, t.visitId], foreignColumns: [visits.tenantId, visits.branchId, visits.id] }).onDelete("restrict"),
     foreignKey({ name: "intake_facts_patient_fk", columns: [t.tenantId, t.patientId], foreignColumns: [patients.tenantId, patients.id] }).onDelete("restrict"),
     foreignKey({ name: "intake_facts_author_fk", columns: [t.tenantId, t.authorId], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
     foreignKey({ name: "intake_facts_prior_fk", columns: [t.tenantId, t.priorFactId], foreignColumns: [t.tenantId, t.id] }).onDelete("restrict"),
@@ -83,6 +87,9 @@ export const intakeFacts = pgTable(
     unique("intake_facts_one_per_kind_key").on(t.tenantId, t.intakeId, t.kind),
     index("intake_facts_patient_idx").on(t.tenantId, t.patientId, t.kind),
     check("intake_facts_kind_check", sql`${t.kind} in (${inList(FACT_KINDS)}) and ${t.provenance} in (${inList(FACT_PROVENANCE)})`),
+    check("intake_facts_source_check", sql`case when ${t.provenance} = 'staff_reported'
+      then ${t.intakeId} is null and ${t.visitId} is not null and ${t.kind} = 'allergy' and ${t.authorRole} is not null and ${t.authorRole} in (${inList(ALLERGY_ROLES)})
+      else ${t.intakeId} is not null and ${t.visitId} is null and ${t.authorRole} is null end`),
     check("intake_facts_value_check", sql`length(btrim(${t.value})) between 1 and 500`),
   ],
 );
@@ -116,7 +123,8 @@ export const skinObservations = pgTable(
 // verification is its own row with time and version), face-map marks (integer permille coordinates, integer
 // micro-unit doses; no float), and care plans with staged items (CLIN-012: several active plans in parallel;
 // prices are never stored — read live from the branch price; money freezes at invoicing).
-export const EXAM_STATES = ["draft", "signed"] as const;
+export const EXAM_STATES = ["draft", "signed", "unfinished"] as const; // unfinished (0219): closed by the facility head, never signed
+export const DRAFT_EVENTS = ["handed", "taken", "visit_closed", "unfinished"] as const;
 export const VERIFY_DECISIONS = ["confirmed", "corrected"] as const;
 export const MAP_TEMPLATES = ["face_front", "face_left", "face_right", "body"] as const;
 export const MAP_LAYERS = ["keluhan", "pemeriksaan", "tindakan"] as const;
@@ -148,6 +156,8 @@ export const examinations = pgTable(
     signedBy: uuid("signed_by"),
     signedAs: text("signed_as"),
     contentHash: text("content_hash"),
+    signedLate: boolean("signed_late"), // 0219: signed after the day of the visit: no correction window; null: signed before 0219
+    safetyAnswers: jsonb("safety_answers").notNull().default(sql`'{}'::jsonb`), // 0219: {question: {a, note?}} (rule 126)
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -163,6 +173,7 @@ export const examinations = pgTable(
       and num_nonnulls(${t.signedAt}, ${t.signedBy}, ${t.signedAs}, ${t.contentHash}) = (case when ${t.state} = 'signed' then 4 else 0 end)
       and (${t.signedBy} is null or ${t.signedBy} = ${t.authorId}) and (${t.signedAs} is null or ${t.signedAs} = 'doctor')
       and (${t.contentHash} is null or ${t.contentHash} ~ '^[0-9a-f]{64}$')`),
+    check("examinations_late_check", sql`(${t.signedLate} is null or ${t.state} = 'signed') and jsonb_typeof(${t.safetyAnswers}) = 'object'`),
     check("examinations_text_check", sql`(${t.subjective} is null or length(${t.subjective}) <= 4000) and (${t.objective} is null or length(${t.objective}) <= 4000)
       and (${t.assessment} is null or length(${t.assessment}) <= 4000) and (${t.planNote} is null or length(${t.planNote}) <= 4000)
       and (${t.templateKey} is null or ${t.templateKey} ~ '^[a-z][a-z_]{1,40}$') and jsonb_typeof(${t.templateValues}) = 'object' and jsonb_typeof(${t.vitals}) = 'object'`),
@@ -176,10 +187,12 @@ export const intakeVerifications = pgTable(
     id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
     tenantId: uuid("tenant_id").notNull(),
     branchId: uuid("branch_id").notNull(),
-    examinationId: uuid("examination_id").notNull(),
+    examinationId: uuid("examination_id"), // null (0218): a doctor's decision outside an own draft, insert-only
     factId: uuid("fact_id").notNull(),
     decision: text("decision", { enum: VERIFY_DECISIONS }).notNull(),
-    correctedValue: text("corrected_value"),
+    correctedValue: text("corrected_value"), // on a confirmation (0206): the earlier correction it confirms; null: the BC's own text
+    clearedValue: text("cleared_value"), // 0190, 0206: the text the doctor cleared (its undo)
+    clearReason: text("clear_reason"), // 0218: why the allergy was cleared
     provenance: text("provenance").notNull().default("clinician_verified"),
     version: integer("version").notNull().default(1),
     verifiedBy: uuid("verified_by").notNull(),
@@ -195,7 +208,44 @@ export const intakeVerifications = pgTable(
     unique("intake_verifications_once_key").on(t.tenantId, t.examinationId, t.factId),
     index("intake_verifications_fact_idx").on(t.tenantId, t.factId),
     check("intake_verifications_decision_check", sql`${t.decision} in (${inList(VERIFY_DECISIONS)}) and ${t.provenance} = 'clinician_verified' and ${t.version} >= 1
-      and ((${t.decision} = 'corrected') = (${t.correctedValue} is not null)) and (${t.correctedValue} is null or length(btrim(${t.correctedValue})) between 1 and 500)`),
+      and (${t.decision} = 'confirmed' or ${t.correctedValue} is not null) and (${t.correctedValue} is null or length(btrim(${t.correctedValue})) between 1 and 500)`),
+    check("intake_verifications_reason_check", sql`${t.clearReason} is null or ${t.correctedValue} is not distinct from 'Tidak ada alergi' and length(btrim(${t.clearReason})) between 3 and 300`),
+  ],
+);
+
+// 0219 (rules 110-112): the unchangeable copy of an unsigned draft at a hand-over, a takeover, the close of its visit, or the close of the draft itself.
+export const examDraftEvents = pgTable(
+  "exam_draft_events",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    examinationId: uuid("examination_id").notNull(),
+    seq: integer("seq").notNull(),
+    kind: text("kind", { enum: DRAFT_EVENTS }).notNull(),
+    authorId: uuid("author_id").notNull(), // the doctor whose draft it is
+    toStaffId: uuid("to_staff_id"),
+    content: jsonb("content").notNull(),
+    contentHash: text("content_hash").notNull(),
+    reason: text("reason"),
+    contactNote: text("contact_note"), // a takeover: how they tried to reach the first doctor
+    createdBy: uuid("created_by").notNull(),
+    createdAs: text("created_as").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "exam_draft_events_exam_fk", columns: [t.tenantId, t.branchId, t.examinationId], foreignColumns: [examinations.tenantId, examinations.branchId, examinations.id] }).onDelete("restrict"),
+    foreignKey({ name: "exam_draft_events_author_fk", columns: [t.tenantId, t.authorId], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "exam_draft_events_to_fk", columns: [t.tenantId, t.toStaffId], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "exam_draft_events_by_fk", columns: [t.tenantId, t.createdBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("exam_draft_events_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("exam_draft_events_seq_key").on(t.tenantId, t.examinationId, t.seq),
+    check("exam_draft_events_check", sql`${t.seq} >= 1 and ${t.kind} in (${inList(DRAFT_EVENTS)})
+      and ((${t.kind} in ('handed','taken')) = (${t.toStaffId} is not null)) and ${t.toStaffId} is distinct from ${t.authorId}
+      and ((${t.kind} = 'visit_closed') = (${t.reason} is null)) and (${t.reason} is null or length(btrim(${t.reason})) between 3 and 1000)
+      and ((${t.kind} = 'taken') = (${t.contactNote} is not null)) and (${t.contactNote} is null or length(btrim(${t.contactNote})) between 3 and 300)
+      and jsonb_typeof(${t.content}) = 'object' and ${t.contentHash} ~ '^[0-9a-f]{64}$'`),
   ],
 );
 
@@ -288,6 +338,7 @@ export const planItems = pgTable(
     foreignKey({ name: "plan_items_version_fk", columns: [t.tenantId, t.catalogVersionId], foreignColumns: [catalogVersions.tenantId, catalogVersions.id] }).onDelete("restrict"),
     unique("plan_items_tenant_id_id_key").on(t.tenantId, t.id),
     index("plan_items_plan_idx").on(t.tenantId, t.planId),
+    index("plan_items_created_idx").on(t.tenantId, t.createdAt), // 0187 (HYG-AUDIT-109)
     check("plan_items_check", sql`${t.stage} between 1 and 20 and ${t.qty} between 1 and 1000
       and ((${t.doseMicro} is null) = (${t.doseUnit} is null)) and (${t.doseMicro} is null or ${t.doseMicro} between 1 and 1000000000)
       and (${t.doseUnit} is null or ${t.doseUnit} in (${inList(DOSE_UNITS)})) and (${t.note} is null or length(btrim(${t.note})) between 1 and 500)`),
@@ -412,6 +463,10 @@ export const recordCopyRequests = pgTable(
     requestedBy: uuid("requested_by").notNull(),
     requestedAs: text("requested_as").notNull(),
     requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    needsCheck: boolean("needs_check").notNull().default(true), // false: made before 0239, may be handed over without a checked task
+    // 0248 (ACCESS-02): true with the day the patient agreed (recorded by requested_by); false: the asking branch only; null: made before, all branches.
+    allBranches: boolean("all_branches"),
+    consentedOn: date("consented_on"),
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -420,6 +475,7 @@ export const recordCopyRequests = pgTable(
     foreignKey({ name: "record_copy_requests_by_fk", columns: [t.tenantId, t.requestedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
     unique("record_copy_requests_tenant_id_id_key").on(t.tenantId, t.id),
     index("record_copy_requests_patient_idx").on(t.tenantId, t.patientId, t.requestedAt),
+    check("record_copy_requests_scope_check", sql`(${t.allBranches} is true) = (${t.consentedOn} is not null)`),
     check("record_copy_requests_check", sql`${t.recordCount} >= 0 and ${t.requestedAs} in ('fo_cashier','doctor','records_officer','facility_head')
       and length(btrim(${t.reason})) between 3 and 300`),
   ],
@@ -435,6 +491,7 @@ const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
 export const MEDIA_KINDS = ["photo", "document"] as const;
 export const MEDIA_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"] as const;
 export const PHOTO_ANGLES = ["depan", "serong_45", "samping", "atas", "bawah", "dekat"] as const;
+export const PHOTO_AREAS = ["face", "body", "intimate"] as const; // 0271
 export const TOKEN_PURPOSES = ["view", "download"] as const;
 export const MEDIA_MAX_BYTES = 5_242_880;
 // The browser-made thumbnail of a photo (DEC-153, migration 0164): its own content-addressed blob, sides ≤ 512, ≤ 256 KiB.
@@ -470,6 +527,12 @@ export const clinicalMedia = pgTable(
     thumbSha256: text("thumb_sha256"),
     thumbWidth: integer("thumb_width"),
     thumbHeight: integer("thumb_height"),
+    // 0271: what the photo shows, which decides who opens it (media_area_open); null on older photos. The three `intimate` columns: the doctor who asked, the
+    // patient's spoken agreement, the companion offered.
+    area: text("area", { enum: PHOTO_AREAS }),
+    intimateRequestedBy: uuid("intimate_requested_by"),
+    intimateAgreedAt: timestamp("intimate_agreed_at", { withTimezone: true }),
+    intimateCompanion: text("intimate_companion"),
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -496,6 +559,11 @@ export const clinicalMedia = pgTable(
     check("clinical_media_thumb_check", sql`num_nonnulls(${t.thumbSha256}, ${t.thumbWidth}, ${t.thumbHeight}) in (0, 3)
       and (${t.thumbSha256} is null or (${t.kind} = 'photo' and ${t.thumbSha256} ~ '^[0-9a-f]{64}$'
         and ${t.thumbWidth} between 1 and ${sql.raw(String(THUMB_MAX_SIDE))} and ${t.thumbHeight} between 1 and ${sql.raw(String(THUMB_MAX_SIDE))}))`),
+    foreignKey({ name: "clinical_media_requested_by_fk", columns: [t.tenantId, t.intimateRequestedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    check("clinical_media_area_check", sql`(${t.area} is null or ${t.kind} = 'photo' and ${t.area} in (${inList(PHOTO_AREAS)}))
+      and num_nonnulls(${t.intimateRequestedBy}, ${t.intimateAgreedAt}, ${t.intimateCompanion}) in (0, 3)
+      and (${t.area} is not null or ${t.intimateCompanion} is null)
+      and (${t.intimateCompanion} is null or ${t.intimateCompanion} in ('present','declined'))`),
   ],
 );
 
@@ -552,10 +620,12 @@ export const mediaTokens = pgTable(
 // a withdrawal ends it); its text is generated by the database and its hash checked at capture. The patient's
 // or guardian's signature is a PNG in the row, hidden from every app grant. Contraindication reviews are the
 // examining doctor's decision per plan item. The gate (`treatment_start_check`) reads all of it.
-export const CONSENT_STATES = ["active", "superseded", "withdrawn"] as const;
+// refused (0248): the patient refuses the items of this version, in writing (Permenkes 290/2008 Pasal 16); it ends as withdrawn when they change their mind.
+export const CONSENT_STATES = ["active", "superseded", "withdrawn", "refused"] as const;
 export const CONSENT_SIGNERS = ["patient", "guardian"] as const;
 export const REVIEW_DECISIONS = ["cleared", "blocked"] as const;
 
+// 0271, in SQL only: consent_rule_starts (from when a branch uses the new text), procedure_explanations, procedure_consent_withdrawals (consent/rules.ts).
 export const procedureConsents = pgTable(
   "procedure_consents",
   {
@@ -585,6 +655,9 @@ export const procedureConsents = pgTable(
     withdrawnBy: uuid("withdrawn_by"),
     withdrawnAs: text("withdrawn_as"),
     withdrawReason: text("withdraw_reason"),
+    refuseReason: text("refuse_reason"),
+    explanationId: uuid("explanation_id"), // 0271: the doctor's "sudah menjelaskan" it was signed under (procedure_explanations; its foreign key is in SQL)
+    witnessed: boolean("witnessed"), // 0276: taken by a licensed doctor or nurse other than who explained; null on older rows
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -604,6 +677,8 @@ export const procedureConsents = pgTable(
       and (num_nonnulls(${t.withdrawnAt}, ${t.withdrawnBy}, ${t.withdrawnAs}, ${t.withdrawReason}) = 4) = (${t.state} = 'withdrawn')
       and num_nonnulls(${t.withdrawnAt}, ${t.withdrawnBy}, ${t.withdrawnAs}, ${t.withdrawReason}) in (0, 4)
       and (${t.withdrawReason} is null or length(btrim(${t.withdrawReason})) between 3 and 500) and (${t.withdrawnAs} is null or ${t.withdrawnAs} in ('doctor','nurse'))`),
+    check("procedure_consents_refusal_check", sql`(${t.refuseReason} is null or length(btrim(${t.refuseReason})) between 3 and 500)
+      and (${t.state} <> 'refused' or ${t.refuseReason} is not null) and (${t.state} not in ('active','superseded') or ${t.refuseReason} is null)`),
     check("procedure_consents_signer_check", sql`${t.signer} in (${inList(CONSENT_SIGNERS)})
       and ((${t.signer} = 'guardian') = (${t.guardianName} is not null and ${t.guardianRelation} is not null))
       and (${t.signer} = 'guardian' or (${t.guardianName} is null and ${t.guardianRelation} is null))
@@ -629,6 +704,8 @@ export const procedureConsentItems = pgTable(
     qty: integer("qty").notNull(),
     doseMicro: bigint("dose_micro", { mode: "number" }),
     doseUnit: text("dose_unit", { enum: DOSE_UNITS }),
+    scope: text("scope"), // 0271: product and area, and the cost told; null on consents of the text before
+    estimatedCost: bigint("estimated_cost", { mode: "number" }),
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -637,6 +714,7 @@ export const procedureConsentItems = pgTable(
     foreignKey({ name: "procedure_consent_items_version_fk", columns: [t.tenantId, t.catalogVersionId], foreignColumns: [catalogVersions.tenantId, catalogVersions.id] }).onDelete("restrict"),
     unique("procedure_consent_items_tenant_id_id_key").on(t.tenantId, t.id),
     unique("procedure_consent_items_once_key").on(t.tenantId, t.consentId, t.planItemId),
+    check("procedure_consent_items_scope_check", sql`(${t.scope} is null or length(btrim(${t.scope})) between 2 and 200) and (${t.estimatedCost} is null or ${t.estimatedCost} >= 0)`),
     check("procedure_consent_items_check", sql`${t.stage} between 1 and 20 and ${t.qty} between 1 and 1000
       and ((${t.doseMicro} is null) = (${t.doseUnit} is null)) and (${t.doseMicro} is null or ${t.doseMicro} between 1 and 1000000000)
       and (${t.doseUnit} is null or ${t.doseUnit} in (${inList(DOSE_UNITS)}))`),
@@ -675,7 +753,7 @@ export const contraindicationReviews = pgTable(
 // message source is reserved for the inbox). Due from SET-31 / SET-31.layanan (working hours of the branch).
 // History in `complaint_events`. Flaggers outside the handlers see status only (DEC-066).
 export const COMPLAINT_KINDS = ["klinis", "layanan"] as const;
-export const COMPLAINT_SOURCES = ["visit_note", "staff_flag", "pharmacist", "message"] as const;
+export const COMPLAINT_SOURCES = ["visit_note", "staff_flag", "pharmacist", "message", "followup_call"] as const;
 export const COMPLAINT_TRIAGE = ["merah", "kuning", "hijau"] as const;
 export const COMPLAINT_CATEGORIES = ["waktu_tunggu", "tagihan", "sikap_staf", "lainnya"] as const;
 export const COMPLAINT_STATES = ["open", "in_progress", "resolved"] as const;
@@ -689,6 +767,8 @@ export const complaintTasks = pgTable(
     id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
     tenantId: uuid("tenant_id").notNull(),
     branchId: uuid("branch_id").notNull(),
+    // P21 (0257): the branch that took the report, when another branch gave the treatment (branch_id); it handles the complaint with them.
+    receivedBranchId: uuid("received_branch_id"),
     patientId: uuid("patient_id").notNull(),
     visitId: uuid("visit_id"),
     // T-091 (PR-43): the inbound WhatsApp message a complaint was flagged from (source 'message' only; no visit then).
@@ -696,6 +776,7 @@ export const complaintTasks = pgTable(
     kind: text("kind", { enum: COMPLAINT_KINDS }).notNull(),
     source: text("source", { enum: COMPLAINT_SOURCES }).notNull(),
     triage: text("triage", { enum: COMPLAINT_TRIAGE }),
+    wasRed: boolean("was_red").notNull().default(false), // 0257: ever MERAH; only a doctor closes it
     category: text("category", { enum: COMPLAINT_CATEGORIES }),
     summary: text("summary").notNull(),
     state: text("state", { enum: COMPLAINT_STATES }).notNull().default("open"),
@@ -715,6 +796,7 @@ export const complaintTasks = pgTable(
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
     foreignKey({ name: "complaint_tasks_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "complaint_tasks_received_branch_fk", columns: [t.tenantId, t.receivedBranchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
     foreignKey({ name: "complaint_tasks_patient_fk", columns: [t.tenantId, t.patientId], foreignColumns: [patients.tenantId, patients.id] }).onDelete("restrict"),
     foreignKey({ name: "complaint_tasks_visit_fk", columns: [t.tenantId, t.branchId, t.visitId], foreignColumns: [visits.tenantId, visits.branchId, visits.id] }).onDelete("restrict"),
     foreignKey({ name: "complaint_tasks_flagged_by_fk", columns: [t.tenantId, t.flaggedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
@@ -725,13 +807,15 @@ export const complaintTasks = pgTable(
     unique("complaint_tasks_tenant_branch_id_key").on(t.tenantId, t.branchId, t.id),
     index("complaint_tasks_branch_idx").on(t.tenantId, t.branchId, t.state, t.dueAt),
     index("complaint_tasks_patient_idx").on(t.tenantId, t.patientId),
+    index("complaint_tasks_received_idx").on(t.tenantId, t.receivedBranchId).where(sql`${t.receivedBranchId} is not null`),
+    check("complaint_tasks_received_check", sql`${t.receivedBranchId} is null or ${t.receivedBranchId} <> ${t.branchId}`),
     uniqueIndex("complaint_tasks_message_open_key").on(t.tenantId, t.messageId).where(sql`${t.messageId} is not null and ${t.state} <> 'resolved'`),
     check("complaint_tasks_message_check", sql`(${t.source} = 'message') = (${t.messageId} is not null) and (${t.source} <> 'message' or ${t.visitId} is null)`),
     check("complaint_tasks_kind_check", sql`${t.kind} in (${inList(COMPLAINT_KINDS)})
       and ((${t.kind} = 'klinis') = (${t.triage} is not null and ${t.category} is null))
       and ((${t.kind} = 'layanan') = (${t.category} is not null and ${t.triage} is null))
       and (${t.triage} is null or ${t.triage} in (${inList(COMPLAINT_TRIAGE)})) and (${t.category} is null or ${t.category} in (${inList(COMPLAINT_CATEGORIES)}))`),
-    check("complaint_tasks_source_check", sql`${t.source} in (${inList(COMPLAINT_SOURCES)}) and (${t.source} <> 'visit_note' or ${t.visitId} is not null)
+    check("complaint_tasks_source_check", sql`${t.source} in (${inList(COMPLAINT_SOURCES)}) and (${t.source} not in ('visit_note','followup_call') or ${t.visitId} is not null)
       and (${t.source} <> 'pharmacist' or (${t.kind} = 'klinis' and ${t.flaggedAs} = 'pharmacist'))
       and ${t.flaggedAs} in (${inList(COMPLAINT_FLAGGERS)}) and (${t.flaggedAs} <> 'manager' or ${t.kind} = 'layanan')`),
     check("complaint_tasks_state_check", sql`${t.state} in (${inList(COMPLAINT_STATES)})
@@ -756,6 +840,7 @@ export const complaintEvents = pgTable(
     actorId: uuid("actor_id"),
     actorRole: text("actor_role"),
     note: text("note"),
+    triage: text("triage", { enum: COMPLAINT_TRIAGE }), // 0257: the level a flagged or triaged event set
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
   },
   (t) => [
@@ -765,8 +850,9 @@ export const complaintEvents = pgTable(
     unique("complaint_events_tenant_id_id_key").on(t.tenantId, t.id),
     index("complaint_events_task_idx").on(t.tenantId, t.taskId, t.createdAt),
     check("complaint_events_check", sql`${t.kind} in (${inList(COMPLAINT_EVENT_KINDS)}) and ${t.taskKind} in (${inList(COMPLAINT_KINDS)})
-      and ((${t.kind} in ('note','resolved','reopened')) = (${t.note} is not null)) and (${t.note} is null or length(btrim(${t.note})) between 3 and 1000)
-      and ((${t.kind} = 'escalated') = (${t.actorId} is null)) and num_nonnulls(${t.actorId}, ${t.actorRole}) in (0, 2)`),
+      and (${t.kind} = 'triaged' or ((${t.kind} in ('note','resolved','reopened')) = (${t.note} is not null))) and (${t.note} is null or length(btrim(${t.note})) between 3 and 1000)
+      and ((${t.kind} = 'escalated') = (${t.actorId} is null)) and num_nonnulls(${t.actorId}, ${t.actorRole}) in (0, 2)
+      and (${t.triage} is null or ${t.triage} in (${inList(COMPLAINT_TRIAGE)}) and ${t.taskKind} = 'klinis' and ${t.kind} in ('flagged','triaged'))`),
   ],
 );
 

@@ -6,6 +6,7 @@
 // declared tables, while it is active.
 import type pg from "pg";
 import type { ConsoleCall, Result } from "../tenants/tenants";
+import { countEachTenant, type Queryable } from "../../../lib/each-tenant";
 import { call as orgCall } from "../../org/access/access";
 import { type RefusalSubject, withAuthorityRecheck } from "../authority";
 
@@ -115,7 +116,6 @@ export async function endSessionAsOwner(db: pg.ClientBase, sessionId: string): P
   await orgCall(async () => db.query(`select support_session_end_by_owner($1)`, [sessionId]));
 }
 
-// Expiry sweep (clinic_executor connection).
-export async function expireSessions(db: pg.ClientBase): Promise<number> {
-  return (await db.query<{ n: number }>(`select support_session_expire() as n`)).rows[0].n;
-}
+// Expiry sweep (worker, clinic_executor login; 0208), per clinic: ends sessions past their time and every session of a closed clinic.
+export const expireSessions = (executor: Queryable): Promise<number> =>
+  countEachTenant(executor, "vendor.support_expiry", `select support_session_expire_tenant($1) as n`, undefined, { all: true });

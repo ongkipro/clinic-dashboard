@@ -9,19 +9,21 @@
 export type HostKind = "app" | "booking" | "vendor" | "site";
 export type HostConfig = { app: string; booking: string; vendor: string; site?: string };
 
-// Framework assets every host needs. Nothing tenant-specific is served here.
-const SHARED = ["/_next/static/", "/favicon.ico"];
+// Framework assets every host needs. Nothing tenant-specific is served here. No /favicon.ico: the build has no icon, so the
+// path would fall through to the /{slug} route (HYG-AUDIT-97); add it here when an icon ships.
+const SHARED = ["/_next/static/"];
 
 // Clinic pages are served at the app host root with no URL prefix (15 §3), so the app
-// host refuses the other hosts' paths and allows the rest.
+// host refuses the other hosts' paths and allows the rest whose first segment has the slug shape (every route folder
+// has it). Any other first segment (/ads.txt, /.env, /wp_login, /Masuk) can only reach the public /{slug} routes, so it is
+// refused (HYG-AUDIT-97): a root-level file (a manifest, /.well-known/, an icon) needs its own entry in SHARED.
 // "/media/public/": the public site's hero photo and logo (HYG-AUDIT-10, 0173), content-addressed images only.
 const BOOKING_PREFIXES = ["/aftercare/", "/api/v1/public/", "/api/v1/webhooks/payment", "/media/public/"];
 const VENDOR_PREFIXES = ["/vendor", "/api/v1/vendor/"];
 
 // KlinikMu's own site on SITE_HOST (HYG-AUDIT-93, DEC-219): its pages and crawl files, exact paths only. The proxy
 // rewrites each to its route under SITE_ROUTE (src/app/klinikmu), which no host serves directly: the segment is a
-// reserved slug (so never a tenant's /{slug} on the booking host) and the app host refuses it, and the crawl files too
-// (a dotted name is no tenant slug, so on the app host they fell through to the /{slug} route as a 200 error page).
+// reserved slug (so never a tenant's /{slug} on the booking host) and the app host refuses it, and the crawl files too.
 export const SITE_ROUTE = "/klinikmu";
 export const SITE_PAGES = ["/", "/keamanan", "/kebijakan-privasi", "/ajukan-demo"] as const;
 const SITE_FILES: readonly string[] = ["/robots.txt", "/sitemap.xml"];
@@ -61,6 +63,8 @@ export const RESERVED_SEGMENTS = new Set([
   "jadwal-staf", "kampanye", "kasir", "katalog", "keluhan", "kepatuhan", "keuangan",
   "komisi", "laporan", "layanan", "lead", "logbook", "masuk", "otomasi", "pasien",
   "pasienku", "pembelian", "pemeriksaan", "pendampingan", "pengaturan", "pengguna-akses",
+  "pelimpahan", // 0231: Pelimpahan Tindakan
+  "salinan-rekam-medis", // 0228: copies of a record that patients asked for
   "permintaan", "persetujuan", "persetujuan-tindakan", "pesan", "piutang", "privasi",
   "ringkasan", "ruang", "satusehat", "saya", "simulasi", "situs", "staf", "stok",
   "templat", "vendor", "verifikasi", "terkunci", "aktifkan-2fa", "dev", "undangan", "layar-antrean",
@@ -171,7 +175,6 @@ export function resolveRequest(
 }
 
 function decide(kind: HostKind, path: string): Decision {
-  // The site host takes the framework assets only: it has no icon, and /favicon.ico would fall through to the /{slug} lookup.
   if (kind === "site") {
     return siteRoute(path) || path === SITE_API || matches(path, "/_next/static/")
       ? { allow: true, host: kind }
@@ -191,6 +194,8 @@ function decide(kind: HostKind, path: string): Decision {
       return any(path, BOOKING_PREFIXES) || any(path, VENDOR_PREFIXES) || matches(path, SITE_ROUTE) || SITE_FILES.includes(path) || any(path, SITE_ONLY) ||
         isPublicSitePath(path)
         ? { allow: false, reason: "route belongs to another host" }
-        : { allow: true, host: kind };
+        : path === "/" || SLUG.test(path.split("/")[1])
+          ? { allow: true, host: kind }
+          : { allow: false, reason: "not an app-host route" };
   }
 }

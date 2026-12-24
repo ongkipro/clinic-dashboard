@@ -8,7 +8,7 @@ import { formatVital, ICD10, SECTION_LABEL, TEMPLATE_FIELDS, TEMPLATE_LABEL, VIT
 export type DeltaRow = { label: string; before: string; after: string };
 type Base = Partial<RecordContent>;
 
-const dash = (s: string | null | undefined) => (s && s.trim() ? s : "—");
+const dash = (s: string | null | undefined) => (s && s.trim() ? s : "Belum diisi");
 const templateText = (tpl: string | null | undefined, values: Record<string, string> | null | undefined) =>
   dash((tpl ? TEMPLATE_FIELDS[tpl] ?? [] : []).filter((f) => values?.[f.key]).map((f) => `${f.label} ${values![f.key]}`).join(", "));
 const vitalsText = (v: Record<string, number> | null | undefined) =>

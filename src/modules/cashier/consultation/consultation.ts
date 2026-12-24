@@ -60,10 +60,17 @@ export async function scheduleControl(db: pg.ClientBase, key: string, invoiceLin
     { invoice_line_id: invoiceLineId, control: p }, `select control_schedule($1, $2, $3::jsonb) as r`, [key, invoiceLineId, JSON.stringify(p)]);
   return { ...out.result, replayed: out.replayed };
 }
+/** Another day for a planned free control (0258): the old one ends as moved, the new one gets its own 7 days. */
+export async function moveControl(db: pg.ClientBase, key: string, controlId: string, controlDate: string) {
+  const p = { control_date: controlDate };
+  const out = await command<{ control_id: string; control_date: string; valid_until: string }>(db, "control_move", key,
+    { control_id: controlId, control: p }, `select control_move($1, $2, $3::jsonb) as r`, [key, controlId, JSON.stringify(p)]);
+  return { ...out.result, replayed: out.replayed };
+}
 
 // ── Readers ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 export type ConsultationFee = {
-  visit_id: string; status: "due" | "charged" | "waived" | "recharged" | "none"; waiver: "purchase" | "package_session" | "control" | "complaint" | null;
+  visit_id: string; status: "due" | "charged" | "waived" | "recharged" | "none"; waiver: "purchase" | "package_session" | "control" | "complaint" | "free_work" | null;
   amount: number | null; deducted: number | null; invoice_id: string | null; control_id: string | null;
 };
 export const getConsultationFee = (db: pg.ClientBase, visitId: string) =>
@@ -77,3 +84,11 @@ export type Control = {
 export type WaiverComplaint = { id: string; resolved_at: string; branch_id: string };
 export const listControls = (db: pg.ClientBase, patientId: string) =>
   call(async () => (await db.query(`select control_list($1) as r`, [patientId])).rows[0].r as { patient_id: string; controls: Control[]; complaints: WaiverComplaint[] });
+
+export type ControlLine = {
+  line_id: string; item: string; bought_on: string; branch_id: string; branch_name: string; here: boolean; number: string | null; allowed: number; left: number; until: string; moments: string[];
+  controls: { id: string; control_date: string; valid_until: string; state: Control["state"]; moved: boolean }[];
+};
+/** The bought services of one patient that give a free control (0258): for Jadwalkan Kontrol. `days`: how long a control stays usable (SET-7). */
+export const controlLines = (db: pg.ClientBase, patientId: string) =>
+  call(async () => (await db.query(`select control_lines($1) as r`, [patientId])).rows[0].r as { today: string; days: number; patient: { id: string; name: string; mrn: string }; lines: ControlLine[] });

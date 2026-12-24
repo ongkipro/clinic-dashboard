@@ -1,61 +1,65 @@
-// Pembelian ▸ PO (UX-52, 19:143): purchase orders at a branch by state; Buat PO (draft) for purchasing, admin pusat,
-// owner and manager; each → its detail (send, cancel, receive). Totals for cost readers only.
+// Pembelian ▸ PO (UX-52, 19:143) without an open one: the list is @daftar/page.tsx. Here, beside it from t4, the place of the PO with the states
+// and their counts (the same choice as the filter); under the list, or beside it, what several purchases from one supplier add up to.
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Suspense } from "react";
-import { ChevronRight } from "lucide-react";
-import { ListPage } from "../../../../components/templates/templates";
-import { LoadingList } from "../../../../components/ui/states";
-import { StatusBadge } from "../../../../components/ui/status-badge";
+import { SectionCard } from "../../../../components/dashboard/section-card";
+import { branchHref } from "../../../../components/shell/branch-select";
+import { ChooseRecord } from "../../../../components/templates/choose-record";
+import { PaneList } from "../../../../components/templates/rows";
+import { Row, RowList } from "../../../../components/templates/templates";
 import { loadPos } from "../data";
-import { PoForm } from "../forms";
-import { BranchChips, Main, NotOkState, branchQ, wideRole } from "../frame";
-import { canSee, date, matches, PO_STATE, rp, SEGMENTS } from "../labels";
+import { wideRole } from "../frame";
+import { Section } from "../../stok/frame";
+import { canSee, PO_STATE, poStateOf, rp } from "../labels";
 
 export const metadata: Metadata = { title: "Purchase Order — Pembelian — Clinic Dashboard" };
+type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
-async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+// The same read as the list (cached), which says a refusal or a failure.
+async function load(searchParams: Props["searchParams"]) {
   const q = await searchParams;
-  const d = await loadPos(typeof q.cabang === "string" ? q.cabang : undefined);
-  if (d.kind !== "ok") return <NotOkState d={d} title="Purchase Order" />;
-  if (!canSee(d.p.role, "po")) return <NotOkState d={{ kind: "forbidden" }} title="Purchase Order" />;
-  // NAV-4 search (audit E2-14): PO number or supplier; the branch is kept.
-  const cari = typeof q.cari === "string" ? q.cari.trim() : "";
-  const pos = d.pos.filter((p) => matches(cari, p.number, p.supplier_name));
-  const open = pos.filter((p) => ["draft", "sent", "partially_received"].includes(p.state));
-  const rest = pos.filter((p) => !open.includes(p));
-  const row = (p: (typeof d.pos)[number]) => (
-    <li key={p.id} className="min-w-0 rounded-[var(--radius-group)] border border-border bg-card shadow-xs">
-      <Link href={`/pembelian/po/${p.id}`} className="flex min-h-[var(--target)] min-w-0 items-center gap-3 p-4 text-[var(--label)] no-underline"><span className="grid min-w-0 flex-1 gap-1">
-        <span className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="font-semibold">{p.number}</span>
-          <StatusBadge tone={PO_STATE[p.state].tone}>{PO_STATE[p.state].label}</StatusBadge>
-        </span>
-        <span className="text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]">
-          {[p.supplier_name, `dibuat ${date(p.created_at)}`, open.includes(p) && p.expected_date && `perkiraan tiba ${date(p.expected_date)}`, p.total != null && rp(p.total)].filter(Boolean).join(" · ")}
-        </span>
-      </span><ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" /></Link>
-    </li>
-  );
+  const d = await loadPos(typeof q.cabang === "string" ? q.cabang : undefined).catch(() => null);
+  return d?.kind === "ok" && canSee(d.p.role, "po") ? { d, q } : null;
+}
+
+async function States({ searchParams }: Props) {
+  const x = await load(searchParams);
+  if (!x) return null;
+  const { d, q } = x;
+  const status = poStateOf(q.status);
+  const to = (s?: string) => branchHref("/pembelian/po", wideRole(d.p.role) && !d.all ? d.branch.id : "", { cari: typeof q.cari === "string" ? q.cari : undefined, status: s });
+  const states = Object.entries(PO_STATE).map(([key, s]) => ({ key, label: s.label, n: d.pos.filter((p) => p.state === key).length })).filter((s) => s.n > 0);
+  if (states.length < 2) return null;
   return (
-    <>
-      <ListPage as="section" title={`Purchase Order · ${d.branch.name}`} filters={SEGMENTS(d.p.role, "po", branchQ(d.p.role, d.branch.id))}
-        search={{ name: "cari", label: "Cari nomor PO atau pemasok", value: cari || undefined, action: "/pembelian/po", keep: wideRole(d.p.role) ? { cabang: d.branch.id } : undefined }}
-        state={d.pos.length === 0 ? { kind: "empty", message: d.p.can_po ? "Belum ada PO. Buat PO untuk memesan ke pemasok." : "Belum ada PO di cabang ini." }
-          : pos.length === 0 ? { kind: "filtered-empty", message: `Tidak ada PO yang cocok dengan "${cari}".`, clearHref: `/pembelian/po${branchQ(d.p.role, d.branch.id)}` } : { kind: "rows" }}>
-        <div className="grid min-w-0 gap-4">
-          {open.length > 0 && <section aria-label="PO berjalan" className="grid min-w-0 gap-2"><h2 className="m-0 text-base font-semibold text-foreground">Berjalan</h2>
-            <ul className="m-0 grid min-w-0 list-none gap-2 p-0">{open.map(row)}</ul></section>}
-          {rest.length > 0 && <section aria-label="PO selesai" className="grid min-w-0 gap-2"><h2 className="m-0 text-base font-semibold text-foreground">Selesai</h2>
-            <ul className="m-0 grid min-w-0 list-none gap-2 p-0">{rest.slice(0, 30).map(row)}</ul></section>}
-        </div>
-      </ListPage>
-      {d.p.can_po && <PoForm ctx={d.ctx} branch={wideRole(d.p.role) ? d.branch.id : null} suppliers={d.p.suppliers.filter((s) => s.active)} items={d.p.items} money={d.p.money} />}
-      <BranchChips path="/pembelian/po" branches={d.p.branches} active={d.branch.id} />
-    </>
+    <SectionCard id="status-po-jumlah" title="Status PO">
+      <PaneList label="Status PO" items={[
+        { key: "semua", href: to(), title: "Semua status", note: `${d.pos.length} PO`, current: !status },
+        ...states.map((s) => ({ key: s.key, href: to(s.key), title: s.label, note: `${s.n} PO`, current: s.key === status })),
+      ]} />
+    </SectionCard>
   );
 }
 
-export default function PoPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  return <Main><Suspense fallback={<LoadingList rows={4} />}><Body searchParams={searchParams} /></Suspense></Main>;
+// BILLING-PO-BYPASS (0234): several small purchases that together pass the limit are shown to the owner, never blocked.
+async function Weeks({ searchParams }: Props) {
+  const x = await load(searchParams);
+  if (!x || x.d.weeks.length === 0) return null;
+  return (
+    <Section id="po-7-hari" title="Pembelian beruntun dari pemasok yang sama" description="Beberapa PO atau penerimaan tanpa PO dalam 7 hari yang jumlahnya melewati batas persetujuan Owner. Ini catatan saja, tidak ada yang tertahan.">
+      <RowList label="Total 7 hari per pemasok">
+        {x.d.weeks.map((w) => <Row key={`${w.branch.id}${w.supplier_id}`} href={`/pembelian/pemasok/${w.supplier_id}`} title={w.supplier_name} subtitle={`${x.d.all ? `${w.branch.name} · ` : ""}Total 7 hari ${rp(w.total)}, ${w.entries} kali`} />)}
+      </RowList>
+    </Section>
+  );
+}
+
+export default function PoPage(props: Props) {
+  return (
+    <>
+      <ChooseRecord title="Pilih PO" text="Isi PO, penerimaannya, dan langkah berikutnya muncul di sini.">
+        <Suspense fallback={null}><States {...props} /></Suspense>
+      </ChooseRecord>
+      <Suspense fallback={null}><Weeks {...props} /></Suspense>
+    </>
+  );
 }

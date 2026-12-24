@@ -46,12 +46,12 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
   const name = t.name ?? "Belum ada nama badan usaha";
   return (
     <ConsoleShell user={gate.user} current="/vendor/tenant" leaf={name}>
-      <div className={`${s.page} ${s.narrow}`}>
+      <div className={s.page}>
         <div className={s.titleRow}>
           <h1 className={s.title}>{name}</h1>
           {state && <StatusBadge tone={state.badgeTone}>{state.label}</StatusBadge>}
         </div>
-        <LinkTabs label="Data tenant" items={tenantViews(gate.user.roles, t.id, "/vendor/tenant")} variant="pills" />
+        <LinkTabs label="Data tenant" items={tenantViews(gate.user.roles, t.id, "/vendor/tenant")} as="nav" />
         <TenantActions
           tenantId={t.id}
           state={t.state}

@@ -4,7 +4,7 @@
 // Page authority (settled): central CS only — the nav row "/ringkasan/cs" (CS), 19:35 and 17 UX-36 (role "Central CS"); the readers may
 // admit other roles, but the page does not. Waiting semantics (documented): a lead counts as waiting when it ENTERED while its branch was
 // open (branch_is_open at created_at — the K14 basis on main); its wait is WALL-CLOCK minutes since entry; overdue = lead_list's own
-// verdict against today's SET-20. Unconfirmed appointments and open service complaints stay unavailable (no count-only reader yet).
+// verdict against today's SET-20.
 import type pg from "pg";
 import type { Role } from "../../../../auth/policy";
 import { NAV } from "../../../../components/shell/nav";
@@ -43,7 +43,7 @@ export async function csIn(db: pg.ClientBase, q: Query, now: Date = new Date()):
     // K13 rows carry no link: /lead does not read ?sumber= or ?cabang= yet, so a link would land on the unfiltered list
     const data = await readCsSummary(db, w);
     await db.query("release savepoint ringkasan_cs_page");
-    return { kind: "ok", branches, branchId: w.branchId, props: { scope, state: { kind: "ready", data } } };
+    return { kind: "ok", branches, branchId: w.branchId, props: { scope, period: w.label, state: { kind: "ready", data } } };
   } catch (e) {
     await db.query("rollback to savepoint ringkasan_cs_page");
     if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") return { kind: "not-found" }; // another tenant's branch (TEN-1)

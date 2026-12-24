@@ -31,7 +31,7 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-export type GrantRefusal = "consent_text_changed" | "already_granted";
+export type GrantRefusal = "consent_text_changed" | "already_granted" | "under_age";
 export type WithdrawRefusal = "not_withdrawable" | "already_withdrawn";
 export type Outcome<R extends string> = { ok: true; consentId: string; replayed: boolean } | { ok: false; code: R; replayed: boolean };
 

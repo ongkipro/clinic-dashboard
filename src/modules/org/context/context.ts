@@ -179,6 +179,8 @@ export class ContextSwitchError extends Error {}
 // freshly resolved context, and a missing or different field refuses it.
 export type RenderedContext = { t: string; r: string; b: string };
 export const STALE_CONTEXT = "Halaman ini sudah berganti klinik, peran atau cabang di tab lain. Muat ulang lalu coba lagi.";
+// A form sent after the idle lock (IAM-7, SET-35) where typed text would be lost by going to /terkunci: it answers in place (HYG-AUDIT-120).
+export const SESSION_LOCKED = "Sesi terkunci karena tidak ada aktivitas. Buka kunci di tab lain, lalu kirim lagi.";
 
 export function renderedContext(c: ActingContext): RenderedContext {
   return { t: c.tenantId, r: c.actingRole, b: c.activeBranchId ?? "" };

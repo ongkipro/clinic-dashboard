@@ -1,46 +1,39 @@
 "use client";
 // Jadwal Staf forms (UX-33, PR-48, T-043). The week grid is one form (Simpan Jadwal) with one set of
-// inputs: a staff × day grid at regular widths, a list per day at compact widths, switched by CSS only.
-// After a refused save the fields remount from the values the action returns (the T-035 lesson); after a
+// inputs: a staff × day grid at regular widths, one day at a time at compact widths, switched by CSS only.
+// After a refused save the grid remounts from the values the action returns (the T-035 lesson); after a
 // save the page reloads from the database.
+import { cn } from "cn";
 import Link from "next/link";
-import { useActionState, useId } from "react";
+import { useActionState, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
-import { Button } from "../../../components/ui/button";
+import { PersonCell } from "../../../components/templates/person";
+import {
+  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from "../../../components/ui/alert-dialog";
+import { Button, buttonVariants } from "../../../components/ui/button";
+import { Field } from "../../../components/ui/field";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import type { Leave, ShiftRow } from "../../../modules/scheduling/rosters/rosters";
 import { addLeaveAction, cancelLeaveAction, type JadwalState, saveWeekAction } from "./actions";
+import { Conflicts } from "./conflicts";
+import { CopyWeek } from "./copy-button";
 import { dayLabel, LEAVE_LABEL, ROLE_LABEL } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormDatePicker, FormTimePicker } from "../../../components/ui/form-date";
+import { FormNotice } from "../../../components/ui/form-notice";
+import { Popover, PopoverContent, PopoverTrigger } from "../../../components/ui/popover";
+import { ABOVE_SAVE_BAR, SaveBar } from "../../../components/ui/save-bar";
+import { useUnsavedWhile } from "../../../components/ui/unsaved";
+import { affectedHref } from "../jadwal/janji-text";
+import { type CellValues, copyMessage, copyWeek } from "./week-copy";
 
 const input = `${FIELD_INPUT} px-2`;
 const hintCls = "text-xs text-muted-foreground";
 
-// A refused save names the appointments that clash (UX-33), each with a link to its day on the Kalender (where Ubah Jadwal lives).
-function Notice({ s }: { s: JadwalState }) {
-  return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
-      {s.error && s.conflicts && s.conflicts.length > 0 && (
-        <ul aria-label="Janji yang bentrok" className="m-0 grid list-none gap-1 p-0">
-          {s.conflicts.map((c) => (
-            <li key={c.id} className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm">
-              <span className="tabular-nums">{`${c.day} · ${c.time}`}</span>
-              <span className="min-w-0 [overflow-wrap:anywhere]">{`${c.patient} · ${c.service} · ${c.staff}`}</span>
-              <Link href={c.href} className="font-semibold text-[var(--tint)]">Buka di Kalender</Link>
-            </li>
-          ))}
-        </ul>
-      )}
-      {s.ok && <p role="status" className="m-0 text-[var(--success)]">{s.ok}</p>}
-    </>
-  );
-}
-
 type Staff = { id: string; name: string; roles: string[] };
-type CellValues = { starts: string; ends: string; bstart: string; bend: string };
+type Shut = { date: string; from: string | null; until: string | null };
 
 function cellFrom(shifts: ShiftRow[], staffId: string, date: string): CellValues {
   const w = shifts.find((s) => s.staffId === staffId && s.date === date && s.kind === "work");
@@ -48,137 +41,221 @@ function cellFrom(shifts: ShiftRow[], staffId: string, date: string): CellValues
   return { starts: w?.starts ?? "", ends: w?.ends ?? "", bstart: b?.starts ?? "", bend: b?.ends ?? "" };
 }
 
-// One staff × day cell: work start/end and an optional break. Past days are read-only text (not posted).
-function Cell({ staff, date, v, past, onLeave }: { staff: Staff; date: string; v: CellValues; past: boolean; onLeave: boolean }) {
-  const n = (k: string) => `s_${staff.id}_${date}_${k}`;
+const NONE: CellValues = { starts: "", ends: "", bstart: "", bend: "" };
+const same = (a: CellValues, b: CellValues) => a.starts === b.starts && a.ends === b.ends && a.bstart === b.bstart && a.bend === b.bend;
+const dot = (t: string) => t.replace(":", ".") || "?"; // "?": one of a pair is still missing
+const work = (v: CellValues) => (v.starts || v.ends ? `${dot(v.starts)}–${dot(v.ends)}` : "");
+const rest = (v: CellValues) => (v.bstart || v.bend ? `${dot(v.bstart)}–${dot(v.bend)}` : "");
+
+// One staff × day cell: the hours as text; pressing it opens the four times beside it. The times post from hidden inputs that are always in
+// the form, so a closed cell and a day that is not shown on the phone are saved too. Past days are text only (not posted).
+function Cell({ staff, date, v, changed, past, onLeave, onChange }: {
+  staff: Staff; date: string; v: CellValues; changed: boolean; past: boolean; onLeave: boolean; onChange: (v: CellValues) => void;
+}) {
+  const [open, setOpen] = useState(false);
   const who = `${staff.name}, ${dayLabel(date)}`;
   if (past) {
-    const dot = (t: string) => t.replace(":", ".");
-    return <span className={hintCls}>{v.starts ? `${dot(v.starts)}–${dot(v.ends)}${v.bstart ? ` (istirahat ${dot(v.bstart)}–${dot(v.bend)})` : ""}` : "Tidak bekerja"}</span>;
+    // in the week grid the staff column is hidden from assistive technology, so the text names whose day it is
+    return <span className={`${hintCls} grid min-h-[44px] content-center py-1 [overflow-wrap:anywhere]`}><span><span className="hidden @[52rem]:sr-only @[52rem]:inline">{`${staff.name}: `}</span>{work(v) ? `${work(v)}${rest(v) ? ` (istirahat ${rest(v)})` : ""}` : "Tidak bekerja"}</span></span>;
   }
+  const pick = (k: keyof CellValues, label: string, midnight = false) => (
+    <div className="grid min-w-0 gap-1">
+      <span aria-hidden="true" className={hintCls}>{label.split(" ")[0]}</span>
+      <FormTimePicker compact allowMidnightEnd={midnight} aria-label={`${label} ${who}`} value={v[k]} onValueChange={(x) => onChange({ ...v, [k]: x })} placeholder="Jam" />
+    </div>
+  );
   return (
     <div className="grid min-w-0 content-start gap-1">
-      {onLeave && <span className="text-[0.88rem] font-semibold text-[var(--warning)]">Tidak hadir</span>}
-      <div className="grid grid-cols-2 gap-1">
-        <FormTimePicker compact aria-label={`Mulai kerja ${who}`} name={n("starts")} defaultValue={v.starts} placeholder="09:00" />
-        <FormTimePicker compact allowMidnightEnd aria-label={`Selesai kerja ${who}`} name={n("ends")} defaultValue={v.ends} placeholder="17:00" />
-      </div>
-      <div className="grid grid-cols-2 gap-1">
-        <FormTimePicker compact aria-label={`Mulai istirahat ${who}`} name={n("bstart")} defaultValue={v.bstart} placeholder="Istirahat" />
-        <FormTimePicker compact aria-label={`Selesai istirahat ${who}`} name={n("bend")} defaultValue={v.bend} placeholder="—" />
-      </div>
+      {(Object.keys(NONE) as (keyof CellValues)[]).map((k) => <input key={k} type="hidden" name={`s_${staff.id}_${date}_${k}`} value={v[k]} />)}
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button type="button" aria-label={`Jam kerja ${who}: ${work(v) || "belum dijadwalkan"}${rest(v) ? `, istirahat ${rest(v)}` : ""}${onLeave ? ", tidak hadir" : ""}${changed ? ", belum disimpan" : ""}`}
+            className={cn("grid min-h-[44px] w-full min-w-0 content-center justify-items-start rounded-lg border px-2 py-1 text-left text-[0.8125rem] leading-[1.125rem] shadow-xs transition-colors focus-visible:outline-2 focus-visible:outline-ring @[52rem]:justify-items-center @[52rem]:px-1 @[52rem]:text-center",
+              changed ? "border-primary bg-tint-select hover:bg-tint-select-hover active:bg-tint-select-active" : work(v) ? "border-border bg-background hover:bg-accent active:bg-pressed" : "border-dashed border-border bg-transparent hover:bg-accent active:bg-pressed")}>
+            <span className={cn("min-w-0 [overflow-wrap:anywhere]", work(v) ? "font-medium tabular-nums whitespace-nowrap" : "text-xs text-muted-foreground")}>{work(v) || "Belum dijadwalkan"}</span>
+            {rest(v) && <span className="text-xs text-muted-foreground tabular-nums"><span className="@[52rem]:sr-only">Istirahat </span>{rest(v)}</span>}
+            {onLeave && <span className="text-xs font-semibold text-[var(--warning)]">Tidak hadir</span>}
+          </button>
+        </PopoverTrigger>
+        <PopoverContent collisionPadding={8} aria-label={`Ubah jam ${who}`} className="max-h-(--radix-popover-content-available-height) w-[min(18rem,calc(100vw-2rem))] gap-3 overflow-y-auto p-4">
+          <p className="m-0 text-sm font-semibold [overflow-wrap:anywhere]">{who}</p>
+          <div className="grid gap-1.5">
+            <span className="text-sm font-medium">Jam kerja</span>
+            <div className="grid grid-cols-2 gap-2">{pick("starts", "Mulai kerja")}{pick("ends", "Selesai kerja", true)}</div>
+          </div>
+          <div className="grid gap-1.5">
+            <span className="text-sm font-medium">Istirahat (opsional)</span>
+            <div className="grid grid-cols-2 gap-2">{pick("bstart", "Mulai istirahat")}{pick("bend", "Selesai istirahat")}</div>
+          </div>
+          <div className="flex flex-wrap justify-end gap-2">
+            {!same(v, NONE) && <Button type="button" size="sm" variant="ghost" onClick={() => onChange(NONE)}>Kosongkan</Button>}
+            <Button type="button" size="sm" onClick={() => setOpen(false)}>Pakai Jam Ini</Button>
+          </div>
+        </PopoverContent>
+      </Popover>
     </div>
   );
 }
 
-// One set of inputs for every width (inputs hidden by CSS still post, so two layouts would post every
-// name twice: browser run 3). Compact: one section per day. Regular: the day sections become
-// display:contents and their cells are placed into a staff × day grid by row and column.
-export function WeekForm({ ctx, branch, week, days, today, staff, shifts, leave }: {
-  ctx: RenderedContext; branch: string; week: string; days: string[]; today: string; staff: Staff[]; shifts: ShiftRow[]; leave: Leave[];
+// One set of inputs for every width (inputs hidden by CSS still post, so two layouts would post every name twice: browser run 3).
+// Compact: one day at a time, chosen with the day buttons. Regular: the day sections become display:contents and their cells are placed
+// into a staff × day grid by row and column; seven days fit without sideways scroll.
+export function WeekForm(p: {
+  ctx: RenderedContext; branch: string; week: string; days: string[]; today: string; staff: Staff[]; shifts: ShiftRow[]; previous: ShiftRow[]; closures: Shut[]; leave: Leave[]; title: React.ReactNode; print: React.ReactNode;
 }) {
   const [state, act, pending] = useActionState<JadwalState, FormData>(saveWeekAction, {});
-  // Refused: show what was posted; otherwise what the database holds.
-  const posted = state.error ? state.values ?? {} : null;
-  const value = (s: Staff, d: string): CellValues => {
-    if (!posted) return cellFrom(shifts, s.id, d);
-    const k = (x: string) => posted[`s_${s.id}_${d}_${x}`] ?? "";
-    return { starts: k("starts"), ends: k("ends"), bstart: k("bstart"), bend: k("bend") };
-  };
-  const off = (s: Staff, d: string) => leave.some((l) => !l.cancelledAt && l.staffId === s.id && l.from <= d && d <= l.to);
-  const at = (r: number, c: number) => ({ "--r": r, "--c": c }) as React.CSSProperties;
-  const place = "@[52rem]:[grid-row:var(--r)] @[52rem]:[grid-column:var(--c)]";
+  const [day, setDay] = useState(p.days.find((d) => d >= p.today) ?? p.days[0]); // here, so an answer (the key below) keeps the day shown on a phone
   return (
-    <form action={act} aria-label="Jadwal minggu ini" className="@container grid min-w-0 gap-3" key={state.n ?? 0}>
-      <ContextFields ctx={ctx} />
-      <input type="hidden" name="branch" value={branch} />
-      <input type="hidden" name="week" value={week} />
-      {staff.map((s) => <input key={s.id} type="hidden" name="staff" value={s.id} />)}
-      <div role="region" aria-label={`Kisi jadwal, minggu mulai ${dayLabel(week)}`} tabIndex={0}
-        className="grid min-w-0 gap-4 @[52rem]:max-w-full @[52rem]:grid-cols-[minmax(10rem,auto)_repeat(7,minmax(12.75rem,1fr))] @[52rem]:gap-x-2 @[52rem]:gap-y-3 @[52rem]:overflow-x-auto @[52rem]:rounded-[var(--radius-group)] @[52rem]:border border-border bg-card @[52rem]:p-3 shadow-xs">
+    <form action={act} aria-label="Jadwal minggu ini" className={cn("@container grid min-w-0 gap-3", ABOVE_SAVE_BAR)} key={state.n ?? 0}>
+      <ContextFields ctx={p.ctx} />
+      <input type="hidden" name="branch" value={p.branch} />
+      <input type="hidden" name="week" value={p.week} />
+      {p.staff.map((s) => <input key={s.id} type="hidden" name="staff" value={s.id} />)}
+      <Week {...p} state={state} pending={pending} day={day} setDay={setDay} />
+    </form>
+  );
+}
+
+const roleOf = (s: Staff) => s.roles.map((r) => ROLE_LABEL[r]).join(", ");
+// The role in the name's own bracket ("Tiara (Beauty Consultant)"), which the line under it already says.
+const bracket = (s: Staff) => [...s.roles.map((r) => ROLE_LABEL[r]), "Beauty Consultant"].find((r) => s.name.toLowerCase().includes(`(${r.toLowerCase()}`));
+const at = (r: number, c: number) => ({ "--r": r, "--c": c }) as React.CSSProperties;
+const place = "@[52rem]:[grid-row:var(--r)] @[52rem]:[grid-column:var(--c)]";
+// The edited hours live here, so a new answer (the form's key) starts from the posted values after a refusal, else from the database.
+function Week({ week, days, today, staff, shifts, previous, closures, leave, title, print, state, pending, day, setDay }: {
+  week: string; days: string[]; today: string; staff: Staff[]; shifts: ShiftRow[]; previous: ShiftRow[]; closures: Shut[]; leave: Leave[]; title: React.ReactNode; print: React.ReactNode; state: JadwalState; pending: boolean; day: string; setDay: (d: string) => void;
+}) {
+  const posted = state.error ? state.values ?? {} : null;
+  const [edits, setEdits] = useState<Record<string, CellValues>>(() => {
+    const start: Record<string, CellValues> = {};
+    if (posted) for (const s of staff) for (const d of days) {
+      const k = (x: string) => posted[`s_${s.id}_${d}_${x}`] ?? "";
+      if (d >= today) start[`${s.id}|${d}`] = { starts: k("starts"), ends: k("ends"), bstart: k("bstart"), bend: k("bend") };
+    }
+    return start;
+  });
+  const off = (s: Staff, d: string) => leave.some((l) => !l.cancelledAt && l.staffId === s.id && l.from <= d && d <= l.to);
+  const changed = (s: Staff, d: string) => { const e = edits[`${s.id}|${d}`]; return e !== undefined && !same(e, cellFrom(shifts, s.id, d)); };
+  const dirty = staff.reduce((n, s) => n + days.filter((d) => changed(s, d)).length, 0);
+  // Another week, branch or role puts another grid here, and a reload drops this one: both ask while hours are not saved.
+  useUnsavedWhile("jadwal-staf", dirty > 0, `${dirty} perubahan jadwal belum disimpan dan akan hilang. Tetap pindah?`);
+  const editable = days[6] >= today;
+  // Into the form only: the same edits a press on each box would make, saved by Simpan Jadwal.
+  const copy = () => {
+    const r = copyWeek({ staff: staff.map((s) => s.id), days, today, previous, leave, closures, filled: (s, d) => !same(edits[`${s}|${d}`] ?? cellFrom(shifts, s, d), NONE) });
+    setEdits((e) => ({ ...e, ...r.cells }));
+    return copyMessage(r);
+  };
+  return (
+    <>
+      <CopyWeek copy={editable ? copy : undefined} title={title} print={print} />
+      <div role="group" aria-label="Pilih hari" className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(2.75rem,1fr))] gap-1 @[52rem]:hidden">
+        {days.map((d) => (
+          <button key={d} type="button" aria-pressed={d === day} aria-label={`${dayLabel(d)}${d === today ? ", hari ini" : ""}`} onClick={() => setDay(d)}
+            className={cn("grid min-h-[44px] min-w-0 content-center justify-items-center rounded-lg border py-1 text-xs leading-4 transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+              d === day ? "border-primary bg-tint-select font-semibold text-tint-ink" : "border-border bg-card text-muted-foreground hover:bg-accent active:bg-pressed")}>
+            <span>{dayLabel(d).split(",")[0]}</span><span className="text-sm font-semibold tabular-nums">{Number(d.slice(8))}</span>
+          </button>
+        ))}
+      </div>
+      <div role="region" aria-label={`Kisi jadwal, minggu mulai ${dayLabel(week)}`}
+        className="grid min-w-0 rounded-[var(--radius-group)] border border-border bg-card p-3 @[52rem]:grid-cols-[minmax(9.5rem,1.9fr)_repeat(7,minmax(5.6rem,1fr))] @[52rem]:p-0">
         {/* Regular widths only: the staff column (text, no inputs). */}
-        <span aria-hidden="true" className="hidden font-semibold @[52rem]:block" style={at(1, 1)}>Staf</span>
+        <span aria-hidden="true" className="hidden px-3 py-2.5 text-sm font-medium @[52rem]:block" style={at(1, 1)}>Staf</span>
         {staff.map((s, j) => (
-          <div key={s.id} aria-hidden="true" className={`hidden min-w-0 @[52rem]:block ${place}`} style={at(j + 2, 1)}>
-            <span className="block">{s.name}</span>
-            <span className={hintCls}>{s.roles.map((r) => ROLE_LABEL[r]).join(", ")}</span>
+          <div key={s.id} aria-hidden="true" className={`hidden min-w-0 items-center border-t border-border px-3 py-2 @[52rem]:flex ${place}`} style={at(j + 2, 1)}>
+            <PersonCell name={s.name} role={bracket(s)} detail={roleOf(s)} />
           </div>
         ))}
         {days.map((d, i) => (
-          <section key={d} aria-label={dayLabel(d)} className="grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-3 @[52rem]:contents shadow-xs">
-            <h3 className={`m-0 text-[1.05rem] font-semibold ${place}`} style={at(1, i + 2)}>{dayLabel(d)}</h3>
+          <section key={d} aria-label={dayLabel(d)} className={cn("min-w-0 @[52rem]:contents", d === day ? "grid" : "hidden")}>
+            <h3 className={cn("m-0 flex min-w-0 items-center gap-1.5 pb-2 text-sm font-medium @[52rem]:justify-center @[52rem]:pb-0", place)} style={at(1, i + 2)}>
+              <span className="@[52rem]:font-normal @[52rem]:text-muted-foreground">{dayLabel(d).split(",")[0]}</span>
+              <span className={cn("tabular inline-grid min-h-[1.75rem] place-items-center", d === today && "min-w-[1.75rem] rounded-full bg-primary font-semibold text-primary-foreground")}>{Number(d.slice(8))}</span>
+              <span className="@[52rem]:sr-only">{dayLabel(d).split(" ").at(-1)}{d === today && " · Hari ini"}</span>
+            </h3>
             {staff.map((s, j) => (
-              <div key={s.id} className={`grid min-w-0 gap-1 border-t border-[var(--separator)] pt-2 @[52rem]:border-0 @[52rem]:pt-0 ${place}`} style={at(j + 2, i + 2)}>
-                <span className="font-semibold @[52rem]:hidden">{s.name} <span className={hintCls}>· {s.roles.map((r) => ROLE_LABEL[r]).join(", ")}</span></span>
-                <Cell staff={s} date={d} v={value(s, d)} past={d < today} onLeave={off(s, d)} />
+              <div key={s.id} className={`grid min-w-0 items-center gap-x-3 gap-y-1.5 border-t border-border py-2 @[18rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @[52rem]:grid-cols-[minmax(0,1fr)] @[52rem]:justify-items-center @[52rem]:px-1 @[52rem]:[&>*]:w-full ${d < today ? "@[52rem]:text-center" : ""} ${place}`} style={at(j + 2, i + 2)}>
+                <span className="min-w-0 @[52rem]:hidden"><PersonCell name={s.name} role={bracket(s)} detail={roleOf(s)} /></span>
+                <Cell staff={s} date={d} v={edits[`${s.id}|${d}`] ?? cellFrom(shifts, s.id, d)} changed={changed(s, d)} past={d < today} onLeave={off(s, d)}
+                  onChange={(v) => setEdits((e) => ({ ...e, [`${s.id}|${d}`]: v }))} />
               </div>
             ))}
           </section>
         ))}
       </div>
-      <p className={hintCls}>Baris atas: jam kerja (mulai, selesai). Baris bawah: istirahat (opsional). Kosongkan jam untuk hari libur staf; pilih 24.00 untuk sampai tengah malam. Hari yang sudah lewat tidak dapat diubah.</p>
-      <Notice s={state} />
-      <div><Button type="submit" aria-disabled={pending}>Simpan Jadwal</Button></div>
-    </form>
+      {editable ? (
+        <>
+          <p className={`${hintCls} m-0 max-w-[70ch]`}>Tekan satu kotak untuk mengisi jam kerja dan istirahat (angka kecil di bawahnya). Kosongkan untuk hari libur staf; pilih 24.00 untuk sampai tengah malam. Hari yang sudah lewat tidak dapat diubah.</p>
+          <SaveBar answer={state} details={<Conflicts s={state} />} note={dirty > 0 ? `${dirty} perubahan belum disimpan` : undefined} pending={pending}>Simpan Jadwal</SaveBar>
+        </>
+      ) : <p className={`${hintCls} m-0`}>Minggu ini sudah lewat, jadi jadwalnya tidak dapat diubah.</p>}
+    </>
   );
 }
 
-function Field({ label, children }: { label: string; children: (id: string) => React.ReactNode }) {
-  const id = useId();
-  return (
-    <div className="grid min-w-0 content-start gap-1">
-      <label htmlFor={id} className="text-sm font-medium text-foreground">{label}</label>
-      {children(id)}
-    </div>
-  );
-}
-
-export function AddLeaveForm({ ctx, branch, staff, today }: { ctx: RenderedContext; branch: string; staff: Staff[]; today: string }) {
+export function AddLeaveForm({ ctx, branch, staff, today, start }: { ctx: RenderedContext; branch: string; staff: Staff[]; today: string; start?: Record<string, string> }) {
   const [state, act, pending] = useActionState<JadwalState, FormData>(addLeaveAction, {});
-  const v = state.error ? state.values ?? {} : {};
+  const v = state.error ? state.values ?? {} : state.ok ? {} : start ?? {};
   return (
     <form action={act} aria-label="Catat ketidakhadiran" className="@container grid min-w-0 gap-3" key={state.n ?? 0}>
       <ContextFields ctx={ctx} />
       <input type="hidden" name="branch" value={branch} />
       <div className="grid min-w-0 gap-3 @[40rem]:grid-cols-2 items-start">
         <Field label="Staf">
-          {(id) => (
-            <FormCombobox id={id} name="staff" defaultValue={v.staff ?? ""} searchPlaceholder="Cari staf…">
+          {(c) => (
+            <FormCombobox {...c} name="staff" defaultValue={v.staff ?? ""} searchPlaceholder="Cari staf…">
               <option value="">Pilih staf</option>
               {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </FormCombobox>
           )}
         </Field>
         <Field label="Jenis">
-          {(id) => (
-            <FormSelect id={id} name="kind" defaultValue={v.kind ?? "leave"}>
+          {(c) => (
+            <FormSelect {...c} name="kind" defaultValue={v.kind ?? "leave"}>
               {Object.entries(LEAVE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </FormSelect>
           )}
         </Field>
-        <Field label="Dari tanggal">{(id) => <FormDatePicker id={id} name="from" min={today} defaultValue={v.from ?? ""}  />}</Field>
-        <Field label="Sampai tanggal">{(id) => <FormDatePicker id={id} name="to" min={today} defaultValue={v.to ?? ""}  />}</Field>
+        <Field label="Dari tanggal">{(c) => <FormDatePicker {...c} name="from" min={today} defaultValue={v.from ?? ""}  />}</Field>
+        <Field label="Sampai tanggal">{(c) => <FormDatePicker {...c} name="to" min={today} defaultValue={v.to ?? ""}  />}</Field>
       </div>
-      <Field label="Alasan">{(id) => <input id={id} className={input} name="reason" defaultValue={v.reason ?? ""} placeholder="Tulis alasan ketidakhadiran" />}</Field>
-      <Notice s={state} />
-      <div><Button type="submit" variant="secondary" aria-disabled={pending}>Catat</Button></div>
+      <Field label="Alasan">{(c) => <input {...c} className={input} name="reason" defaultValue={v.reason ?? ""} placeholder="Tulis alasan ketidakhadiran" />}</Field>
+      <FormNotice answer={state} />
+      <Conflicts s={state} />
+      {state.conflicts && state.conflicts.length > 0 && v.staff && v.from && (
+        <Link href={affectedHref(v.branch ?? branch, { kind: "staff", id: v.staff }, v.from, v.to || v.from)} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "justify-self-start no-underline")}>Lihat semua janji yang terdampak</Link>
+      )}
+      <div className="flex justify-end"><Button type="submit" variant="outline" aria-disabled={pending}>Catat</Button></div>
     </form>
   );
 }
 
+// Batalkan opens a dialog that asks why; a refusal stays there with the reason as typed.
 export function CancelLeave({ ctx, id, label }: { ctx: RenderedContext; id: string; label: string }) {
   const [state, act, pending] = useActionState<JadwalState, FormData>(cancelLeaveAction, {});
-  const rid = useId();
+  const [open, setOpen] = useState(false);
   return (
-    <form action={act} aria-label={`Batalkan ${label}`} className="grid min-w-0 gap-2 @[30rem]:grid-cols-[minmax(0,1fr)_auto] @[30rem]:items-end" key={state.n ?? 0}>
-      <ContextFields ctx={ctx} />
-      <input type="hidden" name="id" value={id} />
-      <div className="grid min-w-0 content-start gap-1">
-        <label htmlFor={rid} className="text-[0.88rem]">Alasan pembatalan</label>
-        <input id={rid} className={input} name="reason" defaultValue={state.error ? state.values?.reason ?? "" : ""} placeholder="Tulis alasan pembatalan" />
-      </div>
-      <div><Button type="submit" variant="secondary" aria-disabled={pending}>Batalkan</Button></div>
-      <div className="@[30rem]:col-span-2"><Notice s={state} /></div>
-    </form>
+    <>
+      <AlertDialog open={open} onOpenChange={setOpen}>
+        <AlertDialogTrigger asChild><Button type="button" variant="ghost" size="sm">Batalkan<span className="sr-only">{` ${label}`}</span></Button></AlertDialogTrigger>
+        <AlertDialogContent>
+          <form action={act} aria-label={`Batalkan ${label}`} className="grid min-w-0 gap-4" key={state.n ?? 0}>
+            <ContextFields ctx={ctx} />
+            <input type="hidden" name="id" value={id} />
+            <AlertDialogHeader>
+              <AlertDialogTitle>{`Batalkan ${label}?`}</AlertDialogTitle>
+              <AlertDialogDescription>Staf kembali bisa dijadwalkan pada hari itu.</AlertDialogDescription>
+            </AlertDialogHeader>
+            <Field label="Alasan pembatalan">{(c) => <input {...c} className={input} name="reason" defaultValue={state.error ? state.values?.reason ?? "" : ""} placeholder="Tulis alasan pembatalan" />}</Field>
+            <FormNotice answer={state} /><Conflicts s={state} />
+            <AlertDialogFooter>
+              <AlertDialogCancel>Kembali</AlertDialogCancel>
+              <Button type="submit" variant="destructive" aria-disabled={pending}>{pending ? "Membatalkan…" : "Batalkan"}</Button>
+            </AlertDialogFooter>
+          </form>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }

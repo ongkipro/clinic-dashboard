@@ -4,9 +4,11 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
+import type { Role } from "../../../../auth/policy";
 import { ListPage } from "../../../../components/templates/templates";
 import { loadRekon } from "./data";
 import { Rekon } from "./view";
+import { READERS } from "./load";
 
 export const metadata: Metadata = { title: "Rekonsiliasi — Clinic Dashboard" };
 type Q = Record<string, string | string[] | undefined>;
@@ -18,13 +20,13 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const r = await loadRekon({ dari: one(sp.dari), sampai: one(sp.sampai), cabang: one(sp.cabang) });
   if (r.kind === "redirect") redirect(r.to);
   if (r.kind === "not-found") notFound(); // another tenant's branch id (TEN-1)
-  if (r.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "rekonsiliasi" }} />;
+  if (r.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "rekonsiliasi", page: "/keuangan/rekon", roles: [...READERS] as Role[], role: r.role }} />;
   return <Rekon as="section" {...r.props} />;
 }
 
 export default function Page({ searchParams }: { searchParams: Promise<Q> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<ListPage as="section" title={TITLE} state={{ kind: "loading" }} />}>
         <Body searchParams={searchParams} />
       </Suspense>

@@ -11,9 +11,16 @@
 // - dispensings / dispensing_lines / labels (DATA-26, DATA-72; clinical): one dispensing per product selection item or
 //   prescription item; prepared (no stock moves, CLIN-017), handed over once after the seven checks (CLIN-018), its
 //   batches written at the handover; one label row per dispensing with its print count.
+// - visit_package_choices / visit_no_purchases (personal; 0215): the BC's other two answers at Diskusi Pilihan: a package of the plan
+//   the cashier will sell, and "pasien tidak membeli" with a fixed reason word; written once, taken back once, never deleted.
+// - product_declines (personal; 0232): "tidak diambil", marked by front office on a waiting product, ended once by a withdrawal, the
+//   pharmacist or a release. dispensing_releases (clinical; 0232): a medicine that goes out before it is paid, for safety or for a complaint.
+// - 0253 (P17), all clinical and written only by its definers: prescription_pickups (the rest or a repeat a patient comes back for: waiting → billed or
+//   cancelled, or back to the doctor), prescription_copies (why a copy was made), dispensing_splits (one hand-over in two), medicine_compoundings (what
+//   the pharmacy made itself). A later part or a repeat is a dispensing without a visit: its bill line plus its prescription line, `part` counts on the line.
 // - stock_batch_holds (personal): every batch hold and release with its reason (insert-only history, PR-18).
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, jsonb, numeric, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, foreignKey, index, integer, jsonb, numeric, pgTable, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { catalogItems, catalogVersions } from "../catalog/schema";
 import { invoiceLines } from "../cashier/schema";
 import { planItems } from "../clinical/schema";
@@ -63,8 +70,78 @@ export const selections = pgTable(
     unique("selections_scope_key").on(t.tenantId, t.branchId, t.visitId, t.id),
     unique("selections_visit_key").on(t.tenantId, t.visitId),
     unique("selections_command_key").on(t.tenantId, t.commandKey),
+    index("selections_confirmed_idx").on(t.tenantId, t.confirmedAt), // 0187 (HYG-AUDIT-109)
     check("selections_check", sql`${KEY(t.commandKey)} and ${t.confirmedAs} in ('bc','doctor','fo_cashier')
       and (${t.signatureRef} is null or length(${t.signatureRef}) between 8 and 200)`),
+  ],
+);
+
+// 0215 (17:120, 17:341). The words of the reason are in pendampingan/choices-labels.ts; "not_said" is a real answer.
+export const NO_PURCHASE_REASONS = ["price", "thinking", "family", "time", "consultation_only", "not_said", "other"] as const;
+
+export const visitPackageChoices = pgTable(
+  "visit_package_choices",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    visitId: uuid("visit_id").notNull(),
+    patientId: uuid("patient_id").notNull(),
+    planItemId: uuid("plan_item_id").notNull(),
+    itemId: uuid("item_id").notNull(),
+    commandKey: text("command_key").notNull(),
+    chosenBy: uuid("chosen_by").notNull(),
+    chosenAs: text("chosen_as").notNull(),
+    chosenAt: timestamp("chosen_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    withdrawnBy: uuid("withdrawn_by"),
+    withdrawnAs: text("withdrawn_as"),
+    withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "visit_package_choices_visit_fk", columns: [t.tenantId, t.branchId, t.visitId], foreignColumns: [visits.tenantId, visits.branchId, visits.id] }).onDelete("restrict"),
+    foreignKey({ name: "visit_package_choices_patient_fk", columns: [t.tenantId, t.patientId], foreignColumns: [patients.tenantId, patients.id] }).onDelete("restrict"),
+    foreignKey({ name: "visit_package_choices_plan_item_fk", columns: [t.tenantId, t.planItemId], foreignColumns: [planItems.tenantId, planItems.id] }).onDelete("restrict"),
+    foreignKey({ name: "visit_package_choices_item_fk", columns: [t.tenantId, t.itemId], foreignColumns: [catalogItems.tenantId, catalogItems.id] }).onDelete("restrict"),
+    foreignKey({ name: "visit_package_choices_by_fk", columns: [t.tenantId, t.chosenBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "visit_package_choices_withdrawn_by_fk", columns: [t.tenantId, t.withdrawnBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("visit_package_choices_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("visit_package_choices_command_key").on(t.tenantId, t.commandKey),
+    uniqueIndex("visit_package_choices_live_key").on(t.tenantId, t.visitId, t.planItemId).where(sql`${t.withdrawnAt} is null`),
+    index("visit_package_choices_branch_idx").on(t.tenantId, t.branchId, t.chosenAt),
+    check("visit_package_choices_check", sql`${KEY(t.commandKey)} and ${t.chosenAs} = 'bc'
+      and num_nonnulls(${t.withdrawnBy}, ${t.withdrawnAs}, ${t.withdrawnAt}) in (0, 3)`),
+  ],
+);
+
+export const visitNoPurchases = pgTable(
+  "visit_no_purchases",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    visitId: uuid("visit_id").notNull(),
+    patientId: uuid("patient_id").notNull(),
+    reason: text("reason").notNull(),
+    commandKey: text("command_key").notNull(),
+    recordedBy: uuid("recorded_by").notNull(),
+    recordedAs: text("recorded_as").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    withdrawnBy: uuid("withdrawn_by"),
+    withdrawnAs: text("withdrawn_as"),
+    withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "visit_no_purchases_visit_fk", columns: [t.tenantId, t.branchId, t.visitId], foreignColumns: [visits.tenantId, visits.branchId, visits.id] }).onDelete("restrict"),
+    foreignKey({ name: "visit_no_purchases_patient_fk", columns: [t.tenantId, t.patientId], foreignColumns: [patients.tenantId, patients.id] }).onDelete("restrict"),
+    foreignKey({ name: "visit_no_purchases_by_fk", columns: [t.tenantId, t.recordedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "visit_no_purchases_withdrawn_by_fk", columns: [t.tenantId, t.withdrawnBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("visit_no_purchases_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("visit_no_purchases_command_key").on(t.tenantId, t.commandKey),
+    uniqueIndex("visit_no_purchases_live_key").on(t.tenantId, t.visitId).where(sql`${t.withdrawnAt} is null`),
+    check("visit_no_purchases_check", sql`${KEY(t.commandKey)} and ${t.recordedAs} = 'bc' and ${t.reason} in (${inList(NO_PURCHASE_REASONS)})
+      and num_nonnulls(${t.withdrawnBy}, ${t.withdrawnAs}, ${t.withdrawnAt}) in (0, 3)`),
   ],
 );
 
@@ -93,6 +170,7 @@ export const selectionItems = pgTable(
     unique("selection_items_tenant_id_id_key").on(t.tenantId, t.id),
     unique("selection_items_scope_key").on(t.tenantId, t.branchId, t.visitId, t.id),
     unique("selection_items_plan_item_key").on(t.tenantId, t.selectionId, t.planItemId),
+    index("selection_items_plan_item_idx").on(t.tenantId, t.planItemId), // 0187 (HYG-AUDIT-109)
     unique("selection_items_request_key").on(t.tenantId, t.materialRequestId),
     check("selection_items_check", sql`${t.kind} in (${inList(SELECTION_KINDS)}) and ${qty(t.quantity)}
       and (${t.materialRequestId} is null or ${t.kind} = 'service')`),
@@ -195,6 +273,8 @@ export const prescriptionItems = pgTable(
     signa: text("signa").notNull(),
     quantity: numeric("quantity").notNull(),
     externalUse: boolean("external_use").notNull().default(false),
+    repeats: smallint("repeats").notNull().default(0),
+    supplyDays: smallint("supply_days"),
     addedAt: timestamp("added_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
     removedAt: timestamp("removed_at", { withTimezone: true }),
   },
@@ -208,6 +288,8 @@ export const prescriptionItems = pgTable(
     unique("prescription_items_scope_key").on(t.tenantId, t.branchId, t.visitId, t.id),
     check("prescription_items_check", sql`${qty(t.quantity)} and ${text3(t.signa, 200)}
       and (${t.kfaCode} is null or ${t.kfaCode} ~ '^[0-9A-Za-z.-]{3,40}$')`),
+    check("prescription_items_repeat_check", sql`${t.repeats} between 0 and 9 and (${t.supplyDays} is null or ${t.supplyDays} between 1 and 366)
+      and (${t.repeats} = 0 or ${t.supplyDays} is not null and ${t.repeats} * ${t.supplyDays} < 90)`),
   ],
 );
 
@@ -240,6 +322,8 @@ export const dispensings = pgTable(
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     cancelledBy: uuid("cancelled_by"),
     cancelReason: text("cancel_reason"),
+    part: smallint("part").notNull().default(1),
+    supplyDays: smallint("supply_days"),
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -257,14 +341,18 @@ export const dispensings = pgTable(
     unique("dispensings_tenant_id_id_key").on(t.tenantId, t.id),
     unique("dispensings_scope_key").on(t.tenantId, t.branchId, t.id),
     unique("dispensings_selection_item_key").on(t.tenantId, t.selectionItemId),
-    unique("dispensings_prescription_item_key").on(t.tenantId, t.prescriptionItemId),
-    unique("dispensings_invoice_line_key").on(t.tenantId, t.invoiceLineId),
+    uniqueIndex("dispensings_prescription_visit_key").on(t.tenantId, t.prescriptionItemId).where(sql`${t.visitId} is not null`),
+    index("dispensings_prescription_item_idx").on(t.tenantId, t.prescriptionItemId),
+    unique("dispensings_invoice_line_part_key").on(t.tenantId, t.invoiceLineId, t.part),
+    foreignKey({ name: "dispensings_prescription_line_fk", columns: [t.tenantId, t.prescriptionItemId], foreignColumns: [prescriptionItems.tenantId, prescriptionItems.id] }).onDelete("restrict"),
     foreignKey({ name: "dispensings_invoice_line_fk", columns: [t.tenantId, t.invoiceLineId], foreignColumns: [invoiceLines.tenantId, invoiceLines.id] }).onDelete("restrict"),
     unique("dispensings_prepare_key").on(t.tenantId, t.prepareKey),
     unique("dispensings_hand_key").on(t.tenantId, t.handKey),
     index("dispensings_queue_idx").on(t.tenantId, t.branchId, t.state, t.queuedAt),
+    index("dispensings_handed_idx").on(t.tenantId, t.handedAt), // 0187 (HYG-AUDIT-109)
     check("dispensings_check", sql`${t.state} in (${inList(DISPENSING_STATES)}) and ${qty(t.quantity)}
-      and num_nonnulls(${t.selectionItemId}, ${t.prescriptionItemId}, ${t.invoiceLineId}) = 1
+      and num_nonnulls(${t.selectionItemId}, case when ${t.visitId} is not null then ${t.prescriptionItemId} end, ${t.invoiceLineId}) = 1
+      and ${t.part} between 1 and 20 and (${t.supplyDays} is null or ${t.supplyDays} between 1 and 366)
       and ((${t.invoiceLineId} is null) = (${t.visitId} is not null)) and (${t.visitId} is null or ${t.patientId} is not null)
       and num_nonnulls(${t.preparedAt}, ${t.preparedBy}, ${t.prepareKey}, ${t.depotId}) in (0, 4)
       and num_nonnulls(${t.handedAt}, ${t.handedBy}, ${t.handKey}, ${t.checks}) in (0, 4)
@@ -275,6 +363,74 @@ export const dispensings = pgTable(
       and (${t.checks} is null or jsonb_typeof(${t.checks}) = 'object')
       and (${t.exceptionNote} is null or ${text3(t.exceptionNote, 500)}) and (${t.exceptionNote} is null or ${t.handedAt} is not null)
       and (${t.cancelReason} is null or ${text3(t.cancelReason, 300)})`),
+  ],
+);
+
+// 0232 (P03, rulebook 26 and 27).
+export const productDeclines = pgTable(
+  "product_declines",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    visitId: uuid("visit_id").notNull(),
+    dispensingId: uuid("dispensing_id").notNull(),
+    units: integer("units").notNull(),
+    cause: text("cause").notNull(),
+    commandKey: text("command_key").notNull(),
+    declinedBy: uuid("declined_by").notNull(),
+    declinedAs: text("declined_as").notNull(),
+    declinedAt: timestamp("declined_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    ended: text("ended"),
+    endedBy: uuid("ended_by"),
+    endedAs: text("ended_as"),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "product_declines_visit_fk", columns: [t.tenantId, t.branchId, t.visitId], foreignColumns: [visits.tenantId, visits.branchId, visits.id] }).onDelete("restrict"),
+    foreignKey({ name: "product_declines_dispensing_fk", columns: [t.tenantId, t.branchId, t.dispensingId], foreignColumns: [dispensings.tenantId, dispensings.branchId, dispensings.id] }).onDelete("restrict"),
+    foreignKey({ name: "product_declines_by_fk", columns: [t.tenantId, t.declinedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "product_declines_ended_by_fk", columns: [t.tenantId, t.endedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("product_declines_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("product_declines_command_key").on(t.tenantId, t.commandKey),
+    uniqueIndex("product_declines_open_key").on(t.tenantId, t.dispensingId).where(sql`${t.endedAt} is null`),
+    index("product_declines_visit_idx").on(t.tenantId, t.visitId),
+    check("product_declines_check", sql`${KEY(t.commandKey)} and ${t.units} between 1 and 10000
+      and ${t.cause} in ('not_taken','refunded') and ${t.declinedAs} in ('owner','manager','fo_cashier','finance')
+      and num_nonnulls(${t.ended}, ${t.endedBy}, ${t.endedAs}, ${t.endedAt}) in (0, 4)
+      and (${t.ended} is null or ${t.ended} in ('withdrawn','settled','released'))`),
+  ],
+);
+
+// The complaint and incident FKs are in the migration (their tables are in the clinical and safety modules).
+export const dispensingReleases = pgTable(
+  "dispensing_releases",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    dispensingId: uuid("dispensing_id").notNull(),
+    kind: text("kind", { enum: ["safety", "complaint"] }).notNull(),
+    reason: text("reason"),
+    complaintId: uuid("complaint_id"),
+    incidentId: uuid("incident_id"),
+    commandKey: text("command_key").notNull(),
+    releasedBy: uuid("released_by").notNull(),
+    releasedAs: text("released_as").notNull(),
+    releasedAt: timestamp("released_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "dispensing_releases_dispensing_fk", columns: [t.tenantId, t.branchId, t.dispensingId], foreignColumns: [dispensings.tenantId, dispensings.branchId, dispensings.id] }).onDelete("restrict"),
+    foreignKey({ name: "dispensing_releases_by_fk", columns: [t.tenantId, t.releasedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("dispensing_releases_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("dispensing_releases_command_key").on(t.tenantId, t.commandKey),
+    unique("dispensing_releases_dispensing_key").on(t.tenantId, t.dispensingId),
+    check("dispensing_releases_check", sql`${KEY(t.commandKey)} and ${t.releasedAs} in ('pharmacist','doctor')
+      and (${t.kind} = 'safety' and ${t.reason} is not null and num_nonnulls(${t.complaintId}, ${t.incidentId}) = 0
+           or ${t.kind} = 'complaint' and num_nonnulls(${t.complaintId}, ${t.incidentId}) = 1)
+      and (${t.reason} is null or ${text3(t.reason, 300)})`),
   ],
 );
 
@@ -344,6 +500,138 @@ export const stockBatchHolds = pgTable(
     unique("stock_batch_holds_tenant_id_id_key").on(t.tenantId, t.id),
     index("stock_batch_holds_batch_idx").on(t.tenantId, t.batchId, t.at),
     check("stock_batch_holds_check", sql`${t.fromState} in (${inList(HOLD_STATES)}) and ${t.toState} in (${inList(HOLD_STATES)})
-      and ${t.fromState} <> ${t.toState} and ${t.as} = 'pharmacist' and ${text3(t.reason, 300)}`),
+      and ${t.fromState} <> ${t.toState} and (${t.as} = 'pharmacist' or ${t.toState} = 'quarantined' and ${t.as} in ('owner','manager','fo_cashier','finance')) and ${text3(t.reason, 300)}`),
+  ],
+);
+
+// 0253 (P17).
+export const prescriptionPickups = pgTable(
+  "prescription_pickups",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    prescriptionId: uuid("prescription_id").notNull(),
+    prescriptionItemId: uuid("prescription_item_id").notNull(),
+    kind: text("kind", { enum: ["rest", "repeat"] }).notNull(),
+    quantity: numeric("quantity").notNull(),
+    changed: jsonb("changed").notNull(),
+    earlyFrom: date("early_from"),
+    earlyReason: text("early_reason"),
+    state: text("state", { enum: ["waiting", "billed", "cancelled", "doctor"] }).notNull().default("waiting"),
+    invoiceLineId: uuid("invoice_line_id"),
+    commandKey: text("command_key").notNull(),
+    requestedBy: uuid("requested_by").notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    closedBy: uuid("closed_by"),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    closeReason: text("close_reason"),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "prescription_pickups_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "prescription_pickups_prescription_fk", columns: [t.tenantId, t.prescriptionId], foreignColumns: [prescriptions.tenantId, prescriptions.id] }).onDelete("restrict"),
+    foreignKey({ name: "prescription_pickups_item_fk", columns: [t.tenantId, t.prescriptionItemId], foreignColumns: [prescriptionItems.tenantId, prescriptionItems.id] }).onDelete("restrict"),
+    foreignKey({ name: "prescription_pickups_line_fk", columns: [t.tenantId, t.invoiceLineId], foreignColumns: [invoiceLines.tenantId, invoiceLines.id] }).onDelete("restrict"),
+    foreignKey({ name: "prescription_pickups_by_fk", columns: [t.tenantId, t.requestedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "prescription_pickups_closed_by_fk", columns: [t.tenantId, t.closedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("prescription_pickups_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("prescription_pickups_command_key").on(t.tenantId, t.commandKey),
+    uniqueIndex("prescription_pickups_open_key").on(t.tenantId, t.prescriptionItemId).where(sql`${t.state} = 'waiting'`),
+    index("prescription_pickups_branch_idx").on(t.tenantId, t.branchId, t.state, t.requestedAt),
+    check("prescription_pickups_check", sql`${t.kind} in ('rest','repeat') and ${t.state} in ('waiting','billed','cancelled','doctor')
+      and ${t.quantity} between 1 and 10000 and ${t.quantity} = trunc(${t.quantity})
+      and jsonb_typeof(${t.changed}) = 'object' and (${t.earlyFrom} is null) = (${t.earlyReason} is null)
+      and (${t.earlyReason} is null or ${text3(t.earlyReason, 300)}) and (${t.closeReason} is null or ${text3(t.closeReason, 300)})
+      and (${t.state} = 'billed') = (${t.invoiceLineId} is not null)
+      and num_nonnulls(${t.closedBy}, ${t.closedAt}) = case when ${t.state} in ('billed','cancelled') then 2 else 0 end and ${KEY(t.commandKey)}`),
+  ],
+);
+
+export const prescriptionCopies = pgTable(
+  "prescription_copies",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    prescriptionId: uuid("prescription_id").notNull(),
+    purpose: text("purpose", { enum: ["arsip", "beli_lain"] }).notNull(),
+    commandKey: text("command_key").notNull(),
+    by: uuid("by").notNull(),
+    as: text("as").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "prescription_copies_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "prescription_copies_prescription_fk", columns: [t.tenantId, t.prescriptionId], foreignColumns: [prescriptions.tenantId, prescriptions.id] }).onDelete("restrict"),
+    foreignKey({ name: "prescription_copies_by_fk", columns: [t.tenantId, t.by], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("prescription_copies_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("prescription_copies_command_key").on(t.tenantId, t.commandKey),
+    index("prescription_copies_rx_idx").on(t.tenantId, t.prescriptionId),
+    check("prescription_copies_check", sql`${t.purpose} in ('arsip','beli_lain') and ${t.as} = 'pharmacist' and ${KEY(t.commandKey)}`),
+  ],
+);
+
+export const dispensingSplits = pgTable(
+  "dispensing_splits",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    dispensingId: uuid("dispensing_id").notNull(),
+    restDispensingId: uuid("rest_dispensing_id"), // null = the rest was not billed and stays open on the prescription
+    quantityBefore: numeric("quantity_before").notNull(),
+    quantityNow: numeric("quantity_now").notNull(),
+    commandKey: text("command_key").notNull(),
+    by: uuid("by").notNull(),
+    as: text("as").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "dispensing_splits_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "dispensing_splits_dispensing_fk", columns: [t.tenantId, t.dispensingId], foreignColumns: [dispensings.tenantId, dispensings.id] }).onDelete("restrict"),
+    foreignKey({ name: "dispensing_splits_rest_fk", columns: [t.tenantId, t.restDispensingId], foreignColumns: [dispensings.tenantId, dispensings.id] }).onDelete("restrict"),
+    foreignKey({ name: "dispensing_splits_by_fk", columns: [t.tenantId, t.by], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("dispensing_splits_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("dispensing_splits_command_key").on(t.tenantId, t.commandKey),
+    index("dispensing_splits_dispensing_idx").on(t.tenantId, t.dispensingId),
+    check("dispensing_splits_check", sql`${t.quantityNow} > 0 and ${t.quantityNow} < ${t.quantityBefore} and ${t.as} = 'pharmacist' and ${KEY(t.commandKey)}`),
+  ],
+);
+
+export const medicineCompoundings = pgTable(
+  "medicine_compoundings",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    dispensingId: uuid("dispensing_id").notNull(),
+    itemId: uuid("item_id").notNull(),
+    batchId: uuid("batch_id").notNull(),
+    depotId: uuid("depot_id").notNull(),
+    quantity: numeric("quantity").notNull(),
+    useBy: date("use_by").notNull(),
+    storage: text("storage", { enum: ["ruang", "sejuk", "dingin"] }).notNull(),
+    ingredients: jsonb("ingredients").notNull(),
+    commandKey: text("command_key").notNull(),
+    by: uuid("by").notNull(),
+    as: text("as").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "medicine_compoundings_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "medicine_compoundings_dispensing_fk", columns: [t.tenantId, t.dispensingId], foreignColumns: [dispensings.tenantId, dispensings.id] }).onDelete("restrict"),
+    foreignKey({ name: "medicine_compoundings_item_fk", columns: [t.tenantId, t.itemId], foreignColumns: [stockItems.tenantId, stockItems.id] }).onDelete("restrict"),
+    foreignKey({ name: "medicine_compoundings_batch_fk", columns: [t.tenantId, t.batchId], foreignColumns: [stockBatches.tenantId, stockBatches.id] }).onDelete("restrict"),
+    foreignKey({ name: "medicine_compoundings_by_fk", columns: [t.tenantId, t.by], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "medicine_compoundings_depot_fk", columns: [t.tenantId, t.branchId, t.depotId], foreignColumns: [depots.tenantId, depots.branchId, depots.id] }).onDelete("restrict"),
+    unique("medicine_compoundings_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("medicine_compoundings_command_key").on(t.tenantId, t.commandKey),
+    index("medicine_compoundings_dispensing_idx").on(t.tenantId, t.dispensingId),
+    check("medicine_compoundings_check", sql`${t.quantity} > 0 and ${t.storage} in ('ruang','sejuk','dingin') and ${t.as} = 'pharmacist'
+      and jsonb_typeof(${t.ingredients}) = 'array' and jsonb_array_length(${t.ingredients}) between 1 and 20 and ${KEY(t.commandKey)}`),
   ],
 );

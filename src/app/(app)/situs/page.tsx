@@ -1,207 +1,194 @@
-// Situs Klinik admin workspace (UX-50, PR-64, PR-65; T-123).
-// Roles: owner, admin_pusat, marketing, facility_head (clinical review of treatment web copy).
+// Situs Klinik admin workspace (UX-50, PR-64, PR-65; T-123): Identitas, Perawatan and Penerbitan as sections of frame.tsx (?bagian=); one
+// treatment's text is edited and reviewed on its own page (perawatan/[itemId]). Roles: data.ts.
 import { cn } from "cn";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { TriangleAlert } from "lucide-react";
+import { DataTable, UntilTier } from "../../../components/templates/data-table";
+import { FormSection } from "../../../components/templates/form-page";
+import { ItemCell } from "../../../components/templates/person";
+import { Row, RowList } from "../../../components/templates/templates";
 import { buttonVariants } from "../../../components/ui/button";
-import { BlockedState, LoadingList } from "../../../components/ui/states";
+import { LinkTabs } from "../../../components/ui/link-tabs";
+import { EmptyState, LoadingList, PermissionState } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
-import { withTenantContext } from "../../../db/rls/context";
-import { renderedContext } from "../../../modules/org/context/context";
-import { appPool, requestContext } from "../../../modules/org/context/store";
-import { checklist, checkTreatment, getSiteAdminView } from "../../../modules/public-site";
-import { PublishControls, ServiceWebFieldCard, SiteSettingsForm } from "./forms";
+import { checklist, checkTreatment, type SiteAdminView } from "../../../modules/public-site";
+import { loadSitus } from "./data";
+import { when } from "./dokter/labels";
+import { PublishControls, SiteSettingsForm } from "./forms";
+import { SitusFrame, type SitusOk, TITLE } from "./frame";
+import { type Blocker, blockers, offline, TEXT_STATE, type TextState, textState } from "./labels";
 import { SiteMediaForms } from "./media-form";
 
 export const metadata: Metadata = { title: "Situs Klinik — Clinic Dashboard" };
 
-const ALLOWED_ROLES = new Set(["owner", "admin_pusat", "marketing", "facility_head"]);
+type SP = Record<string, string | string[] | undefined>;
 
-async function Body() {
-  const rc = await requestContext();
-  if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") {
-    return (
-      <BlockedState
-        reason="Sesi Anda belum memiliki peran aktif."
-        unblock="Hubungi Owner atau Admin Pusat."
-      />
-    );
-  }
-  // Scope is per acting role (identity.ts: app.roles carries the acting role only), as on every other page.
-  const role = rc.active.context.actingRole;
-  if (!ALLOWED_ROLES.has(role)) {
-    return (
-      <BlockedState
-        reason="Anda tidak memiliki akses ke pengelolaan Situs Klinik"
-        unblock="Halaman ini hanya tersedia untuk Marketing, Admin Pusat, Owner, dan Penanggung Jawab Klinik"
-      />
-    );
-  }
-
-  const ctx = renderedContext(rc.active.context);
-  const view = await withTenantContext(await appPool(), rc.active.context, (db) => getSiteAdminView(db));
-  const activeBranchCount = view.branches.filter((b) => b.inPublishWindow).length;
-  const siteState = view.site?.state ?? "draft";
-  const canApproveClinical = role === "owner" || role === "facility_head";
-  // site_save_settings / site_save_web_field / site_publish admit owner, admin_pusat and marketing only (0136); the
-  // facility head reviews treatment copy and approves it, nothing else.
-  const canEdit = role !== "facility_head";
-
-  // F2-08 (a): the four-row compliance checklist (CHECKLIST / checklist(), rules.ts) over the treatments marked for
-  // the public site, run before Terbitkan. It lints the saved copy only; publishPublicSite still rebuilds and lints the
-  // locked facts server-side (DEC-128), so this panel informs and never decides.
-  const marked = view.services.filter((s) => s.webField?.published);
-  const checks = checklist(
-    marked.map((s) => {
-      const wf = s.webField!;
-      return {
-        name: s.name,
-        violations: checkTreatment({
-          slug: wf.publicSlug,
-          name: s.name,
-          purpose: wf.purpose,
-          performedBy: wf.performedBy,
-          durationMin: s.durationMin,
-          downtime: wf.downtime,
-          sessions: wf.sessions,
-          intervalDays: wf.intervalDays,
-          contraindications: s.contraindications,
-          priceNote: wf.priceNote,
-          heroPhoto: wf.heroPhoto,
-          heroAlt: wf.heroAlt,
-          caption: wf.caption,
-          // The admin view already compares the stored review with the current artifact (0136 site_admin_view).
-          clinicalReview: wf.clinicalReviewCurrent
-            ? { state: "approved", reviewedVersion: s.activeVersion, currentVersion: s.activeVersion, reviewedArtifactHash: wf.currentArtifactSha }
-            : { state: "pending", reviewedVersion: null, currentVersion: s.activeVersion },
-          publishPrice: wf.publishPrice,
-          tariffListAllowed: view.site?.tariffListAllowed ?? false,
-          branchPrice: null, // branch prices are not in the admin view; priceNote is linted again at publish
-        }),
-      };
-    }),
-  );
-  const blockers = [
-    ...(!view.counselGateOpen ? [{ text: "bukti pendapat hukum situs klinik belum disetujui", href: "/kepatuhan", link: "Buka Kepatuhan" }] : []),
-    ...(activeBranchCount === 0 ? [{ text: "belum ada cabang dalam masa tayang di situs", href: "/pengaturan/cabang", link: "Atur di Data Cabang" }] : []),
-  ];
-
+async function Body({ searchParams }: { searchParams: Promise<SP> }) {
+  const sp = await searchParams;
+  const d = await loadSitus();
+  if (d.kind === "redirect") redirect(d.to);
+  if (d.kind === "forbidden") return <PermissionState title={TITLE} object={TITLE} page="/situs" role={d.role} />;
+  const part = sp.bagian === "penerbitan" ? "penerbitan" : sp.bagian === "perawatan" || !d.canEdit ? "perawatan" : "identitas";
   return (
-    <div className="grid min-w-0 gap-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="grid min-w-0 content-start gap-1">
-          <h1 className="m-0 text-2xl font-bold leading-8 tracking-[-0.02em] text-foreground [overflow-wrap:anywhere]">Situs Klinik</h1>
-          <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-            {canEdit
-              ? "Atur halaman publik klinik dari data cabang dan katalog terverifikasi sesuai Permenkes 1787/2010."
-              : "Tinjau teks klinis tiap perawatan sebelum terbit di situs klinik. Isi situs diatur oleh Marketing, Admin Pusat, atau Owner."}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge tone={siteState === "published" ? "success" : siteState === "unpublished" ? "warning" : "neutral"}>
-            {siteState === "published"
-              ? `Terbit v${view.site?.publishedVersion ?? 1}`
-              : siteState === "unpublished"
-                ? "Diturunkan"
-                : "Draf"}
-          </StatusBadge>
-          {canEdit && (
-            <Link href="/situs/promo" className={cn(buttonVariants({ variant: "outline" }), "no-underline")}>
-              Kode Promo
-            </Link>
-          )}
-        </div>
-      </header>
+    <SitusFrame d={d} part={part} body={part === "perawatan" ? "fill" : undefined} side={part === "identitas" ? <Media d={d} /> : part === "penerbitan" ? <Checks d={d} /> : undefined}>
+      {part === "identitas" ? <SiteSettingsForm ctx={d.ctx} site={d.view.site} suggestedSlug={d.view.suggestedSlug} counselGateOpen={d.view.counselGateOpen} />
+        : part === "perawatan" ? <Treatments d={d} status={sp.status} /> : <Publishing d={d} />}
+    </SitusFrame>
+  );
+}
 
-      {blockers.length > 0 && (
-        <BlockedState
-          reason={`Situs belum bisa diterbitkan: ${blockers.map((b) => b.text).join("; ")}`}
-          unblock={canEdit ? "Bukti pendapat hukum disetujui di Kepatuhan; masa tayang cabang diatur di Data Cabang" : "Owner atau Admin Pusat dapat membukanya"}
-        />
+// Beside the identity form from t5, under it before. HYG-AUDIT-10: an upload needs the stored site.
+function Media({ d: { ctx, view } }: { d: SitusOk }) {
+  return view.site ? <SiteMediaForms ctx={ctx} heroPhoto={Boolean(view.site.heroPhoto)} logo={Boolean(view.site.logo)} />
+    : <FormSection title="Foto Utama & Logo" description="Bisa diunggah setelah identitas situs disimpan.">{null}</FormSection>;
+}
+
+function Treatments({ d: { view, canEdit }, status }: { d: SitusOk; status: SP[string] }) {
+  if (view.services.length === 0) return <EmptyState message="Belum ada layanan aktif di katalog." />;
+  const rows = view.services.map((s) => ({ ...s, text: textState(s) }));
+  const chosen = typeof status === "string" && Object.hasOwn(TEXT_STATE, status) ? (status as TextState) : undefined;
+  const shown = chosen ? rows.filter((r) => r.text === chosen) : rows;
+  const base = "/situs?bagian=perawatan";
+  const states = (Object.keys(TEXT_STATE) as TextState[])
+    .map((k) => ({ label: TEXT_STATE[k].label, href: `${base}&status=${k}`, active: chosen === k, count: rows.filter((r) => r.text === k).length }))
+    .filter((x) => x.count > 0 || x.active);
+  return (
+    <FormSection title="Perawatan" description={`${rows.length} perawatan. Pilih satu untuk ${canEdit ? "mengisi" : "meninjau"} teksnya di situs.`} stacked>
+      {(states.length > 1 || chosen) && (
+        <LinkTabs label="Status teks" ariaCurrent="true" as="div" items={[{ label: "Semua", href: base, active: !chosen, count: rows.length }, ...states]} />
       )}
+      {shown.length === 0 ? <EmptyState message="Tidak ada perawatan dengan status ini." /> : (
+        // A table where the box is wide enough, else one short row per treatment (a card each would make a long phone page).
+        <div className="@container min-w-0">
+          <div className="hidden min-w-0 @min-[32em]:block">
+            <DataTable caption="Perawatan di situs" from="32em" rows={shown} rowKey={(r) => r.itemId} columns={[
+              { id: "nama", label: "Perawatan", fill: true, cell: (r) => <ItemCell name={r.name} code={<UntilTier at="t4">{r.code}</UntilTier>} href={`/situs/perawatan/${r.itemId}`} /> },
+              { id: "kode", label: "Kode", at: "t4", cell: (r) => r.code },
+              { id: "tampil", label: "Tampil di situs", cell: (r) => (r.webField?.published ? "Ya" : "Tidak"), off: (r) => !r.webField?.published },
+              { id: "teks", label: "Status teks", cell: (r) => <StatusBadge tone={TEXT_STATE[r.text].tone}>{TEXT_STATE[r.text].label}</StatusBadge> },
+            ]} />
+          </div>
+          <div className="@min-[32em]:hidden">
+            <RowList label="Perawatan di situs">
+              {shown.map((r) => (
+                <Row key={r.itemId} href={`/situs/perawatan/${r.itemId}`} title={r.name} subtitle={r.webField?.published ? "Tampil di situs" : "Tidak tampil di situs"}
+                  trailing={<StatusBadge tone={TEXT_STATE[r.text].tone}>{TEXT_STATE[r.text].label}</StatusBadge>} />
+              ))}
+            </RowList>
+          </div>
+        </div>
+      )}
+    </FormSection>
+  );
+}
 
+function BlockerNotice({ items, live }: { items: Blocker[]; live: boolean }) {
+  return (
+    <section role="status" aria-label="Yang masih menghalangi penerbitan" className="flex min-w-0 items-start gap-3 rounded-[var(--radius-group)] border border-warning/25 bg-warning-soft/40 p-4">
+      <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+      <div className="grid min-w-0 flex-1 gap-1 text-sm">
+        <p className="m-0 font-medium text-foreground">{live ? "Situs sedang tidak bisa dibuka calon pasien" : "Situs belum bisa diterbitkan"}</p>
+        <ul className="m-0 grid min-w-0 list-none divide-y divide-warning/20 p-0">
+          {items.map((b) => (
+            <li key={b.text} className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5 last:pb-0">
+              <span className="min-w-0 flex-[1_1_16rem] text-foreground [overflow-wrap:anywhere]">{b.text}</span>
+              {b.href && b.link ? <Link href={b.href} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")}>{b.link}</Link> : <span className="min-w-0 text-[var(--label-2)]">{b.who}</span>}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+// F2-08 (a): the four-row compliance checklist (CHECKLIST / checklist(), rules.ts) over the treatments marked for the public site. It lints
+// the saved copy only; publishPublicSite still rebuilds and lints the locked facts server-side (DEC-128), so it informs and never decides.
+function checksOf(view: SiteAdminView) {
+  const marked = view.services.filter((s) => s.webField?.published);
+  return {
+    marked: marked.length,
+    checks: checklist(
+      marked.map((s) => {
+        const wf = s.webField!;
+        return {
+          name: s.name,
+          violations: checkTreatment({
+            slug: wf.publicSlug,
+            name: s.name,
+            purpose: wf.purpose,
+            performedBy: wf.performedBy,
+            durationMin: s.durationMin,
+            downtime: wf.downtime,
+            sessions: wf.sessions,
+            intervalDays: wf.intervalDays,
+            contraindications: s.contraindications,
+            priceNote: wf.priceNote,
+            heroPhoto: wf.heroPhoto,
+            heroAlt: wf.heroAlt,
+            caption: wf.caption,
+            // The admin view already compares the stored review with the current artifact (0136 site_admin_view).
+            clinicalReview: wf.clinicalReviewCurrent
+              ? { state: "approved", reviewedVersion: s.activeVersion, currentVersion: s.activeVersion, reviewedArtifactHash: wf.currentArtifactSha }
+              : { state: "pending", reviewedVersion: null, currentVersion: s.activeVersion },
+            publishPrice: wf.publishPrice,
+            tariffListAllowed: view.site?.tariffListAllowed ?? false,
+            branchPrice: null, // branch prices are not in the admin view; priceNote is linted again at publish
+          }),
+        };
+      }),
+    ),
+  };
+}
+
+function Publishing({ d: { ctx, view, role, canEdit } }: { d: SitusOk }) {
+  const blocked = blockers(view, role);
+  return (
+    <>
+      {blocked.length > 0 && <BlockerNotice items={blocked} live={view.site?.state === "published"} />}
       {canEdit && (
-        <SiteSettingsForm
-          ctx={ctx}
-          site={view.site}
-          suggestedSlug={view.suggestedSlug}
-          counselGateOpen={view.counselGateOpen}
-        />
+        <PublishControls ctx={ctx} state={view.site?.state ?? "draft"} slug={view.site?.slug ?? null} blocked={blocked.length > 0} offline={offline(view)}
+          last={view.recentVersions[0] ? when(view.recentVersions[0].publishedAt) : null} />
       )}
+    </>
+  );
+}
 
-      {/* HYG-AUDIT-10: needs the site row (Simpan first). */}
-      {canEdit && view.site && <SiteMediaForms ctx={ctx} heroPhoto={Boolean(view.site.heroPhoto)} logo={Boolean(view.site.logo)} />}
-
-      <section aria-labelledby="situs-ceklis" className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-5 shadow-xs">
-        <div className="grid min-w-0 gap-1">
-          <h2 id="situs-ceklis" className="m-0 text-base font-semibold text-foreground">Ceklis kepatuhan</h2>
-          <p className="m-0 text-sm text-muted-foreground">
-            {marked.length === 0
-              ? "Belum ada perawatan yang ditandai tampil di situs."
-              : `Dari teks tersimpan ${marked.length} perawatan yang ditandai tampil di situs. Pemeriksaan ulang terjadi saat diterbitkan.`}
-          </p>
-        </div>
-        <ul aria-label="Ceklis kepatuhan" className="m-0 grid min-w-0 list-none gap-0 p-0">
+// Beside the publishing card from t5, under it before.
+function Checks({ d: { view } }: { d: SitusOk }) {
+  const { marked, checks } = checksOf(view);
+  return (
+    <FormSection title="Ceklis kepatuhan" description={marked === 0
+      ? "Belum ada yang diperiksa, karena belum ada perawatan yang ditandai tampil di situs."
+      : `Dari teks tersimpan ${marked} perawatan yang ditandai tampil di situs, menurut Permenkes 1787/2010. Diperiksa lagi saat diterbitkan.`}>
+      {marked > 0 && (
+        <ul aria-label="Ceklis kepatuhan" className="m-0 grid min-w-0 list-none divide-y divide-border">
           {checks.map((c) => (
-            <li key={c.id} className="grid min-w-0 gap-1 border-b border-[var(--separator)] py-2.5 last:border-b-0 [border-bottom-width:0.5px]">
+            <li key={c.id} className="grid min-w-0 gap-1 py-3 first:pt-0 last:pb-0">
               <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                 <span className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">{c.label}</span>
                 <StatusBadge tone={c.pass ? "success" : "danger"}>{c.pass ? "Lolos" : "Belum lolos"}</StatusBadge>
               </div>
               {c.failing.length > 0 && (
                 <ul className="m-0 grid list-disc gap-0.5 pl-5 text-xs text-muted-foreground">
-                  {c.failing.map((f, i) => (
-                    <li key={i} className="[overflow-wrap:anywhere]">{f}</li>
-                  ))}
+                  {c.failing.map((f, i) => <li key={i} className="[overflow-wrap:anywhere]">{f}</li>)}
                 </ul>
               )}
             </li>
           ))}
         </ul>
-      </section>
-
-      {canEdit && (
-        <PublishControls
-          ctx={ctx}
-          state={siteState}
-          counselGateOpen={view.counselGateOpen}
-          hasActiveBranch={activeBranchCount > 0}
-          blockers={blockers}
-        />
       )}
-
-      <section className="grid gap-3">
-        <h2 className="m-0 text-base font-semibold text-foreground">Konten Publik Perawatan</h2>
-        {view.services.length === 0 ? (
-          <p className="m-0 w-full max-w-3xl rounded-[var(--radius-group)] border border-border bg-card p-5 text-sm text-muted-foreground shadow-xs">
-            Belum ada layanan aktif di katalog.
-          </p>
-        ) : (
-          <div className="grid gap-4">
-            {view.services.map((svc) => (
-              <ServiceWebFieldCard
-                key={svc.itemId}
-                ctx={ctx}
-                service={svc}
-                canApproveClinical={canApproveClinical}
-                canEdit={canEdit}
-              />
-            ))}
-          </div>
-        )}
-      </section>
-    </div>
+    </FormSection>
   );
 }
 
-export default function SitusPage() {
+export default function SitusPage({ searchParams }: { searchParams: Promise<SP> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 gap-4">
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={5} />}>
-        <Body />
+        <Body searchParams={searchParams} />
       </Suspense>
     </main>
   );

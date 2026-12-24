@@ -9,6 +9,10 @@ import { type Check, evaluateBackup, evaluateWorker, type OpsSnapshot, probeAuth
 
 const HEADERS = { "cache-control": "no-store", "x-content-type-options": "nosniff" } as const;
 
+// The snapshot plus pg_stat_archiver.stats_reset (readable by every role), which 0180 does not return: a crash moves it (ops.ts evaluateBackup).
+export const OPS_SQL = `SELECT jsonb_set(ops_health_snapshot(), '{backup,wal_stats_reset_at}', coalesce(to_jsonb(a.stats_reset), 'null'::jsonb)) AS s
+  FROM pg_catalog.pg_stat_archiver a`;
+
 // The connect is bounded like probeDatabase (src/app/api/health/db/check.ts): the shared app pool has no connectionTimeoutMillis, so a
 // saturated pool must not queue a probe without limit. A connection that arrives after the deadline is released at once.
 export async function readOps(pool: pg.Pool, timeoutMs = 2500): Promise<OpsSnapshot | null> {
@@ -36,7 +40,7 @@ export async function readOps(pool: pg.Pool, timeoutMs = 2500): Promise<OpsSnaps
     const reading = (async () => {
       await c.query("BEGIN READ ONLY");
       await c.query(`SET LOCAL statement_timeout = ${limit}`);
-      const r = await c.query<{ s: unknown }>("SELECT ops_health_snapshot() AS s");
+      const r = await c.query<{ s: unknown }>(OPS_SQL);
       await c.query("COMMIT");
       return r.rows[0]?.s;
     })();

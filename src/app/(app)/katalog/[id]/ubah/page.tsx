@@ -4,9 +4,10 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PageTitle } from "../../../../../components/templates/templates";
-import { BlockedState, LoadingList, PermissionState } from "../../../../../components/ui/states";
-import { loadItem } from "../../data";
+import { BlockedState, LoadingList } from "../../../../../components/ui/states";
+import { EDITORS, loadItem } from "../../data";
 import { type Initial, VersionForm } from "../../forms";
+import { RefusedPage } from "../../page-parts";
 
 export const metadata: Metadata = { title: "Ubah Item Katalog — Clinic Dashboard" };
 
@@ -14,9 +15,9 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const p = await loadItem(id);
   if (p.kind === "redirect") redirect(p.to);
-  if (p.kind === "forbidden") return <PermissionState object="katalog" />;
+  if (p.kind === "forbidden") return <RefusedPage title="Ubah item" object="katalog" page="/katalog" />;
   if (p.kind === "not-found") notFound();
-  if (!p.canEdit) return <PermissionState object="perubahan katalog" />;
+  if (!p.canEdit) return <RefusedPage title="Ubah item" object="perubahan katalog" roles={EDITORS} role={p.role} />;
   // Review round 1 (P1): blocked only while a review waits. Without an active version (a first version
   // rejected or withdrawn) the form starts from the latest version and the clinical baseline is empty:
   // nothing clinical was ever approved, so any clinical content goes to review again.
@@ -24,8 +25,8 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   const a = active ?? p.versions[0];
   if (p.versions.some((v) => v.state === "pending_review") || !a) {
     return (
-      <main className="mx-auto grid w-full max-w-[760px] min-w-0 gap-4">
-        <PageTitle title="Ubah item" />
+      <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+        <PageTitle title="Ubah item" back={{ label: a?.name ?? p.item.code, href: `/katalog/${p.item.id}` }} />
         <BlockedState reason="Perubahan klinis item ini masih menunggu review." unblock="Tunggu keputusan Penanggung Jawab Klinik atau tarik ajuannya di halaman item." />
       </main>
     );
@@ -38,10 +39,10 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
     indications: a.indications ?? "", contraindications: a.contraindications ?? "", consent_template: a.consentTemplate ?? "", delegation: a.delegation ?? "",
   };
   return (
-    <main className="mx-auto grid w-full max-w-[760px] min-w-0 gap-4">
-      <PageTitle title={`Ubah ${a.name}`} />
-      <p className="m-0 text-[var(--label-2)]">Menyimpan membuat versi {Math.max(...p.versions.map((v) => v.version)) + 1}. Versi lama tetap tersimpan untuk transaksi yang sudah memakainya.</p>
-      <VersionForm ctx={p.ctx} itemId={p.item.id} initial={initial} canSeeClinical={p.seesClinical}
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <PageTitle title={`Ubah ${a.name}`} back={{ label: a.name, href: `/katalog/${p.item.id}` }}
+        subtitle="Perubahan berlaku untuk transaksi berikutnya. Transaksi yang sudah ada tetap memakai harga dan data lama." />
+      <VersionForm ctx={p.ctx} itemId={p.item.id} kind={p.item.kind} cancelHref={`/katalog/${p.item.id}`} initial={initial} defaults={p.defaults} canSeeClinical={p.seesClinical}
         clinicalActive={active
           ? { indications: initial.indications, contraindications: initial.contraindications, consent_template: initial.consent_template, delegation: initial.delegation }
           : { indications: "", contraindications: "", consent_template: "", delegation: "" }} />

@@ -1,183 +1,260 @@
 "use client";
-// Cabang forms (UX-2, PR-2, T-036). One form per section with its own Simpan. Every form posts its
+// Cabang forms (UX-2, PR-2, T-036). One card and form per section with its own Simpan, as Volum's settings page: label at the left, fact or
+// field at the right; Ubah puts the form in place of the facts. A room, a device and a new branch open in a sheet. Every form posts its
 // rendered context (HYG-009 B2-1) and remounts its fields after each submit from the values the action
 // returns (the T-035 lesson: what is shown is what is posted). Labels are <label for> so a select's
 // options never join its name (the T-034 lesson).
-import { useActionState, useId } from "react";
+import { Plus } from "lucide-react";
+import { type RefObject, useActionState, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { ContextFields } from "../../../../components/context-fields";
+import { FormFoot, FormSection } from "../../../../components/templates/form-page";
 import { Button } from "../../../../components/ui/button";
+import { Field } from "../../../../components/ui/field";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import {
   activeAction, addClosureAction, type CabangState, createBranchAction, deviceAction, hoursAction, profileAction, removeClosureAction, roomAction, servicesAction,
 } from "./actions";
-import { DAYS, DEVICE_LABEL, ROOM_LABEL, TZ_LABEL } from "./labels";
+import { WeekFields } from "./week-fields";
+import { DEVICE_LABEL, ROOM_LABEL, TZ_LABEL } from "./labels";
 import { FormSelect, FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { FormDatePicker, FormTimePicker } from "../../../../components/ui/form-date";
 import { FormInput } from "../../../../components/ui/form-input";
+import { Conflicts } from "../../jadwal-staf/conflicts";
 import { ConfirmSubmit } from "../../kasir/confirm";
+import { FormSheet, SheetButtons } from "../../../../components/ui/form-sheet";
+import { FormNotice } from "../../../../components/ui/form-notice";
+import { SubmitButton } from "../../../../components/ui/submit-button";
+import { useTrackUnsaved } from "../../../../components/ui/unsaved";
 
 const input = FIELD_INPUT;
 const hintCls = "text-xs text-muted-foreground";
 
 type Action = (prev: CabangState, f: FormData) => Promise<CabangState>;
+type Values = Record<string, string>;
+const Hidden = ({ ctx, hidden }: { ctx: RenderedContext; hidden: Values }) => (
+  <>
+    <ContextFields ctx={ctx} />
+    {Object.entries(hidden).map(([k, val]) => <input key={k} type="hidden" name={k} value={val} />)}
+  </>
+);
+const COLS = "grid min-w-0 items-start gap-3 @[34rem]:grid-cols-2";
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: (id: string, hintId?: string) => React.ReactNode }) {
-  const id = useId();
-  return (
-    <div className="grid min-w-0 content-start gap-1">
-      <label htmlFor={id} className="font-semibold">{label}</label>
-      {children(id, hint ? `${id}-h` : undefined)}
-      {hint && <span id={`${id}-h`} className={hintCls}>{hint}</span>}
-    </div>
-  );
-}
-function Notice({ s }: { s: CabangState }) {
-  return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 text-[var(--success)]">{s.ok}</p>}
-    </>
-  );
-}
-
-// A form whose fields remount after every submit; `render` gets the last returned values.
-// F2-11 (d) / H-12: section saves are secondary; the one tinted action of a view is passed explicitly ("Tambah Cabang").
-function SectionForm({ action, label, ctx, hidden, children, submit = "Simpan", variant = "secondary" }: {
-  action: Action; label: string; ctx: RenderedContext; hidden: Record<string, string>;
-  children: (v: Record<string, string>) => React.ReactNode; submit?: string; variant?: "plain" | "secondary" | "default";
+// The facts of a section with Ubah; its form takes their place. A saved form closes and its answer stays under the new facts; a refused one
+// stays open with what was typed. Batal, then Ubah, starts from the stored values. The focus goes along.
+function EditSection({ title, description, action, label, ctx, hidden, read, startOpen = false, extra, children }: {
+  title: string; description?: string; action: Action; label: string; ctx: RenderedContext; hidden: Values; read: React.ReactNode; startOpen?: boolean;
+  extra?: (s: CabangState) => React.ReactNode; children: (v: Values) => React.ReactNode;
 }) {
-  const [state, act, pending] = useActionState<CabangState, FormData>(action, {});
-  const v = state.values ?? {};
+  const [state, act] = useActionState<CabangState, FormData>(action, {});
+  const [open, setOpen] = useState(startOpen);
+  const [seen, setSeen] = useState(state);
+  const [told, setTold] = useState<CabangState | null>(null);
+  if (seen !== state) {
+    setSeen(state);
+    if (state.ok) setOpen(false);
+  }
+  const now = told === state ? {} : state;
+  const form = useRef<HTMLFormElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const was = useRef(open);
+  useEffect(() => {
+    if (was.current !== open) (open ? form.current : button.current)?.focus({ preventScroll: open }); // a form taller than the screen would jump
+    was.current = open;
+  }, [open]);
+  // A refusal remounts the form under the pressed button: the focus goes to the form, not to the top of the page.
+  useEffect(() => {
+    if (state.error) form.current?.focus({ preventScroll: true });
+  }, [state]);
+  if (!open) {
+    return (
+      <FormSection title={title} description={description}
+        action={<Button ref={button} type="button" variant="outline" size="sm" aria-label={`Ubah ${label}`} onClick={() => { setTold(state); setOpen(true); }}>Ubah</Button>}>
+        {read}
+        {now.ok && <div className="grid min-w-0 gap-3"><FormNotice answer={now} />{extra?.(now)}</div>}
+      </FormSection>
+    );
+  }
   return (
-    <form action={act} aria-label={label} className="@container grid min-w-0 gap-3" key={state.n ?? 0}>
-      <ContextFields ctx={ctx} />
-      {Object.entries(hidden).map(([k, val]) => <input key={k} type="hidden" name={k} value={val} />)}
-      {children(v)}
-      <Notice s={state} />
-      <div><Button type="submit" variant={variant} aria-disabled={pending}>{submit}</Button></div>
-    </form>
+    // the section is no box of its own: it only keeps the place of the card when cards stand in pairs (CARD_PAIRS), so nothing moves when it opens
+    <section className="contents">
+    <OpenForm id={`${hidden.branch}-${label}`} formRef={form} action={act} label={label} answer={state}>
+      <Hidden ctx={ctx} hidden={hidden} />
+      <FormSection title={title} description={description}
+        foot={
+          <div className="grid min-w-0 gap-3">
+            <FormNotice answer={now} />
+            <FormFoot>
+              <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Batal</Button>
+              <SubmitButton>Simpan</SubmitButton>
+            </FormFoot>
+          </div>
+        }>
+        {children(now.values ?? {})}
+      </FormSection>
+    </OpenForm>
+    </section>
+  );
+}
+
+// Mounted only while its section is open, so unsaved edits are counted from the stored facts each time; the form itself remounts on every answer.
+function OpenForm({ id, formRef, action, label, answer, children }: {
+  id: string; formRef: RefObject<HTMLFormElement | null>; action: (f: FormData) => void; label: string; answer: CabangState; children: React.ReactNode;
+}) {
+  useTrackUnsaved(`cabang-${id}`, formRef, answer);
+  return <form ref={formRef} tabIndex={-1} action={action} aria-label={label} className="min-w-0 outline-none" key={answer.n ?? 0}>{children}</form>;
+}
+
+// A short form in a sheet. An answer from before this opening does not return, nor what was typed with it.
+function SheetForm({ action, title, note, button, buttonLabel, icon, save, prominent, ctx, hidden, children }: {
+  action: Action; title: string; note: string; button: string; icon?: React.ReactNode; buttonLabel?: string; save: string; prominent?: boolean; ctx: RenderedContext; hidden: Values;
+  children: (v: Values) => React.ReactNode;
+}) {
+  const [state, act] = useActionState<CabangState, FormData>(action, {});
+  return (
+    <FormSheet label={title} note={note} button={button} buttonLabel={buttonLabel} icon={icon} prominent={prominent} answer={state}>
+      {(_key, fresh) => (
+        <form action={act} aria-label={title} className="@container grid min-w-0 gap-3" key={state.n ?? 0}>
+          <Hidden ctx={ctx} hidden={hidden} />
+          {children((fresh && state.values) || {})}
+          {fresh && <FormNotice answer={state} />}
+          <SheetButtons save={save} />
+        </form>
+      )}
+    </FormSheet>
   );
 }
 
 export function NewBranchForm({ ctx }: { ctx: RenderedContext }) {
   return (
-    <SectionForm action={createBranchAction} label="Tambah cabang" ctx={ctx} hidden={{}} submit="Tambah Cabang" variant="default">
+    <SheetForm action={createBranchAction} title="Tambah cabang" note="Jam buka, ruang, layanan dan data izin diisi setelah cabang dibuat." button="Tambah Cabang" icon={<Plus />} save="Tambah Cabang" prominent ctx={ctx} hidden={{}}>
       {(v) => (
-        <div className="grid min-w-0 gap-3 @[34rem]:grid-cols-2 items-start">
-          <Field label="Kode" hint="Dipakai di nomor tagihan dan struk, mis. KMG">{(id, h) => <FormInput id={id} aria-describedby={h} lock="uppercaseCode" name="code" defaultValue={v.code ?? ""} placeholder="Contoh: JKS" />}</Field>
-          <Field label="Nama cabang" hint="Nama yang tampil di aplikasi dan situs">{(id, h) => <input id={id} aria-describedby={h} className={input} name="name" defaultValue={v.name ?? ""} placeholder="Contoh: Cabang Jakarta Selatan" />}</Field>
-          <Field label="Zona waktu" hint="Mengikuti kota cabang">
-            {(id, h) => (
-              <FormSelect id={id} aria-describedby={h} name="timezone" defaultValue={v.timezone ?? "Asia/Jakarta"}>
+        <div className={COLS}>
+          <Field label="Kode" help="Dipakai di nomor tagihan dan struk, mis. KMG">{(c) => <FormInput {...c} lock="uppercaseCode" name="code" defaultValue={v.code ?? ""} placeholder="Contoh: JKS" />}</Field>
+          <Field label="Nama cabang" help="Nama yang tampil di aplikasi dan situs">{(c) => <input {...c} className={input} name="name" defaultValue={v.name ?? ""} placeholder="Contoh: Cabang Jakarta Selatan" />}</Field>
+          <Field label="Zona waktu" help="Mengikuti kota cabang">
+            {(c) => (
+              <FormSelect {...c} name="timezone" defaultValue={v.timezone ?? "Asia/Jakarta"}>
                 {Object.entries(TZ_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </FormSelect>
             )}
           </Field>
         </div>
       )}
-    </SectionForm>
+    </SheetForm>
   );
 }
 
-export function ProfileForm({ ctx, branch, section, initial, staff }: {
-  ctx: RenderedContext; branch: string; section: "identitas" | "kontak" | "lokasi" | "situs" | "izin"; initial: Record<string, string>; staff?: { id: string; name: string }[];
+export function ProfileForm({ title, description, ctx, branch, section, initial, staff, read, startOpen }: {
+  title: string; description?: string; ctx: RenderedContext; branch: string; section: "identitas" | "kontak" | "lokasi" | "situs" | "izin"; initial: Values; staff?: { id: string; name: string; unfit?: boolean }[];
+  read: React.ReactNode; startOpen?: boolean;
 }) {
   const label = { identitas: "Identitas cabang", kontak: "Nomor WhatsApp", lokasi: "Lokasi dan peta", situs: "Tayang di situs", izin: "Data izin" }[section];
   return (
-    <SectionForm action={profileAction} label={label} ctx={ctx} hidden={{ branch, section }}>
+    <EditSection title={title} description={description} action={profileAction} label={label} ctx={ctx} hidden={{ branch, section }} read={read} startOpen={startOpen}>
       {(v0) => {
         const v = (k: string) => (v0[k] ?? initial[k] ?? "");
         if (section === "identitas") {
           return (
             <>
-              <Field label="Nama cabang">{(id) => <input id={id} className={input} name="name" defaultValue={v("name")} placeholder="Masukkan nama cabang" />}</Field>
+              <Field label="Nama cabang">{(c) => <input {...c} className={input} name="name" defaultValue={v("name")} placeholder="Masukkan nama cabang" />}</Field>
               <Field label="Zona waktu">
-                {(id) => (
-                  <FormSelect id={id} name="timezone" defaultValue={v("timezone")}>
+                {(c) => (
+                  <FormSelect {...c} name="timezone" defaultValue={v("timezone")}>
                     {Object.entries(TZ_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                   </FormSelect>
                 )}
               </Field>
-              <Field label="Alamat">{(id) => <input id={id} className={input} name="address" defaultValue={v("address")} placeholder="Masukkan alamat lengkap cabang" />}</Field>
+              <Field label="Alamat">{(c) => <input {...c} className={input} name="address" defaultValue={v("address")} placeholder="Masukkan alamat lengkap cabang" />}</Field>
             </>
           );
         }
-        if (section === "kontak") return <Field label="Nomor WhatsApp cabang" hint="Opsional, format +62…">{(id, h) => <FormInput id={id} aria-describedby={h} lock="phone" name="whatsapp_number" defaultValue={v("whatsapp_number")} placeholder="Contoh: +6281234567890" />}</Field>;
-        if (section === "lokasi") return <Field label="Tautan peta" hint="Diawali https://">{(id, h) => <input id={id} aria-describedby={h} className={input} name="map_url" defaultValue={v("map_url")} placeholder="Contoh: https://maps.google.com/..." />}</Field>;
+        if (section === "kontak") return <Field label="Nomor WhatsApp cabang" help="Opsional, format +62…">{(c) => <FormInput {...c} lock="phone" name="whatsapp_number" defaultValue={v("whatsapp_number")} placeholder="Contoh: +6281234567890" />}</Field>;
+        if (section === "lokasi") return <Field label="Tautan peta" help="Diawali https://">{(c) => <input {...c} className={input} name="map_url" defaultValue={v("map_url")} placeholder="Contoh: https://maps.google.com/..." />}</Field>;
         if (section === "situs") {
           return (
-            <div className="grid min-w-0 gap-3 @[34rem]:grid-cols-2 items-start">
-              <Field label="Tayang mulai" hint="Tanggal di zona waktu cabang">{(id, h) => <FormDatePicker id={id} aria-describedby={h} name="publish_from" defaultValue={v("publish_from")}  />}</Field>
-              <Field label="Tayang sampai" hint="Kosongkan bila tanpa batas">{(id, h) => <FormDatePicker id={id} aria-describedby={h} name="publish_until" defaultValue={v("publish_until")}  />}</Field>
-            </div>
+            <>
+              <Field label="Tayang mulai" help="Tanggal di zona waktu cabang">{(c) => <FormDatePicker {...c} name="publish_from" defaultValue={v("publish_from")}  />}</Field>
+              <Field label="Tayang sampai" help="Kosongkan bila tanpa batas">{(c) => <FormDatePicker {...c} name="publish_until" defaultValue={v("publish_until")}  />}</Field>
+            </>
           );
         }
         return (
           <>
-            <Field label="Nomor izin klinik">{(id) => <input id={id} className={input} name="licence_number" defaultValue={v("licence_number")} placeholder="Masukkan nomor izin klinik" />}</Field>
-            <Field label="NIB" hint="13 digit">{(id, h) => <FormInput id={id} aria-describedby={h} lock="digits" maxLength={13} name="nib" defaultValue={v("nib")} placeholder="Contoh: 1234567890123" />}</Field>
-            <Field label="Kode fasyankes">{(id) => <FormInput id={id} lock="code" name="facility_code" defaultValue={v("facility_code")} placeholder="Masukkan kode fasyankes" />}</Field>
-            <Field label="ID organisasi SATUSEHAT">{(id) => <FormInput id={id} lock="code" name="satusehat_org_id" defaultValue={v("satusehat_org_id")} placeholder="Masukkan ID organisasi SATUSEHAT" />}</Field>
-            <Field label="Penanggung jawab klinik">
-              {(id) => (
-                <FormCombobox id={id} name="responsible_staff_id" defaultValue={v("responsible_staff_id")} searchPlaceholder="Cari staf penanggung jawab…">
+            <Field label="Nomor izin klinik">{(c) => <input {...c} className={input} name="licence_number" defaultValue={v("licence_number")} placeholder="Masukkan nomor izin klinik" />}</Field>
+            <Field label="NIB" help="13 digit">{(c) => <FormInput {...c} lock="digits" maxLength={13} name="nib" defaultValue={v("nib")} placeholder="Contoh: 1234567890123" />}</Field>
+            <Field label="Kode fasyankes">{(c) => <FormInput {...c} lock="code" name="facility_code" defaultValue={v("facility_code")} placeholder="Masukkan kode fasyankes" />}</Field>
+            <Field label="ID organisasi SATUSEHAT">{(c) => <FormInput {...c} lock="code" name="satusehat_org_id" defaultValue={v("satusehat_org_id")} placeholder="Masukkan ID organisasi SATUSEHAT" />}</Field>
+            <Field label="Penanggung jawab klinik" help={staff?.some((s) => !s.unfit) ? "Hanya staf aktif dengan peran Penanggung Jawab Klinik di cabang ini." : <>Belum ada staf dengan peran Penanggung Jawab Klinik di cabang ini. Beri peran itu dulu di <Link href="/staf">Data Staf</Link>.</>}>
+              {(c) => (
+                <FormCombobox {...c} name="responsible_staff_id" defaultValue={v("responsible_staff_id")} searchPlaceholder="Cari staf penanggung jawab…">
                   <option value="">Belum dipilih</option>
-                  {(staff ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  {(staff ?? []).map((s) => <option key={s.id} value={s.id}>{s.unfit ? `${s.name} (perlu diganti)` : s.name}</option>)}
                 </FormCombobox>
               )}
             </Field>
           </>
         );
       }}
-    </SectionForm>
+    </EditSection>
   );
 }
 
-export function HoursForm({ ctx, branch, initial }: { ctx: RenderedContext; branch: string; initial: { weekday: number; opens: string; closes: string }[] }) {
+export function HoursForm({ ctx, branch, initial, read }: { ctx: RenderedContext; branch: string; initial: { weekday: number; opens: string; closes: string }[]; read: React.ReactNode }) {
   return (
-    <SectionForm action={hoursAction} label="Jam buka" ctx={ctx} hidden={{ branch }}>
+    <EditSection title="Jam Buka" description="Dipakai untuk jadwal dan booking online." action={hoursAction} label="Jam buka" ctx={ctx} hidden={{ branch }} read={read}
+      extra={(s) => <Conflicts s={{ error: s.ok, conflicts: s.conflicts }} />}>
       {(v) => (
-        <div className="grid min-w-0 gap-2.5">
-          <p className={`m-0 ${hintCls}`}>Kosongkan untuk hari tutup. Gunakan Sesi 1 untuk jam normal; isi Sesi 2 hanya bila cabang tutup istirahat di tengah hari.</p>
-          {DAYS.map((day, d) => {
-            const mine = initial.filter((x) => x.weekday === d);
-            return (
-              <fieldset key={d} className="grid min-w-0 gap-2.5 rounded-lg border border-border bg-muted/35 p-3 @[34rem]:grid-cols-[5.5rem_minmax(0,1fr)_minmax(0,1fr)] @[34rem]:items-start">
-                <legend className="float-left text-sm font-semibold text-foreground @[34rem]:pt-1">{day}</legend>
-                {[0, 1].map((i) => (
-                  <div key={i} className="grid min-w-0 gap-1.5 rounded-md border border-border/80 bg-card p-2.5">
-                    <span className="text-[0.75rem] font-medium text-muted-foreground">
-                      {i === 0 ? "Sesi 1 · Jam utama" : "Sesi 2 · Opsional (setelah istirahat)"}
-                    </span>
-                    <div className="grid min-w-0 grid-cols-2 gap-2 items-start">
-                      {/* No sample time in an empty field: "09:00" in Sesi 2 read as a second, overlapping session. */}
-                      <Field label={`Buka ${i + 1}`}>{(id) => <FormTimePicker id={id} name={`h_${d}_${i}_open`} placeholder="--.--" defaultValue={v[`h_${d}_${i}_open`] ?? mine[i]?.opens ?? ""} />}</Field>
-                      <Field label={`Tutup ${i + 1}`}>{(id) => <FormTimePicker id={id} allowMidnightEnd name={`h_${d}_${i}_close`} placeholder="--.--" defaultValue={v[`h_${d}_${i}_close`] ?? mine[i]?.closes ?? ""} />}</Field>
-                    </div>
-                  </div>
-                ))}
-              </fieldset>
-            );
-          })}
-        </div>
+        <>
+          <p className={`m-0 ${hintCls}`}>Kosongkan untuk hari tutup. Isi Buka 2 dan Tutup 2 hanya bila cabang tutup istirahat di tengah hari.</p>
+          <WeekFields typed={v} initial={initial} />
+        </>
       )}
-    </SectionForm>
+    </EditSection>
   );
 }
 
 export function AddClosureForm({ ctx, branch, today }: { ctx: RenderedContext; branch: string; today: string }) {
+  const [state, act, pending] = useActionState<CabangState, FormData>(addClosureAction, {});
+  const form = useRef<HTMLFormElement>(null);
+  useTrackUnsaved(`cabang-${branch}-libur`, form, state);
   return (
-    <SectionForm action={addClosureAction} label="Tambah libur" ctx={ctx} hidden={{ branch }} submit="Tambah Libur">
-      {(v) => (
-        <div className="grid min-w-0 gap-3 @[34rem]:grid-cols-2 items-start">
-          <Field label="Tanggal libur">{(id) => <FormDatePicker id={id} name="date" min={today} defaultValue={v.date ?? ""}  />}</Field>
-          <Field label="Alasan">{(id) => <input id={id} className={input} name="reason" defaultValue={v.reason ?? ""} placeholder="Contoh: Libur nasional / renovasi" />}</Field>
-          <Field label="Mulai (opsional)" hint="Kosongkan untuk sehari penuh">{(id, h) => <FormTimePicker id={id} aria-describedby={h} name="from" placeholder="--.--" defaultValue={v.from ?? ""} />}</Field>
-          <Field label="Selesai (opsional)">{(id) => <FormTimePicker id={id} allowMidnightEnd name="until" placeholder="--.--" defaultValue={v.until ?? ""} />}</Field>
-        </div>
-      )}
-    </SectionForm>
+    <form ref={form} action={act} aria-label="Tambah libur" className="@container grid min-w-0 gap-3" key={state.n ?? 0}>
+      <ContextFields ctx={ctx} />
+      <input type="hidden" name="branch" value={branch} />
+      <ClosureFields state={state} pending={pending} today={today} />
+    </form>
+  );
+}
+
+// HYG-AUDIT-117: a closure over live appointments is refused with their list; Tetap Tutup (asks first, posts tetap=1) records it anyway.
+// That button stands only while the form still says what was refused, so the confirmation always matches the list above it; after an
+// edit Tambah Libur asks the server again. Remounted with the form (key n), so `now` starts from each answer's values.
+function ClosureFields({ state, pending, today }: { state: CabangState; pending: boolean; today: string }) {
+  const v = { date: "", reason: "", from: "", until: "", ...state.values };
+  const [now, setNow] = useState({ date: v.date, reason: v.reason, from: v.from, until: v.until });
+  const set = (k: keyof typeof now) => (x: string) => setNow((o) => ({ ...o, [k]: x }));
+  const same = now.date === v.date && now.reason === v.reason && now.from === v.from && now.until === v.until;
+  return (
+    <>
+      <div className="grid min-w-0 items-start gap-3 @[28rem]:grid-cols-2">
+        <Field label="Tanggal libur">{(c) => <FormDatePicker {...c} name="date" min={today} defaultValue={v.date} onValueChange={set("date")} />}</Field>
+        <Field label="Alasan">{(c) => <input {...c} className={input} name="reason" defaultValue={v.reason} onChange={(e) => set("reason")(e.target.value)} placeholder="Contoh: Libur nasional / renovasi" />}</Field>
+        <Field label="Mulai (opsional)" help="Kosongkan untuk sehari penuh">{(c) => <FormTimePicker {...c} name="from" placeholder="--.--" defaultValue={v.from} onValueChange={set("from")} />}</Field>
+        <Field label="Selesai (opsional)">{(c) => <FormTimePicker {...c} allowMidnightEnd name="until" placeholder="--.--" defaultValue={v.until} onValueChange={set("until")} />}</Field>
+      </div>
+      <FormNotice answer={state} />
+      <Conflicts s={state} />
+      {state.conflicts && state.conflicts.length >= 20 && <p className={`m-0 ${hintCls}`}>Daftar ini memuat paling banyak 20 janji.</p>}
+      <div className="flex min-w-0 flex-wrap gap-2">
+        <Button type="submit" variant="outline" aria-disabled={pending}><Plus />Tambah Libur</Button>
+        {state.conflicts && same && (
+          <ConfirmSubmit label="Tetap Tutup" pending={pending} name="tetap" value="1"
+            ask={`${state.conflicts.length > 0 ? "Janji temu di atas" : "Janji temu pada waktu itu"} tidak ikut berubah dan pasien tidak diberi tahu. Pindahkan atau batalkan satu per satu di Jadwal. Tetap tambahkan libur?`} />
+        )}
+      </div>
+    </>
   );
 }
 
@@ -189,49 +266,51 @@ export function RemoveClosure({ ctx, branch, id, label }: { ctx: RenderedContext
       <input type="hidden" name="branch" value={branch} />
       <input type="hidden" name="id" value={id} />
       {/* HYG-AUDIT-49 (2): asks first, naming the date; once removed, online and front-desk bookings may land on it again. */}
-      <ConfirmSubmit key={state.n ?? 0} label="Hapus" ariaLabel={`Hapus libur ${label}`} variant="plain" pending={pending}
+      <ConfirmSubmit key={state.n ?? 0} label="Hapus" ariaLabel={`Hapus libur ${label}`} variant="ghost" pending={pending}
         ask={`Hapus libur ${label}? Cabang dianggap buka lagi pada waktu itu, jadi booking bisa masuk ke tanggal tersebut.`} />
-      <Notice s={state} />
+      <FormNotice answer={state} />
     </form>
   );
 }
 
 export function RoomForm({ ctx, branch, room }: { ctx: RenderedContext; branch: string; room?: { id: string; name: string; kind: string; satusehatLocationId: string | null } }) {
   return (
-    <SectionForm action={roomAction} label={room ? `Ubah ${room.name}` : "Tambah ruang"} ctx={ctx} hidden={{ branch, id: room?.id ?? "" }} submit={room ? "Simpan Ruang" : "Tambah Ruang"}>
+    <SheetForm action={roomAction} title={room ? `Ubah ${room.name}` : "Tambah ruang"} note={room ? "Perubahan langsung dipakai di jadwal." : "Ruang yang aktif dipakai saat menjadwalkan janji temu."}
+      button={room ? "Ubah" : "Tambah Ruang"} icon={!room && <Plus />} buttonLabel={room && `Ubah ${room.name}`} save={room ? "Simpan Ruang" : "Tambah Ruang"} ctx={ctx} hidden={{ branch, id: room?.id ?? "" }}>
       {(v) => (
-        <div className="grid min-w-0 gap-3 @[34rem]:grid-cols-3 items-start">
-          <Field label="Nama ruang">{(id) => <input id={id} className={input} name="name" defaultValue={v.name ?? room?.name ?? ""} placeholder="Contoh: Ruang Tindakan 1" />}</Field>
+        <div className={COLS}>
+          <Field label="Nama ruang">{(c) => <input {...c} className={input} name="name" defaultValue={v.name ?? room?.name ?? ""} placeholder="Contoh: Ruang Tindakan 1" />}</Field>
           <Field label="Jenis ruang">
-            {(id) => (
-              <FormSelect id={id} name="kind" defaultValue={v.kind ?? room?.kind ?? "treatment"}>
+            {(c) => (
+              <FormSelect {...c} name="kind" defaultValue={v.kind ?? room?.kind ?? "treatment"}>
                 {Object.entries(ROOM_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </FormSelect>
             )}
           </Field>
-          <Field label="ID lokasi SATUSEHAT (opsional)">{(id) => <FormInput id={id} lock="code" name="satusehat" defaultValue={v.satusehat ?? room?.satusehatLocationId ?? ""} placeholder="Contoh: 7f0b2c1e" />}</Field>
+          <Field label="ID lokasi SATUSEHAT (opsional)">{(c) => <FormInput {...c} lock="code" name="satusehat" defaultValue={v.satusehat ?? room?.satusehatLocationId ?? ""} placeholder="Contoh: 7f0b2c1e" />}</Field>
         </div>
       )}
-    </SectionForm>
+    </SheetForm>
   );
 }
 
 export function DeviceForm({ ctx, branch, device }: { ctx: RenderedContext; branch: string; device?: { id: string; type: string; label: string } }) {
   return (
-    <SectionForm action={deviceAction} label={device ? `Ubah ${device.label}` : "Tambah alat"} ctx={ctx} hidden={{ branch, id: device?.id ?? "" }} submit={device ? "Simpan Alat" : "Tambah Alat"}>
+    <SheetForm action={deviceAction} title={device ? `Ubah ${device.label}` : "Tambah alat"} note={device ? "Perubahan langsung dipakai di jadwal." : "Alat yang aktif dipakai saat menjadwalkan janji temu."}
+      button={device ? "Ubah" : "Tambah Alat"} icon={!device && <Plus />} buttonLabel={device && `Ubah ${device.label}`} save={device ? "Simpan Alat" : "Tambah Alat"} ctx={ctx} hidden={{ branch, id: device?.id ?? "" }}>
       {(v) => (
-        <div className="grid min-w-0 gap-3 @[34rem]:grid-cols-2 items-start">
-          <Field label="Nama alat">{(id) => <input id={id} className={input} name="label" defaultValue={v.label ?? device?.label ?? ""} placeholder="Contoh: Laser PicoSure #1" />}</Field>
+        <div className={COLS}>
+          <Field label="Nama alat">{(c) => <input {...c} className={input} name="label" defaultValue={v.label ?? device?.label ?? ""} placeholder="Contoh: Laser PicoSure #1" />}</Field>
           <Field label="Jenis alat">
-            {(id) => (
-              <FormSelect id={id} name="type" defaultValue={v.type ?? device?.type ?? "laser"}>
+            {(c) => (
+              <FormSelect {...c} name="type" defaultValue={v.type ?? device?.type ?? "laser"}>
                 {Object.entries(DEVICE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </FormSelect>
             )}
           </Field>
         </div>
       )}
-    </SectionForm>
+    </SheetForm>
   );
 }
 
@@ -245,30 +324,41 @@ export function ActiveToggle({ ctx, branch, id, what, active, name }: { ctx: Ren
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="what" value={what} />
       <input type="hidden" name="active" value={active ? "0" : "1"} />
-      <div><Button type="submit" variant="plain" aria-disabled={pending} aria-label={label}>{active ? "Nonaktifkan" : "Aktifkan"}</Button></div>
-      <Notice s={state} />
+      <div><Button type="submit" variant="ghost" aria-disabled={pending} aria-label={label}>{active ? "Nonaktifkan" : "Aktifkan"}</Button></div>
+      <FormNotice answer={state} />
     </form>
   );
 }
 
 export function ServicesForm({ ctx, branch, catalog, chosen }: { ctx: RenderedContext; branch: string; catalog: { itemId: string; name: string; code: string }[]; chosen: string[] }) {
+  const [state, act] = useActionState<CabangState, FormData>(servicesAction, {});
+  const form = useRef<HTMLFormElement>(null);
+  useTrackUnsaved(`cabang-${branch}-layanan`, form, state);
+  if (catalog.length === 0) {
+    return (
+      <FormSection title="Layanan Tersedia">
+        <div className="grid min-w-0 justify-items-start gap-3 text-sm">
+          <p className="m-0">Belum ada layanan aktif di katalog.</p>
+          <Button asChild variant="outline" size="sm"><Link href="/layanan" className="no-underline">Buka Master Layanan</Link></Button>
+        </div>
+      </FormSection>
+    );
+  }
+  const ticked = state.values?.item?.split(",") ?? chosen; // after a refusal, the boxes as they were sent
   return (
-    <SectionForm action={servicesAction} label="Layanan tersedia" ctx={ctx} hidden={{ branch }}>
-      {() => (
-        catalog.length === 0
-          ? <p className="m-0">Belum ada layanan aktif di katalog.</p>
-          : (
-            <fieldset className="grid min-w-0 gap-1 border-0 p-0">
-              <legend className="mb-1 font-semibold">Layanan yang bisa dipesan di cabang ini</legend>
-              {catalog.map((c) => (
-                <label key={c.itemId} className="flex min-h-[var(--target)] items-center gap-3">
-                  <input type="checkbox" name="item" value={c.itemId} className="size-5" defaultChecked={chosen.includes(c.itemId)} />
-                  <span className="[overflow-wrap:anywhere]">{c.name}</span>
-                </label>
-              ))}
-            </fieldset>
-          )
-      )}
-    </SectionForm>
+    <form ref={form} action={act} aria-label="Layanan tersedia" className="min-w-0" key={state.n ?? 0}>
+      <Hidden ctx={ctx} hidden={{ branch }} />
+      <FormSection title="Layanan Tersedia" description={`Centang layanan yang bisa dipesan di cabang ini. Saat ini ${catalog.filter((c) => chosen.includes(c.itemId)).length} dari ${catalog.length} layanan.`}
+        foot={<div className="grid min-w-0 gap-3"><FormNotice answer={state} /><FormFoot><SubmitButton>Simpan</SubmitButton></FormFoot></div>}>
+        <fieldset aria-label="Layanan yang bisa dipesan" className="m-0 grid min-w-0 gap-x-6 border-0 @[36rem]:grid-cols-2 @[60rem]:grid-cols-3">
+          {catalog.map((c) => (
+            <label key={c.itemId} className="flex min-h-[var(--target)] min-w-0 items-center gap-3 py-1 text-sm">
+              <input type="checkbox" name="item" value={c.itemId} className="size-5 shrink-0" defaultChecked={ticked.includes(c.itemId)} />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{c.name}</span>
+            </label>
+          ))}
+        </fieldset>
+      </FormSection>
+    </form>
   );
 }

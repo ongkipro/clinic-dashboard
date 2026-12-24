@@ -59,11 +59,15 @@ export function renderLegalTemplate(body: string, vars: TemplateVars): string {
   return body.replace(/\{\{([a-z.]+)\}\}/g, (_m, tok: string) => vars[tok as AllowedTemplateToken] ?? "");
 }
 
+// A privacy text without an electronic contact is not published (ACCESS-30). The database repeats this check and holds the same three texts
+// (_site_canonical_legal_pages, 0228); klinik.kontak is the WhatsApp number of the first branch on the site.
+export const hasContact = (vars: TemplateVars) => /[0-9]{6}/.test(vars["klinik.kontak"] ?? "");
+
 export const DEFAULT_LEGAL_TEMPLATES: Record<LegalTemplateKind, string> = {
   "kebijakan-privasi":
-    "Kebijakan Privasi {{klinik.nama}}\n\n{{klinik.nama}} (alamat: {{klinik.alamat}}, kontak: {{klinik.kontak}}, email: {{klinik.email}}) mengelola data pribadi dan rekam medis pasien sesuai UU No. 27 Tahun 2022 tentang Pelindungan Data Pribadi dan Permenkes No. 24 Tahun 2022. Sistem dikelola secara teknis oleh {{vendor.nama}} sebagai pemroses data.\n\nPasien berhak mengajukan permintaan akses, perbaikan, penarikan persetujuan, atau pembatasan pemrosesan melalui kontak resmi klinik.",
+    "Kebijakan Privasi {{klinik.nama}}\n\n{{klinik.nama}} (alamat: {{klinik.alamat}}, WhatsApp: {{klinik.kontak}}) mengelola data pribadi dan rekam medis pasien sesuai UU No. 27 Tahun 2022 tentang Pelindungan Data Pribadi dan Permenkes No. 24 Tahun 2022. Sistem dikelola secara teknis oleh {{vendor.nama}} sebagai pemroses data.\n\nPasien berhak mengajukan permintaan akses, perbaikan, penarikan persetujuan, atau pembatasan pemrosesan. Pertanyaan dan keluhan tentang data pribadi ditujukan kepada Petugas Pelindungan Data {{klinik.nama}} lewat WhatsApp {{klinik.kontak}} atau surat ke {{klinik.alamat}}.",
   "syarat-ketentuan":
     "Syarat dan Ketentuan {{klinik.nama}}\n\nLayanan informasi daring pada situs resmi {{klinik.nama}} bersifat edukatif dan informatif sesuai Permenkes 1787/2010, bukan pengganti konsultasi medis langsung. Seluruh jadwal kunjungan dan tindakan tunduk pada evaluasi dokter di {{klinik.alamat}} (kontak: {{klinik.kontak}}).",
   "kebijakan-pembatalan":
-    "Kebijakan Pembatalan dan Perubahan Jadwal {{klinik.nama}}\n\nPerubahan jadwal atau pembatalan kunjungan dapat dilakukan melalui kontak resmi {{klinik.nama}} di {{klinik.kontak}} atau {{klinik.email}}. Ketentuan pengembalian uang muka mengikuti kebijakan klinik yang berlaku saat reservasi.",
+    "Kebijakan Pembatalan dan Perubahan Jadwal {{klinik.nama}}\n\nPerubahan jadwal atau pembatalan kunjungan dapat dilakukan melalui kontak resmi {{klinik.nama}} di WhatsApp {{klinik.kontak}}. Ketentuan pengembalian uang muka mengikuti kebijakan klinik yang berlaku saat reservasi.",
 };

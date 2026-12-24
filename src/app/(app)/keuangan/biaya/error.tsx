@@ -1,12 +1,7 @@
 "use client";
-// Error state of Biaya Operasional & Kas Kecil (10 State Copy Patterns: message + "Coba Lagi"); a change just sent may have been saved, so the copy says so (HYG-AUDIT-95).
-import { ErrorState } from "../../../../components/ui/states";
+// The error of the list or of one expense beside it: the other one stays (10 State Copy Patterns: message + "Coba Lagi"); a change just sent may have been saved, so the copy says so (HYG-AUDIT-95).
+import { PageError } from "../../../../components/templates/page-error";
 
 export default function BiayaError({ retry }: { error: unknown; retry: () => void }) {
-  return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <h1 className="m-0 text-2xl font-bold leading-8 tracking-[-0.02em] text-foreground">Biaya Operasional &amp; Kas Kecil</h1>
-      <ErrorState message="Data biaya belum bisa dimuat. Perubahan yang baru Anda kirim mungkin sudah tersimpan; periksa setelah Coba Lagi sebelum mengulangnya." onRetry={retry} />
-    </main>
-  );
+  return <PageError title="Biaya Operasional & Kas Kecil" message="Data biaya belum bisa dimuat. Perubahan yang baru Anda kirim mungkin sudah tersimpan; periksa setelah Coba Lagi sebelum mengulangnya." onRetry={retry} />;
 }

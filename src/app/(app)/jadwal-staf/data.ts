@@ -10,16 +10,16 @@ import { listStaff } from "../../../modules/org/staff/staff";
 import { branchLeave, type Leave, type ShiftRow, weekShifts } from "../../../modules/scheduling/rosters/rosters";
 
 export const WRITERS = ["owner", "admin_pusat", "manager"];
-export const ROSTER_ROLES = ["doctor", "nurse", "therapist", "bc", "fo_cashier"] as const;
+export const ROSTER_ROLES = ["doctor", "nurse", "therapist", "pharmacist", "bc", "fo_cashier"] as const;
 export type RosterRole = (typeof ROSTER_ROLES)[number];
 
 export type JadwalData =
   | { kind: "redirect"; to: string }
-  | { kind: "forbidden" }
+  | { kind: "forbidden"; role?: string }
   | { kind: "no-branch" }
   | {
       kind: "ok"; ctx: RenderedContext; branches: Branch[]; branch: Branch; week: string; today: string; days: string[];
-      staff: { id: string; name: string; roles: RosterRole[] }[]; shifts: ShiftRow[]; leave: Leave[]; hours: Interval[]; closures: Closure[];
+      staff: { id: string; name: string; roles: RosterRole[] }[]; shifts: ShiftRow[]; previous: ShiftRow[]; leave: Leave[]; hours: Interval[]; closures: Closure[];
     };
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -33,7 +33,8 @@ export const mondayOf = (d: string) => addDays(d, -((new Date(`${d}T12:00:00Z`).
 export async function loadJadwal(q: { cabang?: string; minggu?: string }): Promise<JadwalData> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
-  if (rc.kind === "blocked" || !WRITERS.includes(rc.active.context.actingRole)) return { kind: "forbidden" };
+  if (rc.kind === "blocked") return { kind: "forbidden" };
+  if (!WRITERS.includes(rc.active.context.actingRole)) return { kind: "forbidden", role: rc.active.context.actingRole };
   const c = rc.active.context;
   const full = c.actingRole !== "manager";
   const allowed = rc.active.branches.map((b) => b.id);
@@ -51,7 +52,7 @@ export async function loadJadwal(q: { cabang?: string; minggu?: string }): Promi
       .filter((s) => s.roles.length > 0);
     return {
       kind: "ok" as const, ctx: renderedContext(c), branches, branch, week, today, days, staff,
-      shifts: await weekShifts(db, branch.id, week), leave: await branchLeave(db, branch.id, week, days[6]),
+      shifts: await weekShifts(db, branch.id, week), previous: await weekShifts(db, branch.id, addDays(week, -7)), leave: await branchLeave(db, branch.id, week, days[6]),
       hours: await weeklyHours(db, branch.id), closures: await closures(db, branch.id, week, days[6]),
     };
   });

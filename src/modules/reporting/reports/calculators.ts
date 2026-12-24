@@ -111,17 +111,17 @@ export type ShiftFact = { id: string; branch: string; day: string };
 export type PaymentFact = { branch: string; day: string; shift: string | null; amount: number; method: "cash" | "transfer" | "qris" | "qris_manual" | "edc" | "balance"; simulated: boolean };
 export type CashRefundFact = { branch: string; day: string; shift: string | null; amount: number };
 export function k23(shifts: readonly ShiftFact[], invoices: readonly Invoice[], payments: readonly PaymentFact[], refunds: readonly CashRefundFact[], p: Period) {
-  const row = (shift: string | null, branch: string) => {
+  const row = (shift: string | null, branch: string, day: string | null) => {
     const k3v = sum(invoices.filter((i) => i.shift === shift && i.branch === branch && inPeriod(i.day, p)).map(saleValue));
     const k1v = sum(payments.filter((x) => x.shift === shift && x.branch === branch && inPeriod(x.day, p) && x.method !== "balance" && !x.simulated).map((x) => x.amount))
       - sum(refunds.filter((x) => x.shift === shift && x.branch === branch && inPeriod(x.day, p)).map((x) => x.amount));
-    return { shift, branch, k3: money(k3v), k1: money(k1v) };
+    return { shift, branch, day, k3: money(k3v), k1: money(k1v) };
   };
   const active = new Set([...invoices, ...payments, ...refunds].filter((x) => x.shift !== null && inPeriod(x.day, p)).map((x) => x.shift));
   const rows = [...new Map(shifts.filter((s) => inPeriod(s.day, p) || active.has(s.id)).map((s) => [s.id, s] as const)).values()]
-    .sort((a, b) => (a.day + a.id < b.day + b.id ? -1 : 1)).map((s) => row(s.id, s.branch));
+    .sort((a, b) => (a.day + a.id < b.day + b.id ? -1 : 1)).map((s) => row(s.id, s.branch, s.day));
   const loose = new Set([...invoices, ...payments, ...refunds].filter((x) => x.shift === null && inPeriod(x.day, p)).map((x) => x.branch));
-  return { rows: [...rows, ...[...loose].sort().map((b) => row(null, b))] };
+  return { rows: [...rows, ...[...loose].sort().map((b) => row(null, b, null))] };
 }
 
 // ── K24 Waktu tunggu apotek ───────────────────────────────────────────────────────────────────────────────────────────────────

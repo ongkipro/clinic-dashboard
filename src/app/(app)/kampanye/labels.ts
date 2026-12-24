@@ -1,8 +1,8 @@
 // Kampanye & Segmen (UX-19; T-100): copy and codes.
 import type { SegmentRules } from "../../../modules/crm/campaigns/campaigns";
 
-export const STATE: Record<string, { label: string; tone: "neutral" | "success" | "warning" | "danger" }> = {
-  draft: { label: "Draf", tone: "neutral" }, scheduled: { label: "Terjadwal", tone: "warning" },
+export const STATE: Record<string, { label: string; tone: "draft" | "neutral" | "success" | "warning" | "danger" }> = {
+  draft: { label: "Draf", tone: "draft" }, scheduled: { label: "Terjadwal", tone: "warning" },
   queued: { label: "Masuk antrean", tone: "success" }, cancelled: { label: "Dibatalkan", tone: "neutral" },
 };
 export const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
@@ -33,7 +33,7 @@ export function sentNotice(qs: unknown, xs: unknown): string {
   const q = typeof qs === "string" && COUNT.test(qs) ? Number(qs) : null;
   const x = typeof xs === "string" && COUNT.test(xs) ? Number(xs) : null;
   if (q === null || x === null) return "Kampanye diproses. Lihat jumlah antrean di daftar kampanye.";
-  if (q === 0) return `Tidak ada pesan yang masuk antrean: ${x} pasien dikecualikan saat pengiriman.`;
-  if (x === 0) return `${q} pesan masuk antrean pengiriman.`;
-  return `${q} pesan masuk antrean pengiriman; ${x} pasien dikecualikan saat pengiriman.`;
+  if (q === 0) return `Tidak ada pesan yang masuk antrean: ${x} pasien dilewati.`;
+  if (x === 0) return `${q} pesan masuk antrean.`;
+  return `${q} pesan masuk antrean; ${x} pasien dilewati.`;
 }

@@ -8,6 +8,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import type { PublishedBookingCatalog } from "../../../app/(public)/[slug]/booking/model";
+import { ipQuotaKey } from "../../../lib/turnstile";
 import { MockInboxUnavailableError, mockInboxPort } from "../../messaging/inbox/mock";
 import type { InboxPort } from "../../messaging/inbox/port";
 import { createCloudOtpPort } from "../../messaging/cloud/cloud";
@@ -59,6 +60,12 @@ export function publicBookingHmacKey(env: Partial<Record<string, string>> = proc
 
 export const hmacHex = (s: string, env: Partial<Record<string, string>> = process.env) =>
   createHmac("sha256", publicBookingHmacKey(env)).update(s, "utf8").digest("hex");
+
+// HYG-AUDIT-117: the public handle of an intent. Step 4's address and forms and the signed confirmation carry it, so a page, a form and
+// a confirmation of two people on one device are never taken for each other. It opens nothing: the code check needs the token itself,
+// which stays in its HttpOnly cookie, and the database stores another hash of it (intent:).
+export const publicBookingIntentRef = (intentToken: string) => sha256Hex(`intent-ref:${intentToken}`).slice(0, 32);
+export const INTENT_REF_RE = /^[0-9a-f]{32}$/;
 
 // The number shown on step 4 ("+62812••••789"): the first 6 and last 3 characters of the E.164 number, never the whole number.
 export const maskBookingPhone = (e164: string) => `${e164.slice(0, 6)}••••${e164.slice(-3)}`;
@@ -190,6 +197,22 @@ export type PublicVerifyAndBookResult =
       holdUntil: string | null;
     };
 
+// What the confirmation page may name (0205): public slugs of one finished booking, answered only to the holder of its intent token.
+export type PublicBookingConfirmation =
+  | { state: "not_found" }
+  | { state: "found"; treatmentSlug: string | null; branchSlug: string; doctorSlug: string | null };
+
+export async function getPublicBookingConfirmation(
+  db: Db,
+  params: { slug: string; intentToken: string; commandKey: string },
+): Promise<PublicBookingConfirmation> {
+  const { rows } = await db.query<{ res: PublicBookingConfirmation }>(
+    `SELECT public.public_booking_confirmation($1::text,$2::text,$3::text) AS res`,
+    [params.slug, sha256Hex(`intent:${params.intentToken}`), params.commandKey],
+  );
+  return rows[0]?.res ?? { state: "not_found" };
+}
+
 export async function getPublicBookingCatalog(db: Db, slug: string): Promise<PublicBookingCatalogResult> {
   const { rows } = await db.query<{ res: PublicBookingCatalogResult }>(
     `SELECT public.public_booking_catalog($1::text) AS res`,
@@ -252,7 +275,7 @@ export async function requestPublicBookingOtp(
         params.sex,
         sha256Hex(`otp:${params.intentToken}:${params.otpCode}`),
         intentHash,
-        hmacHex(`ip:${params.clientIp}`, env),
+        hmacHex(`ip:${ipQuotaKey(params.clientIp)}`, env),
       ],
     );
     return rows[0]?.res ?? { state: "not_found" as const };

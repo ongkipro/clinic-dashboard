@@ -1,22 +1,24 @@
-// Labels & exact unavailable copy for /audit/internal (UX-53, PR-63, PR-72).
+// Labels and copy for /audit/internal (UX-53, PR-63, PR-72).
 import { ROLE_LABEL } from "../../../../components/shell/nav";
 
 export const AUDIT_INTERNAL_TITLE = "Audit Internal";
 
-// Exact unavailable states per contract (no numbers, no Rp, no empty-list copy).
-export const APPROVALS_UNAVAILABLE =
-  "Belum tersedia — daftar persetujuan untuk auditor belum ada pembacanya";
-export const SUSPICIOUS_COMPOSITE_UNAVAILABLE =
-  "Belum tersedia — aturan aktivitas mencurigakan belum ditetapkan";
-export const EXPORT_UNAVAILABLE = "Ekspor belum tersedia";
-export const STOCK_COUNT_WINDOW_NOTE = "Hitung stok 60 hari terakhir";
-export const NAME_UNAVAILABLE = "Belum tersedia";
+// What the page cannot show yet, said once at its end (UnavailableLine): no panel, no number, no "nothing found".
+export const UNAVAILABLE = [
+  { label: "daftar persetujuan" },
+  { label: "ekspor" },
+] as const;
+export const STOCK_COUNT_DAYS = 60; // stock_count_list (0077)
+export const STOCK_COUNT_WINDOW_NOTE = `Hitung stok ${STOCK_COUNT_DAYS} hari terakhir`;
 
 const nf = new Intl.NumberFormat("id-ID");
 
 export function rp(amount: number): string {
   return `${amount < 0 ? "−" : ""}Rp${nf.format(Math.abs(amount))}`;
 }
+
+const day = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+export const formatDay = (iso: string) => day.format(new Date(`${iso}T00:00:00Z`));
 
 export function formatDateTime(iso: string): string {
   return new Intl.DateTimeFormat("id-ID", {
@@ -38,6 +40,7 @@ export const DISCOUNT_STATE_LABELS: Record<string, string> = {
 };
 
 export const REFUND_STATE_LABELS: Record<string, string> = {
+  requested: "Menunggu",
   pending: "Menunggu",
   approved: "Disetujui",
   paid: "Dibayar",
@@ -46,5 +49,9 @@ export const REFUND_STATE_LABELS: Record<string, string> = {
   failed: "Gagal",
 };
 
+// Where a refund went (P02, P05): money leaves in cash, by transfer or both; not paid yet, only that it will be money.
+const PAID_BY: Record<string, string> = { cash: "Tunai", transfer: "Transfer", split: "Tunai dan transfer" };
+export const refundTo = (r: { destination: string; paidMethod: string | null }) => (r.destination !== "cash" ? "Saldo" : PAID_BY[r.paidMethod ?? ""] ?? "Uang");
+
 // One role vocabulary for the app (nav.ts is canonical, D-36).
-export const roleLabel = (r: string | null | undefined) => (r ? ((ROLE_LABEL as Record<string, string>)[r] ?? r) : NAME_UNAVAILABLE);
+export const roleLabel = (r: string | null | undefined) => (r ? ((ROLE_LABEL as Record<string, string>)[r] ?? r) : "Peran tidak tercatat");

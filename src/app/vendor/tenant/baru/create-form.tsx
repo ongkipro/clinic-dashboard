@@ -11,12 +11,13 @@ import s from "../../_lib/console.module.css";
 
 type Errors = Partial<Record<"legalName" | "branchCode" | "branchName" | "ownerName" | "ownerEmail", string>>;
 
+// In the order of the screen: the first error gets the focus.
 function check(f: FormData): Errors {
   const e: Errors = {};
   const v = (k: string) => String(f.get(k) ?? "").trim();
   if (v("legalName").length < 3 || v("legalName").length > 160) e.legalName = "Isi nama badan usaha, 3–160 karakter.";
-  if (!/^[A-Z0-9]{2,8}$/.test(v("branchCode"))) e.branchCode = "2–8 huruf besar atau angka, misalnya PST.";
   if (v("branchName").length < 2 || v("branchName").length > 120) e.branchName = "Isi nama cabang.";
+  if (!/^[A-Z0-9]{2,8}$/.test(v("branchCode"))) e.branchCode = "2–8 huruf besar atau angka, misalnya PST.";
   if (v("ownerName").length < 2 || v("ownerName").length > 120) e.ownerName = "Isi nama Owner sesuai kontrak.";
   if (!/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(v("ownerEmail"))) e.ownerEmail = "Isi email yang valid.";
   return e;
@@ -62,11 +63,11 @@ export function CreateTenantForm() {
           {errors[id]}
         </p>
       ) : (
-        help && <p className={s.help}>{help}</p>
+        help && <p className={s.help} id={`${id}-help`}>{help}</p>
       )}
     </div>
   );
-  const attrs = (id: keyof Errors) => ({ id, name: id, className: s.input, "aria-invalid": errors[id] ? true : undefined, "aria-describedby": errors[id] ? `${id}-error` : undefined });
+  const attrs = (id: keyof Errors, help = false) => ({ id, name: id, className: s.input, "aria-invalid": errors[id] ? true : undefined, "aria-describedby": errors[id] ? `${id}-error` : help ? `${id}-help` : undefined });
 
   return (
     <form method="post" className={s.form} onSubmit={submit} noValidate>
@@ -77,7 +78,7 @@ export function CreateTenantForm() {
       )}
       <fieldset className={s.fieldset}>
         <legend className={s.legend}>Badan usaha</legend>
-        {field("legalName", "Nama badan usaha", <input {...attrs("legalName")} autoComplete="organization" placeholder="Contoh: PT Klinik Cantik Sejahtera" maxLength={160} required />, "Sesuai akta pendirian.")}
+        {field("legalName", "Nama badan usaha", <input {...attrs("legalName", true)} autoComplete="organization" placeholder="Contoh: PT Klinik Cantik Sejahtera" maxLength={160} required />, "Sesuai akta pendirian.")}
         <div className={s.field}>
           <label className={s.label} htmlFor="sak">
             Standar akuntansi
@@ -93,34 +94,34 @@ export function CreateTenantForm() {
       </fieldset>
       <fieldset className={s.fieldset}>
         <legend className={s.legend}>Cabang pertama</legend>
+        {field("branchName", "Nama cabang", <input {...attrs("branchName")} placeholder="Contoh: Cabang Jakarta Selatan" maxLength={120} required />)}
         <div className={s.row2}>
-          {field("branchCode", "Kode cabang", <input {...attrs("branchCode")} className={`${s.input} ${s.inputCode}`} autoCapitalize="characters" placeholder="Contoh: PST" maxLength={8} required />, "2–8 huruf besar atau angka.")}
+          {field("branchCode", "Kode cabang", <input {...attrs("branchCode", true)} autoCapitalize="characters" placeholder="Contoh: PST" maxLength={8} required />, "2–8 huruf besar atau angka.")}
           <div className={s.field}>
             <label className={s.label} htmlFor="timezone">
               Zona waktu
             </label>
             <NativeSelect id="timezone" name="timezone" defaultValue="Asia/Jakarta">
-              <option value="Asia/Jakarta">WIB (Asia/Jakarta)</option>
-              <option value="Asia/Makassar">WITA (Asia/Makassar)</option>
-              <option value="Asia/Jayapura">WIT (Asia/Jayapura)</option>
+              <option value="Asia/Jakarta">WIB (Jakarta)</option>
+              <option value="Asia/Makassar">WITA (Makassar)</option>
+              <option value="Asia/Jayapura">WIT (Jayapura)</option>
             </NativeSelect>
           </div>
         </div>
-        {field("branchName", "Nama cabang", <input {...attrs("branchName")} placeholder="Contoh: Cabang Jakarta Selatan" maxLength={120} required />)}
       </fieldset>
       <fieldset className={s.fieldset}>
         <legend className={s.legend}>Owner pertama</legend>
         <p className={s.help}>Orang yang menandatangani kontrak. Ia menerima tautan undangan, membuat kata sandi, lalu memasang autentikator.</p>
         {field("ownerName", "Nama lengkap", <input {...attrs("ownerName")} autoComplete="off" placeholder="Masukkan nama lengkap Owner" maxLength={120} required />)}
-        {field("ownerEmail", "Email", <input {...attrs("ownerEmail")} type="email" autoComplete="off" placeholder="Contoh: owner@klinik.id" maxLength={254} required />, "Undangan hanya bisa diterima dengan email ini.")}
+        {field("ownerEmail", "Email", <input {...attrs("ownerEmail", true)} type="email" autoComplete="off" placeholder="Contoh: owner@klinik.id" maxLength={254} required />, "Undangan hanya bisa diterima dengan email ini.")}
       </fieldset>
       <div className={s.actions}>
-        <button type="submit" className={s.primary} aria-disabled={busy}>
-          {busy ? "Membuat…" : "Buat Tenant"}
-        </button>
         <Link prefetch={false} className={s.plain} href="/vendor/tenant">
           Batal
         </Link>
+        <button type="submit" className={s.primary} aria-disabled={busy}>
+          {busy ? "Membuat…" : "Buat Tenant"}
+        </button>
       </div>
     </form>
   );

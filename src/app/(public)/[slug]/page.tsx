@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { toTreatmentCard } from "../../../modules/public-site";
-import { loadPublicSite, NEUTRAL_NOT_FOUND_META, PublicShell, safeJsonLd } from "./_shared";
+import { loadPublicSite, NEUTRAL_NOT_FOUND_META, PublicShell, safeJsonLd, siteButton, WITH_BAR } from "./_shared";
 import { PublicPixelGate } from "./_pixel-gate";
 import { bookingHref, whatsappLink } from "./booking/model";
 
@@ -85,14 +85,14 @@ export default async function ClinicHomePage({
           <div className="flex flex-wrap gap-3 pt-2">
             <a
               href={bookingHref(dto.slug, { page: "beranda" })}
-              className="inline-flex min-h-[var(--target)] items-center rounded-full bg-[var(--tint)] px-5 text-[0.9375rem] font-semibold text-white no-underline"
+              className={siteButton("default", WITH_BAR)}
             >
               Buat Janji
             </a>
             {dto.sections.treatments && (
               <a
                 href={`${base}/perawatan`}
-                className="inline-flex min-h-[var(--target)] items-center rounded-full bg-[var(--surface-2)] px-5 text-[0.9375rem] font-semibold text-[var(--label)] no-underline"
+                className={siteButton("secondary")}
               >
                 Lihat Perawatan
               </a>
@@ -100,7 +100,7 @@ export default async function ClinicHomePage({
             {dto.sections.branches && (
               <a
                 href={`${base}/cabang`}
-                className="inline-flex min-h-[var(--target)] items-center rounded-full bg-[var(--surface-2)] px-5 text-[0.9375rem] font-semibold text-[var(--label)] no-underline"
+                className={siteButton("secondary")}
               >
                 Lihat Cabang
               </a>
@@ -177,10 +177,10 @@ export default async function ClinicHomePage({
               <a
                 key={b.slug}
                 href={`${base}/cabang/${b.slug}`}
-                className="grid gap-2 rounded-[var(--radius-group)] border border-[var(--separator)] bg-[var(--surface)] p-5 text-[var(--label)] no-underline transition hover:border-[var(--tint)]"
+                className="grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] border border-[var(--separator)] bg-[var(--surface)] p-5 text-[var(--label)] no-underline transition hover:border-[var(--tint)]"
               >
-                <h3 className="m-0 text-[1.0625rem] font-semibold">{b.name}</h3>
-                {b.address && <p className="m-0 text-[0.9375rem] text-[var(--label-2)]">{b.address}</p>}
+                <h3 className="m-0 text-[1.0625rem] font-semibold [overflow-wrap:anywhere]">{b.name}</h3>
+                {b.address && <p className="m-0 text-[0.9375rem] text-[var(--label-2)] [overflow-wrap:anywhere]">{b.address}</p>}
                 {b.closures.length > 0 && (
                   <p className="m-0 text-[0.8125rem] font-medium text-[var(--warning)]">
                     Ada penyesuaian jadwal operasional mendatang
@@ -190,12 +190,12 @@ export default async function ClinicHomePage({
             ))}
           </div>
           {primaryWa && (
-            <div className="pt-2">
+            <div className={`pt-2 ${WITH_BAR}`}>
               <a
                 href={primaryWa.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-[var(--target)] items-center rounded-full border border-[var(--separator)] bg-[var(--surface)] px-5 text-[0.9375rem] font-semibold text-[var(--label)] no-underline"
+                className={siteButton("outline")}
               >
                 {primaryWa.label}
               </a>
@@ -204,12 +204,12 @@ export default async function ClinicHomePage({
         </section>
       )}
       {!dto.sections.branches && primaryWa && (
-        <section aria-label="Kontak klinik" className="border-t border-[var(--separator)] py-8">
+        <section aria-label="Kontak klinik" className={`border-t border-[var(--separator)] py-8 ${WITH_BAR}`}>
           <a
             href={primaryWa.href}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[var(--target)] items-center rounded-full border border-[var(--separator)] bg-[var(--surface)] px-5 text-[0.9375rem] font-semibold text-[var(--label)] no-underline"
+            className={siteButton("outline")}
           >
             {primaryWa.label}
           </a>

@@ -166,8 +166,8 @@ export const wabaRoutes = pgTable(
 // ── T-090 (PR-28, TD-22, TD-24, TD-25 part, W-05, W-10, DATA-38; migration 0105, plan Argon 92626f3c REVISE adopted / 3688a6e2 APPROVE) ──
 // The Pesan inbox: raw webhook receipts (platform until routed), conversations per number and contact, messages (bodies sealed with the tenant
 // DEK, `message.body`; never a plaintext column, W-10), and the tenant's WhatsApp templates. Media storage (TD-23) waits for the object-storage adapter (ARCH-9); the cost input (OBS-5) is the template category on messages and outbound_messages (DEC-106).
-export const RECEIPT_KINDS = ["message", "status", "unknown"] as const;
-export const RECEIPT_STATES = ["received", "processed", "held_out_of_order", "duplicate", "rejected_signature", "dropped_unknown_route"] as const;
+export const RECEIPT_KINDS = ["message", "status", "preference", "unknown"] as const;
+export const RECEIPT_STATES = ["received", "processed", "held_out_of_order", "duplicate", "rejected_signature", "dropped_unknown_route", "refused_event"] as const;
 export const CONVERSATION_STATES = ["open", "closed"] as const;
 export const MESSAGE_DIRECTIONS = ["in", "out"] as const;
 export const MESSAGE_KINDS = ["text", "template", "media"] as const;
@@ -198,6 +198,7 @@ export const metaWebhookReceipts = pgTable(
     errorCode: text("error_code"),
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
     processedAt: timestamp("processed_at", { withTimezone: true }),
+    clearingId: uuid("clearing_id"), // contact_clearings (0228): payload and message ids are gone
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -208,7 +209,7 @@ export const metaWebhookReceipts = pgTable(
       and (${t.signatureOk} or ${t.state} = 'rejected_signature')
       and ((${t.rawPayloadEnc} is null) = (${t.payloadDekRef} is null))
       and (${t.rawPayloadEnc} is null or (${t.tenantId} is not null and ${CIPHER(t.rawPayloadEnc)} and ${DEK(t.payloadDekRef)}))
-      and (${t.state} not in ('rejected_signature','dropped_unknown_route') or ${t.rawPayloadEnc} is null)
+      and (${t.state} not in ('rejected_signature','dropped_unknown_route','refused_event') or ${t.rawPayloadEnc} is null)
       and (${t.observedStatus} is null or ${t.observedStatus} in ('sent','delivered','read','failed'))
       and (${t.errorCode} is null or ${t.errorCode} ~ '^[a-z][a-z_]{1,60}$')`),
   ],
@@ -224,9 +225,10 @@ export const conversations = pgTable(
     wabaId: uuid("waba_id").notNull(),
     waNumberId: uuid("wa_number_id").notNull(),
     branchId: uuid("branch_id"),
-    contactWaId: text("contact_wa_id").notNull(),
+    contactWaId: text("contact_wa_id"), // null only in a cleared chat (0228)
     contactNameEnc: text("contact_name_enc"),
     contactNameDekRef: text("contact_name_dek_ref"),
+    clearingId: uuid("clearing_id"),
     patientId: uuid("patient_id"),
     assigneeStaffId: uuid("assignee_staff_id"),
     assignedAt: timestamp("assigned_at", { withTimezone: true }),
@@ -236,12 +238,15 @@ export const conversations = pgTable(
     windowExpiresAt: timestamp("window_expires_at", { withTimezone: true }),
     lastOutboundAt: timestamp("last_outbound_at", { withTimezone: true }),
     firstResponseAt: timestamp("first_response_at", { withTimezone: true }),
+    closedAt: timestamp("closed_at", { withTimezone: true }), // the last Tandai Selesai (0202): a later message starts a new wait
+    stopRequestedAt: timestamp("stop_requested_at", { withTimezone: true }), // the last BERHENTI / STOP the person wrote (0243)
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
   },
   (t) => [
     unique("conversations_tenant_id_id_key").on(t.tenantId, t.id),
     unique("conversations_contact_key").on(t.tenantId, t.waNumberId, t.contactWaId),
+    index("conversations_stop_idx").on(t.tenantId).where(sql`${t.stopRequestedAt} is not null`),
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.wabaId], foreignColumns: [wabaAccounts.tenantId, wabaAccounts.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.waNumberId], foreignColumns: [waNumbers.tenantId, waNumbers.id] }).onDelete("restrict"),
@@ -254,6 +259,7 @@ export const conversations = pgTable(
       and (${t.lastInboundAt} is null or ${t.windowExpiresAt} = ${t.lastInboundAt} + interval '24 hours')
       and ((${t.assigneeStaffId} is null) = (${t.assignedAt} is null))
       and cardinality(${t.labels}) <= 10`),
+    check("conversations_contact_check", sql`(${t.contactWaId} is null) = (${t.clearingId} is not null)`),
   ],
 );
 
@@ -306,6 +312,7 @@ export const messages = pgTable(
     templateCategory: text("template_category", { enum: TEMPLATE_CATEGORIES }),
     mediaMetaId: text("media_meta_id"),
     mediaMimeType: text("media_mime_type"),
+    clearingId: uuid("clearing_id"), // contact_clearings (0228): content, media id and provider id are gone
     providerMessageId: text("provider_message_id"),
     status: text("status", { enum: MESSAGE_STATUSES }).notNull(),
     providerAt: timestamp("provider_at", { withTimezone: true }),
@@ -322,6 +329,7 @@ export const messages = pgTable(
     unique("messages_tenant_id_id_key").on(t.tenantId, t.id),
     uniqueIndex("messages_provider_id").on(t.providerMessageId).where(sql`${t.providerMessageId} is not null`),
     uniqueIndex("messages_command_key").on(t.tenantId, t.commandKey).where(sql`${t.commandKey} is not null`),
+    index("messages_conversation_idx").on(t.tenantId, t.conversationId), // inbox_list: since when each chat waits (0202)
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.conversationId], foreignColumns: [conversations.tenantId, conversations.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.templateId], foreignColumns: [waTemplates.tenantId, waTemplates.id] }).onDelete("restrict"),
@@ -330,12 +338,12 @@ export const messages = pgTable(
       and ${t.status} in (${inList(MESSAGE_STATUSES)}) and ${t.sentVia} in (${inList(SENT_VIA)})
       and ((${t.bodyEnc} is null) = (${t.bodyDekRef} is null)) and (${t.bodyEnc} is null or (${CIPHER(t.bodyEnc)} and ${DEK(t.bodyDekRef)}))
       and ((${t.kind} = 'template') = (${t.templateId} is not null)) and ((${t.templateId} is null) = (${t.templateCategory} is null))
-      and ((${t.kind} = 'media') = (${t.mediaMetaId} is not null)) and (${t.mediaMetaId} is null or ${t.mediaMetaId} !~* '^https?://')
-      and (${t.kind} <> 'text' or ${t.bodyEnc} is not null)
+      and (${t.clearingId} is not null or (${t.kind} = 'media') = (${t.mediaMetaId} is not null)) and (${t.mediaMetaId} is null or ${t.mediaMetaId} !~* '^https?://')
+      and (${t.clearingId} is not null or ${t.kind} <> 'text' or ${t.bodyEnc} is not null)
       and ((${t.direction} = 'in') = (${t.status} = 'received')) and (${t.direction} = 'out' or ${t.sentVia} = 'cloud_api')
       and (${t.direction} = 'in' or ${t.sentVia} = 'business_app' or ${t.kind} = 'template' or ${t.authorStaffId} is not null)
       and ((${t.authorStaffId} is null) = (${t.authorAs} is null))
-      and (${t.status} in ('received','queued') or ${t.providerMessageId} is not null)
+      and (${t.status} in ('received','queued','failed') or ${t.providerMessageId} is not null)
       and (${t.commandKey} is null or ${KEY(t.commandKey)})`),
   ],
 );
@@ -348,8 +356,9 @@ export const OUTBOUND_PURPOSES = ["care_reminder", "aftercare", "promo", "bill"]
 export const OUTBOUND_CATEGORIES = ["utility", "marketing"] as const;
 export const OUTBOUND_STATES = ["queued", "sending", "sent", "skipped", "failed"] as const;
 export const OUTBOUND_SOURCES = ["visit", "invoice", "appointment", "followup", "consultation_control", "campaign", "promo_code", "patient"] as const;
-export const OUTBOUND_SKIP_REASONS = ["consent_withdrawn", "patient_merged", "number_not_sending", "template_withdrawn", "campaign_locked", "cap_horizon_exceeded"] as const;
-export const OUTBOUND_DEFER_REASONS = ["budget_reached", "tenant_suspended", "cap_reached"] as const;
+export const OUTBOUND_SKIP_REASONS = ["consent_withdrawn", "patient_merged", "number_not_sending", "template_withdrawn", "campaign_locked", "cap_horizon_exceeded",
+  "appointment_closed", "patient_stopped"] as const;
+export const OUTBOUND_DEFER_REASONS = ["budget_reached", "tenant_suspended", "cap_reached", "send_retry"] as const;
 const PURPOSE_SOURCE = sql.raw(
   "(('bill','visit'), ('care_reminder','appointment'), ('care_reminder','followup'), ('care_reminder','consultation_control'), " +
     "('aftercare','visit'), ('promo','campaign'), ('promo','promo_code'), ('promo','patient'))",

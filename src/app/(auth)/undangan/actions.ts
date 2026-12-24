@@ -20,6 +20,8 @@ import { CommandError } from "../../../lib/command";
 import { acceptInvite, acceptOwnerInvite, acceptOwnerWithNewAccount, acceptWithNewAccount, lookupInvite, lookupOwnerInvite } from "../../../modules/org/staff/staff";
 
 export type AcceptState = { error?: string };
+// ACCESS-01 (0214): such a pair can only stand in an invitation made before that rule.
+const ROLES_APART = "Undangan ini memuat dua peran yang tidak boleh dipegang satu orang. Minta Owner atau Admin Pusat membatalkannya dan membuat undangan baru.";
 
 // What the invitation page shows. Who is signed in decides the form: nobody → a new account (or "sign in first"); the invited
 // email → accept with that account; another account → say so and offer Keluar; a sign-in step still due → finish it first. The
@@ -82,6 +84,7 @@ export async function acceptAction(_prev: AcceptState, form: FormData): Promise<
       : await acceptWithNewAccount(pool, await getAuth(), token, password);
   } catch (e) {
     if (e instanceof PasswordPolicyError) return { error: e.message };
+    if (e instanceof CommandError && e.code === "ERR_ROLE_CONFLICT") return { error: ROLES_APART };
     if (e instanceof AccountExistsError) return { error: "Email ini sudah punya akun. Masuk dengan akun itu, lalu buka tautan undangan ini lagi untuk menerimanya." };
     throw e;
   }
@@ -104,6 +107,7 @@ export async function acceptSignedInAction(_prev: AcceptState, form: FormData): 
   } catch (e) {
     if (!(e instanceof CommandError)) throw e;
     if (e.code === "ERR_FORBIDDEN") return { error: "Undangan ini untuk email lain. Keluar, lalu masuk dengan email undangan." };
+    if (e.code === "ERR_ROLE_CONFLICT") return { error: ROLES_APART };
     if (e.code === "ERR_VERSION_CONFLICT") return { error: "Akun Anda sudah terdaftar di klinik ini. Buka Ganti Klinik di menu Saya." };
     return { error: GONE };
   }

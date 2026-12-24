@@ -95,7 +95,7 @@ export type SupplierReturn = {
 };
 export type SupplierDetail = Supplier & {
   receipts: { id: string; branch_id: string; batch_id: string; batch_no: string; expiry: string; item: string; unit: string; quantity: number; delivery_note: string | null;
-    received_at: string; unit_cost: number | null }[];
+    received_at: string; unit_cost: number | null; reversed: boolean }[]; // reversed: corrected (0244)
   returns: SupplierReturn[];
 };
 export type ReturnableBatch = { batch_id: string; batch_no: string; expiry: string; state: string; item: string; unit: string; open: number;

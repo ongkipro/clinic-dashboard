@@ -20,7 +20,7 @@ export type BatchState = "draft" | "pending_approval" | "approved" | "paid";
 
 export type FinanceSummaryData = {
   k1: { methods: MethodRow[]; refundsCash: Amount; href?: string }; // K1 = Σ methods − cash refunds; balance usage excluded by the reader
-  gatewayPending: { amount: Amount; count: number | null; href?: string }; // settlement gateway tertunda; count null = not readable
+  gatewayPending: { amount: Amount; count: number | null; href?: string }; // the gateway clearing balance at the period end; count null = not readable
   k2: { amount: Amount; href?: string };
   k3: { amount: Amount; href?: string };
   k4: { aging: { d0_30: Amount; d31_60: Amount; d61_90: Amount; d90: Amount }; href: string };
@@ -29,15 +29,15 @@ export type FinanceSummaryData = {
   rolls: Roll[];
   refundsWriteOffs: { refunds: Amount; writeOffs: Amount; href: string };
   // K17. batchesUnavailable: the batch list cannot be shown for this scope (batches are tenant-wide), with the reason — never "no batch"
-  commission: { owed: Amount; batches: { state: BatchState; count: number; amount: Amount }[]; batchesUnavailable?: string; href: string };
+  commission: { owed: Amount; staffDebt?: number; batches: { state: BatchState; count: number; amount: Amount }[]; batchesUnavailable?: string; href: string };
   payables: { due7: Amount; overdue: Amount; href: string }; // supplier payables (UX-52 Utang)
   cues: { openShifts: number | null; shiftVariance: number | null; reconDiffs: number | null; shiftHref: string; reconHref?: string }; // null = not readable: hidden
 };
 
 export type ScreenState<D> = Exclude<ListState, { kind: "rows" }> | { kind: "ready"; data: D };
-export type Scope = { branches: { id: string; name: string }[]; branch: string | null; from: string; to: string; action: string; period: string };
-// lockHref: "Kunci Periode" on Buku Besar (finance writes it; 19:46 Finance action), absent for the read-only roles
-export type FinanceSummaryProps = { scope: Scope; ledgerHref: string; lockHref?: string; state: ScreenState<FinanceSummaryData>; as?: "main" | "section" };
+export type Scope = { branches: { id: string; name: string }[]; branch: string | null; from: string; to: string; action: string; period: string; today?: string };
+// settlement: where a payout is recorded (finance) or the clearing is read (owner). closeHref: Tutup Bulan, for the roles whose menu has it (finance locks, the owner reads)
+export type FinanceSummaryProps = { scope: Scope; ledgerHref: string; closeHref?: string; settlement?: { href: string; label: string }; state: ScreenState<FinanceSummaryData>; as?: "main" | "section" };
 
 export const UNAVAILABLE = "Belum tersedia";
 export const BATCH: Record<BatchState, string> = { draft: "Draf", pending_approval: "Menunggu persetujuan", approved: "Disetujui", paid: "Dibayar" };
@@ -79,11 +79,4 @@ export function rollCheck(r: Roll): RollCheck {
   if (r.closing.state !== "value") return { state: "unchecked", reason: r.closing.reason };
   const diff = r.closing.rp - (r.opening.rp + r.movements.reduce((s, m) => s + m.rp, 0));
   return diff === 0 ? { state: "balanced" } : { state: "mismatch", diff };
-}
-
-// Filter links keep the period and set or clear the branch (consolidated = no branch).
-export function scopeHref(s: Scope, branch: string | null) {
-  const p = new URLSearchParams({ dari: s.from, sampai: s.to });
-  if (branch) p.set("cabang", branch);
-  return `${s.action}?${p}`;
 }

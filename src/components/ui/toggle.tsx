@@ -6,12 +6,12 @@ import { cn } from "cn"
 import { Toggle as TogglePrimitive } from "radix-ui"
 
 const toggleVariants = cva(
-  "group/toggle inline-flex items-center justify-center gap-1.5 rounded-lg text-sm font-medium whitespace-nowrap transition-[background-color,border-color,color] outline-none cursor-pointer hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/toggle press inline-flex items-center justify-center gap-1.5 rounded-md text-sm font-medium whitespace-nowrap cursor-pointer hover:bg-accent hover:text-foreground active:bg-pressed focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:text-muted-foreground aria-invalid:border-destructive aria-invalid:ring-destructive/20 data-[state=on]:border-transparent data-[state=on]:bg-tint-select data-[state=on]:text-tint-ink data-[state=on]:hover:bg-tint-select-hover data-[state=on]:active:bg-tint-select-active [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
-        default: "border border-transparent bg-muted/60 text-foreground",
-        outline: "border border-border bg-background text-foreground shadow-xs hover:bg-muted",
+        default: "bg-transparent text-foreground",
+        outline: "border border-border bg-background text-foreground shadow-xs",
       },
       size: {
         default:

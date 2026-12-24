@@ -49,6 +49,7 @@ export type ImportWorkspaceData =
       ctx: RenderedContext;
       gateBlockers: { code: string; label: string }[];
       batches: BatchSummaryDto[];
+      branches: { code: string; name: string }[];
       syntheticOnly: boolean;
     };
 
@@ -60,16 +61,18 @@ export async function loadImportWorkspace(): Promise<ImportWorkspaceData> {
   }
   const c = rc.active.context;
   try {
-    const { blockers, batches } = await withTenantContext(await appPool(), c, async (db) => {
+    const { blockers, batches, branches } = await withTenantContext(await appPool(), c, async (db) => {
       const blockers = await realPatientGateStatus(db);
       const batches = await listImportBatches(db);
-      return { blockers, batches };
+      const branches = (await db.query<{ code: string; name: string }>(`select code, name from branches order by code`)).rows;
+      return { blockers, batches, branches };
     });
     return {
       kind: "ok",
       ctx: renderedContext(c),
       gateBlockers: blockers.map((code) => ({ code, label: labelForGateBlocker(code) })),
       batches,
+      branches,
       syntheticOnly: envOf(process.env.DEPLOY_ENV) !== "production",
     };
   } catch (e) {

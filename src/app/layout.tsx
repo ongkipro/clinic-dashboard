@@ -15,7 +15,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       {/* No inline style: the vendor console CSP (SEC-21) refuses style attributes;
           Tailwind preflight already sets margin 0. */}
       <body>
-        <TooltipProvider delayDuration={300}>{children}</TooltipProvider>
+        <TooltipProvider>{children}</TooltipProvider>
       </body>
     </html>
   );

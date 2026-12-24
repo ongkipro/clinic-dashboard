@@ -1,5 +1,6 @@
 // Konsol Vendor › Tagihan Server labels (UX-43; T-103). Codes from the database mapped to Indonesian; an unknown code shows as itself.
 import type { StatusTone } from "../../../components/ui/status-badge";
+import type { BillingDetail, BillingRequest } from "../../../modules/vendor/billing/console";
 
 // UI-3: colour + symbol + word (StatusBadge tones).
 export const INVOICE: Record<string, { label: string; badgeTone: StatusTone }> = {
@@ -10,14 +11,14 @@ export const ATTEMPT: Record<string, string> = {
   creating: "Sedang dibuat", pending: "Menunggu pembayaran", unknown: "Hasil belum pasti", paid: "Terbayar", expired: "Kedaluwarsa", failed: "Gagal dibuat",
 };
 export const ADVICE: Record<string, string> = {
-  pending: "Belum dibayar", settled: "Lunas (aturan terkonfirmasi)", settled_unconfirmed: "Tampak lunas — aturan belum dikonfirmasi",
-  expired: "Kedaluwarsa (aturan terkonfirmasi)", expired_unconfirmed: "Tampak kedaluwarsa — aturan belum dikonfirmasi", failed: "Gagal (aturan terkonfirmasi)",
-  failed_unconfirmed: "Tampak gagal — aturan belum dikonfirmasi", amount_mismatch: "Nominal berbeda", envelope_error: "Jawaban bukan sukses",
+  pending: "Belum dibayar", settled: "Lunas (aturan terkonfirmasi)", settled_unconfirmed: "Tampak lunas, aturan belum dikonfirmasi",
+  expired: "Kedaluwarsa (aturan terkonfirmasi)", expired_unconfirmed: "Tampak kedaluwarsa, aturan belum dikonfirmasi", failed: "Gagal (aturan terkonfirmasi)",
+  failed_unconfirmed: "Tampak gagal, aturan belum dikonfirmasi", amount_mismatch: "Nominal berbeda", envelope_error: "Jawaban bukan sukses",
   unrecognized: "Status tidak dikenal", transport_error: "Tidak ada jawaban",
 };
 export const REVIEW: Record<string, string> = {
-  advice_unconfirmed: "Jawaban rekonsiliasi AutoLaris perlu konfirmasi pemetaan status lunas", amount_mismatch: "Nominal rekonsiliasi AutoLaris berbeda dari tagihan",
-  attempt_unknown: "Hasil pembuatan pembayaran belum pasti", tax_status_unknown: "Tagihan tertahan: status pajak vendor belum dikonfirmasi",
+  advice_unconfirmed: "Pembayaran tampak lunas, tetapi aturan lunas AutoLaris belum dikonfirmasi", amount_mismatch: "Nominal pembayaran di AutoLaris berbeda dari tagihan",
+  attempt_unknown: "Hasil pembuatan pembayaran belum pasti", tax_status_unknown: "Tagihan tertahan: keputusan pajak belum lengkap",
 };
 export const CREDIT: Record<string, string> = { waiver: "Pembebasan", credit: "Kredit", overpayment: "Kelebihan bayar", exit_remainder: "Sisa periode keluar" };
 export const REQUEST: Record<string, string> = { server_fee_change: "Perubahan biaya server", invoice_waiver: "Pembebasan / kredit tagihan" };
@@ -37,3 +38,39 @@ export const day = (v: string) => fmt.format(new Date(v));
 export const when = (v: string) => `${fmtT.format(new Date(v))} WIB`;
 const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 export const period = (p: string) => `${MONTHS[Number(p.slice(5, 7)) - 1]} ${p.slice(0, 4)}`;
+
+type Billing = Pick<BillingDetail, "fee_versions" | "invoices" | "requests">;
+const HOUR = 3_600_000; // the worker looks every five minutes; an approval still open after an hour is stuck and takes nothing from the others
+// Approved before `q` and not applied yet: the worker takes the oldest approval first.
+const ahead = (q: BillingRequest, d: Billing, now: Date) => d.requests.filter((r) => r.id !== q.id && r.kind === q.kind && r.state === "approved" && !r.consumed && r.decided_at
+  && now.getTime() - Date.parse(r.decided_at) <= HOUR && (!q.decided_at || Date.parse(r.decided_at) < Date.parse(q.decided_at)) && !notApplied(r, d, now));
+// Why the worker leaves a fee change or waiver out: the conditions of vendor_billing_apply_due (drizzle/0208_unrun_jobs.sql) that this page can
+// see, in words; undefined when none stands in the way. For a request that waits, the same reasons say that approving it has no effect.
+export function notApplied(q: BillingRequest, d: Billing, now: Date): string | undefined {
+  const p = q.payload as { amount_rupiah?: number; effective_month?: string; invoice_id?: string };
+  if (q.decided_at && now.getTime() - Date.parse(q.decided_at) > 30 * 86_400_000) return "sudah lewat 30 hari sejak disetujui";
+  if (q.kind === "server_fee_change") {
+    const m = p.effective_month ?? "";
+    if (d.fee_versions.some((f) => f.effective_month === m)) return `biaya mulai ${period(m)} sudah diatur oleh perubahan lain`;
+    if (d.invoices.some((i) => i.period >= m)) return `tagihan ${period(m)} atau sesudahnya sudah terbit`;
+    if (m <= now.toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" }).slice(0, 7)) return "bulan mulai berlakunya sudah tiba";
+    if (ahead(q, d, now).some((r) => r.payload.effective_month === m)) return `perubahan lain mulai ${period(m)} sudah disetujui lebih dulu`;
+    return undefined;
+  }
+  const i = d.invoices.find((x) => x.id === p.invoice_id);
+  if (i?.state !== "issued") return "tagihannya sudah tidak terbuka";
+  const taken = ahead(q, d, now).reduce((n, r) => n + (r.payload.invoice_id === i.id ? Number(r.payload.amount_rupiah) : 0), 0);
+  return (p.amount_rupiah ?? 0) > i.outstanding - taken
+    ? `nominalnya lebih besar dari sisa tagihan ${rupiah(i.outstanding - taken)}${taken > 0 ? " setelah kredit lain yang sudah disetujui" : ""}` : undefined;
+}
+// What the card of a request says about its application; the worker looks every five minutes (WORKER_MAINTENANCE_INTERVAL_MS).
+export function applied(q: BillingRequest, d: Billing, now: Date): string | undefined {
+  if (q.consumed) return "Sudah diterapkan.";
+  const why = q.state === "pending" || q.state === "approved" ? notApplied(q, d, now) : undefined;
+  if (q.state === "pending") return why && `Tidak akan diterapkan bila disetujui: ${why}.`;
+  if (q.state !== "approved") return undefined;
+  if (why) return `Tidak diterapkan: ${why}.`;
+  return q.decided_at && now.getTime() - Date.parse(q.decided_at) > HOUR
+    ? "Belum diterapkan setelah lebih dari satu jam. Pemilik Platform perlu memastikan penyetujunya masih aktif dan memeriksa Kesehatan Platform."
+    : "Akan diterapkan otomatis dalam beberapa menit.";
+}

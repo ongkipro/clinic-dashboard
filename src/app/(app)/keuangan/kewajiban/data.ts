@@ -9,7 +9,7 @@ import { appPool, requestContext } from "../../../../modules/org/context/store";
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const READERS = new Set(["owner", "finance", "auditor"]);
 export type Filters = { from: string; to: string; branch: string | null };
-export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "bad-period" } | { kind: "not-found" };
+export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "bad-period" } | { kind: "not-found" };
 
 export const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
 // dari/sampai when both are valid (from ≤ to, at most 366 days), else this month up to today (WIB).
@@ -26,11 +26,11 @@ export async function loadKewajiban(f: Filters): Promise<NotOk | { kind: "ok"; c
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
   const c = rc.kind === "ok" ? rc.active.context : null;
-  if (!c || !READERS.has(c.actingRole)) return { kind: "forbidden" };
+  if (!c || !READERS.has(c.actingRole)) return { kind: "forbidden", role: c?.actingRole };
   try {
     return await withTenantContext(await appPool(), c, async (db) => ({ kind: "ok" as const, ctx: renderedContext(c), d: await rollforward(db, { from: f.from, to: f.to, branchId: f.branch }) }));
   } catch (e) {
-    if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden" };
+    if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden", role: c.actingRole };
     if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") return { kind: "not-found" };
     if (e instanceof CommandError && e.code === "ERR_INVALID_INPUT") return { kind: "bad-period" };
     throw e;

@@ -22,17 +22,21 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
 // Gated features (PR-97) as the screens name them.
 export const GATE_LABEL: Record<string, string> = {
   vat_on_invoices: "PPN pada invoice",
+  deposit_vat: "DP reservasi dengan PPN",
+  commission_same_money: "Potongan komisi penuh untuk uang yang sama",
+  commission_tax_withheld: "Pajak yang dipotong dari komisi",
   journal_export: "Ekspor jurnal",
   coretax_export: "Ekspor Coretax",
-  public_site_publish: "Terbitkan situs klinik",
-  campaign_sending: "Pengiriman kampanye",
+  ledger_opening: "Mulai buku resmi",
+  public_site_publish: "Penerbitan situs klinik",
+  campaign_sending: "Kirim kampanye",
   clinical_go_live: "Layanan klinis",
-  real_patient_go_live: "Data pasien nyata",
+  real_patient_go_live: "Penggunaan data pasien asli",
   test_gate: "Fitur uji",
 };
 
 export const STATUS_LABEL: Record<EvidenceStatus, { tone: "neutral" | "warning" | "success" | "danger" | "blocked"; label: string }> = {
-  missing: { tone: "neutral", label: "Belum ada" },
+  missing: { tone: "warning", label: "Belum ada bukti" },
   submitted: { tone: "warning", label: "Menunggu persetujuan" },
   approved: { tone: "success", label: "Disetujui" },
   rejected: { tone: "danger", label: "Ditolak" },
@@ -42,6 +46,12 @@ export const STATUS_LABEL: Record<EvidenceStatus, { tone: "neutral" | "warning" 
 
 export const AREA_LABEL: Record<string, string> = {
   legal: "Hukum", tax: "Pajak", accounting: "Akuntansi", clinical: "Klinis", privacy: "Pelindungan data", operations: "Operasional",
+};
+
+// Obligations whose stored label uses a term clinic staff do not know; the others show their label as stored (0030).
+const PLAIN_LABEL: Record<string, string> = {
+  posting_map_signoff: "Persetujuan pemetaan akun oleh akuntan",
+  vendor_pse: "Pendaftaran PSE (Penyelenggara Sistem Elektronik)",
 };
 
 export type EvidenceStatus = "missing" | "submitted" | "approved" | "rejected" | "revoked" | "expired";
@@ -67,7 +77,7 @@ export async function register(db: pg.ClientBase): Promise<RegisterRow[]> {
     // valid_until is a SQL date: read it as text (as itemDetail does). node-postgres parses a date into a Date at LOCAL midnight, so
     // toISOString() gave the previous day on any host east of UTC (Asia/Jakarta).
     (await db.query(`select r.*, r.valid_until::text valid_until_text from compliance_register() r`)).rows.map((r) => ({
-      obligationKey: r.obligation_key, scope: r.scope, label: r.label, area: r.area, itemId: r.item_id, status: r.status,
+      obligationKey: r.obligation_key, scope: r.scope, label: PLAIN_LABEL[r.obligation_key] ?? r.label, area: r.area, itemId: r.item_id, status: r.status,
       validUntil: r.valid_until_text ?? null,
       gates: r.gates, latestVersion: r.latest_version, mayAct: r.may_act, mayRead: r.may_read, mayDecide: r.may_decide, latestFileId: r.latest_file,
     })),
@@ -165,6 +175,6 @@ export async function assertFeatureGate(db: pg.ClientBase, gate: string): Promis
   // (feature_gate_open itself never raises, so the transaction stays usable.)
   await db.query(`select feature_gate_lock($1)`, [gate]);
   if (await gateOpen(db, gate)) return;
-  const missing = (await db.query<{ label: string }>(`select label from feature_gate_missing($1)`, [gate])).rows.map((r) => r.label);
+  const missing = (await db.query<{ obligation_key: string; label: string }>(`select obligation_key, label from feature_gate_missing($1)`, [gate])).rows.map((r) => PLAIN_LABEL[r.obligation_key] ?? r.label);
   throw new GateClosedError(gate, missing.length ? missing : ["yang diperlukan"]);
 }

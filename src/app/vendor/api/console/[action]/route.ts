@@ -8,7 +8,7 @@ import { LINK_TOKEN } from "../../../../../auth/link-token";
 import { AccountExistsError, PasswordPolicyError } from "../../../../../auth/server";
 import { acceptMemberWithNewAccount, cancelMemberInvite, inviteMember, lookupMemberInvite, setMemberRoles, setMemberState } from "../../../../../modules/vendor/team/team";
 import { setChecklistItem } from "../../../../../modules/vendor/checklist/checklist";
-import { setDemoApplication } from "../../../../../modules/vendor/demo/demo";
+import { clearDemoApplication, setDemoApplication } from "../../../../../modules/vendor/demo/demo";
 import { cancelBilling, decideBilling, issueBilling, noteAttempt, requestBilling } from "../../../../../modules/vendor/billing/console";
 import { exportVendorActionsCsv } from "../../../../../modules/vendor/console/audit.export";
 import {
@@ -148,7 +148,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
       return ended ? json({ ok: true }) : json({ ok: false, code: "ERR_NOT_FOUND" }, 404);
     }
     // Konsol Vendor › Tagihan Server (UX-43; T-103; Panel 2 option A). Shape only here; the database restricts the kinds, binds the tenant
-    // from the stored row, enforces requester ≠ approver and never applies a request (the executor worker does).
+    // from the stored row, enforces requester ≠ approver and never applies a request (no process does yet).
     case "billing-request": {
       const kind = str(body.kind, 32);
       const amount = typeof body.amountRupiah === "number" && Number.isSafeInteger(body.amountRupiah) ? body.amountRupiah : -1;
@@ -280,6 +280,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
     case "demo-application-set":
       if (body.note !== undefined && str(body.note, 1000) !== body.note) return json({ ok: false, code: "ERR_INVALID_INPUT", reason: "invalid_input" }, 400);
       r = await setDemoApplication(db, c, uuid(body.id), str(body.state, 16), str(body.expected, 16), str(body.note, 1000));
+      break;
+    case "demo-application-clear":
+      r = await clearDemoApplication(db, c, uuid(body.id), str(body.expected, 16));
       break;
     case "audit-export": {
       const absent = (v: unknown) => v === undefined || v === null || v === "";

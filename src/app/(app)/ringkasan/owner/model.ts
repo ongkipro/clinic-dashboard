@@ -21,7 +21,7 @@ export type K9Detail = { state: "value"; windows: K9Windows } | { state: "unavai
 export type K7Note = "estimasi" | "biaya_belum_lengkap";
 export type Contribution = { amount: Amount; note?: K7Note };
 
-export type AttentionKey = "persetujuan" | "belum_bayar" | "stok_klinis" | "lead_sla" | "satusehat" | "kepatuhan";
+export type AttentionKey = "persetujuan" | "belum_bayar" | "stok_klinis" | "selisih_transfer" | "lead_sla" | "satusehat" | "kepatuhan";
 // A drill-down link is optional: with no built, authorized page that explains the value the view shows the value and no link (Sol decision 5).
 export type Attention = { key: AttentionKey; count: number; href?: string } | { key: AttentionKey; state: "unavailable"; reason: string; href?: string };
 
@@ -36,7 +36,7 @@ export type OwnerSummaryData = {
   k4: Kpi & { aging: { d0_30: Amount; d31_60: Amount; d61_90: Amount; d90: Amount } };
   k5: Kpi & { packageExpiry30: Amount };
   k6: Kpi;
-  k17: Kpi;
+  k17: Kpi & { staffDebt?: number }; // staffDebt: beside it, clinic-wide view only
   k18: { belowMin: number; expiring30: number; countVariance: number; href?: string } | { state: "unavailable"; reason: string; href?: string };
   trend: { label: string; k1: Amount; k2: Amount }[]; // weeks, oldest first
   // Mix perawatan: rows by VERIFIED treatment category, or `unavailable` with the reason (the reader splits K2 / K7 by treatment / product /
@@ -65,6 +65,7 @@ export type LeagueRow = {
   k10: { state: "value"; newPatients: number; returning: number } | { state: "unavailable"; reason: string };
   k11: Ratio;
   k12: Ratio;
+  k12Clinic?: number; // appointments the clinic or its doctor cancelled: outside K12, always shown beside it (rulebook 20)
   k16: Ratio;
   k17: Amount;
 };
@@ -72,7 +73,7 @@ export type LeagueRow = {
 // Exactly one state per screen (10 State Copy Patterns): the template states plus `ready` carrying the data.
 export type ScreenState<D> = Exclude<ListState, { kind: "rows" }> | { kind: "ready"; data: D };
 
-export type Period = { label: string; basis: string; previousLabel: string }; // "Minggu ini", "Tanggal bayar, WIB", "minggu lalu"
+export type Period = { label: string; basis: string; previousLabel: string; comparison?: string }; // "Minggu ini", "Tanggal bayar, WIB", "minggu lalu", "Dibanding minggu lalu pada hari yang sama"
 export type Scope = { label: string; filtered: boolean }; // "Semua Cabang" or the branch name
 
 export type OwnerSummaryProps = { title?: string; scope: Scope; period: Period; leagueHref: string; league?: LeagueRow[]; state: ScreenState<OwnerSummaryData>; as?: "main" | "section" };
@@ -81,14 +82,15 @@ export type BranchDetailProps = { branch: string; backHref: string; period: Peri
 
 export const LEAGUE_KEYS: LeagueKey[] = ["k1", "k2", "k7", "k8", "k9", "k10", "k11", "k12", "k16", "k17"];
 export const LEAGUE_LABEL: Record<LeagueKey, string> = {
-  k1: "Uang masuk (K1)", k2: "Layanan selesai (K2)", k7: "Kontribusi (K7)", k8: "Konsultasi jadi pembelian (K8)", k9: "Rencana dipilih, jumlah 30 hari (K9)",
-  k10: "Pasien baru / kembali (K10)", k11: "Kunjungan kedua (K11)", k12: "Tidak datang / batal < 24 jam (K12)", k16: "Lampiran produk (K16)", k17: "Komisi terutang (K17)",
+  k1: "Uang masuk", k2: "Layanan selesai", k7: "Kontribusi", k8: "Konsultasi jadi pembelian", k9: "Rencana dipilih, jumlah 30 hari",
+  k10: "Pasien baru / kembali", k11: "Kunjungan kedua", k12: "Tidak datang / batal < 24 jam", k16: "Lampiran produk", k17: "Komisi terutang",
 };
 // Lower is better only for K12; the league sorts best first.
 export const LOWER_IS_BETTER: ReadonlySet<LeagueKey> = new Set(["k12"]);
 
 export const ATTENTION_LABEL: Record<AttentionKey, string> = {
   persetujuan: "persetujuan menunggu", belum_bayar: "kunjungan belum bayar sebelum hari ini", stok_klinis: "stok klinis menipis",
+  selisih_transfer: "selisih kiriman stok belum selesai",
   // kepatuhan counts only evidence already EXPIRED: the register has no "expiring soon" window and the spec defines none, so "hampir habis" is not counted
   lead_sla: "lead melewati batas respons", satusehat: "kiriman SATUSEHAT gagal", kepatuhan: "bukti kepatuhan sudah kedaluwarsa",
 };
@@ -116,15 +118,17 @@ export const moneyWithReason = (a: Amount): string => (a.state === "value" ? rp(
 export const openAttention = (items: Attention[]) => items.filter((a) => "state" in a || a.count > 0);
 
 // Delta vs the tenant's own previous period only (D-11, no external benchmark). No percentage when the previous
-// period is unavailable or zero: a ratio against 0 is meaningless.
-export type Delta = { direction: "naik" | "turun" | "tetap"; text: string } | null;
+// period is unavailable, zero or negative (K1 is net of cash refunds): a ratio against those is meaningless, so "tanpa" states the
+// previous figure alone, with no arrow and no rise claimed. Null only when the figure itself is unavailable: there is nothing to compare.
+export type Delta = { direction: "naik" | "turun" | "tetap" | "tanpa"; text: string } | null;
 export function delta(cur: Amount, prev: Amount, previousLabel: string): Delta {
-  if (cur.state !== "value" || prev.state !== "value") return null;
+  if (cur.state !== "value") return null;
+  if (prev.state !== "value") return { direction: "tanpa", text: "Pembanding belum tersedia" };
   const d = cur.rp - prev.rp;
   const direction = d > 0 ? "naik" : d < 0 ? "turun" : "tetap";
   const word = direction === "naik" ? "Naik" : direction === "turun" ? "Turun" : "Tetap";
   if (direction === "tetap") return { direction, text: `${word} dibanding ${previousLabel}` };
-  if (prev.rp === 0) return { direction, text: `${word} dari Rp0 ${previousLabel}` };
+  if (prev.rp <= 0) return { direction: "tanpa", text: `${previousLabel.charAt(0).toUpperCase()}${previousLabel.slice(1)} ${rp(prev.rp)}` };
   return { direction, text: `${word} ${pf.format(Math.abs((d * 100) / prev.rp))}% dibanding ${previousLabel}` };
 }
 
@@ -166,6 +170,7 @@ export const trendY = (v: number, d: TrendDomain, h = TREND_H, pad = TREND_PAD):
 export function trendFinding(weeks: OwnerSummaryData["trend"]): string {
   const known = weeks.filter((w) => w.k1.state === "value" && w.k2.state === "value");
   if (known.length === 0) return "Uang masuk dan layanan selesai belum tersedia";
+  if (known.every((w) => (w.k1 as { rp: number }).rp === 0 && (w.k2 as { rp: number }).rp === 0)) return "Belum ada uang masuk atau layanan selesai";
   const ahead = known.filter((w) => (w.k1 as { rp: number }).rp > (w.k2 as { rp: number }).rp).length;
   if (ahead === known.length) return `Uang masuk melebihi layanan selesai di semua ${known.length} minggu`;
   if (ahead === 0) return `Layanan selesai menyamai atau melebihi uang masuk di semua ${known.length} minggu`;

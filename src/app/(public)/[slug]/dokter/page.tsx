@@ -7,7 +7,7 @@ import { connection } from "next/server";
 import { appPool } from "../../../../modules/org/context/store";
 import { resolvePublicDoctorsBySlug } from "../../../../modules/public-site";
 import { bookingHref, whatsappLink } from "../booking/model";
-import { loadPublicSite, NEUTRAL_NOT_FOUND_META, PublicShell } from "../_shared";
+import { loadPublicSite, NEUTRAL_NOT_FOUND_META, practiceAt, PublicShell, siteButton, WITH_BAR } from "../_shared";
 
 // Blocking dynamic route so unknown/unpublished/revoked tenants return a real HTTP 404 (not streamed 200).
 export const instant = false;
@@ -40,7 +40,6 @@ export default async function DoctorsListPage({
 
   const { dto } = resolved;
   const doctors = await resolvePublicDoctorsBySlug(dto.slug, await appPool());
-  const branchNameBySlug = new Map(dto.branches.map((b) => [b.slug, b.name]));
   const wa = whatsappLink(dto.branches.find((b) => b.whatsapp)?.whatsapp ?? null, {
     brand: dto.brand,
     page: "dokter",
@@ -52,7 +51,7 @@ export default async function DoctorsListPage({
         <header className="grid gap-2">
           <h1 className="m-0 text-[2rem] font-bold tracking-tight">Dokter</h1>
           <p className="m-0 text-[1rem] text-[var(--label-2)]">
-            Informasi dokter praktik yang ditampilkan secara faktual berdasarkan persetujuan publikasi aktif.
+            Dokter yang praktik di klinik kami. Pilih dokter untuk melihat jadwal praktiknya.
           </p>
         </header>
 
@@ -65,7 +64,7 @@ export default async function DoctorsListPage({
             {doctors.map((doc) => (
               <li
                 key={doc.slug}
-                className="flex flex-col justify-between gap-4 rounded-[var(--radius-group)] border border-[var(--separator)] bg-[var(--bg)] p-5"
+                className="flex min-w-0 flex-col justify-between gap-4 rounded-[var(--radius-group)] border border-[var(--separator)] bg-[var(--bg)] p-5"
               >
                 <div className="grid gap-3">
                   <div className="flex items-start gap-4">
@@ -79,11 +78,11 @@ export default async function DoctorsListPage({
                         className="h-16 w-16 shrink-0 rounded-full object-cover"
                       />
                     )}
-                    <div className="grid gap-1">
+                    <div className="grid min-w-0 gap-1">
                       <h2 className="m-0 text-[1.125rem] font-semibold tracking-tight text-[var(--label)]">
                         <a
                           href={`/${dto.slug}/dokter/${doc.slug}`}
-                          className="text-[var(--label)] no-underline hover:text-[var(--tint)]"
+                          className="inline-flex min-h-[var(--target)] items-center text-[var(--tint)] no-underline [overflow-wrap:anywhere] hover:underline"
                         >
                           {doc.name}
                         </a>
@@ -91,11 +90,8 @@ export default async function DoctorsListPage({
                       {doc.title && (
                         <p className="m-0 text-[0.875rem] text-[var(--label-2)]">{doc.title}</p>
                       )}
-                      {doc.branchSlugs.length > 0 && (
-                        <p className="m-0 text-[0.875rem] text-[var(--label-2)]">
-                          Cabang:{" "}
-                          {doc.branchSlugs.map((bs) => branchNameBySlug.get(bs) ?? bs).join(", ")}
-                        </p>
+                      {practiceAt(dto, doc.branchSlugs) && (
+                        <p className="m-0 text-[0.875rem] text-[var(--label-2)]">{practiceAt(dto, doc.branchSlugs)}</p>
                       )}
                     </div>
                   </div>
@@ -124,36 +120,30 @@ export default async function DoctorsListPage({
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <a
-                    href={bookingHref(dto.slug, {
-                      page: "dokter",
-                      doctor: doc.slug,
-                      branch: doc.branchSlugs.length === 1 ? doc.branchSlugs[0] : undefined,
-                    })}
-                    className="inline-flex min-h-[var(--target)] items-center justify-center rounded-full bg-[var(--tint)] px-5 text-[0.9375rem] font-semibold text-white no-underline hover:bg-[var(--tint-pressed)]"
-                  >
-                    Buat Janji
-                  </a>
-                  <a
-                    href={`/${dto.slug}/dokter/${doc.slug}`}
-                    className="inline-flex min-h-[var(--target)] items-center justify-center rounded-full border border-[var(--separator)] px-4 text-[0.9375rem] font-medium text-[var(--label)] no-underline hover:bg-[var(--surface-2)]"
-                  >
-                    Lihat Profil
-                  </a>
-                </div>
+                {/* The name opens the profile; Buat Janji in the header or the sticky bar stays the prominent one. */}
+                <a
+                  href={bookingHref(dto.slug, {
+                    page: "dokter",
+                    doctor: doc.slug,
+                    branch: doc.branchSlugs.length === 1 ? doc.branchSlugs[0] : undefined,
+                  })}
+                  aria-label={`Buat Janji dengan ${doc.name}`}
+                  className={siteButton("outline", "self-start")}
+                >
+                  Buat Janji
+                </a>
               </li>
             ))}
           </ul>
         )}
 
         {wa && (
-          <div>
+          <div className={WITH_BAR}>
             <a
               href={wa.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[var(--target)] items-center justify-center rounded-full border border-[var(--separator)] px-5 text-[0.9375rem] font-medium text-[var(--label)] no-underline hover:bg-[var(--surface-2)]"
+              className={siteButton("outline")}
             >
               {wa.label}
             </a>

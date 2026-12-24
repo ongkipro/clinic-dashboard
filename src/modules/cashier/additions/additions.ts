@@ -23,6 +23,8 @@ export type Addition = {
   authorized_by: string | null;
   release: { id: string; released_at: string; released_by: string | null; collector: string | null } | null;
   invoice_line_id: string | null; invoice_id: string | null; paid: boolean; counted: boolean;
+  session: boolean; // 0215: a reserved package session pays it, so it is not billed
+  free?: boolean; // 0259: care linked to a complaint or an incident, not billed either
 };
 export type VisitAdditions = {
   visit_id: string; branch_id: string; closed: boolean; payment: string;

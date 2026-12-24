@@ -9,7 +9,8 @@ import { type Query, READERS, type Rekon, rekonIn } from "./load";
 export async function loadRekon(q: Query, now?: Date): Promise<{ kind: "redirect"; to: string } | Rekon> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
-  if (rc.kind === "blocked" || !(READERS as readonly string[]).includes(rc.active.context.actingRole)) return { kind: "forbidden" };
+  if (rc.kind === "blocked") return { kind: "forbidden" };
+  if (!(READERS as readonly string[]).includes(rc.active.context.actingRole)) return { kind: "forbidden", role: rc.active.context.actingRole };
   const c = rc.active.context;
   return withTenantContext(await appPool(), c, (db) => rekonIn(db, q, now));
 }

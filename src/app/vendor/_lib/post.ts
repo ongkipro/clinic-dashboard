@@ -51,7 +51,7 @@ const COPY: Record<string, string> = {
   invalid_support_phone: "Telepon dukungan ditulis +62 diikuti 8–13 angka.",
   invalid_storage_locations: "Lokasi penyimpanan: pilih jenis, isi penyedia dan region (2–60 karakter), dan kode negara dua huruf.",
   profile_missing: "Profil vendor belum dibuat. Hubungi operator platform.",
-  checksum_mismatch: "Checksum berkas tidak sama dengan pendapat hukum yang tercatat di profil.",
+  checksum_mismatch: "Berkas ini tidak sama dengan pendapat hukum yang tercatat di profil.",
   stale: "Bukti ini sudah diganti. Muat ulang halaman.",
   not_approved: "Hanya bukti yang sudah disetujui yang bisa dicabut.",
   already_decided: "Bukti ini sudah diputuskan. Muat ulang halaman.",
@@ -62,7 +62,7 @@ const COPY: Record<string, string> = {
   not_open: "Sesi ini sudah berakhir.",
   already_extended: "Sesi ini sudah pernah diperpanjang.",
   needs_owner_approval: "Sesi yang membaca data pribadi atau klinis tidak bisa diperpanjang. Ajukan sesi baru.",
-  not_supportable: "Salah satu jenis objek tidak boleh dibuka lewat sesi dukungan.",
+  not_supportable: "Salah satu jenis data tidak boleh dibuka lewat sesi dukungan.",
   tenant_closed: "Klinik ini sudah ditutup.",
   already_pending: "Masih ada pengajuan sejenis yang menunggu keputusan.",
   not_found: "Data ini sudah tidak ada. Muat ulang halaman.",
@@ -75,10 +75,24 @@ const COPY: Record<string, string> = {
   mapped_range: "Tulis rentang IPv4 dalam bentuk IPv4, misalnya 203.0.113.0/24 (bukan ::ffff:…).",
   stale_roles: "Peran anggota ini sudah diubah orang lain. Muat ulang halaman lalu ubah lagi.",
   // HYG-AUDIT-94 Pengajuan Demo
+  became_tenant: "Pengajuan ini sudah menjadi klinik pelanggan. Datanya mengikuti kontrak kliniknya.",
   stale_state: "Status pengajuan ini sudah diubah orang lain. Muat ulang halaman lalu ubah lagi.",
 };
 
-export async function post(action: string, body: unknown): Promise<PostResult> {
+// Two presses before the button has gone quiet are one request: a form's own `busy` is only known after the next render, and two
+// "Buat Tenant" requests made two clinics (d-start).
+const underway = new Map<string, Promise<PostResult>>();
+
+export function post(action: string, body: unknown): Promise<PostResult> {
+  const key = `${action} ${JSON.stringify(body)}`;
+  const same = underway.get(key);
+  if (same) return same;
+  const sent = send(action, body).finally(() => underway.delete(key));
+  underway.set(key, sent);
+  return sent;
+}
+
+async function send(action: string, body: unknown): Promise<PostResult> {
   let res: Response;
   try {
     res = await fetch(`/vendor/api/console/${action}`, {

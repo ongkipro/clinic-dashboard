@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { decideApproval } from "../../../modules/approvals/approvals";
-import { SETTING_DRAFT_TYPES } from "../../../modules/approvals/inbox";
+import { inboxDetail, listInbox, nextInQueue, SETTING_DRAFT_TYPES } from "../../../modules/approvals/inbox";
 import { decideDraft } from "../../../modules/settings/settings";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
@@ -15,11 +15,26 @@ import { appPool, requestContext } from "../../../modules/org/context/store";
 export type DecideState = { error?: string; ok?: string; reason?: string };
 
 const MESSAGES: Record<string, string> = {
-  ERR_APPROVER_IS_REQUESTER: "Anda pengaju — tidak dapat menyetujui.",
+  ERR_APPROVER_IS_REQUESTER: "Anda pengaju, jadi tidak dapat menyetujui.",
   ERR_FORBIDDEN: "Anda tidak punya akses untuk keputusan ini.",
   ERR_NOT_FOUND: "Permintaan tidak ditemukan.",
   ERR_VERSION_CONFLICT: "Permintaan ini sudah diputuskan. Muat ulang untuk melihat hasilnya.",
   ERR_STOCK_INSUFFICIENT: "Stok sudah berubah sejak diajukan (misalnya isi vial). Tolak permintaan ini, lalu ajukan ulang bila perlu.",
+};
+// The reason behind a refusal, where the code alone would say something else.
+const REASONS: Record<string, string> = {
+  "a counter does not decide the count": "Anda ikut menghitung stok ini, jadi tidak dapat memutuskan. Owner atau Manajer lain di cabang ini yang memutuskan.",
+  // 0247, 0251: a transfer that came short
+  transfer_involved: "Anda yang mengirim atau menerima transfer ini, jadi orang lain yang memutuskan kerugiannya.",
+  "the owner approves this loss": "Kerugian transfer ini hanya dapat disetujui Owner.",
+  found_source_held: "Batch ini sedang ditahan di cabang pengirim, jadi tidak boleh masuk stok cabang tujuan. Tolak permintaan ini, lalu minta Manajer cabang pengirim memutuskannya lagi.",
+  recalled: "Batch ini sudah ditarik di cabang tujuan, jadi tidak dapat masuk stok di sana. Tolak permintaan ini, lalu minta Manajer cabang pengirim memutuskannya lagi.",
+  // 0255: the performer in the medical record changed again after the request
+  record_differs: "Rekam medis sekarang menyebut pelaksana lain. Tolak permintaan ini, lalu minta pengajuan baru bila masih perlu.",
+  "stock moved since the count started": "Stok sudah bergerak sejak hitungan dimulai, jadi hasil hitung tidak bisa dipakai. Tolak permintaan ini, lalu minta hitungan baru.",
+  // 0256: the facts changed while the request waited
+  already_billed: "Produk ini sudah ditagih sejak diajukan, jadi harga modalnya tercatat bersama tagihannya. Tolak permintaan ini.",
+  "expectation received": "Nota kredit pemasok sudah datang sejak diajukan, jadi tagihannya tidak perlu dihapus. Tolak permintaan ini.",
 };
 const FALLBACK = "Keputusan belum tersimpan. Coba lagi.";
 
@@ -36,25 +51,37 @@ export async function decideAction(_p: DecideState, f: FormData): Promise<Decide
   if (rc.kind === "redirect") redirect(rc.to);
   if (rc.kind === "blocked") return { error: MESSAGES.ERR_FORBIDDEN, reason };
   if (staleContext(f, rc.active.context)) return { error: STALE_CONTEXT, reason };
+  let seen = false;
   try {
     await withTenantContext(await appPool(), rc.active.context, async (db) => {
       // A settings draft is decided through the settings module (the draft applies with
       // the decision); every other type through the approvals engine.
       const type = (await db.query<{ type: string }>(`select type from approvals where id = $1`, [id])).rows[0]?.type;
+      seen = !!type;
       const decideFn = type && SETTING_DRAFT_TYPES.has(type) ? decideDraft : decideApproval;
       await decideFn(db, id, decision === "approve", reason || undefined);
     });
   } catch (e) {
     if (e instanceof CommandError) {
       if (!MESSAGES[e.code]) console.error("persetujuan: unmapped decision error", { code: e.code });
-      return { error: MESSAGES[e.code] ?? FALLBACK, reason };
+      // the request is there, so what a second approver no longer finds is its waiting draft: somebody decided it first
+      const code = e.code === "ERR_NOT_FOUND" && seen ? "ERR_VERSION_CONFLICT" : e.code;
+      return { error: REASONS[(e as { reason?: string }).reason ?? ""] ?? MESSAGES[code] ?? FALLBACK, reason };
     }
     // Anything else (database or connection): the outcome is unknown; the detail page
     // shows the real state after a reload.
     console.error("persetujuan: decision failed", { error: e instanceof Error ? e.message : String(e) });
     return { error: "Keputusan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.", reason };
   }
+  // FLOW-01: go on with the next waiting request; with none left the decided request stays open and shows the result. The decision is
+  // stored: a failure to read the queue is not a failure of the decision.
+  const next = await withTenantContext(await appPool(), rc.active.context, async (db) => {
+    const { staffId, actingRole: role } = rc.active.context;
+    const d = await inboxDetail(db, { staffId, role }, id);
+    return d && nextInQueue((await listInbox(db, role)).rows, d);
+  }).catch(() => null);
   revalidatePath("/persetujuan");
   revalidatePath(`/persetujuan/${id}`);
+  if (next) redirect(`/persetujuan/${next}?selesai=${id}`);
   return { ok: decision === "approve" ? "Disetujui." : "Ditolak." };
 }

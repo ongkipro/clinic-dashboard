@@ -30,5 +30,16 @@ export const STATE_TONE: Record<DemoState, "warning" | "neutral" | "locked" | "s
 
 export const isDemoState = (v: unknown): v is DemoState => typeof v === "string" && (DEMO_STATES as readonly string[]).includes(v);
 
+// What vendor_console_demo_application_clear (0228) leaves in place of the number: no real number, so it marks a cleared application.
+export const CLEARED_NAME = "Data dihapus";
+export const CLEARED_WHATSAPP = "+6280000000000";
+// ACCESS-14: an application is kept 12 months after its last change, then cleared (draft period, for the lawyer).
+export const KEEP_MONTHS = 12;
+export function pastKeep(changedAt: string, now: Date): boolean {
+  const d = new Date(changedAt);
+  d.setUTCMonth(d.getUTCMonth() + KEEP_MONTHS);
+  return d <= now;
+}
+
 // Where an application came from (site_demo_applications.source; the site form writes `situs`).
 export const SOURCE_LABEL: Record<string, string> = { situs: "Formulir Ajukan Demo di situs KlinikMu" };

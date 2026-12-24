@@ -2,7 +2,7 @@
 // redeems it at once in the same transaction, so the database re-checks role, branch and removal (media_token_issue / media_token_redeem)
 // and audits the view on every load. No token ever reaches HTML, so a lazy image below the fold never meets an expired link.
 // `?ukuran=kecil`: the photo's thumbnail (the full image for a row without one). `?unduh=1`: purpose download, as an attachment.
-// A document (PDF) is always an attachment, never rendered inline at the app origin. Any refusal is a bare 404. Never cached (shared
+// A document (PDF) is always an attachment, never rendered inline at the app origin. Any refusal is a bare 404; more than 60 loads a minute is a bare 429. Never cached (shared
 // front-desk machines). Nothing clinical, no id and no token is logged.
 // Served under /pasien/ (an existing app-host segment, hosts.ts RESERVED_SEGMENTS): a new top-level /media segment would need the host
 // allow-list and the SQL reserved slugs changed too.
@@ -45,6 +45,8 @@ export async function GET(req: Request, ctx: RouteContext<"/pasien/foto/[mediaId
       },
     });
   } catch (e) {
+    // RATE-4 (ACCESS-29): the 61st photo within a minute. The photo box says "tidak dapat dimuat" with its own Coba lagi.
+    if (e instanceof CommandError && e.code === "ERR_RATE_LIMITED") return new Response(null, { status: 429, headers: { "retry-after": "60", "cache-control": "private, no-store", "x-content-type-options": "nosniff" } });
     if (e instanceof CommandError || e instanceof GoLiveBlockedError) return notFound();
     console.error("foto: serve failed", { error: e instanceof Error ? e.name : "unknown" });
     return new Response(null, { status: 500, headers: { "cache-control": "private, no-store" } });

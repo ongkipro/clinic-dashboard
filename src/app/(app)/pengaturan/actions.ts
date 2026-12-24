@@ -10,9 +10,10 @@ import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/contex
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { SETTING_BY_KEY, shown } from "../../../modules/settings/registry";
 import { cancelDraft, changeSetting, keepHeld, SettingBoundsError } from "../../../modules/settings/settings";
-import { boundsText, fromForm } from "../../../modules/settings/spec";
+import { boundsText, fromForm, type Value } from "../../../modules/settings/spec";
 import { setTaxProfile, TaxError } from "../../../modules/tax/tax";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
+import { plain, refusal } from "./wording";
 
 export type SaveState = { error?: string; ok?: string; values?: Record<string, string[]> };
 
@@ -21,6 +22,7 @@ const MESSAGES: Record<string, string> = {
   ERR_SETTING_OUT_OF_BOUNDS: "Nilai di luar batas yang diizinkan.",
   ERR_FORBIDDEN: "Anda tidak punya akses untuk mengubah pengaturan ini.",
   ERR_NOT_FOUND: "Cabang tidak ditemukan.",
+  ERR_NOT_AVAILABLE: "DP belum bisa diaktifkan. Owner mencatat dulu persetujuan advokat di halaman Syarat DP.", // SET-10 (0277)
   ERR_IDEMPOTENCY_CONFLICT: "Usulan untuk pengaturan ini masih menunggu persetujuan.",
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -58,16 +60,17 @@ export async function saveAction(_p: SaveState, f: FormData): Promise<SaveState>
   if (rc.kind === "blocked") return { error: MESSAGES.ERR_FORBIDDEN };
   if (staleContext(f, rc.active.context)) return { error: STALE_CONTEXT, values: echo(f) };
   // Only the shown fields are posted; keepHeld adds the held ones' value in force (DEC-145 (2), SET-41 `mundur`).
-  const view = shown(def);
+  const view = plain(shown(def));
   let r;
+  let posted: Value | undefined;
   try {
     // fromForm never throws (unparseable input comes back as text the validator refuses).
-    const posted = restore || view.kind !== "value" ? undefined : fromForm(view.spec, (n) => (typeof f.get(n) === "string" ? (f.get(n) as string) : null), (n) => f.getAll(n).filter((x): x is string => typeof x === "string"), "v");
+    posted = restore || view.kind !== "value" ? undefined : fromForm(view.spec, (n) => (typeof f.get(n) === "string" ? (f.get(n) as string) : null), (n) => f.getAll(n).filter((x): x is string => typeof x === "string"), "v");
     r = await withTenantContext(await appPool(), rc.active.context, async (db) =>
       changeSetting(db, { key, branchId: branch || null, value: posted === undefined ? undefined : await keepHeld(db, key, branch || null, posted), restore, effectiveFrom, reason }),
     );
   } catch (e) {
-    if (e instanceof SettingBoundsError) return { error: e.message, values: echo(f) };
+    if (e instanceof SettingBoundsError) return { error: (posted !== undefined && refusal(shown(def), posted)) || e.message, values: echo(f) };
     if (e instanceof CommandError) {
       // The server validator names the bound first; if the database still refuses, name it here.
       const msg = e.code === "ERR_SETTING_OUT_OF_BOUNDS" ? `Nilai di luar batas: ${boundsText(view.kind === "value" ? view.spec : def.spec)}.` : MESSAGES[e.code];

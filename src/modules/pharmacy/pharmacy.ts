@@ -29,7 +29,8 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
     throw e;
   }
 }
-async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
+/** The command wrapper of the pharmacy modules (product-bill.ts too): go-live gate, idempotency key, mapped refusals. */
+export async function command<T extends Json>(db: pg.ClientBase, name: string, key: string, body: Record<string, Json>, sql: string, args: unknown[]) {
   await assertProductionGoLive(db);
   const out = await call(() => runCommand<T>(db, { command: name, key, body }, async (c) => ((await c.query(sql, args)).rows[0]?.r ?? null) as T));
   if (!out.ok) throw out.error;
@@ -92,9 +93,10 @@ export async function prepareDispensing(db: pg.ClientBase, key: string, dispensi
 }
 
 // ── Serahkan ───────────────────────────────────────────────────────────────────────────────────────────
-export type HandOver = { checks: Record<Check, boolean>; exceptionNote?: string | null; batches?: { batchId: string; quantity: string }[] };
+// The checks of the row (`checks_needed`): seven, or the four of a cosmetic without a prescription. A key left out is not sent.
+export type HandOver = { checks: Partial<Record<Check, boolean>>; exceptionNote?: string | null; batches?: { batchId: string; quantity: string }[] };
 export async function handOver(db: pg.ClientBase, key: string, dispensingId: string, h: HandOver) {
-  const p: Record<string, Json> = { checks: Object.fromEntries(CHECKS.map((c) => [c, h.checks[c] === true])) };
+  const p: Record<string, Json> = { checks: Object.fromEntries(CHECKS.filter((c) => h.checks[c] !== undefined).map((c) => [c, h.checks[c] === true])) };
   if (h.exceptionNote) p.exception_note = h.exceptionNote;
   if (h.batches) p.batches = h.batches.map((b) => ({ batch_id: b.batchId, quantity: qty(b.quantity) }));
   const out = await command(db, "dispense_hand_over", key, { dispensing_id: dispensingId, handover: p }, `select dispense_hand_over($1, $2, $3::jsonb) as r`, [key, dispensingId, JSON.stringify(p)]);
@@ -115,11 +117,13 @@ export async function createPrescription(db: pg.ClientBase, key: string, visitId
   const out = await command<string>(db, "prescription_create", key, { visit_id: visitId, prescription: p }, `select prescription_create($1, $2, $3::jsonb) as r`, [key, visitId, JSON.stringify(p)]);
   return { prescriptionId: out.result, replayed: out.replayed };
 }
-export type RxItem = { catalogVersionId: string; quantity: string; signa: string; kfaCode?: string | null; externalUse?: boolean };
+export type RxItem = { catalogVersionId: string; quantity: string; signa: string; kfaCode?: string | null; externalUse?: boolean; repeats?: number; supplyDays?: number | null };
 export async function addPrescriptionItem(db: pg.ClientBase, key: string, prescriptionId: string, i: RxItem) {
   const p: Record<string, Json> = { catalog_version_id: i.catalogVersionId, quantity: qty(i.quantity), signa: i.signa };
   if (i.kfaCode) p.kfa_code = i.kfaCode;
   if (i.externalUse !== undefined) p.external_use = i.externalUse;
+  if (i.repeats) p.repeats = i.repeats;
+  if (i.supplyDays) p.supply_days = i.supplyDays;
   const out = await command<string>(db, "prescription_item_add", key, { prescription_id: prescriptionId, item: p }, `select prescription_item_add($1, $2, $3::jsonb) as r`, [key, prescriptionId, JSON.stringify(p)]);
   return { itemId: out.result, replayed: out.replayed };
 }
@@ -134,17 +138,27 @@ export async function signPrescription(db: pg.ClientBase, key: string, prescript
 }
 
 // ── Readers ─────────────────────────────────────────────────────────────────────────────────────────────
-export type Blocker = "prescription_unsigned" | "prescription_expired" | "payment_unpaid" | "special_item" | "stock_unavailable"
-  | "no_recipe" | "recipe_unmapped" | "room_depot_missing";
+export type Blocker = "prescription_unsigned" | "prescription_expired" | "payment_unpaid" | "refund_pending" | "refunded" | "special_item" | "stock_unavailable"
+  | "no_recipe" | "recipe_unmapped" | "room_depot_missing"
+  // 0232 (P03): the bill of this one product: front office marked it, no bill line, a line for part of the units
+  | "not_taken" | "not_billed" | "partly_billed"
+  // 0253 (P17): the group of the product, its missing number, a batch that ends before the medicine does, a medicine still to be made
+  | "needs_prescription" | "product_incomplete" | "batch_too_short" | "not_compounded";
+export type ProductGroup = "prescription" | "otc" | "cosmetic" | "device" | "compounded";
+export type Compounding = {
+  batch_no: string; use_by: string; storage: "ruang" | "sejuk" | "dingin"; at: string; by: string | null; quantity: number; hand_by: string;
+  ingredients: { name: string; quantity: number; unit: string; batch_id?: string; batch_no?: string }[];
+};
 // A counter sale (T-072) has no visit: `visit_id` is then the invoice line (the grouping key), the patient may be
 // unnamed ("Penjualan langsung", no MRN) and `checked_in_at` is the queue time.
 export type PatientRef = { visit_id: string; patient_id: string | null; name: string; mrn: string | null; checked_in_at: string; payment: string };
 export type ItemRef = { stock_item_id: string; name: string; code: string; unit: string };
 export type BatchPick = { batch_id: string; batch_no: string; expiry: string; quantity: number };
 export type DispensingRow = {
-  id: string; state: DispensingState; source: "prescription" | "selection" | "counter"; patient: PatientRef; item: ItemRef; quantity: number; external_use: boolean;
+  id: string; state: DispensingState; source: "prescription" | "selection" | "counter"; declined: { units: number; cause: "not_taken" | "refunded" } | null; release: "safety" | "complaint" | null; patient: PatientRef; item: ItemRef; quantity: number; external_use: boolean;
   queued_at: string; prepared_at: string | null; handed_at: string | null; depot: { id: string; name: string; kind: string } | null;
   suggestion: BatchPick[] | null; blocker: Blocker | null; label: { kind: LabelKind; print_count: number; last_printed_at: string } | null;
+  has_visit?: boolean; part: number; supply_days: number | null; days_needed: boolean; group: ProductGroup | null; checks_needed: Check[]; compounded: boolean;
 };
 export type TreatmentPrep = {
   selection_item_id: string; patient: PatientRef; name: string; catalog_version_id: string; quantity: number;
@@ -160,12 +174,15 @@ export type PrepList = {
 export type HandoverList = { now: string; branch_name: string; prepared: DispensingRow[]; handed_today: DispensingRow[] };
 export type DispensingDetail = DispensingRow & {
   birth_date: string | null; cautions: { fact_id: string; value: string; provenance: string }[];
-  prescription: { id: string; state: PrescriptionState; is_acute: boolean; signed_at: string | null; valid_until: string | null; prescriber: string; signa: string; kfa_code: string | null } | null;
-  checks: Record<Check, boolean> | null; exception_note: string | null; cancel_reason: string | null; handed_by: string | null; batches: BatchPick[];
+  allergy_history: "never" | "unknown" | "asked"; // 0221: whether anyone ever got an answer
+  prescription: { id: string; state: PrescriptionState; is_acute: boolean; signed_at: string | null; valid_until: string | null; prescriber: string; signa: string; kfa_code: string | null;
+    item_id: string; quantity: number; repeats: number; supply_days: number | null; handed: number } | null;
+  compounding: Compounding | null; compounding_old: boolean; splits: { at: string; before: number; now: number; paid: boolean }[];
+  checks: Partial<Record<Check, boolean>> | null; exception_note: string | null; cancel_reason: string | null; handed_by: string | null; batches: BatchPick[];
 };
 export type Prescription = {
-  id: string; state: PrescriptionState; is_acute: boolean; created_at: string; signed_at: string | null; valid_until: string | null; patient: PatientRef; prescriber: string;
-  items: { id: string; item: ItemRef; signa: string; kfa_code: string | null; quantity: number; external_use: boolean; dispensing: { id: string; state: DispensingState } | null }[];
+  id: string; state: PrescriptionState; is_acute: boolean; created_at: string; signed_at: string | null; valid_until: string | null; valid_days: number | null; patient: PatientRef; prescriber: string;
+  items: { id: string; item: ItemRef; signa: string; kfa_code: string | null; quantity: number; external_use: boolean; repeats: number; supply_days: number | null; handed: number; dispensing: { id: string; state: DispensingState } | null }[];
 };
 export type RecallTrace = {
   batch_id: string; batch_no: string; expiry: string; state: string; item: ItemRef;
@@ -175,7 +192,7 @@ export type RecallTrace = {
   room: { request_id: string; patient: PatientRef; quantity: number; returned: number; at: string; basis: "consumed" | "estimated" | "issued" }[];
   holds: { from: string; to: string; reason: string; at: string }[];
 };
-const read = async <T>(db: pg.ClientBase, sql: string, args: unknown[]): Promise<T> => (await call(() => db.query(sql, args))).rows[0].r as T;
+export const read = async <T>(db: pg.ClientBase, sql: string, args: unknown[]): Promise<T> => (await call(() => db.query(sql, args))).rows[0].r as T;
 export const prepList = (db: pg.ClientBase) => read<PrepList>(db, `select pharmacy_prep_list() as r`, []);
 export const handoverList = (db: pg.ClientBase) => read<HandoverList>(db, `select pharmacy_handover_list() as r`, []);
 export const getDispensing = (db: pg.ClientBase, id: string) => read<DispensingDetail>(db, `select pharmacy_dispensing_get($1) as r`, [id]);

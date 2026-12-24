@@ -9,6 +9,7 @@ import { appPool } from "../../../modules/org/context/store";
 import { AccountCue } from "../account-cue";
 import { AuthHeader } from "../auth-header";
 import { SignOutLink } from "../sign-out-link";
+import { needsSession } from "../step-guard";
 import { UnlockForm } from "./unlock-form";
 import s from "../auth.module.css";
 
@@ -40,7 +41,8 @@ async function LockLead() {
   return min ? `Tidak ada aktivitas selama ${min} menit, jadi layar dikunci. ${TAIL}` : GENERIC;
 }
 
-export default function TerkunciPage() {
+export default async function TerkunciPage() {
+  await needsSession(getAuth, "/masuk");
   return (
     <main className={s.screen}>
       <div className={s.panel}>

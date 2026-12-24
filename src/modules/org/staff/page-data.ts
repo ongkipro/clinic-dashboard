@@ -1,13 +1,18 @@
 // Server data for Staf & Undangan and Pengguna & Akses (UX-3, PR-91). Server only.
 import "server-only";
+import { cache } from "react";
+import { CommandError } from "../../../lib/command";
 import type { Role } from "../../../auth/policy";
 import { withTenantContext } from "../../../db/rls/context";
 import { type AccessChange, accessLog, type Duty, duties, type StaffSession } from "../access/access";
 import { type RenderedContext, renderedContext } from "../context/context";
 import { appPool, requestContext } from "../context/store";
+import { type CredentialProof, credentialProofs } from "../licences/alone";
 import { type Credential, type Decidable, decidable, listCredentials } from "../licences/licences";
-import { type PendingRoleRequest, pendingRoleRequests } from "../roles/roles";
-import { type InvitationRow, listInvitations, listStaff, manageableSessions, type StaffRow } from "./staff";
+import { type PendingRoleRequest, pendingRoleRequests, waitingOwnerGrants } from "../roles/roles";
+import { leftBehind } from "../../scheduling/appointments/conflicts";
+import { type LeavingCount, leavingCounts, type LeftWork, leftWork, staffOptions } from "./leaving";
+import { consentableDoctor, type InvitationRow, listInvitations, listStaff, manageableSessions, type StaffRow } from "./staff";
 
 // T-050 (plan r1 P2-1): clinical roles, and the staff a branch-scoped viewer (manager, facility head) may
 // see on the Kredensial segment and the detail: those holding a role at one of the viewer's branches.
@@ -34,6 +39,13 @@ async function localToday(db: Parameters<typeof listStaff>[0], branchId: string 
   return rows[0].d;
 }
 
+// The clinical staff a viewer may see with their credentials: the Kredensial segment, and the count on Ringkasan Klinis (N11).
+export async function clinicalStaff(db: Parameters<typeof listStaff>[0], role: Role, branchIds: readonly string[], activeBranchId: string | undefined, listed?: readonly StaffRow[]) {
+  const staff = listed ?? (await listStaff(db)).filter((s) => visibleTo(s, role, branchIds));
+  const clinical = staff.filter((s) => s.active && s.roles.some((r) => CLINICAL_ROLES.includes(r.role)) && inScope(s, role, branchIds));
+  return { clinical, credentials: clinical.length ? await listCredentials(db, clinical.map((c) => c.staffId)) : [], today: await localToday(db, activeBranchId) };
+}
+
 export type StaffPage =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden" }
@@ -52,19 +64,20 @@ export type StaffPage =
       ctx: RenderedContext;
     };
 
-const STAFF_READERS: readonly Role[] = ["owner", "admin_pusat", "manager", "facility_head"];
+export const STAFF_READERS: readonly Role[] = ["owner", "admin_pusat", "manager", "facility_head"];
+export const INVITATION_READERS: readonly Role[] = ["owner", "admin_pusat"]; // canManage: only they see the Undangan segment
 
-export async function loadStaffPage(): Promise<StaffPage> {
+// One read per request: the list and the counts beside it (staf/layout.tsx) both ask.
+export const loadStaffPage = cache(async (): Promise<StaffPage> => {
   const rc = await requestContext();
   if (rc.kind === "redirect") return rc;
   if (rc.kind === "blocked") return { kind: "forbidden" };
   const role = rc.active.context.actingRole;
   if (!STAFF_READERS.includes(role)) return { kind: "forbidden" };
-  const canManage = role === "owner" || role === "admin_pusat";
+  const canManage = INVITATION_READERS.includes(role);
   return withTenantContext(await appPool(), rc.active.context, async (db) => {
     const branchIds = rc.active.branches.map((b) => b.id);
     const staff = (await listStaff(db)).filter((s) => visibleTo(s, role, branchIds));
-    const clinical = staff.filter((s) => s.active && s.roles.some((r) => CLINICAL_ROLES.includes(r.role)) && inScope(s, role, branchIds));
     return {
       kind: "ok" as const,
       role,
@@ -72,14 +85,49 @@ export async function loadStaffPage(): Promise<StaffPage> {
       isOwner: role === "owner",
       staff,
       roleRequests: role === "owner" ? await pendingRoleRequests(db) : [],
-      clinical,
-      credentials: clinical.length ? await listCredentials(db, clinical.map((c) => c.staffId)) : [],
+      ...(await clinicalStaff(db, role, branchIds, rc.active.context.activeBranchId, staff)),
       invitations: canManage ? await listInvitations(db) : [],
       branches: rc.active.branches,
-      today: await localToday(db, rc.active.context.activeBranchId),
       ctx: renderedContext(rc.active.context),
     };
   });
+});
+
+export const LEFT_WORK_READERS: readonly Role[] = ["owner", "admin_pusat", "manager"]; // staff_left_branch (0241)
+export type LeftWorkPage = { kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "not-found" }
+  | { kind: "ok"; work: LeftWork; options: Record<string, { id: string; name: string }[]>; role: Role; canOpenStaff: boolean; ctx: RenderedContext };
+const LEFT_SHOWN = 25; // lazy: one reader call per appointment for its free colleagues; the next ones come as these are handed over
+// Pekerjaan yang Ditinggalkan. A manager reads it also for someone who holds no role at the branch any more, whom /staf/[id] refuses them.
+export async function loadLeftWork(staffId: string, branch: string | undefined): Promise<LeftWorkPage> {
+  const rc = await requestContext();
+  if (rc.kind === "redirect") return rc;
+  if (rc.kind === "blocked") return { kind: "forbidden" };
+  const role = rc.active.context.actingRole;
+  if (!LEFT_WORK_READERS.includes(role)) return { kind: "forbidden" };
+  const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+  if (!uuid.test(staffId)) return { kind: "not-found" };
+  const chosen = role === "manager" ? null : branch && uuid.test(branch) ? branch : rc.active.context.activeBranchId ?? null;
+  try {
+    return await withTenantContext(await appPool(), rc.active.context, async (db) => {
+      const work = await leftWork(db, staffId, chosen);
+      const shown = work.appointments.slice(0, LEFT_SHOWN);
+      const options: Record<string, { id: string; name: string }[]> = {};
+      for (const a of shown) options[a.id] = await staffOptions(db, a.id);
+      const staff = (await listStaff(db)).find((s) => s.staffId === staffId);
+      return { kind: "ok" as const, work: { ...work, appointments: shown }, options, role, canOpenStaff: !!staff && visibleTo(staff, role, rc.active.branches.map((b) => b.id)), ctx: renderedContext(rc.active.context) };
+    });
+  } catch (e) {
+    if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") return { kind: "not-found" };
+    if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden" };
+    throw e;
+  }
+}
+
+export type RoleLeaving = { role: Role; branchId: string | null; counts: LeavingCount[] };
+async function roleLeaving(db: Parameters<typeof listStaff>[0], staff: StaffRow): Promise<RoleLeaving[]> {
+  const out: RoleLeaving[] = [];
+  for (const r of staff.roles) for (const branchId of [null, ...(r.branchIds.length > 1 ? r.branchIds : [])]) out.push({ role: r.role, branchId, counts: await leavingCounts(db, staff.staffId, r.role, branchId) });
+  return out;
 }
 
 export type StaffDetail =
@@ -87,9 +135,13 @@ export type StaffDetail =
   | { kind: "forbidden" }
   | { kind: "not-found" }
   | {
-      kind: "ok"; canManage: boolean; canAudit: boolean; self: boolean; isOwner: boolean; staff: StaffRow; sessions: StaffSession[]; branches: { id: string; name: string }[]; ctx: RenderedContext;
+      kind: "ok"; canManage: boolean; canAudit: boolean; canLog: boolean; canSite: boolean; self: boolean; isOwner: boolean; staff: StaffRow; sessions: StaffSession[]; branches: { id: string; name: string }[]; ctx: RenderedContext;
       // T-050: the holder's credentials the viewer may read; who may record or decide; the viewer's id.
-      clinical: boolean; credentials: Credential[]; canRecord: boolean; canEnd: boolean; decidable: Record<string, Decidable>; today: string;
+      clinical: boolean; credentials: Credential[]; canRecord: boolean; canEnd: boolean; decidable: Record<string, Decidable>; proofs: CredentialProof[]; today: string;
+      leaving: LeavingCount[]; // Owner, Admin Pusat: what would be left in this person's name (0241)
+      roleLeaving: RoleLeaving[]; // the same when one role goes, everywhere (branchId null) or at one of its branches
+      handsOver: boolean; // the manager of the branch, who shares out what is left
+      behind: boolean; // appointments already left, also when they only lost a role or a branch
       clinicalBranchIds: string[]; // where the staff member holds a clinical role (a permit's branch choices)
     };
 
@@ -113,6 +165,9 @@ export async function loadStaffDetail(staffId: string): Promise<StaffDetail> {
       kind: "ok" as const,
       canManage: sessions !== null,
       canAudit: admin,
+      canLog: role === "owner", // audit_events_read: the access changes behind "Lihat jejak audit"
+      // PR-66: the link to /situs/dokter/[staffId] shows only where that page opens (Owner, Admin Pusat, the facility head of the doctor's branch).
+      canSite: (role === "owner" || role === "admin_pusat" || role === "facility_head") && consentableDoctor(staff, role, rc.active.context.activeBranchId),
       isOwner: role === "owner",
       self: staffId === rc.active.context.staffId,
       staff,
@@ -123,8 +178,12 @@ export async function loadStaffDetail(staffId: string): Promise<StaffDetail> {
       ...(await (async () => {
         const credentials = clinical ? await listCredentials(db, [staffId]) : [];
         const pending = credentials.filter((c) => c.state === "pending" && !c.replaced).map((c) => c.id);
-        return { credentials, decidable: Object.fromEntries(await decidable(db, pending)) };
+        return { credentials, decidable: Object.fromEntries(await decidable(db, pending)), proofs: await credentialProofs(db, credentials.filter((c) => c.selfChecked).map((c) => c.id)) };
       })()),
+      leaving: sessions !== null && staffId !== rc.active.context.staffId ? await leavingCounts(db, staffId) : [],
+      roleLeaving: sessions !== null && staff.active && staffId !== rc.active.context.staffId ? await roleLeaving(db, staff) : [],
+      handsOver: role === "manager",
+      behind: sessions !== null && (await leftBehind(db, staffId)) !== null,
       canRecord: admin && staff.active,
       canEnd: role === "facility_head" || role === "owner",
       clinicalBranchIds: staff.roles.filter((r) => CLINICAL_ROLES.includes(r.role)).flatMap((r) => r.branchIds),
@@ -136,7 +195,7 @@ export async function loadStaffDetail(staffId: string): Promise<StaffDetail> {
 export type AccessPage =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden" }
-  | { kind: "ok"; isOwner: boolean; selfId: string; staff: StaffRow[]; duties: { staffId: string; duty: Duty; assignedAt: Date }[]; log: AccessChange[]; ctx: RenderedContext; branches: { id: string; name: string }[] };
+  | { kind: "ok"; isOwner: boolean; selfId: string; staff: StaffRow[]; duties: { staffId: string; duty: Duty; assignedAt: Date }[]; log: AccessChange[]; ownerGrants: { requestId: string; staffName: string; at: Date }[]; ctx: RenderedContext; branches: { id: string; name: string }[] };
 
 export async function loadAccessPage(): Promise<AccessPage> {
   const rc = await requestContext();
@@ -151,6 +210,7 @@ export async function loadAccessPage(): Promise<AccessPage> {
     staff: await listStaff(db),
     duties: await duties(db),
     log: await accessLog(db, 50),
+    ownerGrants: role === "owner" ? await waitingOwnerGrants(db) : [],
     branches: rc.active.branches,
     ctx: renderedContext(rc.active.context),
   }));

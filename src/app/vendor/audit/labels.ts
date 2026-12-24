@@ -1,6 +1,6 @@
 // Konsol Vendor › Audit Vendor labels (UX-47). The vendor action log stores machine codes (vendor_actions.action / reason_code, closed
-// vocabulary written by vendor_log in the migrations); the screen shows Indonesian. An unknown code shows as itself, so a new action is
-// never hidden. The CSV export keeps the codes.
+// vocabulary written by vendor_log in the migrations); the screen shows Indonesian. An unknown code keeps its row and points to the CSV,
+// which holds every code as stored.
 import { isDemoState, STATE_LABEL } from "../../../modules/vendor/demo/labels";
 import { VENDOR_ROLE_LABEL } from "../_lib/shell";
 import type { VendorRole } from "../_lib/server";
@@ -48,6 +48,13 @@ export const ACTION_LABEL: Record<string, string> = {
   request_decide: "Pengajuan diputuskan",
   request_cancel: "Pengajuan dibatalkan",
   request_unknown: "Pengajuan tidak dikenal",
+  request_server_fee_change: "Perubahan biaya server diajukan",
+  request_invoice_waiver: "Pembebasan tagihan diajukan",
+  request_suspension: "Penangguhan klinik diajukan",
+  request_reactivation: "Pengaktifan kembali klinik diajukan",
+  request_exit: "Klinik keluar diajukan",
+  request_closure: "Penutupan klinik diajukan",
+  request_dual_identity: "Identitas ganda diajukan",
   actions_read: "Log audit dibaca",
   profile_read: "Profil vendor dibaca",
   integrations_read: "Status integrasi dibaca",
@@ -78,6 +85,7 @@ export const ACTION_LABEL: Record<string, string> = {
   demo_applications_read: "Daftar pengajuan demo dibaca",
   demo_application_read: "Pengajuan demo dibaca",
   demo_application_update: "Pengajuan demo diperbarui",
+  demo_application_clear: "Data pengajuan demo dihapus",
 };
 
 // Refusal and detail codes (vendor_actions.reason_code). Role changes carry the role: role_added_<role> / role_removed_<role>.
@@ -104,21 +112,85 @@ const REASON_LABEL: Record<string, string> = {
   already_pending: "Sudah ada pengajuan menunggu",
   already_decided: "Sudah diputuskan",
   not_pending: "Tidak menunggu keputusan",
-  list: "Daftar",
   enabled: "Diaktifkan",
   disabled: "Dinonaktifkan",
-  read: "Dibaca",
-  exported: "Diekspor",
   added: "Ditambahkan",
   removed: "Dihapus",
   lockout: "Akun dikunci sementara",
   profile_missing: "Profil vendor belum diisi",
   note: "Catatan ditambahkan",
   stale_state: "Status sudah diubah orang lain",
+  became_tenant: "Sudah menjadi tenant",
+  cleared: "Data pemohon dihapus",
+  stale_roles: "Peran sudah diubah orang lain",
+  stale: "Bukti sudah diganti",
+  config_changed: "Lokasi data berubah sejak bukti diajukan",
+  checksum_mismatch: "Berkas tidak sama dengan yang tercatat",
+  not_approved: "Belum disetujui",
+  expired: "Masa berlaku lewat",
+  unchanged: "Tidak ada yang berubah",
+  roles_changed: "Peran diubah",
+  approved: "Disetujui",
+  rejected: "Ditolak",
+  approved_by_owner: "Disetujui Owner klinik",
+  rejected_by_owner: "Ditolak Owner klinik",
+  awaiting_owner: "Menunggu persetujuan Owner klinik",
+  active: "Aktif",
+  not_open: "Sudah tidak terbuka",
+  not_active: "Sesi tidak aktif",
+  not_opener: "Bukan pembuka sesi",
+  already_extended: "Sesi sudah pernah diperpanjang",
+  needs_owner_approval: "Perlu persetujuan Owner klinik",
+  not_supportable: "Jenis data tidak boleh dibuka",
+  not_in_grant: "Di luar izin onboarding",
+  tenant_closed: "Klinik sudah ditutup",
+  totp_required: "Autentikator belum dipasang",
+  dual_identity_not_approved: "Akun juga terhubung ke klinik",
+  already_vendor_staff: "Sudah terdaftar di Tim Vendor",
+  already_member: "Sudah menjadi staf klinik",
+  vendor_account: "Email milik Tim Vendor",
+  role_not_assignable: "Peran tidak bisa diberikan",
+  owner_exists: "Klinik sudah punya Owner",
+  owner_or_invitation_exists: "Klinik sudah punya Owner atau undangan",
+  invitation_open: "Undangan sebelumnya masih berlaku",
+  draft_open: "Undangan sebelumnya masih disiapkan",
+  already_present: "Rentang sudah terdaftar",
+  own_range: "Rentang memuat alamat pelaku",
+  requester_inactive: "Pengaju sudah tidak aktif",
+  effective_month_passed: "Bulan berlaku sudah lewat",
+  not_a_step: "Urutan status tidak sesuai",
+  amount_mismatch: "Nominal berbeda",
+  issued: "Tagihan terbit",
+  issued_partly_held: "Sebagian tagihan tertahan",
+  held_tax_status: "Tertahan, keputusan pajak belum lengkap",
+  nothing_due: "Tidak ada tagihan baru",
+  suspension: "Penangguhan",
+  reactivation: "Pengaktifan kembali",
+  exit: "Klinik keluar",
+  positive: "Kesimpulan: positif",
+  negative: "Kesimpulan: negatif",
+  inconclusive: "Kesimpulan: tidak tegas",
+  kebijakan_privasi: "Kebijakan Privasi",
+  syarat_ketentuan: "Syarat & Ketentuan",
+  kebijakan_pembatalan: "Kebijakan Pembatalan",
+  vendor_pse: "Pendaftaran PSE",
+  vendor_residency_opinion: "Pendapat hukum lokasi data",
+  vendor_satusehat_registration: "Registrasi vendor SATUSEHAT",
+  vendor_meta_business: "Verifikasi bisnis Meta",
+  vendor_processor_agreement_template: "Templat perjanjian pengolahan data",
+  rejected_signature: "Tanda tangan tidak cocok",
+  dropped_unknown_route: "Tujuan tidak dikenal",
+  unknown_route: "Tujuan tidak dikenal",
+  refused_event: "Isi ditolak",
 };
+// onboarding_read / onboarding_write: kind_<the configuration that was opened> (onboarding_grant_kinds, 0044).
+const ONBOARDING_KIND: Record<string, string> = {
+  branches: "Cabang", catalog: "Katalog", staff_invitations: "Undangan staf", imports: "Impor data", branding: "Tampilan klinik", templates: "Templat",
+};
+const STAFF_STATE: Record<string, string> = { active: "Aktif", suspended: "Nonaktif", exited: "Keluar" };
 
 export function actionLabel(code: string): string {
-  return ACTION_LABEL[code] ?? code;
+  return Object.hasOwn(ACTION_LABEL, code) ? ACTION_LABEL[code] : "Aksi lain, kodenya ada di CSV";
 }
 
 export function roleLabel(code: string | null): string {
@@ -134,16 +206,26 @@ const ENDED_BY: Record<string, string> = {
   tenant_closed: "Berakhir karena klinik ditutup",
 };
 
+// Detail codes that only repeat the action ("Log audit dibaca · Daftar"): no sub-line.
+const REPEATS = new Set(["list", "read", "exported", "ticket_issued"]);
+
 // The sub-line of a row: a role change names the role, a refusal says why. (A checklist row's item is not in the log — vendor_log
 // stores the item row id, not its key — so it cannot be named here without a reader change.)
 export function reasonLabel(code: string | null): string | null {
-  if (!code) return null;
+  if (!code || REPEATS.has(code)) return null;
   const role = /^role_(added|removed)_(.+)$/.exec(code);
   if (role) return `${role[1] === "added" ? "Peran ditambahkan" : "Peran dicabut"}: ${roleLabel(role[2])}`;
   const ended = /^ended_(.+)$/.exec(code);
-  if (ended) return ENDED_BY[ended[1]] ?? `Diakhiri: ${ended[1]}`;
+  if (ended) return ENDED_BY[ended[1]] ?? "Sesi berakhir";
+  if (code.startsWith("authority_")) return reasonLabel(code.slice(10)); // the caller's right ended during the action (0049)
+  const kind = /^kind_(.+)$/.exec(code)?.[1];
+  if (kind && Object.hasOwn(ONBOARDING_KIND, kind)) return ONBOARDING_KIND[kind];
   // A demo application's new state: state_<state> (vendor_console_demo_application_set, 0185).
   const state = /^state_(.+)$/.exec(code)?.[1];
   if (isDemoState(state)) return `Status: ${STATE_LABEL[state]}`;
-  return REASON_LABEL[code] ?? code;
+  if (state && Object.hasOwn(STAFF_STATE, state)) return `Status: ${STAFF_STATE[state]}`; // vendor_staff_state_set (0032)
+  if (Object.hasOwn(REASON_LABEL, code)) return REASON_LABEL[code];
+  if (code.startsWith("invalid_")) return REASON_LABEL.invalid_input; // invalid_<field>
+  if (code.startsWith("not_in_grant_")) return REASON_LABEL.not_in_grant;
+  return "Rincian lain, kodenya ada di CSV";
 }

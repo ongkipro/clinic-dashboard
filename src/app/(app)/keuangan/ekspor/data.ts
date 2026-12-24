@@ -10,7 +10,7 @@ import { appPool, requestContext } from "../../../../modules/org/context/store";
 
 export const EXPORTERS = ["finance"];
 export type EksporData =
-  | { kind: "redirect"; to: string } | { kind: "forbidden" }
+  | { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string }
   | { kind: "ok"; today: string; ledger: LedgerStatus | null; batches: BatchSummary[] };
 
 const soft = <T>(p: Promise<T>): Promise<T | null> => p.catch((e) => (e instanceof CommandError && (e.code === "ERR_FORBIDDEN" || e.code === "ERR_NOT_FOUND") ? null : Promise.reject(e)));
@@ -18,7 +18,8 @@ const soft = <T>(p: Promise<T>): Promise<T | null> => p.catch((e) => (e instance
 export async function loadEkspor(): Promise<EksporData> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
-  if (rc.kind === "blocked" || !EXPORTERS.includes(rc.active.context.actingRole)) return { kind: "forbidden" };
+  if (rc.kind === "blocked") return { kind: "forbidden" };
+  if (!EXPORTERS.includes(rc.active.context.actingRole)) return { kind: "forbidden", role: rc.active.context.actingRole };
   return withTenantContext(await appPool(), rc.active.context, async (db) => {
     const today = (await db.query(`select to_char(clock_timestamp() at time zone 'Asia/Jakarta', 'YYYY-MM-DD') as d`)).rows[0].d as string;
     const j = await soft(journal(db, { from: today, to: today }));

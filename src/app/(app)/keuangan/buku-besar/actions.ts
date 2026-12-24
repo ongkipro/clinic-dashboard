@@ -1,5 +1,5 @@
 "use server";
-// Jurnal & Buku Besar actions (UX-22 ▸ Buku Besar; T-105): Jurnal Manual and Kunci Periode (finance). Each refuses a form rendered in another
+// Jurnal & Buku Besar actions (UX-22 ▸ Buku Besar; T-105): Jurnal Manual, and the month lock of Tutup Bulan (finance). Each refuses a form rendered in another
 // context first (HYG-009 B2-1), carries the form's idempotency key (rotated after every answer: n) and lets the database decide authority,
 // balance and the period rules.
 import { revalidatePath } from "next/cache";
@@ -9,7 +9,10 @@ import { CommandError } from "../../../../lib/command";
 import { isCalendarDate, lockPeriod, postManual } from "../../../../modules/accounting/ledger/ledger";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
+import { parseWhole } from "../../../../modules/settings/spec";
+import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
 import { nAfter } from "../../kasir/retry";
+import { month } from "./labels";
 
 export type FormState = { error?: string; ok?: string; n?: number; values?: Record<string, string> };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,15 +29,19 @@ const REASON: Record<string, string> = {
   "manual journal": "Isi tanggal, keterangan 10–500 karakter dan 2–20 baris.",
   period_open: "Hanya bulan yang sudah lewat yang dapat dikunci.",
   period_locked: "Periode itu sudah dikunci.",
+  shifts_open: "Masih ada shift kasir dari bulan itu yang belum ditutup. Muat ulang halaman untuk melihat shiftnya.", // 0286
+  postings_waiting: "Masih ada jurnal otomatis untuk bulan itu yang menunggu. Tunggu sebentar, lalu kunci lagi.",
+  "pending opening import postings": "Saldo awal yang diimpor belum selesai dijurnal. Tunggu sebentar, lalu kunci lagi.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
-const money = (s: string) => (s === "" ? 0 : Number(s.replace(/[.\s]/g, "").replace(/^Rp/i, "")));
+const money = (s: string) => { const v = parseWhole((s || "0").replace(/^Rp\s*/i, ""), true); return typeof v === "number" ? v : NaN; }; // "12.50" is refused, never 1250
 const next = (p: FormState, s: FormState): FormState => ({ ...s, n: (p.n ?? 0) + 1 });
 // HYG-AUDIT-95: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an
 // unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
 const stay = (p: FormState, s: FormState): FormState => ({ ...s, n: p.n ?? 0 });
 const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("ctx_") && !k.startsWith("$") && k !== "key")) as Record<string, string>;
 const message = (e: unknown) => {
+  if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
   console.error("buku-besar: action failed", { error: e instanceof Error ? e.name : "unknown" });
   return "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
@@ -70,7 +77,7 @@ export async function manualAction(p: FormState, f: FormData): Promise<FormState
     return { error: message(e), values: keep(f), n: nAfter(p, e) };
   }
   revalidatePath("/keuangan/buku-besar");
-  return next(p, { ok: "Jurnal manual dicatat (pratinjau)." });
+  return next(p, { ok: "Jurnal manual dicatat." });
 }
 
 export async function lockAction(p: FormState, f: FormData): Promise<FormState> {
@@ -86,5 +93,6 @@ export async function lockAction(p: FormState, f: FormData): Promise<FormState> 
     return { error: message(e), n: nAfter(p, e) };
   }
   revalidatePath("/keuangan/buku-besar");
-  return next(p, { ok: `Periode ${period} dikunci.` });
+  revalidatePath("/keuangan/tutup-bulan");
+  return next(p, { ok: `${month(period)} sudah dikunci.` });
 }

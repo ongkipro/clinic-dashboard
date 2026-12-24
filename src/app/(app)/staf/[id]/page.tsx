@@ -1,19 +1,29 @@
 // Staff detail (UX-3): roles and branches, membership dates, sessions (staff admins),
 // and the access actions; the requester never acts on their own access.
+import { cn } from "cn";
+import { Globe, Plus } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
+import type { Role } from "../../../../auth/policy";
 import { ROLE_LABEL } from "../../../../components/shell/nav";
 import { DetailPage } from "../../../../components/templates/templates";
+import { Announcement, Announcer } from "../../../../components/ui/announcer";
+import { buttonVariants } from "../../../../components/ui/button";
+import { Disclosure } from "../../../../components/ui/disclosure";
 import { BlockedState, LoadingList, PermissionState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { type Credential, completeSet, credentialStatus, statusBadge } from "../../../../modules/org/licences/licences";
-import { loadStaffDetail } from "../../../../modules/org/staff/page-data";
-import { AssignRoleSheet, EndMembership, RemoveRole, RevokeSession } from "../forms";
-import { assignChoices } from "../roles";
-import { DecideCredential, EndCredential, RecordCredentialSheet } from "../kredensial-forms";
+import { loadStaffDetail, STAFF_READERS } from "../../../../modules/org/staff/page-data";
+import { AssignRoleSheet, RemoveRole, RevokeSession } from "../forms";
+import { EndMembership, WithdrawEnd } from "../leaving-forms";
+import { leavingLines } from "../left-labels";
+import { assignChoices, bracketRole, roleConflict } from "../roles";
+import { DecideCredential, EndCredential } from "../kredensial-forms";
 import { DECIDE_BLOCKED, KIND_LABEL, PROFESSION_LABEL } from "../kredensial-labels";
 import { RecoverySection } from "../pulihkan-section";
+import { EmploymentSection } from "../status-kerja-section";
 
 export const metadata: Metadata = { title: "Detail Staf — Clinic Dashboard" };
 
@@ -30,6 +40,9 @@ const STATE: Record<Credential["state"], { tone: "success" | "warning" | "danger
   revoked: { tone: "danger", label: "Dicabut" },
 };
 
+const SHOWN = 3; // sessions before "Tampilkan … lainnya", so a long list never pushes the recovery card out of view
+const SESSIONS = "m-0 grid list-none divide-y divide-border p-0";
+
 function device(ua: string | null): string {
   if (!ua) return "Perangkat tidak dikenal";
   if (/iPad|Tablet/i.test(ua)) return "Tablet";
@@ -41,10 +54,11 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const d = await loadStaffDetail(id);
   if (d.kind === "redirect") redirect(d.to);
-  if (d.kind === "forbidden") return <PermissionState object="data staf" />;
+  if (d.kind === "forbidden") return <PermissionState title="Detail Staf" object="data staf" roles={STAFF_READERS as Role[]} />;
   if (d.kind === "not-found") notFound();
   const branchName = new Map(d.branches.map((b) => [b.id, b.name]));
   const manage = d.canManage && !d.self;
+  const both = d.staff.active ? roleConflict(d.staff.roles) : undefined; // held from before the rule (ACCESS-01)
   const live = d.credentials.filter((c) => !c.superseded && c.state !== "rejected");
   const status = credentialStatus(d.credentials, d.today);
   const badge = statusBadge(status);
@@ -55,14 +69,9 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         content: (
           <div className="grid gap-4">
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-              <span className="flex min-w-0 flex-wrap items-center gap-2"><span className="text-sm text-[var(--label-2)]">Status kredensial</span><StatusBadge tone={badge.tone}>{badge.label}</StatusBadge></span>
+              <p className="m-0 min-w-0 flex-[1_1_14rem] text-sm text-muted-foreground">STR berlaku di semua cabang; SIP, SIPP dan SIPA untuk satu cabang.</p>
               {d.canRecord && (
-                <RecordCredentialSheet
-                  staffId={d.staff.staffId}
-                  branches={d.branches.filter((b) => d.clinicalBranchIds.includes(b.id))}
-                  replaceable={d.credentials.filter((c) => !c.superseded && !c.replaced && c.state !== "rejected").map((c) => ({ id: c.id, label: `${KIND_LABEL[c.kind]} ${c.number}` }))}
-                  ctx={d.ctx}
-                />
+                <Link href={`/staf/${d.staff.staffId}/kredensial/baru`} className={cn(buttonVariants({ variant: "outline" }), "no-underline")}><Plus aria-hidden="true" />Tambah Kredensial</Link>
               )}
             </div>
             {/* Review r1 P1-3: the notice follows a complete set (STR + permit of one profession, verified, in force). */}
@@ -70,49 +79,93 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
               <BlockedState reason="Kredensial belum diverifikasi" unblock="Tindakan klinis butuh STR dan SIP cabang yang terverifikasi dan masih berlaku" />
             )}
             {d.credentials.length === 0 ? (
-              <p className="m-0 text-[var(--label-2)]">Belum ada kredensial yang dicatat.</p>
+              <p className="m-0 text-sm text-muted-foreground">Belum ada kredensial yang dicatat.</p>
             ) : (
-              <ul className="m-0 grid list-none gap-3 p-0">
+              <ul className="m-0 grid list-none divide-y divide-border p-0">
                 {d.credentials.map((c) => {
                   const st = STATE[c.state];
                   const dec = d.decidable[c.id];
                   return (
-                    <li key={c.id} className="grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--surface-2)] p-3">
+                    <li key={c.id} className="grid min-w-0 gap-2 py-4 first:pt-0 last:pb-0">
                       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold [overflow-wrap:anywhere]">
+                        <span className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">
                           {KIND_LABEL[c.kind]} · {c.number}
-                          {c.branchId && <span className="font-normal text-[var(--label-2)]"> · {branchName.get(c.branchId) ?? "cabang lain"}</span>}
+                          {c.branchId && <span className="font-normal text-muted-foreground"> · {branchName.get(c.branchId) ?? "cabang lain"}</span>}
                         </span>
                         <StatusBadge tone={st.tone}>{c.superseded ? "Diganti" : st.label}</StatusBadge>
                       </div>
-                      <span className="text-[0.88rem] text-[var(--label-2)] [overflow-wrap:anywhere]">
+                      <span className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
                         {PROFESSION_LABEL[c.profession]} · {c.issuer} · berlaku {day(c.validFrom)} – {c.expiresOn ? day(c.expiresOn) : "seumur hidup"}
                         {c.scope ? ` · ${c.scope}` : ""}
                       </span>
-                      {c.decisionReason && <span className="text-[0.88rem] text-[var(--label-2)]">Alasan ditolak: {c.decisionReason}</span>}
-                      {c.endReason && <span className="text-[0.88rem] text-[var(--label-2)]">Alasan: {c.endReason}</span>}
+                      {c.decisionReason && <span className="text-sm text-muted-foreground">Alasan ditolak: {c.decisionReason}</span>}
+                      {c.endReason && <span className="text-sm text-muted-foreground">Alasan: {c.endReason}</span>}
                       {c.state === "pending" && dec && (dec.ok
                         ? <DecideCredential key={`${c.id}:${c.state}`} id={c.id} staffId={d.staff.staffId} ctx={d.ctx} />
-                        : dec.why && DECIDE_BLOCKED[dec.why] && <p className="m-0 text-[0.88rem] text-[var(--label-2)]">{DECIDE_BLOCKED[dec.why]}</p>)}
+                        : dec.why && DECIDE_BLOCKED[dec.why] && <p className="m-0 text-sm text-muted-foreground">{DECIDE_BLOCKED[dec.why]}</p>)}
+                      {/* N07: nobody else can check the facility head's permit, so the only Owner may, with a file and a note. */}
+                      {c.state === "pending" && dec?.why === "alone" && (
+                        <div className="grid min-w-0 justify-items-start gap-2">
+                          <p className="m-0 text-sm text-muted-foreground">Tidak ada orang lain yang bisa memeriksa izin ini. Owner boleh memeriksanya sendiri dengan berkas dan catatan.</p>
+                          <Link href={`/staf/${d.staff.staffId}/kredensial/${c.id}/periksa`} className={cn(buttonVariants(), "no-underline")}>Periksa Sendiri</Link>
+                        </div>
+                      )}
+                      {c.selfChecked && (
+                        <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                          Diperiksa sendiri oleh Owner karena tidak ada pemeriksa lain.
+                          {d.proofs.filter((x) => x.credentialId === c.id).map((x) => (
+                            <span key={x.credentialId}>{` Catatan: ${x.note.replace(/[.\s]+$/, "")}. `}<a href={`/staf/bukti/${c.id}`} className="inline-flex min-h-[var(--target)] items-center font-medium text-primary no-underline hover:underline">Unduh berkas izin</a></span>
+                          ))}
+                        </p>
+                      )}
+                      <div className="flex min-w-0 flex-wrap items-start gap-x-6 gap-y-2 empty:hidden">
+                      {/* A permit for life has nothing to renew; Tambah Kredensial still replaces it. */}
+                      {d.canRecord && c.state === "verified" && c.expiresOn && !c.superseded && !c.replaced && (
+                        <Link href={`/staf/${d.staff.staffId}/kredensial/baru?ganti=${c.id}`} className={cn(buttonVariants({ variant: "outline" }), "no-underline")}>Perpanjang<span className="sr-only"> {KIND_LABEL[c.kind]} {c.number}</span></Link>
+                      )}
                       {/* Keyed by state: a changed credential remounts its form closed (no stale open form after a decision). */}
                       {d.canEnd && (c.state === "verified" || c.state === "suspended") && !c.superseded && (
                         <EndCredential key={`${c.id}:${c.state}`} id={c.id} staffId={d.staff.staffId} canSuspend={c.state === "verified"} ctx={d.ctx} />
                       )}
+                      </div>
                     </li>
                   );
                 })}
               </ul>
             )}
-            {live.length > 0 && <p className="m-0 text-[0.88rem] text-[var(--label-2)]">Pengingat masa berlaku dikirim 60, 30 dan 7 hari sebelum habis ke pemegang dan Penanggung Jawab Klinik.</p>}
+            {live.length > 0 && <p className="m-0 text-sm text-muted-foreground">Pengingat masa berlaku dikirim 60, 30 dan 7 hari sebelum habis ke pemegang dan Penanggung Jawab Klinik.</p>}
           </div>
         ),
       }]
     : [];
+  const session = (s: (typeof d.sessions)[number]) => (
+    <li key={s.sessionId} className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0">
+      <span className="grid min-w-0 flex-[1_1_8rem] gap-0.5">
+        <span className="text-sm font-medium text-foreground">{device(s.userAgent)}</span>
+        <span className="text-xs text-muted-foreground">Terakhir aktif {fmt.format(s.lastActiveAt)}{s.revoked ? " · dicabut" : ""}</span>
+      </span>
+      {/* the words of the quiet button end with the card, not its padding */}
+      {manage && !s.revoked && <div className="min-w-0 [&>form>button[data-variant=ghost]]:-me-4 [&>form>button[data-variant=ghost]]:whitespace-nowrap"><RevokeSession quiet staffId={d.staff.staffId} sessionId={s.sessionId} label="Cabut Sesi" ask={`Cabut sesi ${device(s.userAgent)}? ${d.staff.name} keluar dari perangkat itu pada permintaan berikutnya.`} ctx={d.ctx} /></div>}
+    </li>
+  );
+  // effective_to is the end of the last working day, so the moment before it names the day.
+  const lastDay = d.staff.to && wibDay.format(new Date(d.staff.to.getTime() - 1));
+  const left = leavingLines(d.leaving);
+  // The manager has no counts here (they are for who ends the access), but the list itself is theirs.
+  const opensWork = d.handsOver ? d.staff.to !== null : left.length > 0 && (d.staff.to !== null || d.staff.roles.length === 0 || d.behind);
   return (
     <DetailPage
+      back={{ label: "Data Staf", href: "/staf" }}
       as="section"
       title={d.staff.name}
-      subtitle={`Anggota sejak ${wibDay.format(d.staff.from)}${d.staff.to ? ` · berakhir ${wibDay.format(d.staff.to)}` : ""}`}
+      avatar
+      role={bracketRole(d.staff.roles)}
+      subtitle={d.staff.roles.map((r) => ROLE_LABEL[r.role]).join(", ") || "Tanpa peran"}
+      facts={[
+        ["Anggota sejak", wibDay.format(d.staff.from)],
+        ...(d.staff.to ? [d.staff.active ? ["Hari kerja terakhir", lastDay!] : ["Berakhir", wibDay.format(d.staff.to)]] as [string, string][] : []),
+        ...(d.clinical ? [["Kredensial", <StatusBadge key="k" tone={badge.tone}>{badge.label}</StatusBadge>] as [string, React.ReactNode]] : []),
+      ]}
       status={d.staff.active ? { tone: "success", label: "Aktif" } : { tone: "neutral", label: "Berakhir" }}
       sections={[
         {
@@ -120,18 +173,21 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
           label: "Peran & Cabang",
           content: (
             <div className="grid gap-4">
-              <ul className="m-0 grid list-none gap-3 p-0">
+              <ul className="m-0 grid list-none divide-y divide-border p-0">
                 {d.staff.roles.map((r) => (
-                  <li key={r.role} className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                    <span className="[overflow-wrap:anywhere]">
-                      <span className="font-semibold">{ROLE_LABEL[r.role]}</span>
-                      {r.branchIds.length > 0 && <span className="text-[var(--label-2)]"> · {r.branchIds.map((b) => branchName.get(b) ?? "cabang lain").join(", ")}</span>}
+                  <li key={r.role} className="flex min-h-[var(--target)] min-w-0 flex-wrap items-center justify-between gap-2 py-2 first:pt-0">
+                    <span className="grid min-w-0 text-sm [overflow-wrap:anywhere]">
+                      <span className="font-medium text-foreground">{ROLE_LABEL[r.role]}</span>
+                      {r.branchIds.length > 0 && <span className="text-muted-foreground">{r.branchIds.map((b) => branchName.get(b) ?? "cabang lain").join(", ")}</span>}
                     </span>
-                    {manage && d.staff.active && <RemoveRole staffId={d.staff.staffId} role={r.role} label={ROLE_LABEL[r.role]} ctx={d.ctx} />}
+                    {manage && d.staff.active && <RemoveRole staffId={d.staff.staffId} role={r.role} label={ROLE_LABEL[r.role]} ctx={d.ctx}
+                      branches={r.branchIds.map((b) => ({ id: b, name: branchName.get(b) ?? "cabang lain" }))}
+                      left={d.roleLeaving.filter((x) => x.role === r.role).map((x) => ({ branchId: x.branchId, lines: leavingLines(x.counts) }))} />}
                   </li>
                 ))}
-                {d.staff.roles.length === 0 && <li className="text-[var(--label-2)]">Tanpa peran.</li>}
+                {d.staff.roles.length === 0 && <li className="text-sm text-muted-foreground">Tanpa peran.</li>}
               </ul>
+              {both && <p role="note" className="m-0 rounded-lg border border-warning/30 bg-warning-soft px-3.5 py-2.5 text-sm text-warning [overflow-wrap:anywhere]">{`Perekam Medis sebaiknya tidak dirangkap ${ROLE_LABEL[both as Role]}, karena ia membuka semua rekam medis cabang. Cabut salah satu peran.`}</p>}
               {/* E2-02: staff admins only, never on their own record (SET-34: nobody changes their own role). */}
               {manage && d.staff.active && (
                 <AssignRoleSheet staffId={d.staff.staffId} roles={assignChoices(d.isOwner)} held={d.staff.roles} branches={d.branches} ctx={d.ctx} />
@@ -140,51 +196,83 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
           ),
         },
         ...kredensial,
+        ...(d.canSite
+          ? [{
+              id: "situs",
+              label: "Situs Klinik",
+              side: true,
+              content: <Link href={`/situs/dokter/${d.staff.staffId}`} className={cn(buttonVariants({ variant: "outline" }), "no-underline")}><Globe aria-hidden="true" />Persetujuan tampil di situs</Link>,
+            }]
+          : []),
+        // 0278: the working status for the tax adviser's file of commission; written by who manages this person
+        ...(d.canAudit ? [{ id: "status-kerja", label: "Status Kerja", side: true, content: <EmploymentSection staffId={d.staff.staffId} manage={d.canManage} today={d.today} ctx={d.ctx} /> }] : []),
         ...(d.canManage
           ? [
               {
                 id: "sesi",
                 label: "Sesi Aktif",
+                side: true,
                 content:
                   d.sessions.length === 0 ? (
-                    <p className="m-0 text-[var(--label-2)]">Tidak ada sesi aktif.</p>
+                    <p className="m-0 text-sm text-muted-foreground">Tidak ada sesi aktif.</p>
                   ) : (
-                    <ul className="m-0 grid list-none gap-3 p-0">
-                      {d.sessions.map((s) => (
-                        <li key={s.sessionId} className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                          <span className="grid min-w-0 gap-0.5">
-                            <span className="font-semibold">{device(s.userAgent)}</span>
-                            <span className="text-[0.88rem] text-[var(--label-2)]">
-                              Terakhir aktif {fmt.format(s.lastActiveAt)}{s.revoked ? " · dicabut" : ""}
-                            </span>
-                          </span>
-                          {manage && !s.revoked && <RevokeSession staffId={d.staff.staffId} sessionId={s.sessionId} label="Cabut Sesi" ask={`Cabut sesi ${device(s.userAgent)}? ${d.staff.name} keluar dari perangkat itu pada permintaan berikutnya.`} ctx={d.ctx} />}
-                        </li>
-                      ))}
-                    </ul>
+                    <div className="grid min-w-0 gap-2">
+                      <ul className={SESSIONS}>{d.sessions.slice(0, SHOWN).map(session)}</ul>
+                      {d.sessions.length > SHOWN && (
+                        <Disclosure summary={`Tampilkan ${d.sessions.length - SHOWN} sesi lainnya`} className="border-t border-border pt-2">
+                          <ul className={SESSIONS}>{d.sessions.slice(SHOWN).map(session)}</ul>
+                        </Disclosure>
+                      )}
+                    </div>
                   ),
               },
             ]
           : []),
         // IAM-15 Pulihkan Akses: the Owner only, never on their own record or on an Owner (the vendor recovers an Owner account).
         ...(d.isOwner && !d.self && d.staff.active && !d.staff.roles.some((r) => r.role === "owner")
-          ? [{ id: "pemulihan", label: "Pemulihan Akses", content: <RecoverySection staffId={d.staff.staffId} name={d.staff.name} ctx={d.ctx} /> }]
+          ? [{ id: "pemulihan", label: "Pemulihan Akses", side: true, content: <RecoverySection staffId={d.staff.staffId} name={d.staff.name} ctx={d.ctx} /> }]
           : []),
         ...(manage && d.staff.active
-          ? [{ id: "keanggotaan", label: "Keanggotaan", content: <EndMembership staffId={d.staff.staffId} ctx={d.ctx} /> }]
+          ? [{
+              id: "keanggotaan",
+              label: "Keanggotaan",
+              content: (
+                <div className="grid min-w-0 gap-4">
+                  {lastDay && <WithdrawEnd staffId={d.staff.staffId} day={lastDay} ctx={d.ctx} />}
+                  <EndMembership staffId={d.staff.staffId} name={d.staff.name} left={left} today={d.today} ctx={d.ctx}
+                    planned={d.staff.to && new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(d.staff.to.getTime() - 1))}
+                    canPlan={!d.staff.roles.some((r) => r.role === "owner" || r.role === "admin_pusat")} />
+                </div>
+              ),
+            }]
+          : []),
+        ...(opensWork
+          ? [{
+              id: "pekerjaan",
+              label: "Pekerjaan yang Ditinggalkan",
+              content: (
+                <div className="grid min-w-0 gap-3">
+                  {left.length > 0 ? <ul className="m-0 grid list-disc gap-0.5 pl-5 text-sm">{left.map((x) => <li key={x}>{x}</li>)}</ul>
+                    : <p className="m-0 text-sm text-muted-foreground">Janji dan pekerjaan lain yang masih atas nama staf ini.</p>}
+                  <Link href={`/staf/${d.staff.staffId}/pekerjaan`} className={cn(buttonVariants({ variant: "outline" }), "justify-self-start no-underline")}>Bagi Pekerjaan</Link>
+                </div>
+              ),
+            }]
           : []),
       ]}
-      auditHref={d.canAudit ? "/pengguna-akses" : undefined}
+      auditHref={d.canLog ? "/pengguna-akses?bagian=riwayat" : undefined}
     />
   );
 }
 
+// The <main> is the frame's (../layout.tsx): from t4 the list of staff stands beside this page.
 export default function StaffDetailPage({ params }: { params: Promise<{ id: string }> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 gap-4">
+    <Announcer>
+      <Announcement />
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body params={params} />
       </Suspense>
-    </main>
+    </Announcer>
   );
 }

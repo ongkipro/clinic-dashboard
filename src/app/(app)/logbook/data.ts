@@ -6,18 +6,20 @@ import { CommandError } from "../../../lib/command";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { listBranches } from "../../../modules/org/branches/branches";
-import { logbookOverview, type LogbookKind, type LogbookOverview } from "../../../modules/safety/safety";
-import { READERS, WIDE } from "./labels";
+import { incidentPatientOptions, logbookOverview, type LogbookKind, type LogbookOverview, type PatientOption } from "../../../modules/safety/safety";
+import { KIT_OPENERS, READERS, WIDE } from "./labels";
 
 export type LogbookPage =
-  | { kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "no-branch" }
-  | { kind: "ok"; ctx: RenderedContext; branch: { id: string; name: string }; branches: { id: string; name: string }[]; wide: boolean; ov: LogbookOverview };
+  | { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" }
+  | { kind: "ok"; ctx: RenderedContext; branch: { id: string; name: string }; branches: { id: string; name: string }[]; wide: boolean; ov: LogbookOverview;
+      // the patients of the last 7 days, for "Kit Dibuka" only
+      patients: PatientOption[] };
 
-export async function loadLogbook(cabang: string | undefined, kind: LogbookKind): Promise<LogbookPage> {
+export async function loadLogbook(cabang: string | undefined, kind: LogbookKind, page = 1): Promise<LogbookPage> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
   const c = rc.kind === "ok" ? rc.active.context : null;
-  if (!c || !READERS.has(c.actingRole)) return { kind: "forbidden" };
+  if (!c || !READERS.has(c.actingRole)) return { kind: "forbidden", role: c?.actingRole };
   const wide = WIDE.has(c.actingRole);
   if (!wide && !c.activeBranchId) return { kind: "no-branch" };
   try {
@@ -26,8 +28,9 @@ export async function loadLogbook(cabang: string | undefined, kind: LogbookKind)
       const branches = wide ? all : all.filter((b) => b.id === c.activeBranchId);
       const branch = branches.find((b) => b.id === cabang) ?? branches[0];
       if (!branch) return { kind: "no-branch" as const };
-      const ov = await logbookOverview(db, branch.id, kind);
-      return { kind: "ok" as const, ctx: renderedContext(c), branch, branches, wide, ov };
+      const ov = await logbookOverview(db, branch.id, kind, page);
+      const patients = kind === "emergency_kit" && KIT_OPENERS.has(c.actingRole) ? await incidentPatientOptions(db, branch.id) : [];
+      return { kind: "ok" as const, ctx: renderedContext(c), branch, branches, wide, ov, patients };
     });
   } catch (e) {
     if (e instanceof CommandError && (e.code === "ERR_FORBIDDEN" || e.code === "ERR_NOT_FOUND")) return { kind: "forbidden" };

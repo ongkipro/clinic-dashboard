@@ -1,13 +1,14 @@
 // Labels of Pajak ▸ Coretax (UX-22 ▸ Pajak; T-106). Clinic glossary; no store words. The DJP import formats behind each document (kept here
 // for support, not shown to staff, F1-17): retail = RetailInvoiceBulk (Lampiran I.A.5, I.A.9, I.B); faktur = TaxInvoiceBulk with an empty
 // ListOfTaxInvoice; retur = OutputSpecialDocReturn; pembatalan = the clinic's own register (no DJP format).
+import { LIMIT_REACHED } from "../export-refusal";
 import type { DocKind, Refusal } from "../../../../modules/accounting/coretax/coretax";
 
 export const DOC: Record<DocKind, { title: string; file: string; detail: string }> = {
   retail: { title: "Faktur digunggung (konsumen akhir)", file: "coretax-digunggung",
-    detail: "File impor Coretax untuk faktur digunggung: satu baris per item tagihan PKP yang terbit di masa ini; pembeli dicatat sebagai konsumen akhir tanpa identitas pasien." },
-  faktur: { title: "Faktur dengan identitas pembeli", file: "coretax-faktur",
-    detail: "Untuk pembeli yang meminta faktur atas NPWP/NIK-nya. Klinik belum mencatat identitas pajak pembeli, jadi file ini tidak berisi faktur." },
+    detail: "File impor Coretax untuk faktur digunggung: satu baris per item tagihan PKP yang terbit di masa ini, sebagai konsumen akhir tanpa identitas pasien." },
+  faktur: { title: "Faktur atas NPWP atau NIK", file: "coretax-faktur",
+    detail: "Untuk pasien atau perusahaan yang meminta faktur atas NPWP/NIK-nya. Klinik belum mencatat identitas pajak itu, jadi file ini tidak berisi faktur." },
   retur: { title: "Retur pajak keluaran", file: "coretax-retur",
     detail: "File impor Coretax untuk retur: satu baris per refund yang dibayar di masa ini dan membalik PPN, merujuk nomor tagihan asal." },
   pembatalan: { title: "Daftar pembatalan", file: "coretax-pembatalan",
@@ -22,6 +23,14 @@ export const REFUSED: Record<Refusal, string> = {
   discount_pending: "Masih ada diskon manual yang menunggu persetujuan",
   bounds_exceeded: "Dokumen melebihi batas yang didukung (1.000.000 baris atau DPP/PPN Rp1.000.000.000.000.000)",
   empty: "Tidak ada baris untuk dokumen ini pada masa ini",
+};
+// Why Ekspor Coretax was refused, on the page the export route returns to (?ekspor=): the database's reasons, and the route's own.
+export const EXPORT_REFUSAL: Record<string, string> = {
+  ...Object.fromEntries(Object.entries(REFUSED).map(([k, why]) => [k, `Ekspor tidak dibuat. ${why}.`])),
+  isian: "Ekspor tidak dibuat. Masa pajak atau dokumennya tidak benar.",
+  akses: "Ekspor tidak dibuat. Hanya Owner dan Finance yang dapat mengunduh dokumen ini.",
+  data: "Ekspor tidak dibuat. Data tidak ditemukan. Muat ulang halaman, lalu coba lagi.",
+  batas: LIMIT_REACHED,
 };
 export const rp = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n).replace(/\s/g, "");
 export const masa = (p: string) => new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${p}-01T00:00:00Z`));

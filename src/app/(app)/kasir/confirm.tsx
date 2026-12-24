@@ -12,6 +12,7 @@
 //   in that refusal (HYG-AUDIT-42 REVIEW-W8 m2: an empty Pendampingan selection).
 import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { Button } from "../../../components/ui/button";
+import "../../../components/ui/layer-press";
 
 type Variant = ComponentProps<typeof Button>["variant"];
 export function ConfirmSubmit({ label, ask, pending, variant = "destructive", name, value, ariaLabel }: {
@@ -48,6 +49,7 @@ export function ConfirmSubmit({ label, ask, pending, variant = "destructive", na
       <Button ref={first} type="submit" variant={variant} className="justify-self-start" aria-label={ariaLabel}
         onClick={(e) => {
           const f = e.currentTarget.form;
+          if (f && !f.noValidate && !f.checkValidity()) return; // the browser points at the empty field; no question about figures nobody typed
           const now = typeof ask === "string" ? ask : ask(f ? new FormData(f) : new FormData());
           if (now === null) return;
           e.preventDefault();
@@ -58,7 +60,8 @@ export function ConfirmSubmit({ label, ask, pending, variant = "destructive", na
     );
   }
   return (
-    <div ref={box} className="grid min-w-0 gap-2 rounded-lg border border-border bg-muted/40 p-3">
+    // overlay-fade with a role: layer-press.ts sees the question arrive, so the second half of a double press never lands on "Ya"
+    <div ref={box} role="group" aria-label="Konfirmasi" className="overlay-fade grid min-w-0 gap-2 rounded-lg border border-border bg-muted/40 p-3">
       <p role="alert" className="m-0 font-medium text-foreground [overflow-wrap:anywhere]">{q}</p>
       <div className="flex min-w-0 flex-wrap gap-2">
         {/* Pickers (line combobox, month calendar, segmented method) set hidden inputs without input/change events, so the question

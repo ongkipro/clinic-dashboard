@@ -6,6 +6,8 @@ import { type Branch, listBranches } from "../../../modules/org/branches/branche
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { type Board, queueBoard } from "../../../modules/visits/queue/queue";
+import { type ArrivalFacts, arrivalFactsOrNull } from "../../../modules/visits/visits";
+import { READERS as PACKAGE_READERS } from "../kasir/paket-saldo/data";
 
 export const BOARD = ["owner", "admin_pusat", "manager", "fo_cashier"];
 export const DISPLAY = ["owner", "admin_pusat", "manager"];
@@ -14,14 +16,15 @@ export const REGISTRARS = ["fo_cashier", "central_cs"];
 
 export type AntreanData =
   | { kind: "redirect"; to: string }
-  | { kind: "forbidden" }
+  | { kind: "forbidden"; role?: string }
   | { kind: "no-branch" }
-  | { kind: "ok"; ctx: RenderedContext; role: string; branches: Branch[]; branch: Branch; board: Board; pickBranch: boolean };
+  | { kind: "ok"; ctx: RenderedContext; role: string; branches: Branch[]; branch: Branch; board: Board; facts: ArrivalFacts | null; pickBranch: boolean; openPack: boolean };
 
 export async function loadAntrean(q: { cabang?: string }): Promise<AntreanData> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
-  if (rc.kind === "blocked" || !BOARD.includes(rc.active.context.actingRole)) return { kind: "forbidden" };
+  if (rc.kind === "blocked") return { kind: "forbidden" };
+  if (!BOARD.includes(rc.active.context.actingRole)) return { kind: "forbidden", role: rc.active.context.actingRole };
   const c = rc.active.context;
   // Owner and Admin Pusat on "Semua Cabang" pick a branch; the others act on their active branch only.
   const pickBranch = ["owner", "admin_pusat"].includes(c.actingRole) && !c.activeBranchId;
@@ -30,6 +33,6 @@ export async function loadAntrean(q: { cabang?: string }): Promise<AntreanData> 
     const branch = pickBranch ? branches.find((b) => b.id === q.cabang) ?? branches[0] : branches.find((b) => b.id === c.activeBranchId);
     if (!branch) return { kind: "no-branch" as const };
     return { kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, branches: pickBranch ? branches : [branch], branch, pickBranch,
-      board: await queueBoard(db, pickBranch ? branch.id : null) };
+      openPack: PACKAGE_READERS.has(c.actingRole), board: await queueBoard(db, pickBranch ? branch.id : null), facts: await arrivalFactsOrNull(db, branch.id) };
   });
 }

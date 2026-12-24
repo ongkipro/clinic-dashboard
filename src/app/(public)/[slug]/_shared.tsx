@@ -2,10 +2,19 @@
 // Finding #4: reads ONLY PublicSiteDto (zero tenantId, zero raw UUIDs, zero hidden prices/priceNote, zero third-party URLs).
 // Finding #8: neutralNotFoundMeta() is byte-identical across unknown, unpublished, suspended, revoked-counsel, and expired-branch states.
 import type { Metadata } from "next";
+import { cn } from "cn";
 import type { CSSProperties, ReactNode } from "react";
+import { buttonVariants } from "../../../components/ui/button";
+import { TabRow } from "../../../components/ui/tab-row";
+import { formatPhone } from "../../../lib/phone";
 import { appPool } from "../../../modules/org/context/store";
-import { resolvePublicSiteBySlug, type PublicSiteDto, type ResolvedPublicSite } from "../../../modules/public-site";
-import { pressedOf, softOf } from "../../../styles/tokens";
+import {
+  DEFAULT_LEGAL_TEMPLATES,
+  type LegalTemplateKind,
+  resolvePublicSiteBySlug,
+  type PublicSiteDto,
+  type ResolvedPublicSite,
+} from "../../../modules/public-site";
 import { bookingHref, type Page, whatsappLink } from "./booking/model";
 
 export const NEUTRAL_NOT_FOUND_META: Metadata = {
@@ -28,6 +37,39 @@ export function weekdayLabel(w: number): string {
   return WEEKDAYS[w] ?? "";
 }
 
+// Where a doctor practises, as a sentence: "Praktik di Cabang BSD dan Cabang Senopati" (a branch name already says that it is a
+// branch). Doctors are read live, branches from the published copy: a branch opened since then is left out, never shown by its code.
+const names = new Intl.ListFormat("id", { type: "conjunction" });
+export function practiceAt(site: PublicSiteDto, branchSlugs: string[]): string | null {
+  const known = site.branches.filter((b) => branchSlugs.includes(b.slug)).map((b) => b.name);
+  return known.length > 0 ? `Praktik di ${names.format(known)}` : null;
+}
+
+// A link that looks like a button: the app's own button states in the site's round shape.
+export const siteButton = (variant: "default" | "secondary" | "outline", className?: string) =>
+  cn(buttonVariants({ variant }), "rounded-full px-5 text-[0.9375rem] font-semibold no-underline [overflow-wrap:anywhere]", className);
+// For the page's own Buat Janji and WhatsApp: on a phone the sticky bar shows the same two, so they hide there, except while the
+// pixel consent banner hides that bar.
+export const WITH_BAR = "max-[699px]:group-not-has-[#persetujuan-pixel-judul]/site:hidden";
+export const siteCard =
+  "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-[var(--border)] bg-[var(--surface)] p-5";
+// Rows of links in a card. Each row brings its own padding, so the list takes it back at both ends.
+export const siteRows = "-my-2 grid list-none divide-y divide-[var(--separator)] p-0";
+// In the sticky bar: the two stay equally high when large text wraps one of them, and a wrapped label is no circle.
+const barButton = "h-auto min-w-min flex-1 rounded-[22px] px-2 [overflow-wrap:normal]";
+
+export function Crumbs({ href, parent, name }: { href: string; parent: string; name: string }) {
+  return (
+    <nav aria-label="Breadcrumb" className="text-[0.875rem] text-[var(--label-2)] [overflow-wrap:anywhere]">
+      <a href={href} className="inline-flex min-h-[var(--target)] items-center text-[var(--tint)] no-underline hover:underline">
+        {parent}
+      </a>
+      <span aria-hidden="true"> / </span>
+      <span>{name}</span>
+    </nav>
+  );
+}
+
 // What the sticky "Buat Janji" + "WhatsApp" bar (UI-16, UX-51, PR-67) prefills for this page. null on the booking page.
 export type ShellCta = {
   page: Page | null;
@@ -41,19 +83,18 @@ export function PublicShell({
   site,
   active,
   cta,
+  hideMenu = false,
   children,
 }: {
   site: PublicSiteDto;
   active: "home" | "perawatan" | "cabang" | "dokter" | "legal" | "booking";
   cta: ShellCta | null;
+  hideMenu?: boolean; // the clinic's name stays as the way home (a step-by-step page such as booking)
   children: ReactNode;
 }) {
-  // The tenant accent replaces --tint and the two tokens derived from it (D-16); --tint-pressed and --tint-soft are
-  // computed on :root from the default tint, so they must be overridden here too.
+  // The tenant accent replaces --tint (D-16); tokens.css derives every other colour again on the element that carries it.
   const accent = site.accent && /^#[0-9A-Fa-f]{6}$/.test(site.accent) ? site.accent : null;
-  const accentStyle: CSSProperties | undefined = accent
-    ? ({ "--tint": accent, "--tint-pressed": pressedOf(accent), "--tint-soft": softOf(accent) } as CSSProperties)
-    : undefined;
+  const accentStyle: CSSProperties | undefined = accent ? ({ "--tint": accent } as CSSProperties) : undefined;
 
   const base = `/${site.slug}`;
   const ctaBook = cta
@@ -69,19 +110,17 @@ export function PublicShell({
     { id: "dokter", label: "Dokter", href: `${base}/dokter`, show: site.sections.doctors },
   ].filter((n) => n.show);
 
-  // Compact: room under the footer for the fixed bar (the sticky bar, or the booking form's own action bar). rem, so
+  // Compact: room inside the footer for the fixed bar (the sticky bar, or the booking form's own action bar). rem, so
   // the room grows with a larger text size.
   const bottomBar = cta !== null || active === "booking";
 
   return (
     <div
-      className={`group/site min-h-dvh bg-[var(--bg)] text-[var(--label)] antialiased${
-        bottomBar ? " pb-[calc(env(safe-area-inset-bottom)+5rem)] min-[700px]:pb-0" : ""
-      }`}
+      className="group/site flex min-h-dvh flex-col bg-[var(--bg)] text-[var(--label)] antialiased"
       style={accentStyle}
     >
       <header className="sticky top-0 z-20 border-b border-[var(--separator)] bg-[var(--bg)]/92 backdrop-blur-[8px]">
-        <div className="mx-auto flex max-w-[1040px] flex-wrap items-center justify-between gap-3 px-4 py-3.5 min-[700px]:px-6">
+        <div className="mx-auto flex max-w-[1040px] flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2 min-[700px]:px-6 min-[700px]:py-3.5">
           {/* Plain <a> full-document links across public pages so T-127 marketing pixels never survive SPA nav onto health routes. */}
           <a
             href={base}
@@ -93,40 +132,45 @@ export function PublicShell({
             )}
             {site.brand}
           </a>
-          <nav aria-label="Navigasi situs klinik" className="flex flex-wrap items-center gap-1.5">
-            {nav.map((item) => (
-              <a
-                key={item.id}
-                href={item.href}
-                aria-current={active === item.id ? "page" : undefined}
-                className={
-                  active === item.id
-                    ? "inline-flex min-h-[var(--target)] items-center rounded-full bg-[var(--surface-2)] px-3.5 text-[0.9375rem] font-semibold text-[var(--tint)] no-underline"
-                    : "inline-flex min-h-[var(--target)] items-center rounded-full px-3.5 text-[0.9375rem] font-medium text-[var(--label-2)] no-underline hover:bg-[var(--surface-2)]"
-                }
-              >
-                {item.label}
-              </a>
-            ))}
-            {/* PR-67 "every public page offers booking" (HYG-AUDIT-48): at regular widths the sticky bar is hidden, so the header
-                carries Buat Janji (soft, so a page's own inline action stays the prominent one). */}
-            {ctaBook && (
-              <a
-                href={ctaBook}
-                className="hidden min-h-[var(--target)] items-center rounded-full bg-[var(--tint-soft)] px-4 text-[0.9375rem] font-semibold text-[var(--tint)] no-underline hover:bg-[var(--surface-2)] min-[700px]:inline-flex"
-              >
-                Buat Janji
-              </a>
-            )}
-          </nav>
+          {!hideMenu && (
+            <TabRow aria-label="Navigasi situs klinik" current={active} className="flex flex-wrap items-center gap-1 min-[700px]:gap-1.5">
+              {nav.map((item) => (
+                <a
+                  key={item.id}
+                  href={item.href}
+                  aria-current={active === item.id ? "page" : undefined}
+                  className={cn(
+                    "inline-flex min-h-[var(--target)] items-center rounded-full px-3 text-[0.9375rem] no-underline focus-visible:-outline-offset-2 min-[700px]:px-3.5", // the scrolling row cuts an outer ring
+                    active === item.id
+                      ? "bg-tint-select font-semibold text-tint-active"
+                      : "font-medium text-[var(--label-2)] hover:bg-[var(--surface-2)] active:bg-pressed",
+                  )}
+                >
+                  {item.label}
+                </a>
+              ))}
+              {/* PR-67 "every public page offers booking" (HYG-AUDIT-48): at regular widths the sticky bar is hidden, so the header
+                  carries Buat Janji (outline: a page's own inline action stays the prominent one, and the pale fill beside it means "here"). */}
+              {ctaBook && (
+                <a href={ctaBook} className={siteButton("outline", "hidden px-4 min-[700px]:inline-flex")}>
+                  Buat Janji
+                </a>
+              )}
+            </TabRow>
+          )}
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1040px] px-4 py-8 min-[700px]:px-6 min-[700px]:py-12">
+      <main className="mx-auto w-full max-w-[1040px] flex-1 px-4 py-8 min-[700px]:px-6 min-[700px]:py-12">
         {children}
       </main>
 
-      <footer className="mt-16 border-t border-[var(--separator)] bg-[var(--bg-grouped)]">
+      <footer
+        className={cn(
+          "mt-8 border-t border-[var(--separator)] bg-[var(--bg-grouped)]",
+          bottomBar && "pb-[calc(env(safe-area-inset-bottom)+4rem)] min-[700px]:pb-0",
+        )}
+      >
         <div className="mx-auto flex max-w-[1040px] flex-col gap-4 px-4 py-8 text-[0.875rem] text-[var(--label-2)] min-[700px]:flex-row min-[700px]:items-center min-[700px]:justify-between min-[700px]:px-6">
           <p className="m-0 font-medium text-[var(--label)]">{site.brand}</p>
           <nav aria-label="Informasi kebijakan" className="flex flex-wrap gap-x-5 gap-y-2">
@@ -152,7 +196,7 @@ export function PublicShell({
         >
           <a
             href={ctaBook}
-            className="inline-flex min-h-[var(--target)] min-w-0 flex-1 items-center justify-center rounded-full bg-[var(--tint)] px-4 text-center text-[0.9375rem] font-semibold text-[var(--on-tint)] no-underline [overflow-wrap:anywhere] hover:bg-[var(--tint-pressed)]"
+            className={siteButton("default", barButton)}
           >
             Buat Janji
           </a>
@@ -161,7 +205,7 @@ export function PublicShell({
               href={ctaWa.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[var(--target)] min-w-0 flex-1 items-center justify-center rounded-full border border-[var(--separator)] bg-[var(--surface)] px-4 text-center text-[0.9375rem] font-semibold text-[var(--label)] no-underline [overflow-wrap:anywhere]"
+              className={siteButton("outline", barButton)}
             >
               WhatsApp
             </a>
@@ -169,5 +213,31 @@ export function PublicShell({
         </nav>
       )}
     </div>
+  );
+}
+
+// A published policy page (stored text, shown as it is). The text opens with its own title line; the heading above already says it,
+// so that one line is left out when it is exactly the standard one. A phone number opens the dialler.
+export function LegalPage({ site, kind, title }: { site: PublicSiteDto; kind: LegalTemplateKind; title: string }) {
+  const heading = DEFAULT_LEGAL_TEMPLATES[kind].split("\n", 1)[0].replaceAll("{{klinik.nama}}", site.brand);
+  const { body } = site.legalPages[kind];
+  const text = body.startsWith(`${heading}\n`) ? body.slice(heading.length).trimStart() : body;
+  return (
+    <PublicShell site={site} active="legal" cta={{ page: null }}>
+      <article className="grid max-w-[720px] gap-4">
+        <h1 className="m-0 text-[2rem] font-bold tracking-tight">{title}</h1>
+        <div className="whitespace-pre-line text-[0.9375rem] leading-relaxed text-[var(--label-2)] [overflow-wrap:anywhere]">
+          {text.split(/(\+62\d{8,12})(?!\d)/).map((part, i) =>
+            i % 2 === 1 ? (
+              <a key={i} href={`tel:${part}`} className="whitespace-nowrap font-medium text-[var(--tint)] underline underline-offset-4">
+                {formatPhone(part)}
+              </a>
+            ) : (
+              part
+            ),
+          )}
+        </div>
+      </article>
+    </PublicShell>
   );
 }

@@ -1,4 +1,5 @@
 // Labels of Biaya Operasional & Kas Kecil (UX-22 ▸ Biaya; T-084).
+// "Tunai" is readable and filterable for old expenses; since 0273 (rulebook 86) a new one is paid from petty cash, the bank, or not yet.
 export const FUNDING: Record<string, string> = { petty_cash: "Kas Kecil", cash: "Tunai", bank: "Bank", unpaid: "Belum Dibayar" };
 export const PAYABLE: Record<string, [string, "warning" | "success" | "neutral"]> = {
   open: ["Utang terbuka", "warning"], paid: ["Utang lunas", "success"], reversed: ["Utang dibatalkan", "neutral"],

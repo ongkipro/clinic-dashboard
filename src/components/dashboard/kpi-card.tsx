@@ -1,0 +1,92 @@
+// KPI row and card: label with its icon plate at the right, an optional muted line, the value, comparison, note, and where the page has one
+// the figure's small trend; the row stretches them to one height. A card with a target is a link as a whole (one named link laid over it, so
+// the target is the card itself) and has a chevron after its label; one without is not hoverable and has none. The four figures that have a
+// subject (kpi-icons.ts) wear its colour in the plate, the trend and the foot of the card; the text stays ink. How a card answers to pointer
+// and press: styles/figures.css. The only other control inside a card is the plate, where the page sent the parts of the figure (`detail`).
+import { cn } from "cn";
+import { ChevronRight } from "lucide-react";
+import Link from "next/link";
+import { SUBJECT_CLASS } from "../../styles/subject";
+import { Tile } from "../ui/tile";
+import { FigureDetail } from "./figure-detail";
+import { FIGURE_SUBJECT, KPI_ICON } from "./kpi-icons";
+
+// Phones: two across (one below 20em, i.e. enlarged text).
+const COLS = {
+  2: "", 3: "@min-[40em]:grid-cols-3", 4: "@min-[52em]:grid-cols-4",
+  5: "@min-[40em]:grid-cols-3 @min-[60em]:grid-cols-5",
+  // three or six across where a card is narrow (200 % text; a laptop): the plate leaves, so the word "pembayaran" never breaks
+  6: "@min-[32em]:grid-cols-3 @min-[32em]:@max-[40em]:[&_section>div>.tile]:hidden @min-[68em]:grid-cols-6 @min-[68em]:@max-[82em]:[&_section>div>.tile]:hidden",
+  // eleven cards, the last over two columns: three rows on a desktop instead of four; two narrow ones across: the plate leaves, "Pengembalian" stays whole
+  11: "@min-[20em]:@max-[25em]:[&_section>div>.tile]:hidden @min-[40em]:grid-cols-3 @min-[68em]:grid-cols-4",
+} as const;
+// The cards of one row share three rows (subgrid: label, value, the rest), so a label that wraps never puts one value lower than its
+// neighbours. A card may sit in a plain <div> that only sets its span.
+const ALIGN = "[&>section]:row-span-3 [&>section]:grid-rows-subgrid [&>div:has(>section)]:row-span-3 [&>div:has(>section)]:grid [&>div:has(>section)]:grid-rows-subgrid [&>div>section]:row-span-3 [&>div>section]:grid-rows-subgrid";
+// `alone`: nothing stands beside or under the group, so it stops growing instead of drawing very wide cards.
+export function KpiGrid({ label, cols, alone, children }: { label: string; cols: keyof typeof COLS; alone?: boolean; children: React.ReactNode }) {
+  return (
+    <div role="group" aria-label={label} className={cn(ALIGN, "grid min-w-0 grid-cols-[minmax(0,1fr)] items-stretch gap-3 [--kpi-pad:1rem] @min-[20em]:grid-cols-2 @min-[40em]:gap-4", cols < 5 || cols === 11 ? "@min-[40em]:[--kpi-pad:1.5rem]" : "[--kpi-tile:1.75rem]", COLS[cols], alone && "max-w-[80em]")}>
+      {children}
+    </div>
+  );
+}
+
+// Every value is 24 px (DESIGN); only one too long for half a phone shrinks with its card, by its LENGTH, so a count never shrinks because its
+// card is narrow. A value without a space (money) stays on one line.
+function valueSize(v: string) {
+  const size = v.length <= (v.includes("Rp") ? 8 : 9) ? "text-2xl" : v.length <= 12 ? "text-[clamp(1.125rem,15cqi,1.5rem)]" : "text-[clamp(1.125rem,12cqi,1.5rem)]";
+  return cn(size, v.includes(" ") ? "[overflow-wrap:anywhere]" : "whitespace-nowrap");
+}
+
+// "tanpa": there is no honest comparison (previous period Rp0 or unknown): neutral words, no arrow, no percentage.
+export type KpiDelta = { direction: "naik" | "turun" | "tetap" | "tanpa"; text: string };
+const MARK = { naik: "▲ ", turun: "▼ ", tetap: "■ ", tanpa: "" } as const;
+
+export function KpiCard({ id, label, basis, value, unavailable, delta, note, href, trend, detail }: {
+  id: string;
+  label: string; // plain words, no "(K1)"
+  basis?: string; // one muted line under the label: what is counted, or for which period. Give it to every card of a row or to none
+  value?: string; // formatted by the page
+  unavailable?: string; // the reason; replaces the value, never 0
+  delta?: KpiDelta;
+  note?: string; // the one supporting fact, under the value
+  href?: string;
+  trend?: React.ReactNode; // <FigureTrend> or <FigureShares>, at the foot of the card; not on a phone
+  detail?: React.ReactNode; // "Rincian cepat": the parts of the figure (DetailPart), only what the page has read anyway
+}) {
+  const off = value === undefined;
+  const Icon = KPI_ICON[id];
+  const subject = FIGURE_SUBJECT[id];
+  return (
+    <section aria-labelledby={`kpi-${id}`} data-metric={id} data-state={off ? "unavailable" : "value"}
+      className={cn("figure relative grid h-full min-w-0 content-start gap-0 rounded-[var(--radius-group)] border px-[var(--kpi-pad,1rem)]", subject ? SUBJECT_CLASS[subject] : "f0", href && "figure-link tile-host")}>
+      <div className="flex min-w-0 items-start justify-between gap-1 pb-2">
+        <div className="grid min-w-0 gap-0.5">
+          {/* the chevron has no width of its own and stands in the label's end padding, so it never wraps to a line alone */}
+          <h2 id={`kpi-${id}`} className="m-0 min-w-0 text-sm font-medium leading-5 text-foreground [overflow-wrap:anywhere]">
+            {href ? <><span className="pr-4">{label}</span><ChevronRight aria-hidden="true" className="figure-go -ml-3.5 inline size-3.5 align-[-0.15em] text-muted-foreground" /></> : label}
+          </h2>
+          {basis && <p className="m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">{basis}</p>}
+        </div>
+        {detail && !off
+          ? <FigureDetail id={id} subject={subject} label={label} basis={basis} value={value} href={href}>{detail}</FigureDetail>
+          : Icon && <Tile icon={Icon} subject={subject} />}
+      </div>
+      {/* the container the value's size is measured against; not the card itself, whose containment would end the shared rows */}
+      <div className="@container min-w-0">{off
+        ? <p data-kpi="unavailable" className="m-0 text-sm font-semibold leading-8 text-muted-foreground">Belum tersedia</p>
+        : <p data-kpi="value" className={cn("tabular m-0", valueSize(value), "font-bold leading-8 tracking-tight text-foreground")}>{value}</p>}</div>
+      <div className="mt-1 flex min-w-0 flex-col gap-1 empty:hidden">
+        {delta && !off && (
+          <p data-delta={delta.direction} className={cn("m-0 text-xs font-medium leading-relaxed", delta.direction === "naik" ? "text-success" : delta.direction === "turun" ? "text-destructive" : "text-muted-foreground")}>
+            <span aria-hidden="true">{MARK[delta.direction]}</span>{delta.text}
+          </p>
+        )}
+        {(off ? unavailable : note) && <p className="m-0 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{off ? unavailable : note}</p>}
+        {!off && trend}
+      </div>
+      {href && <Link href={href} aria-label={`${label}, lihat rincian`} className="absolute inset-0 rounded-[var(--radius-group)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" />}
+    </section>
+  );
+}

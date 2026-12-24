@@ -1,33 +1,75 @@
-// Presentational view for /keuangan/mutasi (Apple light-only HIG, zero patient identity).
+// Presentational view for /keuangan/mutasi (zero patient identity): the total once, then the transactions, then what they add up to per
+// method and per branch.
 import Link from "next/link";
-import { KpiRow, ListPage } from "../../../../components/templates/templates";
+import { type DataColumn, pageOf, Pager } from "../../../../components/templates/data-table";
+import { type AppliedFilter, FILTER_FORM, FilterFields } from "../../../../components/templates/list-toolbar";
+import { ItemCell } from "../../../../components/templates/person";
+import { TableOrRows } from "../../../../components/templates/rows";
+import { ListPage, Row } from "../../../../components/templates/templates";
+import { Figures } from "../figures";
+import type { SettlementDesk } from "../../../../modules/accounting/cash/bank";
+import type { RenderedContext } from "../../../../modules/org/context/context";
+import { SettlementForm } from "../kewajiban/forms";
+import { Payouts } from "./payouts";
+import { PlainRow } from "../plain-row";
 import type { MutasiData } from "./data";
 import {
   EMPTY_MUTASI,
   formatDay,
   methodLabel,
+  MUTASI_SUBTITLE,
   MUTASI_TITLE,
   rp,
-  SETTLEMENT_UNAVAILABLE,
   sourceLabel,
 } from "./labels";
 import { FormDateRangePicker } from "../../../../components/ui/form-date";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { definitionHref } from "../../../../modules/reporting/reports/dictionary";
 
-const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 min-[700px]:p-6";
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 
-export function MutasiView({ data, today }: { data: MutasiData; today: string }) {
+type MutasiRow = MutasiData["rows"][number];
+const COLUMNS: [DataColumn<MutasiRow>, ...DataColumn<MutasiRow>[]] = [
+  { id: "ref", label: "Referensi dan cabang", cell: (r) => <ItemCell name={r.sourceRef} code={r.branchName} href={r.href ?? undefined} /> },
+  { id: "tanggal", label: "Tanggal", cell: (r) => <span className="whitespace-nowrap">{formatDay(r.day)}</span> },
+  { id: "jenis", label: "Jenis", cell: (r) => sourceLabel(r.sourceKind) },
+  { id: "metode", label: "Metode", cell: (r) => methodLabel(r.dim) },
+  { id: "nominal", label: "Jumlah", numeric: true, cell: (r) => rp(r.amount) },
+];
+const Sums = ({ title, rows, note }: { title: string; rows: [string, number][]; note?: string }) => (
+  <section aria-label={title} className={panel}>
+    <h2 className="m-0 text-base font-semibold text-foreground">{title}</h2>
+    <dl className="m-0 grid min-w-0 gap-1.5 text-sm">
+      {rows.map(([k, a]) => (
+        <div key={k} className="flex min-w-0 flex-wrap justify-between gap-x-3">
+          <dt className="min-w-0 [overflow-wrap:anywhere]">{k}</dt>
+          <dd className="m-0 ml-auto font-medium tabular-nums">{rp(a)}</dd>
+        </div>
+      ))}
+    </dl>
+    {note && <p className={muted}>{note}</p>}
+  </section>
+);
+
+// settlement: the recorded payouts and the form to record one (N10 point 2)
+export function MutasiView({ data, today, hal, settlement }: { data: MutasiData; today: string; hal?: string | string[]; settlement?: { ctx: RenderedContext; desk: SettlementDesk } }) {
   const hasRows = data.rows.length > 0;
-  return (
-    <ListPage as="section" title={MUTASI_TITLE} state={{ kind: "rows" }}>
-      <form
-        method="get"
-        action="/keuangan/mutasi"
-        aria-label="Filter periode mutasi"
-        className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs min-[700px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] min-[700px]:items-end"
-      >
+  const shown = pageOf(data.rows, hal); // the sums beside it are of every row
+  // This month to today is what the page opens with, so it is no applied filter.
+  const monthStart = `${today.slice(0, 8)}01`;
+  const month = data.from === monthStart && data.to === today;
+  const applied: AppliedFilter[] = [];
+  if (!month) applied.push({ label: `Periode: ${formatDay(data.from)} – ${formatDay(data.to)}`, clearHref: data.branchId ? `/keuangan/mutasi?cabang=${data.branchId}` : "/keuangan/mutasi" });
+  if (data.branchId) applied.push({ label: `Cabang: ${data.branches.find((b) => b.id === data.branchId)?.name ?? "Cabang"}`, clearHref: month ? "/keuangan/mutasi" : `/keuangan/mutasi?dari=${data.from}&sampai=${data.to}` });
+  const toolbar = (
+    <form
+      method="get"
+      action="/keuangan/mutasi"
+      aria-label="Filter periode mutasi"
+      className={FILTER_FORM}
+    >
+      <FilterFields applied={applied} resetHref="/keuangan/mutasi">
         <label className="grid min-w-0 content-start gap-1.5 text-sm font-medium">
           Periode
           <FormDateRangePicker defaultFrom={data.from} defaultTo={data.to} max={today} />
@@ -43,142 +85,57 @@ export function MutasiView({ data, today }: { data: MutasiData; today: string })
             ))}
           </FormSelect>
         </label>
-        <button
-          type="submit"
-          className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg border border-border bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs hover:bg-secondary-pressed"
-        >
-          Terapkan
-        </button>
-      </form>
-
-      <KpiRow
+      </FilterFields>
+    </form>
+  );
+  return (
+    <ListPage as="section" title={MUTASI_TITLE} subtitle={MUTASI_SUBTITLE} toolbar={toolbar} state={{ kind: "rows" }}
+      actionSlot={settlement && <SettlementForm ctx={settlement.ctx} branches={data.branches} today={today} open={settlement.desk.open} at={data.branchId} />}>
+      <Figures
         items={[
           {
+            id: "k1",
             label: "Total uang masuk bersih",
-            value: hasRows ? rp(data.total) : "—",
-            basis: data.from === data.to ? formatDay(data.from) : `${formatDay(data.from)} – ${formatDay(data.to)}`,
+            value: rp(data.total),
+            note: data.from === data.to ? formatDay(data.from) : `${formatDay(data.from)} – ${formatDay(data.to)}`,
           },
           {
+            id: "transaksi",
             label: "Jumlah transaksi",
             value: String(data.rows.length),
-            basis: data.branchId ? "Satu cabang" : "Semua cabang",
+            note: data.branchId ? "Satu cabang" : "Semua cabang",
           },
         ]}
       />
       <p className={muted}>
         Pemakaian saldo pasien dan transaksi simulasi tidak dihitung.{" "}
-        <Link href={definitionHref("K1")} className="font-semibold text-[var(--tint)]">Cara menghitung uang masuk</Link>
+        <Link href={definitionHref("K1")} className="font-medium text-primary underline underline-offset-2">Cara menghitung uang masuk</Link>
       </p>
 
       {!hasRows ? (
-        <div className={panel} role="status">
-          <p className="m-0 text-[var(--label-2)]">{EMPTY_MUTASI}</p>
-        </div>
+        <p role="status" className="m-0 rounded-[var(--radius-group)] border border-border bg-card px-4 py-6 text-center text-sm text-muted-foreground">{EMPTY_MUTASI}</p>
       ) : (
-        <>
-          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[900px]:grid-cols-2 items-start">
-            <section aria-labelledby="h-per-metode" className={panel}>
-              <h2 id="h-per-metode" className="m-0 text-base font-semibold text-foreground">
-                Ringkasan per metode
-              </h2>
-              <dl className="m-0 grid min-w-0 gap-1.5">
-                {data.byMethod.map((m) => (
-                  <div key={m.dim} className="flex min-w-0 flex-wrap justify-between gap-x-3">
-                    <dt className="min-w-0 [overflow-wrap:anywhere]">{methodLabel(m.dim)}</dt>
-                    <dd className="m-0 font-medium tabular-nums">{rp(m.amount)}</dd>
-                  </div>
-                ))}
-                <div className="flex min-w-0 flex-wrap justify-between gap-x-3 border-t border-[var(--separator)] pt-1.5 font-semibold">
-                  <dt>Total uang masuk</dt>
-                  <dd className="m-0 tabular-nums">{rp(data.total)}</dd>
-                </div>
-              </dl>
-              <p className={muted}>
-                Refund tunai dan refund DP ditampilkan sebagai baris tersendiri.
-              </p>
-            </section>
-
-            <section aria-labelledby="h-per-cabang" className={panel}>
-              <h2 id="h-per-cabang" className="m-0 text-base font-semibold text-foreground">
-                Ringkasan per cabang
-              </h2>
-              <dl className="m-0 grid min-w-0 gap-1.5">
-                {data.byBranch.map((b) => (
-                  <div key={b.branchId} className="flex min-w-0 flex-wrap justify-between gap-x-3">
-                    <dt className="min-w-0 [overflow-wrap:anywhere]">{b.branchName}</dt>
-                    <dd className="m-0 font-medium tabular-nums">{rp(b.amount)}</dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
+        // from t4 the sums stand beside the transactions
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t4/page:grid-cols-[minmax(0,1fr)_24em]">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+          <h2 className="m-0 text-base font-semibold text-foreground">Rincian transaksi</h2>
+          <TableOrRows label="Rincian transaksi" columns={COLUMNS} rows={shown.rows} rowKey={(r) => `${r.sourceKind}-${r.sourceId}-${r.day}-${r.dim}`} row={(r) => {
+            const key = `${r.sourceKind}-${r.sourceId}-${r.day}-${r.dim}`;
+            const title = `${formatDay(r.day)} · ${methodLabel(r.dim)}`;
+            const subtitle = [r.sourceRef, sourceLabel(r.sourceKind), data.branchId ? null : r.branchName].filter(Boolean).join(" · ");
+            return r.href
+              ? <Row key={key} href={r.href} title={title} subtitle={subtitle} trailing={<span className="text-sm font-medium tabular-nums">{rp(r.amount)}</span>} />
+              : <PlainRow key={key} title={title} subtitle={subtitle} trailing={rp(r.amount)} />;
+          }} />
+          {shown.text && <Pager text={shown.text} pages={{ current: shown.current, count: shown.count, href: (n) => `/keuangan/mutasi?${new URLSearchParams({ dari: data.from, sampai: data.to, ...(data.branchId ? { cabang: data.branchId } : {}), hal: String(n) })}` }} />}
           </div>
-
-          {/* F1-18 / H-10 (NAV-7): a table only when the page's own container holds it (48 em), as a keyboard-reachable region; one card per
-              row below it (date · method, amount trailing), so nothing scrolls sideways at 390 px or 200 % text */}
-          <section aria-labelledby="h-rincian-mutasi" className={`${panel} @container`}>
-            <h2 id="h-rincian-mutasi" className="m-0 text-base font-semibold text-foreground">
-              Rincian transaksi
-            </h2>
-            <div tabIndex={0} role="region" aria-label="Rincian transaksi" className="hidden w-full overflow-x-auto rounded-lg border border-border focus-visible:outline-2 focus-visible:outline-ring @min-[48em]:block">
-              <table className="w-full border-collapse text-left text-sm">
-                <caption className="sr-only">Rincian transaksi uang masuk</caption>
-                <thead>
-                  <tr className="h-10 border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground">
-                    <th scope="col" className="px-3 py-2 font-semibold">Tanggal</th>
-                    <th scope="col" className="px-3 py-2 font-semibold">Cabang</th>
-                    <th scope="col" className="px-3 py-2 font-semibold">Jenis</th>
-                    <th scope="col" className="px-3 py-2 font-semibold">Metode</th>
-                    <th scope="col" className="px-3 py-2 font-semibold">Referensi</th>
-                    <th scope="col" className="px-3 py-2 text-right font-semibold">Nominal</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.rows.map((row) => (
-                    <tr
-                      key={`${row.sourceKind}-${row.sourceId}-${row.day}-${row.dim}`}
-                      className="border-b border-border transition-colors hover:bg-muted/35 last:border-b-0"
-                    >
-                      <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">{formatDay(row.day)}</td>
-                      <td className="px-3 py-2.5">{row.branchName}</td>
-                      <td className="px-3 py-2.5">{sourceLabel(row.sourceKind)}</td>
-                      <td className="px-3 py-2.5">{methodLabel(row.dim)}</td>
-                      <td className="px-3 py-2.5 tabular-nums">
-                        {row.href ? <Link href={row.href} className="font-semibold text-[var(--tint)]">{row.sourceRef}</Link> : row.sourceRef}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-medium tabular-nums">{rp(row.amount)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <ul aria-label="Rincian transaksi" className="m-0 grid list-none gap-0 p-0 @min-[48em]:hidden">
-              {data.rows.map((row) => (
-                <li key={`${row.sourceKind}-${row.sourceId}-${row.day}-${row.dim}`} className="grid min-w-0 gap-0.5 border-b border-[var(--separator)] py-2.5 last:border-b-0 [border-bottom-width:0.5px]">
-                  <div className="flex min-w-0 items-baseline justify-between gap-3">
-                    <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{`${formatDay(row.day)} · ${methodLabel(row.dim)}`}</span>
-                    <span className="shrink-0 font-semibold tabular-nums">{rp(row.amount)}</span>
-                  </div>
-                  <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                    {[sourceLabel(row.sourceKind), data.branchId ? null : row.branchName].filter(Boolean).join(" · ")}
-                    {" · "}
-                    {row.href ? <Link href={row.href} className="font-semibold text-[var(--tint)]">{row.sourceRef}</Link> : row.sourceRef}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        </>
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t2/page:@max-t4/page:grid-cols-2">
+            <Sums title="Per metode" rows={data.byMethod.map((m) => [methodLabel(m.dim), m.amount])} note="Refund uang dan refund DP tampil sebagai baris tersendiri." />
+            <Sums title="Per cabang" rows={data.byBranch.map((b) => [b.branchName, b.amount])} />
+          </div>
+        </div>
       )}
-
-      {/* no settlement fact exists yet (G-SETTLE): one plain sentence, no duplicate badge */}
-      <section aria-labelledby="h-settlement" className={panel}>
-        <h2 id="h-settlement" className="m-0 text-base font-semibold text-foreground">
-          Pencairan dari penyedia pembayaran
-        </h2>
-        <p role="status" className={muted}>
-          {SETTLEMENT_UNAVAILABLE}
-        </p>
-      </section>
+      <Payouts desk={settlement?.desk ?? null} branches={data.branches} />
     </ListPage>
   );
 }

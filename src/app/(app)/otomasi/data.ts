@@ -5,8 +5,12 @@ import "server-only";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { automationDraft, automationLog, type Draft, type LogFilter, type LogRow } from "../../../modules/crm/automation/automation";
+import { promoGateOpen } from "../../../modules/messaging/outbound/outbound";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
+import { templateList } from "../../../modules/messaging/inbox/inbox";
+import { TEMPLATE_READERS } from "../pesan/data";
+import { TEMPLATES } from "./labels";
 import { settingValue } from "../../../modules/settings/settings";
 
 export const PAGE_ROLES = new Set(["owner", "admin_pusat", "marketing", "facility_head", "manager", "central_cs"]);
@@ -15,13 +19,13 @@ const DRAFT_ROLES = new Set(["owner", "admin_pusat", "marketing"]);
 const CATALOG_ROLES = new Set(["owner", "admin_pusat", "manager", "facility_head"]);
 export type Service = { item_id: string; name: string; has_text: boolean; pending: boolean };
 export type Otomasi = { role: string; set19: Record<string, unknown>; set18: { branch: string; branch_id: string; value: { h1: string; sebelum: number } }[];
-  draft: Draft | null; services: Service[]; log: LogRow[] | null; canChange: boolean; canPropose: boolean; ctx: RenderedContext };
+  draft: Draft | null; services: Service[]; log: LogRow[] | null; canChange: boolean; canPropose: boolean; promoOpen: boolean; ready: string[] | null; ctx: RenderedContext };
 
 export async function loadOtomasi(scenario: string | null, state: LogFilter) {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect" as const, to: rc.to };
   const c = rc.kind === "ok" ? rc.active.context : null;
-  if (!c || !PAGE_ROLES.has(c.actingRole)) return { kind: "forbidden" as const };
+  if (!c || !PAGE_ROLES.has(c.actingRole)) return { kind: "forbidden" as const, role: c?.actingRole };
   try {
     return await withTenantContext(await appPool(), c, async (db) => {
       const role = c.actingRole;
@@ -49,12 +53,16 @@ export async function loadOtomasi(scenario: string | null, state: LogFilter) {
           log: LOG_ROLES.has(role) ? (await automationLog(db, (scenario as never) ?? null, state)).rows : null,
           canChange: role === "owner" || role === "admin_pusat",
           canPropose: role === "marketing",
+          promoOpen: await promoGateOpen(db),
+          // the scenarios whose template is approved in the right category (as automation_template looks for it); null: this role does not read templates
+          ready: TEMPLATE_READERS.has(role) ? await templateList(db).then(({ templates }) => TEMPLATES.filter(([, kind, name]) =>
+            templates.some((t) => t.name === name && t.status === "approved" && t.category === (kind === "Promo" ? "marketing" : "utility"))).map(([k]) => k)) : null,
           ctx: renderedContext(c),
         } satisfies Otomasi,
       };
     });
   } catch (e) {
-    if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden" as const };
+    if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return { kind: "forbidden" as const, role: c.actingRole };
     throw e;
   }
 }

@@ -11,18 +11,20 @@ import {
   findMatches, identityIndexForSearch, type IdentityType, type Match, normaliseIdentity, normalisePhone, registerPatient, type RegistrationFields,
   sealIdentity, verifySealed,
 } from "../../../../modules/patients/patients";
-import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
+import { SESSION_LOCKED, STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
 
 const TYPES: IdentityType[] = ["nik", "passport", "kitas", "newborn_via_guardian"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Fields kept for a re-render after an error: never the identity number (plan r1 P1-2).
-const KEEP = ["full_name", "birth_date", "sex", "phone", "identity_type", "no_identity_reason", "religion", "occupation", "education", "marital_status", "address", "branch_id", "g_name", "g_relation", "g_phone"];
+const KEEP = ["full_name", "birth_date", "sex", "phone", "identity_type", "no_identity_reason", "religion", "occupation", "education", "marital_status", "address", "branch_id", "g_name", "g_relation", "g_phone", "g_document"];
 
 export type SearchState = { error?: string; matches?: Match[]; searched?: boolean; values?: Record<string, string> };
 export type RegisterState = {
   error?: string;
+  // The refused inputs: name -> message (FormNotice and Field). The refusals and their rules are the same; this only locates them.
+  fields?: Record<string, string>;
   values?: Record<string, string>;
   // The duplicate step: matches to choose from; for "duplicate_decision_required" a sealed identity to reuse.
   pause?: { code: "duplicate_identity" | "duplicate_decision_required"; matches: Match[]; sealed: { enc: string; bidx: string; masked: string } | null };
@@ -31,6 +33,14 @@ export type RegisterState = {
 
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const keep = (f: FormData) => Object.fromEntries(KEEP.map((k) => [k, str(f, k)]).filter(([, v]) => v !== ""));
+// The social data the combined refusal below names, each missing one with its own message.
+const missing = (x: RegistrationFields): Record<string, string> => Object.fromEntries(([
+  ["sex", !["female", "male"].includes(x.sex), "Pilih jenis kelamin."],
+  ["religion", !x.religion, "Pilih agama."],
+  ["occupation", x.occupation.length < 2, "Isi pekerjaan."],
+  ["education", !x.education, "Pilih pendidikan."],
+  ["marital_status", !x.marital_status, "Pilih status perkawinan."],
+] as const).filter(([, bad]) => bad).map(([name, , message]) => [name, message]));
 
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Peran Anda tidak dapat mendaftarkan pasien.",
@@ -45,11 +55,13 @@ const COPY: Record<string, string> = {
 };
 
 export async function searchAction(_p: SearchState, f: FormData): Promise<SearchState> {
+  const by = str(f, "by");
   const rc = await requestContext();
+  // In place: "Pasien baru" on the same page may be half filled.
+  if (rc.kind === "redirect" && rc.to === "/terkunci") return { error: SESSION_LOCKED, values: { by } };
   if (rc.kind === "redirect") redirect(rc.to);
   if (rc.kind === "blocked") return { error: COPY.ERR_FORBIDDEN };
   if (staleContext(f, rc.active.context)) return { error: STALE_CONTEXT };
-  const by = str(f, "by");
   const q = str(f, "q");
   const values = { by };
   if (q.length < 2) return { error: "Isi kata pencarian.", values };
@@ -77,29 +89,32 @@ export async function searchAction(_p: SearchState, f: FormData): Promise<Search
 
 export async function registerAction(_p: RegisterState, f: FormData): Promise<RegisterState> {
   const values = keep(f);
+  const refuse = (error: string, field: string): RegisterState => ({ error, fields: { [field]: error }, values });
   const type = str(f, "identity_type") as IdentityType;
-  if (!TYPES.includes(type)) return { error: "Pilih jenis identitas.", values };
+  if (!TYPES.includes(type)) return refuse("Pilih jenis identitas.", "identity_type");
   const guardianName = str(f, "g_name");
   const fields: RegistrationFields = {
     full_name: str(f, "full_name"), birth_date: str(f, "birth_date"), sex: str(f, "sex") as RegistrationFields["sex"], phone: str(f, "phone"),
     identity_type: type, no_identity_reason: str(f, "no_identity_reason") || null, religion: str(f, "religion"), occupation: str(f, "occupation"),
     education: str(f, "education"), marital_status: str(f, "marital_status"), address: str(f, "address") || null,
     branch_id: UUID.test(str(f, "branch_id")) ? str(f, "branch_id") : null,
-    guardian: guardianName ? { name: guardianName, relation: str(f, "g_relation"), phone: str(f, "g_phone") || null } : null,
+    guardian: guardianName ? { name: guardianName, relation: str(f, "g_relation"), phone: str(f, "g_phone") || null, document: str(f, "g_document") || null } : null,
   };
-  if (fields.full_name.length < 2) return { error: "Isi nama lengkap.", values };
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(fields.birth_date)) return { error: "Isi tanggal lahir.", values };
-  if (!normalisePhone(fields.phone)) return { error: "Nomor HP tidak valid.", values };
-  if (type !== "nik" && (fields.no_identity_reason ?? "").length < 3) return { error: "Tulis alasan tanpa NIK.", values };
+  if (fields.full_name.length < 2) return refuse("Isi nama lengkap.", "full_name");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fields.birth_date)) return refuse("Isi tanggal lahir.", "birth_date");
+  if (!normalisePhone(fields.phone)) return refuse("Nomor HP tidak valid.", "phone");
+  if (type !== "nik" && (fields.no_identity_reason ?? "").length < 3) return refuse("Tulis alasan tanpa NIK.", "no_identity_reason");
   // Review r1 P3-3: every required field before any duplicate pause (the database checks them too).
   if (!["female", "male"].includes(fields.sex) || !fields.religion || !fields.education || !fields.marital_status || fields.occupation.length < 2) {
-    return { error: "Lengkapi jenis kelamin, agama, pekerjaan, pendidikan dan status perkawinan.", values };
+    return { error: "Lengkapi jenis kelamin, agama, pekerjaan, pendidikan dan status perkawinan.", fields: missing(fields), values };
   }
   const decision = str(f, "decision") === "new" ? "new" : null;
   const rc = await requestContext();
+  if (rc.kind === "redirect" && rc.to === "/terkunci") return { error: SESSION_LOCKED, values };
   if (rc.kind === "redirect") redirect(rc.to);
   if (rc.kind === "blocked") return { error: COPY.ERR_FORBIDDEN };
   if (staleContext(f, rc.active.context)) return { error: STALE_CONTEXT, values };
+  if (!rc.active.context.activeBranchId && !fields.branch_id) return refuse(COPY.ERR_NOT_FOUND, "branch_id"); // the form chooses no branch by itself
   const tenantId = rc.active.context.tenantId;
   try {
     const out = await withTenantContext(await appPool(), rc.active.context, async (db) => {
@@ -110,11 +125,11 @@ export async function registerAction(_p: RegisterState, f: FormData): Promise<Re
         if (decision === "new" && postedEnc && postedBidx) {
           // The confirmation reuses the sealed pair; it must open and index to itself (r2 P3-1).
           const masked = await verifySealed(db, tenantId, type, postedEnc, postedBidx);
-          if (!masked) return { error: "Data identitas tidak valid. Isi ulang nomor identitas." } as RegisterState;
+          if (!masked) return refuse("Data identitas tidak valid. Isi ulang nomor identitas.", "identity_number");
           sealed = { enc: postedEnc, bidx: postedBidx, masked };
         } else {
           const n = normaliseIdentity(type, str(f, "identity_number"));
-          if (!n) return { error: type === "nik" ? "NIK harus 16 digit." : "Nomor identitas tidak valid." } as RegisterState;
+          if (!n) return refuse(type === "nik" ? "NIK harus 16 digit." : "Nomor identitas tidak valid.", "identity_number");
           sealed = await sealIdentity(db, tenantId, type, n);
         }
       }

@@ -1,14 +1,15 @@
-/* Sign-in, second factor, invitation, and idle-lock screens (Hybrid shadcn/ui Admin).
-   Light only; uses DESIGN.md semantic tokens. */
+/* Sign-in, second factor, invitation, and idle-lock screens, as Volum's sign-in: white page, the product mark centred above one white
+   card of 384 px that holds the title, the lead line and the form. Light only; DESIGN.md tokens. */
 .screen {
-  min-height: 100dvh;
-  background: var(--bg-grouped);
+  min-height: 100svh; /* the smallest view, so the card is centred in what a phone really shows */
+  background: var(--bg);
   color: var(--label);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   justify-items: center;
-  align-items: start;
-  padding: max(env(safe-area-inset-top), 48px) 16px 32px;
+  align-items: center;
+  /* Room for the mark, which stands above the card and grows with the text. */
+  padding: calc(max(env(safe-area-inset-top), 32px) + 3rem) 16px 32px;
   font-family: var(--font-sans);
   font-size: 0.875rem;
   line-height: 1.5;
@@ -17,37 +18,49 @@
 @media (min-width: 700px) {
   .screen {
     padding-inline: 24px;
-    align-items: center;
   }
 }
 .panel {
+  position: relative;
   width: 100%;
-  max-width: 420px;
+  max-width: 24rem;
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-group);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
 }
 .brandHead {
   display: grid;
   gap: 6px;
 }
 .brandMark {
-  display: inline-flex;
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(100% + 16px);
+  display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: var(--tint);
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  font-weight: 500;
+  color: var(--label);
 }
 .brandMark svg {
-  width: 18px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
+  color: var(--tint);
 }
 .title {
-  font-size: 1.5rem;
-  line-height: 1.25;
+  font-size: 1.125rem;
+  line-height: 1.75rem;
   letter-spacing: -0.02em;
-  font-weight: 700;
+  font-weight: 600;
   margin: 0;
   color: var(--label);
 }
@@ -56,12 +69,8 @@
   color: var(--label-2);
   margin: 0;
 }
+/* The form or message of a step: part of the panel's card. */
 .group {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-group);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.05);
-  padding: 20px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
@@ -79,7 +88,7 @@
 }
 .label {
   font-size: 0.875rem;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--label);
 }
 .inputWrap {
@@ -99,11 +108,12 @@
   border-radius: var(--radius-field);
   background: var(--surface);
   color: var(--label);
+  box-shadow: var(--shadow-control);
   transition: border-color var(--dur-press), box-shadow var(--dur-press);
 }
 /* Desktop precision comes from --target (36 px at 768 px and up with a mouse, 44 px on a coarse pointer at any width:
    globals.css); a fixed 36 px here outranked that floor on touch tablets (HYG-AUDIT-60). */
-@media (min-width: 768px) {
+@media (min-width: 768px) and (pointer: fine) {
   .input {
     font-size: 0.875rem;
   }
@@ -111,7 +121,7 @@
 .inputWithAction {
   padding-right: 44px;
 }
-.input::placeholder { color: #636366; opacity: 1; }
+.input::placeholder { color: var(--label-2); opacity: 1; }
 .input:focus-visible {
   border-color: var(--tint);
   outline: 2px solid color-mix(in srgb, var(--tint) 35%, transparent);
@@ -132,8 +142,10 @@
   color: var(--label-2);
   cursor: pointer;
 }
-.eyeBtn:hover {
-  color: var(--label);
+@media (hover: hover) {
+  .eyeBtn:hover {
+    color: var(--label);
+  }
 }
 .eyeBtn:focus-visible {
   outline: 2px solid var(--tint);
@@ -154,35 +166,63 @@
   letter-spacing: normal;
   font-size: 1rem;
 }
+/* The same code in the security panel: an ordinary field, as wide as six digits need. */
+.codeShort {
+  max-width: 11rem;
+  font-variant-numeric: tabular-nums;
+}
 .help {
   font-size: 0.75rem;
   color: var(--label-2);
   margin: 0;
 }
+/* A button gives way while it is pressed: `press` of src/styles/layer.css. */
 .primary {
+  composes: press from global;
+  box-shadow: var(--e-accent);
+}
+.secondaryButton { composes: press from global; }
+.destructive { composes: press from global; }
+.quietButton { composes: press from global; }
+.copyButton { composes: press from global; }
+.primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   font: inherit;
   font-size: 0.875rem;
-  font-weight: 600;
-  /* 44 px touch target on compact (--target), 40 px on desktop (--button-primary). */
-  min-height: max(var(--button-primary), var(--target));
+  font-weight: 500;
+  min-height: var(--target); /* 44 px on a phone and by touch, 36 px with a mouse */
   padding: 0 16px;
-  border: 0;
+  /* Transparent, so forced colours still draw the button's edge. */
+  border: 1px solid transparent;
   border-radius: var(--radius-field);
   background: var(--tint);
   color: var(--on-tint);
   cursor: pointer;
-  transition: background-color var(--dur-press);
 }
-.primary:hover {
-  background: var(--tint-pressed);
+.primary svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+@media (hover: hover) {
+  .primary:hover {
+    background: var(--tint-pressed);
+  }
 }
 .primary:focus-visible {
   outline: 2px solid var(--tint);
   outline-offset: 2px;
 }
-.primary[aria-disabled="true"],
-.primary:disabled {
-  opacity: 0.6;
+/* Pressed, and sending (marked aria-disabled only while the form is sent): one fill, as every primary button. */
+.primary:active,
+.primary[aria-disabled="true"] {
+  background: var(--tint-active);
+  transition-duration: 0s;
+}
+.primary[aria-disabled="true"] {
   cursor: progress;
 }
 .secondary {
@@ -209,8 +249,10 @@
   height: 16px;
   flex: none;
 }
-.secondary:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  .secondary:hover {
+    text-decoration: underline;
+  }
 }
 .secondary:focus-visible {
   outline: 2px solid var(--tint);
@@ -274,20 +316,35 @@
   gap: 6px;
   font: inherit;
   font-size: 0.875rem;
-  font-weight: 600;
+  font-weight: 500;
   min-height: var(--target);
   padding: 6px 14px;
-  border: 1px solid color-mix(in srgb, var(--tint) 30%, transparent);
+  border: 1px solid var(--border);
   border-radius: var(--radius-field);
-  background: var(--tint-soft);
-  color: var(--tint);
+  background: var(--surface);
+  box-shadow: var(--shadow-control);
+  color: var(--label);
   cursor: pointer;
   justify-self: start;
   max-width: 100%;
 }
+@media (hover: hover) {
+  .copyButton:hover {
+    background: var(--sidebar-hover);
+  }
+}
+.copyButton:active {
+  background: var(--pressed);
+}
 .copyButton:focus-visible {
   outline: 2px solid var(--tint);
   outline-offset: 2px;
+}
+/* Copying failed: said in plain sight, on its own line. */
+.copyNote {
+  flex: 1 1 100%;
+  font-size: 0.75rem;
+  color: var(--label-2);
 }
 .srOnly {
   position: fixed;
@@ -306,8 +363,10 @@
   padding: 0;
   list-style: none;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9ch), 1fr));
-  gap: 6px;
+  /* Two columns, or one when a code (11 characters) no longer fits twice (200% text). A code never breaks. */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(12ch, 40%)), 1fr));
+  gap: 6px 12px;
+  white-space: nowrap;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.875rem;
 }
@@ -326,14 +385,31 @@
 .stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 24px;
+  gap: 16px;
   min-width: 0;
 }
+/* Security panel: each section is one card, its title and note above rows that run from edge to edge. */
 .section {
+  --pad: 16px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
+  padding: var(--pad);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-group);
+  background: var(--surface);
+}
+@media (min-width: 700px) {
+  .section {
+    --pad: 24px;
+  }
+}
+/* A step inside a section is not a second card. */
+.section .section {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
 }
 .heading {
   font-size: 1rem;
@@ -343,54 +419,90 @@
   overflow-wrap: anywhere;
 }
 .secondaryButton,
+.quietButton,
 .destructive {
   font: inherit;
   font-size: 0.875rem;
-  font-weight: 600;
+  font-weight: 500;
   min-height: var(--target);
-  padding: 0 16px;
+  padding: 0 12px;
   border: 1px solid transparent;
   border-radius: var(--radius-field);
   cursor: pointer;
   justify-self: start;
   max-width: 100%;
+  /* A link in this style looks like the button. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  text-decoration: none;
 }
 .secondaryButton {
   background: var(--surface);
   border-color: var(--border);
+  box-shadow: var(--shadow-control);
   color: var(--label);
 }
-.secondaryButton:hover {
-  background: var(--surface-2);
+@media (hover: hover) {
+  .secondaryButton:hover {
+    background: var(--sidebar-hover);
+  }
+}
+/* The button of one row among many: no box, so a list of them stays calm. */
+.quietButton {
+  background: transparent;
+  color: var(--label);
+}
+@media (hover: hover) {
+  .quietButton:hover {
+    background: var(--sidebar-hover);
+  }
+}
+.quietButton:active,
+.secondaryButton:active {
+  background: var(--pressed);
+  transition-duration: 0s;
 }
 .destructive {
   background: var(--danger-soft);
-  border-color: color-mix(in srgb, var(--danger) 25%, transparent);
   color: var(--danger);
 }
-.destructive:hover {
-  background: var(--danger-pressed);
+@media (hover: hover) {
+  .destructive:hover {
+    background: var(--danger-pressed);
+  }
+}
+.destructive:active {
+  background: var(--danger-active);
+  transition-duration: 0s;
 }
 .secondaryButton:focus-visible,
+.quietButton:focus-visible,
 .destructive:focus-visible {
   outline: 2px solid var(--tint);
   outline-offset: 2px;
 }
-.secondaryButton[aria-disabled="true"],
+.secondaryButton[aria-disabled="true"] {
+  background: var(--pressed);
+}
 .destructive[aria-disabled="true"] {
-  opacity: 0.6;
+  background: var(--danger-active);
+}
+.secondaryButton[aria-disabled="true"],
+.quietButton[aria-disabled="true"],
+.destructive[aria-disabled="true"] {
   cursor: progress;
 }
 .sessions {
   list-style: none;
-  margin: 0;
+  margin: 8px calc(-1 * var(--pad)) 0;
+  border-top: 1px solid var(--border);
   padding: 0;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-group);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
   min-width: 0;
-  overflow: hidden;
+}
+.sessions:last-child {
+  margin-bottom: calc(-1 * var(--pad));
 }
 .sessionRow {
   display: flex;
@@ -398,15 +510,49 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
-  padding: 12px 16px;
+  padding: 12px var(--pad);
   border-bottom: 1px solid var(--border);
 }
 .sessionRow:last-child {
   border-bottom: 0;
 }
+/* Rows of one card in several lists: a hairline between the parts. */
+.sessionList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.sessionList:not(:first-child) {
+  border-top: 1px solid var(--border);
+}
+.sessionList + .sessionRow {
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+}
+.moreSessions {
+  border-top: 1px solid var(--border);
+}
+.moreSessions > summary {
+  margin-inline: calc(var(--pad) - 4px);
+}
+/* The answer where the button was, at the same height. */
+.ended {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  padding: 0 12px;
+  font-size: 0.875rem;
+  color: var(--label-2);
+}
+.question {
+  margin: 0;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
 .sessionText {
   min-width: 0;
-  flex: 1 1 14rem;
+  flex: 1 1 11rem;
 }
 .sessionTitle {
   margin: 0 0 2px;
@@ -455,6 +601,12 @@
   text-align: center;
   overflow-wrap: anywhere;
 }
+.hint a {
+  color: var(--tint);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 
 /* Way out of a sign-in step ("Bukan Anda? Keluar"), under the card. */
 .exit {
@@ -473,18 +625,12 @@
   font-weight: 600;
   color: var(--label-2);
 }
-/* Section title with its status badge; card title with its description. */
+/* Section title with its status badge. */
 .headingRow {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 8px;
-  min-width: 0;
-}
-.cardHead {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
   min-width: 0;
 }
 /* Card footer buttons: full width on compact, content width from 700 px (one rule for every card). */
@@ -494,5 +640,50 @@
 @media (min-width: 700px) {
   .cardAction {
     justify-self: start;
+  }
+}
+/* Security panel: the form, or the answer, of one row; and its two buttons. */
+.rowForm {
+  flex: 1 1 100%;
+  min-width: 0;
+  max-width: 26rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding-block: 4px;
+}
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* A link that can no longer be used: warning sign beside its first line. */
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.notice > svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--warning);
+}
+.notice > p {
+  min-width: 0;
+}
+.notice strong {
+  display: block;
+  color: var(--label);
+}
+/* "Buka aplikasi autentikator": only where the screen itself can hold the app. */
+.appLink {
+  display: none;
+}
+@media (pointer: coarse) {
+  .appLink {
+    display: inline-flex;
+    justify-self: center;
   }
 }

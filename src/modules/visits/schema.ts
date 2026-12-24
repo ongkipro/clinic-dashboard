@@ -11,6 +11,7 @@ import { appointments } from "../scheduling/schema";
 
 export const STEP_STATES = ["not_started", "in_progress", "done", "not_needed", "blocked"] as const;
 export const VISIT_KINDS = ["booked", "walk_in"] as const;
+export const VISIT_PURPOSES = ["konsultasi", "sesi_paket", "kontrol", "produk"] as const; // Keperluan of a walk-in, optional (0229)
 const STATES = sql.raw(STEP_STATES.map((s) => `'${s}'`).join(","));
 
 export const visits = pgTable(
@@ -36,6 +37,7 @@ export const visits = pgTable(
     closedAt: timestamp("closed_at", { withTimezone: true }),
     closedBy: uuid("closed_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    purpose: text("purpose", { enum: VISIT_PURPOSES }),
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -49,9 +51,12 @@ export const visits = pgTable(
     unique("visits_tenant_appointment_key").on(t.tenantId, t.appointmentId),
     uniqueIndex("visits_one_open_per_patient").on(t.tenantId, t.branchId, t.patientId).where(sql`${t.closedAt} is null`),
     index("visits_branch_checked_in_idx").on(t.tenantId, t.branchId, t.checkedInAt),
+    index("visits_branch_closed_idx").on(t.tenantId, t.branchId, t.closedAt), // 0187 (HYG-AUDIT-109)
+    index("visits_patient_idx").on(t.tenantId, t.patientId, t.checkedInAt), // 0187 (HYG-AUDIT-109), 0194 (HYG-AUDIT-118)
     check("visits_kind_check", sql`${t.kind} in ('booked','walk_in') and ((${t.kind} = 'booked') = (${t.appointmentId} is not null))`),
     check("visits_closed_check", sql`(${t.closedAt} is null) = (${t.closedBy} is null)`),
     check("visits_blocker_check", sql`${t.blocker} is null or length(btrim(${t.blocker})) between 1 and 120`),
+    check("visits_purpose_check", sql`${t.purpose} is null or ${t.purpose} in ('konsultasi','sesi_paket','kontrol','produk')`),
     check("visits_states_check", sql`${t.intake} in (${STATES}) and ${t.doctor} in (${STATES}) and ${t.selection} in (${STATES}) and ${t.consent} in (${STATES})
       and ${t.payment} in (${STATES}) and ${t.preparation} in (${STATES}) and ${t.treatment} in (${STATES}) and ${t.dispensing} in (${STATES})`),
   ],

@@ -2,62 +2,71 @@
 // preselects it; the "Buat Surat" entries on UX-8 and UX-29 link here later). When a visit has an examination, only
 // its doctor writes the letter. Lists the letters already written for the preselected visit.
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { PageTitle } from "../../../../../components/templates/templates";
-import { BlockedState, LoadingList, PermissionState } from "../../../../../components/ui/states";
+import { FormColumns } from "../../../../../components/templates/form-page";
+import { ListPage, PageTitle, Row, RowList } from "../../../../../components/templates/templates";
+import { StatusBadge } from "../../../../../components/ui/status-badge";
+import { LoadingList, PermissionState } from "../../../../../components/ui/states";
+import { time } from "../../../hari-ini/labels";
+import { NO_BRANCH } from "../../../ruang/labels";
 import { loadNewLetter } from "../../data";
 import { NewLetterForm } from "../../forms";
-import { LETTER_TYPE_LABEL } from "../../labels";
+import { LETTER_READERS, LETTER_TYPE_LABEL } from "../../labels";
 
 export const metadata: Metadata = { title: "Buat Surat — Clinic Dashboard" };
 
-const time = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso));
+const LIST = { label: "Surat", href: "/templat/surat" };
 
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
   const visit = typeof q.visit === "string" ? q.visit : null;
   const d = await loadNewLetter(visit);
   if (d.kind === "redirect") redirect(d.to);
-  if (d.kind === "forbidden") return <><PageTitle title="Buat Surat" /><PermissionState object="pembuatan surat" /></>;
-  if (d.kind === "no-branch") return <><PageTitle title="Buat Surat" /><p role="status" className="m-0 text-[var(--label-2)]">Pilih cabang aktif di Saya › Ganti Cabang.</p></>;
+  // The menu names the readers of letters, not who writes them, so the line under the title does.
+  if (d.kind === "forbidden") return <><PageTitle title="Buat Surat" subtitle="Surat dibuat oleh Dokter." back={LETTER_READERS.has(d.role ?? "") ? LIST : undefined} /><PermissionState object="pembuatan surat" roles={["doctor"]} role={d.role} /></>;
+  if (d.kind === "no-branch") return <ListPage as="section" title="Buat Surat" back={LIST} state={NO_BRANCH} />;
   const visits = d.options.visits.map((v) => ({ visit_id: v.visit_id, disabled: v.examined_by_other,
-    label: `${v.patient_name} · ${v.patient_mrn} · datang ${time(v.checked_in_at)}${v.examined_by_other ? " · diperiksa dokter lain" : ""}` }));
+    label: `${v.patient_name} · ${v.patient_mrn} · datang ${time(new Date(v.checked_in_at), d.timezone)}${v.examined_by_other ? " · diperiksa dokter lain" : ""}` }));
   const templates = d.options.templates.map((t) => ({ version_id: t.version_id, label: `${t.name} (${LETTER_TYPE_LABEL[t.letter_type]})` }));
+  const head = { title: "Buat Surat", back: LIST, subtitle: `Untuk pasien yang datang hari ini di ${d.options.branch_name}.` };
+  // The letters this visit already has: beside the form, so the same letter is not written twice; alone when there is no form.
+  const letters = d.letters.length > 0 && (
+    <section aria-label="Surat kunjungan ini" className="grid min-w-0 gap-2">
+      <h2 className="m-0 text-base font-semibold text-foreground">Surat kunjungan ini</h2>
+      <RowList label="Surat kunjungan ini">
+        {d.letters.map((l) => (
+          <Row key={l.id} href={`/templat/surat/${l.id}`} title={LETTER_TYPE_LABEL[l.letter_type]}
+            badge={<StatusBadge tone={l.state === "signed" ? "locked" : "draft"}>{l.state === "signed" ? "Tertanda" : "Draf"}</StatusBadge>} />
+        ))}
+      </RowList>
+    </section>
+  );
+  const formless = templates.length === 0 || visits.length === 0;
+  const form = <NewLetterForm ctx={d.ctx} visits={visits} templates={templates} preset={visit && visits.some((v) => v.visit_id === visit) ? visit : null} />;
   return (
     <>
-      <Link href="/templat/surat" className="inline-flex min-h-[var(--target)] min-w-[var(--target)] items-center justify-self-start text-[var(--tint)] no-underline">‹ Surat</Link>
-      <PageTitle title="Buat Surat" />
-      <p className="m-0 text-sm text-[var(--label-2)]">{d.options.branch_name} · pasien kunjungan hari ini</p>
-      {/* No active letter template: the blocker replaces the form, so nobody fills a form that cannot be sent. */}
+      {/* No active letter template, or nobody to write for: the reason replaces the form, whose button could do nothing. */}
       {templates.length === 0 ? (
-        <BlockedState reason="Belum bisa membuat surat: belum ada templat surat aktif" unblock="Admin Pusat atau Penanggung Jawab Klinik membuatnya di Templat Dokumen › Surat" />
+        <ListPage as="section" {...head} state={{ kind: "blocked", reason: "Belum bisa membuat surat: belum ada templat surat yang siap dipakai", unblock: "Admin Pusat atau Penanggung Jawab Klinik membuat atau memeriksa drafnya di Pengaturan › Dokumen › Templat Dokumen" }} />
+      ) : visits.length === 0 ? (
+        <ListPage as="section" {...head} state={visit
+          ? { kind: "empty", message: "Kunjungan ini tidak ada di daftar pasien hari ini di cabang ini, jadi surat baru tidak dapat dibuat.", action: "Pilih Pasien Hari Ini", actionHref: "/templat/surat/baru" }
+          : { kind: "empty", message: "Belum ada pasien yang datang hari ini di cabang ini." }} />
       ) : (
         <>
-          {visits.length === 0 && <p role="status" className="m-0 text-[var(--label-2)]">Belum ada kunjungan hari ini di cabang ini.</p>}
-          <section aria-label="Surat baru" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-            <NewLetterForm ctx={d.ctx} visits={visits} templates={templates} preset={visit && visits.some((v) => v.visit_id === visit) ? visit : null} />
-          </section>
+          <PageTitle {...head} />
+          {letters ? <FormColumns side={letters}>{form}</FormColumns> : form}
         </>
       )}
-      {d.letters.length > 0 && (
-        <section aria-label="Surat kunjungan ini" className="grid min-w-0 gap-2">
-          <h2 className="m-0 text-base font-semibold text-foreground">Surat kunjungan ini</h2>
-          <ul className="m-0 grid min-w-0 list-none gap-1 p-0">
-            {d.letters.map((l) => (
-              <li key={l.id}><Link href={`/templat/surat/${l.id}`} className="inline-flex min-h-[44px] items-center text-[var(--tint)]">{`${LETTER_TYPE_LABEL[l.letter_type]} · ${l.state === "signed" ? "ditandatangani" : "draf"}`}</Link></li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {formless && letters}
     </>
   );
 }
 
 export default function BuatSuratPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[760px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={3} />}>
         <Body searchParams={searchParams} />
       </Suspense>

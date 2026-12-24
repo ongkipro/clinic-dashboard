@@ -1,0 +1,79 @@
+"use client";
+// The PO form of Buat PO (a new draft) and Ubah PO (a draft filled in; its supplier stays), posted to one action (poSaveAction). What was
+// typed or chosen stays after a refusal; a saved PO opens.
+import { Plus, X } from "lucide-react";
+import { useActionState, useState } from "react";
+import { ContextFields } from "../../../../components/context-fields";
+import { FormSection } from "../../../../components/templates/form-page";
+import { Button } from "../../../../components/ui/button";
+import { Field } from "../../../../components/ui/field";
+import { FormDatePicker } from "../../../../components/ui/form-date";
+import { FormInput } from "../../../../components/ui/form-input";
+import { FormCombobox, FormSelect } from "../../../../components/ui/form-select";
+import { FIELD_INPUT } from "../../../../components/ui/form-styles";
+import { SubmitButton } from "../../../../components/ui/submit-button";
+import type { RenderedContext } from "../../../../modules/org/context/context";
+import { formatQtyId } from "../../../../modules/import/sheet";
+import { type BuyFormState, poSaveAction } from "../actions";
+import { FORM, FormEnd, Key, stay, useLeave } from "../forms";
+import { withOk } from "../labels";
+import { type EditLine, MAX_LINES } from "./[id]/ubah/model";
+
+export function PoForm({ ctx, branch, back, po, suppliers = [], lines = [], items, packs = {} }: {
+  ctx: RenderedContext; branch: string | null; back: string; po?: { id: string; supplier: string; expected: string | null; note: string | null; version: string }; suppliers?: { id: string; name: string }[];
+  lines?: EditLine[]; items: { id: string; name: string; unit: string }[];
+  packs?: Record<string, { purchase_unit: string; pack_size: string }>; // N08: the items bought per pack
+}) {
+  const [s, act] = useActionState<BuyFormState, FormData>(poSaveAction, {});
+  // `slot` is the row's number in the posted fields (item:<slot>, 0 to 19); a removed row frees it, so removing one leaves the others untouched.
+  // `after` is the answer a row was added under: a refusal of the row that had its slot before is not this row's.
+  const [rows, setRows] = useState<{ uid: number; slot: number; item: string; line?: EditLine; after?: BuyFormState }[]>(() =>
+    lines.length > 0 ? lines.map((line, i) => ({ uid: i, slot: i, item: line.item, line })) : [{ uid: 0, slot: 0, item: "" }]);
+  const [supplier, setSupplier] = useState("");
+  const [expected, setExpected] = useState(po?.expected ?? "");
+  const saved = useLeave(s, withOk(`/pembelian/po/${po?.id ?? s.id ?? ""}`, po ? "ubah-po" : "po"));
+  const free = Array.from({ length: MAX_LINES }, (_, i) => i).find((i) => !rows.some((r) => r.slot === i));
+  return (
+    <form action={act} onReset={stay} aria-label={po ? "Ubah PO" : "Buat PO"} className={FORM}>
+      <ContextFields ctx={ctx} /><Key key={s.n ?? 0} />
+      {po && <><input type="hidden" name="po" value={po.id} /><input type="hidden" name="supplier" value={po.supplier} /><input type="hidden" name="version" value={po.version} /></>}{branch && <input type="hidden" name="branch" value={branch} />}
+      <FormSection title="Data PO" description={po ? "Kapan barang diharapkan datang, dan catatannya." : "Dipesan ke siapa, dan kapan barang diharapkan datang."}>
+        {!po && <Field label="Pemasok" error={s.fields?.supplier}>{(c) => (
+          <FormCombobox {...c} name="supplier" required value={supplier} onChange={(e) => setSupplier(e.target.value)} searchPlaceholder="Cari pemasok…">
+            <option value="" disabled>Pilih pemasok</option>
+            {suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </FormCombobox>
+        )}</Field>}
+        <Field label="Perkiraan tiba" optional error={s.fields?.expected}>{(c) => <FormDatePicker {...c} name="expected" value={expected} onValueChange={setExpected} />}</Field>
+        <Field label="Catatan" optional>{(c) => <input {...c} name="note" maxLength={300} defaultValue={po?.note ?? ""} placeholder="Tulis catatan untuk PO ini" className={FIELD_INPUT} />}</Field>
+      </FormSection>
+      <FormSection title="Barang yang dipesan" stacked description={`Satu baris untuk satu barang, paling banyak ${MAX_LINES} baris.`}>
+      {rows.map(({ uid, slot: i, item, line, after }, at) => {
+        const err = (s !== after && s.fields) || {};
+        const pack = packs[item];
+        const unit = items.find((x) => x.id === item)?.unit ?? "";
+        return (
+          <fieldset key={uid} className={`m-0 grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 border-0 border-t border-border p-0 pt-4 first-of-type:border-t-0 first-of-type:pt-0 ${rows.length > 1 ? "min-[700px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]" : "min-[700px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]"}`}>
+            <legend className="sr-only">{`Baris ${at + 1}`}</legend>
+            <Field label={`Item ${at + 1}`} error={err[`item:${i}`]}>{(c) => (
+              <FormCombobox {...c} name={`item:${i}`} value={item} onChange={(e) => { const v = e.target.value; setRows((all) => all.map((r) => (r.uid === uid ? { ...r, item: v } : r))); }} searchPlaceholder="Cari item…">
+                <option value="" disabled>Pilih item</option>
+                {items.map((x) => <option key={x.id} value={x.id}>{`${x.name} (${x.unit})`}</option>)}
+              </FormCombobox>
+            )}</Field>
+            {pack && <Field label="Diisi dalam" className="min-[700px]:col-span-full min-[700px]:row-start-2 min-[700px]:max-w-xs" help={`1 ${pack.purchase_unit} = ${formatQtyId(Number(pack.pack_size))} ${unit}. PO dicatat dalam ${unit}.`}>{(c) => (
+              <FormSelect {...c} key={item} name={`per:${i}`} defaultValue=""><option value="">{unit}</option><option value="pack">{pack.purchase_unit}</option></FormSelect>
+            )}</Field>}
+            <Field label="Jumlah" error={err[`qty:${i}`]}>{(c) => <FormInput {...c} lock="none" inputMode="decimal" name={`qty:${i}`} defaultValue={line?.quantity ?? ""} placeholder="1.000 atau 2,5" />}</Field>
+            <Field label="Harga satuan (Rp)" error={err[`price:${i}`]}>{(c) => <FormInput {...c} lock="digits" preview="rupiah" name={`price:${i}`} defaultValue={line?.price ?? ""} placeholder="Contoh: 75000" />}</Field>
+            {/* beside the inputs, below the height of a label */}
+            {rows.length > 1 && <Button type="button" variant="ghost" aria-label={`Hapus baris ${at + 1}`} onClick={() => setRows(rows.filter((x) => x.uid !== uid))} className="justify-self-start min-[700px]:mt-7"><X aria-hidden="true" />Hapus</Button>}
+          </fieldset>
+        );
+      })}
+      {free !== undefined && <Button type="button" variant="outline" onClick={() => setRows([...rows, { uid: Math.max(0, ...rows.map((r) => r.uid)) + 1, slot: free, item: "", after: s }])} className="justify-self-start"><Plus aria-hidden="true" />Tambah Baris</Button>}
+      </FormSection>
+      <FormEnd answer={s} back={back}><SubmitButton aria-disabled={saved}>{po ? "Simpan Perubahan" : "Simpan Draf"}</SubmitButton></FormEnd>
+    </form>
+  );
+}

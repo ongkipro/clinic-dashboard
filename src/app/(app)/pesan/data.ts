@@ -4,6 +4,7 @@ import "server-only";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { type InboxList, inboxList, inboxThread, type TemplateList, templateList, type Thread } from "../../../modules/messaging/inbox/inbox";
+import { outboundBacklog } from "../../../modules/messaging/outbound/outbound";
 import { type WabaStatus, wabaStatus } from "../../../modules/messaging/waba/waba";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
@@ -30,7 +31,9 @@ async function frame<T>(readers: Set<string>, fn: (db: Db) => Promise<T>): Promi
     throw e;
   }
 }
-export const loadInbox = (filter: string) => frame(INBOX_READERS, async (db) => ({ d: (await inboxList(db, filter)) as InboxList }));
+export const loadInbox = (filter: string) => frame(INBOX_READERS, async (db) => ({ d: (await inboxList(db, filter)) as InboxList,
+  // the queue's messages without an answer (counts only; outbound_backlog admits every inbox reader and keeps to the active branch)
+  unanswered: (await outboundBacklog(db)).unknown }));
 export async function loadThread(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
   return frame(INBOX_READERS, async (db) => {
@@ -54,8 +57,10 @@ export async function loadThread(id: string) {
       t, d: (await inboxList(db, "all")) as InboxList,
       // routing targets: the caller's allowed branches (every branch for central_cs, which routes tenant-wide)
       branches: (await db.query(`select id, name from branches order by name`)).rows as { id: string; name: string }[],
-      // the conversation's open lead (leads_read RLS: only a lead this role may read; one open lead per conversation, leads_open_conversation_key)
-      lead: ((await db.query(`select id, stage from leads where conversation_id = $1 and stage not in ('converted','lost') limit 1`, [id])).rows[0] ?? null) as
+      // the open lead of the conversation, else of its patient: lead_create takes one open lead per conversation and per patient (leads_read RLS: only a
+      // lead this role may read)
+      lead: ((await db.query(`select id, stage from leads where (conversation_id = $1 or patient_id = any($2::uuid[])) and stage not in ('converted','lost')
+          order by conversation_id is not distinct from $1::uuid desc, created_at desc limit 1`, [id, [t.patient?.id, t.conversation.patient_id].filter(Boolean)])).rows[0] ?? null) as
         { id: string; stage: string } | null,
       staff,
     };

@@ -11,7 +11,7 @@ import { loadAttention } from "./attention";
 import { branchHref, hrefsFor, type LeagueInputs, leagueRow, ownerSummary, summaryLeagueRow } from "./compose";
 import { guarded } from "./guard";
 import type { Attention, LeagueRow, OwnerSummaryData } from "./model";
-import { type Periods, periods, WEEKS, wibToday } from "./period";
+import { parseKind, type Periods, periods, WEEKS, wibToday } from "./period";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export type Branch = { id: string; name: string };
@@ -24,7 +24,6 @@ type Win = { from: string; to: string };
 export const READS = { summary: 6 + 6 + 2 * WEEKS, league: 10 } as const;
 
 const read = (db: pg.ClientBase, o: { kpi: Kpi; from: string; to: string; branchId?: string }): Promise<KpiResult | null> => guarded(db, o.kpi, () => kpi(db, o));
-const kind = (periode: string | undefined) => (periode === "bulan" ? "bulan" : "minggu");
 
 export type SummaryOk = { kind: "ok"; data: OwnerSummaryData; periods: Periods; league: LeagueRow[]; scope: { label: string; filtered: boolean }; branch: Branch | null };
 export type NotFound = { kind: "not-found" };
@@ -33,7 +32,7 @@ export type NotFound = { kind: "not-found" };
 export async function summaryIn(db: pg.ClientBase, role: Role, branches: Branch[], q: { periode?: string; cabang?: string }, now = new Date()): Promise<SummaryOk | NotFound> {
   const wanted = q.cabang === undefined || q.cabang === "" ? null : UUID.test(q.cabang) ? (branches.find((b) => b.id === q.cabang) ?? "missing") : "missing";
   if (wanted === "missing") return { kind: "not-found" };
-  const p = periods(kind(q.periode), wibToday(now));
+  const p = periods(parseKind(q.periode), wibToday(now));
   const r = (k: Kpi, w: Win) => read(db, { kpi: k, ...w });
   const [k1, k1Prev, k2, k2Prev, k3, k3Prev] = [await r("k1", p.cur), await r("k1", p.prev), await r("k2", p.cur), await r("k2", p.prev), await r("k3", p.cur), await r("k3", p.prev)];
   // K13 is read for the SCOPE on screen: the whole clinic, or — for a branch — the reader's OWN branch selector (`p_branch`), which `wanted` has already been validated against
@@ -53,7 +52,7 @@ export async function summaryIn(db: pg.ClientBase, role: Role, branches: Branch[
 
 // UX-37 league: every branch of the clinic, from the CONSOLIDATED answers' `by_branch` (K17: unavailable for a branch while a payment is unallocated).
 export async function leagueIn(db: pg.ClientBase, branches: Branch[], q: { periode?: string }, now = new Date()): Promise<{ kind: "ok"; rows: LeagueRow[]; periods: Periods }> {
-  const p = periods(kind(q.periode), wibToday(now));
+  const p = periods(parseKind(q.periode), wibToday(now));
   const r = (k: Kpi, w: Win) => read(db, { kpi: k, ...w });
   const i: LeagueInputs = { k1: await r("k1", p.cur), k2: await r("k2", p.cur), k7: await r("k7", p.cur), k8: await r("k8", p.cur), k9: await r("k9", p.cur), k10: await r("k10", p.cur),
     k11: await r("k11", p.cur), k12: await r("k12", p.cur), k16: await r("k16", p.cur), k17: await r("k17", p.cur) };

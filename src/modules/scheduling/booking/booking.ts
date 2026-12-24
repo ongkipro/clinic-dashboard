@@ -45,17 +45,22 @@ type Raw = { appointment_id: string; state: "held" | "booked"; starts_at: string
 export async function book(
   db: pg.ClientBase,
   key: string,
-  i: { branchId: string; patientId: string; versionId: string; startsAt: Date; staffId?: string | null; channel: BookingChannel; source?: string | null; campaign?: string | null; note?: string | null; hold?: boolean },
+  i: { branchId: string; patientId: string; versionId: string; startsAt: Date; staffId?: string | null; channel: BookingChannel; source?: string | null; campaign?: string | null; note?: string | null; hold?: boolean;
+    controls?: string[] }, // requests of the treatment room for a control visit that this appointment settles (0280): booked and closed together, or neither
 ): Promise<Booked & { replayed: boolean }> {
+  const controls = [...new Set(i.controls ?? [])].sort();
   await assertProductionGoLive(db);
   await bindResidencyContext(db);
   const body = {
     branch: i.branchId, patient: i.patientId, version: i.versionId, start: i.startsAt.toISOString(), staff: i.staffId ?? null, channel: i.channel,
-    source: i.source ?? null, campaign: i.campaign ?? null, note: i.note ?? null, hold: i.hold === true,
+    source: i.source ?? null, campaign: i.campaign ?? null, note: i.note ?? null, hold: i.hold === true, ...(controls.length > 0 ? { controls } : {}),
   };
-  const out = await call(() => runCommand<Raw>(db, { command: "booking.create", key, body }, async (c) =>
-    (await c.query(`select booking_create($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) as r`,
-      [i.branchId, i.patientId, i.versionId, i.startsAt, i.staffId ?? null, i.channel, i.source ?? null, i.campaign ?? null, i.note ?? null, i.hold === true])).rows[0].r as Raw));
+  const out = await call(() => runCommand<Raw>(db, { command: "booking.create", key, body }, async (c) => {
+    const made = (await c.query(`select booking_create($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) as r`,
+      [i.branchId, i.patientId, i.versionId, i.startsAt, i.staffId ?? null, i.channel, i.source ?? null, i.campaign ?? null, i.note ?? null, i.hold === true])).rows[0].r as Raw;
+    if (controls.length > 0) await c.query(`select control_requests_booked($1::uuid[], $2)`, [controls, made.appointment_id]);
+    return made;
+  }));
   if (!out.ok) throw out.error;
   const r = out.result;
   return {

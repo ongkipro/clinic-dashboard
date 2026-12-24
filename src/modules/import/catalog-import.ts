@@ -11,6 +11,7 @@ import type pg from "pg";
 import { runCommand, type Json } from "../../lib/command";
 import { commercialCatalog, itemVersions, publish, unpublishedItems, type CatalogFields } from "../catalog/catalog";
 import { priceRows, setBranchPrice, summarise } from "../catalog/prices/prices";
+import { clinicIsPkp, NOT_REVIEWED } from "../tax/start";
 import { ImportRowError, rowError } from "./row-error";
 import { CATALOG_REQUIRED, parseRupiah, parseSheet, type SheetIssue } from "./sheet";
 
@@ -93,6 +94,8 @@ export async function planCatalogImport(db: pg.ClientBase, items: CatalogImportI
   const unpublished = new Map((await unpublishedItems(db)).map((r) => [r.code.toUpperCase(), r]));
   const anyPrices = items.some((i) => i.prices.length > 0);
   const overrides = anyPrices ? await priceRows(db) : [];
+  // LEDGER-21: a new service without a tax category starts as Tambah Layanan does (taxable, not reviewed); a PKP clinic must fill it in.
+  const startsTaxable = !(await clinicIsPkp(db));
   const rows: CatalogPlanRow[] = [];
   for (const i of items) {
     const cur = active.get(i.code);
@@ -100,7 +103,7 @@ export async function planCatalogImport(db: pg.ClientBase, items: CatalogImportI
     if (!cur && unpublished.has(i.code)) { bad("no_active_version"); continue; }
     if (cur && cur.kind !== i.kind) { bad("kind_mismatch"); continue; }
     if (cur?.pendingReview) { bad("review_pending"); continue; }
-    if (!cur && (!i.taxCategory || !i.taxBasis)) { bad("missing_tax"); continue; }
+    if (!cur && (!i.taxCategory || !i.taxBasis) && !(i.kind === "service" && startsTaxable && !i.taxCategory && !i.taxBasis)) { bad("missing_tax"); continue; }
     const changed = cur && (cur.name !== i.name || cur.normalPrice !== i.normalPrice
       || (i.taxCategory !== null && cur.taxCategory !== i.taxCategory) || (i.taxBasis !== null && cur.taxBasis !== i.taxBasis));
     const prices: CatalogPlanRow["prices"] = [];
@@ -172,7 +175,7 @@ export async function applyCatalogImport(db: pg.ClientBase, key: string, items: 
       let itemId = r.itemId;
       try {
         if (r.action === "create") {
-          const p = await publish(c, { kind: r.kind, code: r.code }, { name: i.name, tax_category: i.taxCategory!, tax_basis: i.taxBasis!, normal_price: i.normalPrice }, ITEM_REASON);
+          const p = await publish(c, { kind: r.kind, code: r.code }, { name: i.name, tax_category: i.taxCategory ?? "taxable_service", tax_basis: i.taxBasis ?? NOT_REVIEWED, normal_price: i.normalPrice }, ITEM_REASON);
           if (p.state !== "active") throw new ImportRowError("ERR_VERSION_CONFLICT", r.rowNo); // review m5: never counted as done while in review
           itemId = p.itemId;
         } else if (r.action === "update") {

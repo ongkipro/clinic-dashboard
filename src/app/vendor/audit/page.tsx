@@ -5,7 +5,7 @@
 // (?lewati=): one transaction logs several actions with the same `at`, so a bare "older than" bound would skip some of them.
 // lazy: more than 200 actions logged in one transaction cannot be paged past (the reader caps at 200 and returns no seq); upgrade =
 // return `seq` from vendor_console_actions_list and key on (at, seq).
-// The CSV export keeps its own period fields and the raw codes.
+// One filter row: Unduh CSV takes the applied period and clinic (never the role or outcome filter) and keeps the raw codes.
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -13,7 +13,7 @@ import { NativeSelect } from "../../../components/ui/native-select";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { listVendorActions, type VendorActionRow } from "../../../modules/vendor/console/console";
 import { consoleGate, vendorPool } from "../_lib/server";
-import { ConsoleShell, mayOpen, PermissionState, RefusedScreen, tenantParam, VENDOR_ROLE_LABEL, VENDOR_ROLES } from "../_lib/shell";
+import { ConsoleShell, ListEmpty, mayOpen, PermissionState, RefusedScreen, tenantParam, VENDOR_ROLE_LABEL, VENDOR_ROLES } from "../_lib/shell";
 import s from "../_lib/console.module.css";
 import { AuditExportForm } from "./actions";
 import { actionLabel, reasonLabel, roleLabel } from "./labels";
@@ -22,18 +22,21 @@ export const metadata: Metadata = { title: "Audit Vendor" };
 
 const HREF = "/vendor/audit";
 const TITLE = "Audit Vendor";
-const LEAD = "Catatan aksi staf vendor. Alamat IP disamarkan ke /24; ekspor CSV dibatasi kuota.";
+const LEAD = "Catatan aksi staf vendor. Alamat IP ditampilkan sebagian.";
 const LIMIT = 100;
 const READER_MAX = 200; // vendor_console_actions_list clamps p_limit to 1–200
 
 // Audit rows show seconds: several actions in one minute keep their order readable.
-const fmtAt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "medium", timeZone: "Asia/Jakarta" });
+const fmtDate = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" });
+const fmtTime = new Intl.DateTimeFormat("id-ID", { timeStyle: "medium", timeZone: "Asia/Jakarta" });
 const fmtDay = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" });
 // G-34 (PR-57): the person who acted; a service row names no person, an unknown or non-staff account shows a dash.
 const actorOf = (r: VendorActionRow) => r.actorName ?? (r.actorRole?.startsWith("service:") ? "Sistem" : "—");
-const when = (iso: string) => {
+// The person's role; a service's code ("service:…") stays in the CSV.
+const roleOf = (r: VendorActionRow) => (r.actorRole && !r.actorRole.startsWith("service:") ? roleLabel(r.actorRole) : null);
+const when = (iso: string): [date: string, time: string] => {
   const ts = Date.parse(iso);
-  return Number.isFinite(ts) ? `${fmtAt.format(new Date(ts))} WIB` : iso;
+  return Number.isFinite(ts) ? [fmtDate.format(new Date(ts)), `${fmtTime.format(new Date(ts))} WIB`] : [iso, ""];
 };
 const count = new Intl.NumberFormat("id-ID");
 
@@ -121,12 +124,29 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   const filtered = Boolean(from || to || role || outcome || before);
   const period = from || to ? `${from ? showDay(from) : "awal"} – ${to ? showDay(to) : "hari ini"}` : "semua waktu";
 
+  const reversed = Boolean(from && to && from > to);
+  // `tall`: in a line of small text the tap area reaches 44 px without making the row taller.
+  const clinic = (r: VendorActionRow, tall = false) =>
+    r.tenantId ? (
+      <Link prefetch={false} className={`${s.quietLink} ${tall ? "relative after:absolute after:inset-x-0 after:-inset-y-3.5" : ""}`} href={`${HREF}?tenant=${r.tenantId}`}>
+        {r.tenantName ?? "Belum ada nama badan usaha"}
+      </Link>
+    ) : (
+      "Platform"
+    );
+  const result = (r: VendorActionRow) => (
+    <StatusBadge tone={r.outcome === "success" ? "success" : "warning"}>{r.outcome === "success" ? "Berhasil" : "Ditolak"}</StatusBadge>
+  );
+
   return shell(
     <div className={s.page}>
-      {head}
+      <div className={s.header}>
+        {head}
+        <AuditExportForm key={`${tenantId}|${from}|${to}`} tenantId={tenantId} from={from} to={to} />
+      </div>
       {tenantId ? (
         <div className={s.actions}>
-          <p className={s.boxMuted}>Filter klinik aktif</p>
+          <p className={s.boxMuted}>Hanya catatan {all.find((r) => r.tenantName)?.tenantName ?? "satu klinik"}</p>
           <Link prefetch={false} href={keep({ tenant: null })} className={s.plain}>
             Semua klinik
           </Link>
@@ -135,147 +155,146 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
           </Link>
         </div>
       ) : null}
-      {/* A plain GET form without `action`: it submits to this page (no Server Action on the vendor host). */}
-      <form method="get" className={s.form} aria-label="Saring log audit">
-        {tenantId && <input type="hidden" name="tenant" value={tenantId} />}
-        <div className={s.row2}>
-          <div className={s.field}>
-            <label className={s.label} htmlFor="audit-dari">Dari tanggal (WIB)</label>
-            <input id="audit-dari" name="dari" className={s.input} type="date" defaultValue={from ?? ""} />
-          </div>
-          <div className={s.field}>
-            <label className={s.label} htmlFor="audit-sampai">Sampai tanggal (WIB)</label>
-            <input id="audit-sampai" name="sampai" className={s.input} type="date" defaultValue={to ?? ""} />
-          </div>
-          <div className={s.field}>
-            <label className={s.label} htmlFor="audit-peran">Peran</label>
-            <NativeSelect id="audit-peran" name="peran" defaultValue={role ?? ""}>
-              <option value="">Semua peran</option>
-              {VENDOR_ROLES.map((r) => (
-                <option key={r} value={r}>{VENDOR_ROLE_LABEL[r]}</option>
-              ))}
-            </NativeSelect>
-          </div>
-          <div className={s.field}>
-            <label className={s.label} htmlFor="audit-hasil">Hasil</label>
-            <NativeSelect id="audit-hasil" name="hasil" defaultValue={one(q.hasil) ?? ""}>
-              <option value="">Semua hasil</option>
-              <option value="berhasil">Berhasil</option>
-              <option value="ditolak">Ditolak</option>
-            </NativeSelect>
-          </div>
+      <section className={s.section} aria-labelledby="daftar">
+        <div className={s.head}>
+          <h2 id="daftar" className={s.sectionTitle}>Log audit vendor</h2>
+          <p className={s.help} data-count={rows.length}>
+            {/* The role and outcome filters look only at the rows read for this page; a cut list never reads as a total. */}
+            {count.format(rows.length)} {rows.length < read.length ? ` dari ${count.format(read.length)}` : ""} catatan · {period}
+            {before ? " · catatan lebih lama" : more ? " · hanya yang terbaru, selebihnya di Lebih lama" : ""}
+          </p>
         </div>
-        <div className={s.actions}>
-          <button type="submit" className={s.plain}>Terapkan</button>
-          {filtered && (
-            <Link prefetch={false} className={s.plain} href={tenantId ? `${HREF}?tenant=${tenantId}` : HREF}>
-              Hapus Filter
-            </Link>
-          )}
-        </div>
-      </form>
-      <AuditExportForm tenantId={tenantId} from={from} to={to} />
-      <p className={s.lead} data-count={rows.length}>
-        {count.format(rows.length)} catatan · {period}
-        {before ? " · catatan lebih lama" : more ? ` · menampilkan ${count.format(LIMIT)} catatan terbaru` : ""}
-      </p>
-      {rows.length === 0 ? (
-        <div className={s.box} role="status" data-state={filtered ? "filtered-empty" : "empty"}>
-          <p className={s.boxText}>{filtered ? "Tidak ada catatan untuk filter ini." : "Belum ada catatan aksi vendor pada cakupan ini."}</p>
-        </div>
-      ) : (
-        <>
-          <div className={s.tableWrap} role="region" aria-label="Log audit vendor" tabIndex={0}>
-            <table className={s.table}>
-              <caption className="sr-only">Log audit vendor</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Waktu</th>
-                  <th scope="col">Aksi</th>
-                  <th scope="col">Pelaku</th>
-                  <th scope="col">Peran</th>
-                  <th scope="col">Klinik</th>
-                  <th scope="col">Hasil</th>
-                  <th scope="col">IP</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.id}>
-                    <td className="whitespace-nowrap">{when(r.at)}</td>
-                    <th scope="row" title={r.action}>
-                      {actionLabel(r.action)}
-                      {reasonLabel(r.reasonCode) ? <p className={s.help} title={r.reasonCode ?? undefined}>{reasonLabel(r.reasonCode)}</p> : null}
-                    </th>
-                    <td>{actorOf(r)}</td>
-                    <td>{roleLabel(r.actorRole)}</td>
-                    <td>
-                      {r.tenantId ? (
-                        <Link prefetch={false} className={s.quietLink} href={`${HREF}?tenant=${r.tenantId}`}>
-                          {r.tenantName ?? "Belum ada nama badan usaha"}
-                        </Link>
-                      ) : (
-                        "Platform"
-                      )}
-                    </td>
-                    <td>
-                      <StatusBadge tone={r.outcome === "success" ? "success" : "warning"}>
-                        {r.outcome === "success" ? "Berhasil" : "Ditolak"}
-                      </StatusBadge>
-                    </td>
-                    <td>{r.clientIp ?? "—"}</td>
-                  </tr>
+        {/* A plain GET form without `action`: it submits to this page (no Server Action on the vendor host). Two fields across on a
+            phone (one at 200% text), one row where the page has 700 px. */}
+        <form method="get" className="grid min-w-0 gap-3" aria-label="Saring log audit">
+          {tenantId && <input type="hidden" name="tenant" value={tenantId} />}
+          <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,max(9.5rem,34%)),1fr))] items-end gap-3 @min-[43.75rem]/console:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
+            <div className={s.field}>
+              <label className={s.label} htmlFor="audit-dari">Dari tanggal (WIB)</label>
+              <input id="audit-dari" name="dari" className={s.input} type="date" defaultValue={from ?? ""} aria-describedby="audit-bantu" />
+            </div>
+            <div className={s.field}>
+              <label className={s.label} htmlFor="audit-sampai">Sampai tanggal (WIB)</label>
+              <input id="audit-sampai" name="sampai" className={s.input} type="date" defaultValue={to ?? ""} aria-describedby="audit-bantu" />
+            </div>
+            <div className={s.field}>
+              <label className={s.label} htmlFor="audit-peran">Peran</label>
+              <NativeSelect id="audit-peran" name="peran" defaultValue={role ?? ""}>
+                <option value="">Semua peran</option>
+                {VENDOR_ROLES.map((r) => (
+                  <option key={r} value={r}>{VENDOR_ROLE_LABEL[r]}</option>
                 ))}
-              </tbody>
-            </table>
+              </NativeSelect>
+            </div>
+            <div className={s.field}>
+              <label className={s.label} htmlFor="audit-hasil">Hasil</label>
+              <NativeSelect id="audit-hasil" name="hasil" defaultValue={one(q.hasil) ?? ""}>
+                <option value="">Semua hasil</option>
+                <option value="berhasil">Berhasil</option>
+                <option value="ditolak">Ditolak</option>
+              </NativeSelect>
+            </div>
+            <div className={`${s.actions} col-span-full @min-[43.75rem]/console:col-span-1`}>
+              <button type="submit" className={s.plain}>Terapkan</button>
+              {filtered && (
+                <Link prefetch={false} className={s.plain} href={tenantId ? `${HREF}?tenant=${tenantId}` : HREF}>
+                  Hapus Filter
+                </Link>
+              )}
+            </div>
           </div>
-          <ul className={s.cards} aria-label="Log audit vendor">
-            {rows.map((r) => (
-              <li key={r.id} className={s.card}>
-                <div className={s.header}>
-                  <p className={s.cardTitle}>{actionLabel(r.action)}</p>
-                  <StatusBadge tone={r.outcome === "success" ? "success" : "warning"}>
-                    {r.outcome === "success" ? "Berhasil" : "Ditolak"}
-                  </StatusBadge>
-                </div>
-                {reasonLabel(r.reasonCode) && <p className={s.help}>{reasonLabel(r.reasonCode)}</p>}
-                <dl className={s.pairs}>
-                  <div><dt>Waktu</dt><dd>{when(r.at)}</dd></div>
-                  <div><dt>Pelaku</dt><dd>{actorOf(r)}</dd></div>
-                  <div><dt>Peran</dt><dd>{roleLabel(r.actorRole)}</dd></div>
-                  <div>
-                    <dt>Klinik</dt>
-                    <dd>
-                      {r.tenantId ? (
-                        <Link prefetch={false} className={s.quietLink} href={`${HREF}?tenant=${r.tenantId}`}>
-                          {r.tenantName ?? "Belum ada nama badan usaha"}
-                        </Link>
-                      ) : (
-                        "Platform"
-                      )}
-                    </dd>
-                  </div>
-                  <div><dt>IP</dt><dd>{r.clientIp ?? "—"}</dd></div>
-                </dl>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      {(more || before) && (
-        <div className={s.actions}>
-          {before && (
-            <Link prefetch={false} className={s.plain} href={keep({})}>
-              Terbaru
-            </Link>
-          )}
-          {more && last && (
-            <Link prefetch={false} className={s.plain} href={keep({ sebelum: last, lewati: String(nextSkip) })}>
-              Lebih lama
-            </Link>
-          )}
-        </div>
-      )}
+          <p className={s.help} id="audit-bantu">
+            Kosongkan tanggal untuk semua waktu. Unduh CSV memuat semua peran dan hasil pada tanggal yang diterapkan, paling banyak 10.000 baris.
+          </p>
+        </form>
+        {rows.length === 0 ? (
+          <ListEmpty title={filtered ? "Tidak ada catatan untuk filter ini." : "Belum ada catatan aksi vendor pada cakupan ini."} filtered={filtered}>
+            {reversed ? "Tanggal mulai lebih akhir dari tanggal selesai." : more ? `Baru ${count.format(read.length)} catatan yang diperiksa. Tekan Lebih lama untuk memeriksa berikutnya.` : null}
+          </ListEmpty>
+        ) : (
+          <>
+            <div className={s.tableWrap} role="region" aria-label="Log audit vendor" tabIndex={0}>
+              <table className={s.table}>
+                <caption className="sr-only">Log audit vendor</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Waktu</th>
+                    <th scope="col">Aksi</th>
+                    <th scope="col">Pelaku</th>
+                    <th scope="col">Klinik</th>
+                    <th scope="col">Hasil</th>
+                    <th scope="col" className="whitespace-nowrap">Alamat IP</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => {
+                    const [date, time] = when(r.at);
+                    const why = reasonLabel(r.reasonCode);
+                    return (
+                      <tr key={r.id}>
+                        <td className="whitespace-nowrap">
+                          {date}
+                          <p className={s.help}>{time}</p>
+                        </td>
+                        <th scope="row">
+                          {actionLabel(r.action)}
+                          {why && <p className={s.help}>{why}</p>}
+                        </th>
+                        <td>
+                          {actorOf(r)}
+                          {roleOf(r) && <p className={`${s.help} whitespace-nowrap`}>{roleOf(r)}</p>}
+                        </td>
+                        <td className="whitespace-nowrap">{clinic(r)}</td>
+                        <td>{result(r)}</td>
+                        <td className="whitespace-nowrap">{r.clientIp ?? "—"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {/* Phone and narrow tablet: compact rows in one list, not one card per action. */}
+            <ul className="grid min-w-0 divide-y divide-border rounded-[10px] border border-border bg-card @min-[50rem]/console:hidden" aria-label="Log audit vendor">
+              {rows.map((r) => {
+                const why = reasonLabel(r.reasonCode);
+                return (
+                  <li key={r.id} className="grid min-w-0 gap-1 p-3">
+                    <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                      <p className={s.cardTitle}>{actionLabel(r.action)}</p>
+                      {result(r)}
+                    </div>
+                    <p className={s.help}>
+                      {[when(r.at).join(", "), actorOf(r), roleOf(r)].filter((x) => x && x !== "—").join(" · ")}
+                    </p>
+                    {(r.tenantId || r.clientIp || why) && (
+                      <p className={s.help}>
+                        {why}
+                        {why && (r.tenantId || r.clientIp) ? " · " : ""}
+                        {r.tenantId && clinic(r, true)}
+                        {r.clientIp ? `${r.tenantId ? " · " : ""}IP ${r.clientIp}` : ""}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+        {(more || before) && (
+          <div className={s.actions}>
+            {before && (
+              <Link prefetch={false} className={s.plain} href={keep({})}>
+                Terbaru
+              </Link>
+            )}
+            {more && last && (
+              <Link prefetch={false} className={s.plain} href={keep({ sebelum: last, lewati: String(nextSkip) })}>
+                Lebih lama
+              </Link>
+            )}
+          </div>
+        )}
+      </section>
     </div>,
   );
 }

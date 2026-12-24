@@ -9,7 +9,7 @@ import type { Matrix } from "../roles/matrix";
 import MATRIX from "./matrix.generated.json";
 
 const CODE = /^(ERR_[A-Z_]+):/;
-const KNOWN = new Set<string>(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_VERSION_CONFLICT", "ERR_IDEMPOTENCY_CONFLICT"]);
+const KNOWN = new Set<string>(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_VERSION_CONFLICT", "ERR_IDEMPOTENCY_CONFLICT", "ERR_ROLE_CONFLICT"]);
 
 export async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
@@ -67,11 +67,14 @@ export const ACCESS_REASONS: Record<string, string> = {
   role_grant_requested: "Peran diajukan ke Owner",
   role_grant_approved: "Peran disetujui Owner",
   role_grant_rejected: "Peran ditolak Owner",
+  owner_grant_withdrawn: "Permintaan Owner dibatalkan",
   role_removed: "Peran dicabut",
   branch_assigned: "Cabang ditambahkan",
   branch_removed: "Cabang dicabut",
   session_revoked: "Sesi dicabut",
   membership_ended: "Keanggotaan diakhiri",
+  membership_end_planned: "Hari kerja terakhir ditentukan",
+  membership_end_withdrawn: "Rencana keluar dibatalkan",
   duty_assigned: "Tugas diberikan",
   duty_removed: "Tugas diakhiri",
   invitation_created: "Undangan dibuat",
@@ -98,7 +101,7 @@ export type AccessChange = {
 export async function accessLog(db: pg.ClientBase, limit = 100): Promise<AccessChange[]> {
   const { rows } = await db.query(
     `select e.at, e.reason_code, e.acting_role, e.staff_id, e.object_kind, e.object_id, r.role, r.branch_id,
-            coalesce(rs.id, d.staff_id, b.staff_id, i.accepted_staff_id) as target_staff_id
+            coalesce(rs.id, d.staff_id, b.staff_id, i.accepted_staff_id, case when e.object_kind = 'staff' then e.object_id end) as target_staff_id
        from audit_events e
        left join membership_revocations r on e.object_kind = 'membership_revocation' and r.id = e.object_id
        left join staff rs on rs.tenant_id = r.tenant_id and rs.membership_id = r.membership_id
@@ -127,10 +130,11 @@ export const CAPABILITY_LABEL: Record<string, string> = {
   "Clinical requests decide": "Keputusan permintaan klinis",
   "Complaint tasks": "Tugas keluhan",
   "Treatment checklist": "Checklist tindakan",
+  "Incident report (own reports; facility head, owner and auditor read the register)": "Laporan insiden (laporan sendiri; Penanggung Jawab Klinik, Owner dan Auditor membaca semuanya)",
   "Prescribe / dispense": "Resep / penyerahan obat",
   "Stock & purchasing": "Stok & pembelian",
   "Cashier & receipts": "Kasir & kuitansi",
-  "Cash refund approval": "Persetujuan refund tunai",
+  "Cash refund approval": "Persetujuan refund uang",
   "Write-off approval": "Persetujuan penghapusan piutang",
   "Late record correction approval": "Persetujuan koreksi catatan terlambat",
   "Commission rules & batches": "Aturan & batch komisi",

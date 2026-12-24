@@ -13,6 +13,7 @@ import {
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
+import { nAfter } from "../kasir/retry";
 import { CATEGORY_LABEL, OUTCOME_LABEL, TRIAGE } from "./labels";
 
 export type ComplaintFormState = { error?: string; ok?: string; n?: number; taskId?: string };
@@ -29,13 +30,21 @@ const COPY: Record<string, string> = {
 const REASON: Record<string, string> = {
   already_taken: "Keluhan ini sudah ditangani staf lain. Muat ulang halaman.",
   resolved: "Keluhan ini sudah selesai.",
+  triage_changed: "Triase keluhan ini baru saja diubah staf lain. Muat ulang halaman dan baca keadaan terbarunya dulu.",
   not_resolved: "Keluhan ini belum selesai.",
+  triage_required: "Pilih triase.",
+  only_doctor_lowers: "Hanya dokter yang menurunkan triase. Minta dokter memeriksa keluhan ini.",
+  lower_note: "Tulis alasan menurunkan triase (minimal 3 huruf).",
+  doctor_closes_red: "Keluhan merah hanya diselesaikan oleh dokter. Minta dokter menyelesaikannya.",
+  doctor_looks_first: "Keluhan kuning diselesaikan setelah dokter melihatnya. Minta dokter menulis catatan dulu.",
   message_source_not_ready: "Keluhan dari pesan pasien belum tersedia.",
   "role may not raise this complaint": "Peran ini tidak dapat melaporkan keluhan jenis ini.",
   "complaint for another branch": "Keluhan hanya dapat dilaporkan untuk cabang aktif.",
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
 const next = (p: ComplaintFormState, s: ComplaintFormState): ComplaintFormState => ({ ...s, n: (p.n ?? 0) + 1 });
+// The key rule of HYG-AUDIT-95: a refusal before the database and an unknown outcome keep n, so the same key is sent again; an answer moves it.
+const stay = (p: ComplaintFormState, error: string): ComplaintFormState => ({ error, n: p.n ?? 0 });
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Klinik belum boleh menerima data pasien sungguhan (persyaratan go-live belum lengkap).";
   if (e instanceof CommandError) return REASON[(e as { reason?: string }).reason ?? ""] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN;
@@ -48,13 +57,13 @@ async function run<R>(p: ComplaintFormState, f: FormData, ok: string, fn: (db: D
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return next(p, { error: COPY.ERR_FORBIDDEN });
-  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  if (rc.kind === "blocked") return stay(p, COPY.ERR_FORBIDDEN);
+  if (staleContext(f, rc.active.context)) return stay(p, STALE_CONTEXT);
   let r: R;
   try {
     r = await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
   } catch (e) {
-    return next(p, { error: message(e) });
+    return { error: message(e), n: nAfter(p, e) };
   }
   revalidatePath("/keluhan", "layout");
   return next(p, { ok, ...(task ? { taskId: task(r) } : {}) });
@@ -67,13 +76,13 @@ export async function flagAction(p: ComplaintFormState, f: FormData): Promise<Co
   const kind = str(f, "kind") as ComplaintKind;
   const summary = str(f, "summary");
   const branch = str(f, "branch");
-  if (!UUID.test(patientId ?? "") || !UUID.test(visitId ?? "")) return next(p, { error: "Pilih pasien dari kunjungan hari ini." });
-  if (kind !== "klinis" && kind !== "layanan") return next(p, { error: "Pilih jenis keluhan." });
-  if (summary.length < 3) return next(p, { error: "Tulis ringkasan keluhan (minimal 3 huruf)." });
+  if (!UUID.test(patientId ?? "") || !UUID.test(visitId ?? "")) return stay(p, "Pilih pasien dari kunjungan hari ini.");
+  if (kind !== "klinis" && kind !== "layanan") return stay(p, "Pilih jenis keluhan.");
+  if (summary.length < 3) return stay(p, "Tulis ringkasan keluhan (minimal 3 huruf).");
   const triage = str(f, "triage");
   const category = str(f, "category");
-  if (kind === "klinis" && !(triage in TRIAGE)) return next(p, { error: "Pilih triase." });
-  if (kind === "layanan" && !(category in CATEGORY_LABEL)) return next(p, { error: "Pilih kategori keluhan layanan." });
+  if (kind === "klinis" && !(triage in TRIAGE)) return stay(p, "Pilih triase.");
+  if (kind === "layanan" && !(category in CATEGORY_LABEL)) return stay(p, "Pilih kategori keluhan layanan.");
   const source: ComplaintSource = str(f, "source") === "pharmacist" ? "pharmacist" : "visit_note";
   return run(p, f, "Keluhan dilaporkan.", (db, key) => flagComplaint(db, key, {
     patientId, visitId, kind, source, summary,
@@ -86,38 +95,42 @@ function task(f: FormData) {
   const t = str(f, "task");
   return UUID.test(t) ? t : null;
 }
+// The triage the page showed; a form without it (a service complaint, a page from before 0303) is not compared.
+const seen = (f: FormData) => { const x = str(f, "seen"); return x in TRIAGE ? (x as Triage) : undefined; };
 export async function takeAction(p: ComplaintFormState, f: FormData): Promise<ComplaintFormState> {
   const t = task(f);
-  if (!t) return next(p, { error: COPY.ERR_NOT_FOUND });
+  if (!t) return stay(p, COPY.ERR_NOT_FOUND);
   return run(p, f, "Keluhan Anda tangani.", (db, key) => takeComplaint(db, key, t));
 }
 export async function triageAction(p: ComplaintFormState, f: FormData): Promise<ComplaintFormState> {
   const t = task(f);
   const triage = str(f, "triage");
-  if (!t) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (!(triage in TRIAGE)) return next(p, { error: "Pilih triase." });
-  return run(p, f, "Triase diperbarui; target waktu dihitung ulang.", (db, key) => triageComplaint(db, key, t, triage as Triage));
+  if (!t) return stay(p, COPY.ERR_NOT_FOUND);
+  const note = str(f, "note");
+  if (!(triage in TRIAGE)) return stay(p, "Pilih triase.");
+  if (note && note.length < 3) return stay(p, "Catatan minimal 3 huruf.");
+  return run(p, f, "Triase diubah dan target waktu dihitung ulang.", (db, key) => triageComplaint(db, key, t, triage as Triage, note, seen(f)));
 }
 export async function noteAction(p: ComplaintFormState, f: FormData): Promise<ComplaintFormState> {
   const t = task(f);
   const note = str(f, "note");
-  if (!t) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (note.length < 3) return next(p, { error: "Tulis catatan (minimal 3 huruf)." });
+  if (!t) return stay(p, COPY.ERR_NOT_FOUND);
+  if (note.length < 3) return stay(p, "Tulis catatan (minimal 3 huruf).");
   return run(p, f, "Catatan tersimpan.", (db, key) => noteComplaint(db, key, t, note));
 }
 export async function resolveAction(p: ComplaintFormState, f: FormData): Promise<ComplaintFormState> {
   const t = task(f);
   const outcome = str(f, "outcome");
   const note = str(f, "note");
-  if (!t) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (!(outcome in OUTCOME_LABEL)) return next(p, { error: "Pilih hasil penanganan." });
-  if (note.length < 3) return next(p, { error: "Tulis catatan penyelesaian (minimal 3 huruf)." });
-  return run(p, f, "Keluhan diselesaikan.", (db, key) => resolveComplaint(db, key, t, outcome as Outcome, note));
+  if (!t) return stay(p, COPY.ERR_NOT_FOUND);
+  if (!(outcome in OUTCOME_LABEL)) return stay(p, "Pilih hasil penanganan.");
+  if (note.length < 3) return stay(p, "Tulis catatan penyelesaian (minimal 3 huruf).");
+  return run(p, f, "Keluhan diselesaikan.", (db, key) => resolveComplaint(db, key, t, outcome as Outcome, note, seen(f)));
 }
 export async function reopenAction(p: ComplaintFormState, f: FormData): Promise<ComplaintFormState> {
   const t = task(f);
   const note = str(f, "note");
-  if (!t) return next(p, { error: COPY.ERR_NOT_FOUND });
-  if (note.length < 3) return next(p, { error: "Tulis alasan membuka kembali (minimal 3 huruf)." });
+  if (!t) return stay(p, COPY.ERR_NOT_FOUND);
+  if (note.length < 3) return stay(p, "Tulis alasan membuka kembali (minimal 3 huruf).");
   return run(p, f, "Keluhan dibuka kembali.", (db, key) => reopenComplaint(db, key, t, note));
 }

@@ -35,7 +35,7 @@ async function Body() {
 
 export default function Page() {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList label="Memuat riwayat ekspor data" />}>
         <Body />
       </Suspense>

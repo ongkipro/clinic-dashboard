@@ -1,11 +1,15 @@
 // Komisi Saya (Saya › Komisi Saya, 19:229, UX-16; T-087): the acting staff member's own commission of a month — each entitlement and
-// adjustment with its type, item, invoice number and branch — and their batch lines (paid, carried forward). Only their own rows (the
+// adjustment with its type and item, grouped per invoice — and their batch lines (paid, carried forward). Only their own rows (the
 // database: commission_mine; DEC-099). No patient data.
+import { cn } from "cn";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ListPage } from "../../../../components/templates/templates";
-import { LoadingList } from "../../../../components/ui/states";
+import { buttonVariants } from "../../../../components/ui/button";
+import { Card, CardContent, CardHeader } from "../../../../components/ui/card";
+import { EmptyState, LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
@@ -13,12 +17,13 @@ import { type Mine, myCommission } from "../../../../modules/commission/commissi
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { thisMonth } from "../../komisi/data";
 import { BATCH, CAUSE, day, month, rp, TYPE, value } from "../../komisi/labels";
+import { perInvoice } from "./model";
 
 export const metadata: Metadata = { title: "Komisi Saya — Clinic Dashboard" };
 const TITLE = "Komisi Saya";
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
-const panel = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+const small = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 const shift = (m: string, by: number) => {
   const [y, mo] = m.split("-").map(Number);
   const t = y * 12 + (mo - 1) + by;
@@ -28,7 +33,7 @@ const shift = (m: string, by: number) => {
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind !== "ok") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "komisi" }} />;
+  if (rc.kind !== "ok") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "komisi", page: "/saya/komisi" }} />;
   const sp = await searchParams;
   const now = thisMonth();
   const m = typeof sp.bulan === "string" && MONTH.test(sp.bulan) && sp.bulan <= now ? sp.bulan : now;
@@ -36,7 +41,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   try {
     d = await withTenantContext(await appPool(), rc.active.context, (db) => myCommission(db, m));
   } catch (e) {
-    if (e instanceof CommandError) return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "komisi" }} />;
+    if (e instanceof CommandError) return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "komisi", page: "/saya/komisi", role: rc.active.context.actingRole }} />;
     throw e;
   }
   const earned = d.rows.filter((r) => r.kind === "entitlement").reduce((s, r) => s + Number(r.amount), 0);
@@ -47,58 +52,84 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const chips = [{ label: "Bulan lalu", href: `/saya/komisi?bulan=${shift(m, -1)}`, active: false }, { label: "Bulan ini", href: "/saya/komisi", active: m === now },
     ...(m < now ? [{ label: "Bulan berikutnya", href: `/saya/komisi?bulan=${shift(m, 1)}`, active: false }] : [])];
   return (
-    <ListPage as="section" title={TITLE} filters={chips} state={{ kind: "rows" }}>
-      <section aria-label={`Komisi ${month(m)}`} className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <p className="m-0 text-[0.94rem] text-[var(--label-2)]">{`Komisi ${month(m)}`}</p>
-          {paidLine && <StatusBadge tone={BATCH[paidLine.state][1]}>{BATCH[paidLine.state][0]}</StatusBadge>}
+    <ListPage as="section" title={TITLE} subtitle="Komisi yang Anda dapat setiap bulan dan kapan dibayar." filters={chips} state={{ kind: "rows" }}>
+      <Card role="region" aria-label={`Komisi ${month(m)}`}>
+        <CardContent className="flex min-w-0 flex-wrap items-center gap-x-10 gap-y-3">
+          <div className="grid min-w-0 gap-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+              <p className="m-0 text-sm font-medium">{`Komisi ${month(m)}`}</p>
+              {paidLine && <StatusBadge tone={BATCH[paidLine.state][1]}>{BATCH[paidLine.state][0]}</StatusBadge>}
+            </div>
+            <p className="m-0 text-2xl font-bold leading-8 tracking-tight tabular-nums [overflow-wrap:anywhere]">{rp(earned + adjusted)}</p>
+            {adjusted !== 0 && <p className="m-0 text-xs tabular-nums text-muted-foreground">{`Komisi ${rp(earned)} · Penyesuaian ${rp(adjusted)}`}</p>}
+          </div>
+          <p className={`${muted} flex-[1_1_20rem]`}>Komisi tercatat saat pembayaran diterima dan tindakan selesai, lalu dibayarkan sekali sebulan.</p>
+        </CardContent>
+      </Card>
+      <div className="@container min-w-0">
+        <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4", d.lines.length > 0 && "@min-[56rem]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]")}>
+          {d.rows.length > 0 ? (
+            <Card role="region" aria-labelledby="rincian-komisi" className="gap-0 py-0">
+              <CardHeader className="border-b py-4 [.border-b]:pb-4"><h2 id="rincian-komisi" className="m-0 text-base font-semibold">Rincian</h2></CardHeader>
+              <ul aria-label="Rincian komisi" className="m-0 grid min-w-0 list-none divide-y divide-border p-0">
+                {perInvoice(d.rows, day).map((g) => (
+                  <li key={g.key} className="grid min-w-0 gap-2 px-(--card-spacing) py-4">
+                    <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3">
+                      <p className={small}>{[g.invoice ? `Tagihan ${g.invoice}` : "Tanpa nomor tagihan", g.at, g.branch].filter(Boolean).join(" · ")}</p>
+                      {g.rows.length > 1 && <span className="ml-auto text-xs text-muted-foreground tabular-nums">{`Jumlah ${rp(g.total)}`}</span>}
+                    </div>
+                    {g.rows.map((r) => (
+                      <div key={r.id} className="grid min-w-0 gap-0.5">
+                        <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 text-sm font-medium">
+                          <span className="min-w-0 flex-[1_1_8rem] [overflow-wrap:anywhere]">{r.item ?? "Item"}</span>
+                          <span className={cn("ml-auto shrink-0 tabular-nums", Number(r.amount) < 0 && "text-destructive")}>{rp(Number(r.amount))}</span>
+                        </div>
+                        <span className={small}>
+                          {[mixed && TYPE[r.type], !g.at && day(r.at), !g.branch && r.branch, r.kind === "adjustment" ? `Penyesuaian: ${CAUSE[r.cause ?? ""] ?? r.cause}${r.after_payout ? " (setelah dibayar)" : ""}` : r.rule && `Tarif ${value(r.rule)}`]
+                            .filter(Boolean).join(" · ")}
+                        </span>
+                      </div>
+                    ))}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          ) : <EmptyState message={`Belum ada komisi di ${month(m)}.`} />}
+          {d.lines.length > 0 && (
+            <Card role="region" aria-labelledby="batch-saya" className="gap-0 py-0">
+              <CardHeader className="border-b py-4 [.border-b]:pb-4"><h2 id="batch-saya" className="m-0 text-base font-semibold">Pembayaran</h2></CardHeader>
+              <ul className="m-0 grid min-w-0 list-none divide-y divide-border p-0">
+                {d.lines.map((l) => (
+                  <li key={l.period} className="grid min-w-0 gap-0.5 px-(--card-spacing) py-3">
+                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                      <span className="text-sm font-medium tabular-nums">{`${month(l.period)} · ${rp(Number(l.net_payable))}`}</span>
+                      <StatusBadge tone={BATCH[l.state][1]}>{BATCH[l.state][0]}</StatusBadge>
+                    </div>
+                    {l.period === m && Number(l.gross) > earned && <span className={small}>{`Termasuk ${rp(Number(l.gross) - earned)} dari bulan sebelumnya yang belum pernah dibayar.`}</span>}
+                    {(Number(l.lowered) > 0 || Number(l.recovered) > 0) && (
+                      <span className={small}>{[`Komisi ${rp(Number(l.gross))}`, Number(l.lowered) > 0 && `Penurunan ${rp(-Number(l.lowered))}`, Number(l.recovered) > 0 && `Potongan utang lama ${rp(-Number(l.recovered))}`].filter(Boolean).join(" · ")}</span>
+                    )}
+                    {l.state !== "paid" && l.pay_on && <span className={small}>{`Rencana dibayar ${day(l.pay_on)}`}</span>}
+                    {l.withheld !== null && l.withheld !== undefined && <span className={small}>{`Pajak dipotong ${rp(Number(l.withheld))} · Diterima ${rp(Number(l.net_payable) - Number(l.withheld))}`}</span>}
+                    {Number(l.carry_forward_out) > 0 && <span className={small}>{l.recovered === null ? `Potongan ${rp(Number(l.carry_forward_out))} dibawa ke bulan berikutnya.` : `Sisa yang harus dikembalikan ${rp(Number(l.carry_forward_out))}.`}</span>}
+                    {l.state === "paid" && <Link href={`/saya/komisi/slip/${l.batch_id}`} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-1 justify-self-start no-underline")}>Lihat Slip<span className="sr-only">{` ${month(l.period)}`}</span></Link>}
+                  </li>
+                ))}
+              </ul>
+              <p className={`${small} border-t px-(--card-spacing) py-3`}>{d.lines.some((l) => l.withheld !== null && l.withheld !== undefined) ? "Jumlah di samping nama bulan dihitung sebelum pajak." : "Angka di sini sebelum pajak penghasilan."}</p>
+            </Card>
+          )}
         </div>
-        <p className="m-0 text-[1.5rem] font-semibold tabular-nums">{rp(earned + adjusted)}</p>
-        {adjusted !== 0 && <p className={`${muted} tabular-nums`}>{`Komisi ${rp(earned)} · Penyesuaian ${rp(adjusted)}`}</p>}
-        <p className={muted}>Komisi tercatat saat pembayaran diterima dan tindakan selesai; dibayarkan sekali sebulan.</p>
-      </section>
-      {d.rows.length > 0 ? (
-        <ul aria-label="Rincian komisi" className="m-0 grid min-w-0 list-none gap-0 rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
-          {d.rows.map((r) => (
-            <li key={r.id} className="grid min-w-0 gap-0.5 border-b border-[var(--separator)] px-4 py-3 last:border-b-0 [border-bottom-width:0.5px]">
-              <div className="flex min-w-0 items-baseline justify-between gap-3">
-                <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{r.item ?? "Item"}</span>
-                <span className={`shrink-0 tabular-nums ${Number(r.amount) < 0 ? "text-[var(--danger)]" : ""}`}>{rp(Number(r.amount))}</span>
-              </div>
-              <span className={muted}>
-                {[mixed && TYPE[r.type], day(r.at), r.invoice, r.branch, r.kind === "adjustment" ? `Penyesuaian: ${CAUSE[r.cause ?? ""] ?? r.cause}${r.after_payout ? " (setelah dibayar)" : ""}` : r.rule && `Tarif ${value(r.rule)}`]
-                  .filter(Boolean).join(" · ")}
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <div className={panel} role="status"><p className="m-0 text-[var(--label-2)]">{`Belum ada komisi di ${month(m)}.`}</p></div>
-      )}
-      {d.lines.length > 0 && (
-        <section aria-labelledby="batch-saya" className="grid min-w-0 gap-2">
-          <h2 id="batch-saya" className="m-0 text-base font-semibold text-foreground">Pembayaran</h2>
-          <ul className="m-0 grid min-w-0 list-none gap-0 rounded-[var(--radius-group)] border border-border bg-card p-0 shadow-xs">
-            {d.lines.map((l) => (
-              <li key={l.period} className="grid min-w-0 gap-0.5 border-b border-[var(--separator)] px-4 py-3 last:border-b-0 [border-bottom-width:0.5px]">
-                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold">{`${month(l.period)} · ${rp(Number(l.net_payable))}`}</span>
-                  <StatusBadge tone={BATCH[l.state][1]}>{BATCH[l.state][0]}</StatusBadge>
-                </div>
-                {Number(l.carry_forward_out) > 0 && <span className={muted}>{`Potongan ${rp(Number(l.carry_forward_out))} dibawa ke bulan berikutnya.`}</span>}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {d.receivables.some((r) => r.state === "open") && <p className={muted}>Ada sisa potongan komisi yang menunggu keputusan Owner.</p>}
+      </div>
+      {d.debt > 0 && <p className={muted}>{`Sisa komisi yang harus dikembalikan: ${rp(d.debt)}. Dipotong paling banyak setengah dari komisi setiap bulan.`}</p>}
+      {d.receivables.some((r) => r.state === "open") && <p className={muted}>Sisa ini menunggu keputusan Owner.</p>}
     </ListPage>
   );
 }
 
 export default function KomisiSayaPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[760px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body searchParams={searchParams} />
       </Suspense>

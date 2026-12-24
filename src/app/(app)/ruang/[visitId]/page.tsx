@@ -2,31 +2,46 @@
 // check, room, timer, treatment, VisitTrack); per item either "Sebelum mulai" (identity, consent/payment/exam
 // readiness from the database, materials, performer → Mulai), or the running execution (stage stepper, Jeda/Lanjut,
 // Bahan Tambahan, Usul Tindakan Tambahan, Selesai Tindakan with four outcomes and material deviations only), or the
-// recorded outcome. The timer end never completes anything. Controls keep the 52 px clinical size (UI-4).
+// record of what was done: performer, materials with batch, the signed note, aftercare and the control visit (record-sections.tsx). The timer end never completes anything. Controls keep the 52 px clinical size (UI-4).
+import { cn } from "cn";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { FocusMode } from "../../../../components/shell/shell";
-import { PageTitle } from "../../../../components/templates/templates";
-import { BlockedState, LoadingList, PermissionState } from "../../../../components/ui/states";
+import { ListPage, PageTitle } from "../../../../components/templates/templates";
+import { Button } from "../../../../components/ui/button";
+import { BlockedState, LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { VisitTrack } from "../../../../components/visit-track/visit-track";
+import { packageLine } from "../../../../modules/packages/sessions-left";
 import { STAGES, type TreatmentView } from "../../../../modules/treatment/treatment";
-import { isNegated } from "../../pemeriksaan/labels";
+import { CautionBox, CLINICAL_CARD, Section } from "../../pemeriksaan/section";
+import { MediaPanel } from "../../pemeriksaan/_media/panel";
+import { AddAllergy } from "../../pemeriksaan/_alergi/forms";
+import { CurrentMedicines } from "../../pemeriksaan/current-medicines";
 import { loadDetail } from "../data";
 import { ExtraMaterialForm, FinishForm, OpenRequestForm, StageTimer, StartForm, TimerControls } from "../forms";
-import { BLOCKER_LABEL, CLINICAL_LINK, OUTCOME_LABEL, STAGE_LABEL, STATE_LABEL } from "../labels";
+import { BLOCKER_LABEL, CLINICAL_CONTROL, CLINICAL_LINK, OUTCOME_LABEL, ROOM_BUTTONS, STAGE_LABEL, STATE_LABEL } from "../labels";
+import { FreeCareMark } from "../free-care";
+import { KitNotice } from "../kit-notice";
+import { NoBranch } from "../no-branch";
+import { VisitRoomForm } from "../record-forms";
+import { FinishedRecord, loadRecord } from "../record-sections";
+import { hasAuthenticator } from "../step-up";
+import { batchText, withChoice } from "../record-text";
+import { MinorNote } from "../../persetujuan-tindakan/minor-note";
+import { EarlyReason, IntervalNotes, loadIntervals } from "../intervals";
+import { Confirmed, DeviceDue, DeviceLines, loadNotes, StartNotes } from "../room-notes";
 import { track } from "../track";
+import { VialNotices } from "./vial";
 
 export const metadata: Metadata = { title: "Ceklis Tindakan — Clinic Dashboard" };
 
-const card = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
 const muted = "m-0 text-sm text-muted-foreground";
 const when = (iso: string) => `${new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso))} WIB`;
 // A birth date is a calendar date: format it in UTC so no time zone shifts the day.
 const birth = (iso: string | null) => (iso ? new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${iso.slice(0, 10)}T00:00:00Z`)) : null);
-const alertBadge = "max-w-full items-start whitespace-normal text-left [overflow-wrap:anywhere]";
 
 // The materials of an item for the finish sheet: per request line still open on the item (T-062 ledger).
 // D-23: treatment_get (0144) names each open vial's item, unit and batch; the module type does not list them yet.
@@ -35,7 +50,7 @@ function linesOf(view: TreatmentView, planItem: string, linked: string | null) {
     .filter((r) => r.state === "issued" && (r.id === linked || r.plan_item_id === planItem))
     .flatMap((r) => r.lines.map((l) => ({
       request: r.id, item: l.item_id, name: l.name, unit: l.unit,
-      issued: l.batches.reduce((t, b) => t + b.issued, 0), open: l.batches.reduce((t, b) => t + b.free, 0),
+      issued: l.batches.reduce((t, b) => t + b.issued, 0), open: l.batches.reduce((t, b) => t + b.free, 0), batches: batchText(l.batches),
     })));
 }
 
@@ -47,6 +62,12 @@ function startable(view: TreatmentView, planItem: string) {
     .filter((r) => r.state === "issued" && !r.consumed_at && !linked.has(r.id) && (r.plan_item_id === planItem || r.plan_item_id === null))
     .sort((a, b) => Number(b.plan_item_id === planItem) - Number(a.plan_item_id === planItem))
     .map((r) => ({ id: r.id, name: r.room_depot }));
+}
+
+// The open vials past their use-by among the materials of this item: a finish that counts them is refused (vial_lapsed), so the item says it first.
+function lapsedVials(view: TreatmentView, planItem: string, linked: string | null) {
+  const batches = new Set(view.material_requests.filter((r) => r.state === "issued" && (r.id === linked || r.plan_item_id === planItem)).flatMap((r) => r.lines.flatMap((l) => l.batches.map((b) => b.batch_id))));
+  return view.open_vials.filter((o) => o.lapsed && batches.has(o.batch_id));
 }
 
 // The open (not yet issued) requests that hold this item's finish (treatment_requests: its own or the linked one). A
@@ -61,57 +82,89 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   const { visitId } = await params;
   const d = await loadDetail(visitId);
   if (d.kind === "redirect") redirect(d.to);
-  if (d.kind === "forbidden" || d.kind === "no-branch") return <PermissionState object="ruang tindakan" />;
+  if (d.kind === "forbidden") return <ListPage as="section" title="Ceklis Tindakan" back={{ label: "Ruang Tindakan", href: "/ruang" }} state={{ kind: "permission", object: "ruang tindakan", page: "/ruang", role: d.role }} />;
+  if (d.kind === "no-branch") return <NoBranch title="Ceklis Tindakan" />;
   if (d.kind === "not-found") notFound();
   const v = d.view;
+  const notes = v.items.length > 0 ? await loadNotes(v.visit.id) : null;
+  const record = v.items.some((i) => i.execution?.state === "finished") ? await loadRecord(v.visit.id) : null;
+  const factor = v.items.some((i) => i.execution) ? await hasAuthenticator() : true;
+  const gaps = v.items.length > 0 ? await loadIntervals(v.visit.id) : null;
+  const waitingRoom = !v.visit.closed && v.items.length > 0 && v.items.every((i) => !i.execution);
   const t = track({ steps: v.visit.steps, closed: v.visit.closed, blocker: v.visit.blocker });
   const running = v.items.find((i) => i.execution && i.execution.state !== "finished");
   const roomName = (id: string | null | undefined) => v.rooms.find((r) => r.id === id)?.name;
+  // The name of who did it: any clinical staff of the branch may be on a finished treatment, also one who may no longer perform it.
+  const nameOf = (i: TreatmentView["items"][number]) => [...i.performers, ...v.assistants, ...v.supervisors].find((p) => p.staff_id === i.execution?.performer_staff_id)?.name;
   const born = birth(v.patient.birth_date);
+  // One column of at most 80em; from t3 the open vials of the room stand beside the treatments (ADAPTIVE.md 4.11), from t5 the photos too.
+  const vials = v.open_vials.length > 0;
+  // The photo before and after is taken where the patient is (SOP 0.17): a nurse has no menu row to the examination sheet.
+  const branch = ["doctor", "nurse"].includes(d.role) && v.items.length > 0 ? d.ctx.b : undefined;
+  const beside = vials || !!branch;
   return (
-    <>
-      <PageTitle title={v.patient.name} />
-      <header aria-label="Ringkasan tindakan" className="grid min-w-0 gap-2">
-        {/* What the identity check compares (name and birth date) and the allergy cautions, before anything starts. */}
-        <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">{[v.patient.mrn, born ? `Lahir ${born}` : "Tanggal lahir belum tercatat"].join(" · ")}</p>
-        <div aria-label="Alergi pasien" className="flex min-w-0 flex-wrap items-center gap-2">
-          {d.cautions === null ? <StatusBadge tone="warning" className={alertBadge}>Alergi belum dapat ditampilkan · tanyakan ke pasien</StatusBadge>
-            : d.cautions.length === 0 ? <StatusBadge tone="neutral">Tidak ada alergi tercatat</StatusBadge>
-            : d.cautions.map((c) => (
-              <StatusBadge key={c.factId} tone={isNegated(c.value) ? "neutral" : "danger"} className={alertBadge}>
-                {`Alergi: ${c.value}${c.provenance === "clinician_verified" ? " (diverifikasi)" : " (belum diverifikasi)"}`}
-              </StatusBadge>
-            ))}
-        </div>
-        {running && <p className={muted}>{`${roomName(running.execution!.room_id) ?? "Ruang belum ditentukan"} · ${running.name} · ${STAGE_LABEL[running.execution!.stage]}`}</p>}
-        {running && <StageTimer stageStartedAt={running.execution!.stage_started_at} pausedAt={running.execution!.paused_at} serverNow={v.now} />}
+    <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4", beside ? "@t5/page:max-w-[calc(106em+16px)]" : "@t5/page:max-w-[80em]")}>
+      {/* The room's 52 px targets (--target-clinical) for the header's back link too. */}
+      <div className="min-w-0 [--target:var(--target-clinical)]">
+        <PageTitle avatar title={v.patient.name} subtitle={[v.patient.mrn, born ? `Lahir ${born}` : "Tanggal lahir belum tercatat"].join(" · ")} back={{ label: "Ruang Tindakan", href: "/ruang" }}
+          status={v.visit.closed ? { tone: "neutral", label: "Kunjungan selesai" } : undefined} />
+      </div>
+      <header aria-label="Ringkasan tindakan" className="grid min-w-0 gap-4">
+        {/* The name and birth date of the identity check stand in the head, the allergy cautions right under it, before anything starts. */}
+        <CautionBox cautions={d.cautions} unread="Alergi belum dapat ditampilkan · tanyakan ke pasien"
+          after={(d.role === "doctor" || !v.visit.closed) && ["doctor", "nurse", "therapist"].includes(d.role) && (
+            <div className="min-w-0 [--target:var(--target-clinical)]"><AddAllergy ctx={d.ctx} visit={v.visit.id} back={`/ruang/${v.visit.id}`} doctor={d.role === "doctor"} /></div>
+          )} />
+        {!v.visit.closed && <MinorNote visit={v.visit.id} />}
+        {waitingRoom && (
+          <div className={`flex min-w-0 flex-wrap items-center gap-3 ${ROOM_BUTTONS}`}>
+            <p className={muted}>{[roomName(v.assigned?.room_id) ?? "Ruang belum ditentukan", v.assistants.find((p) => p.staff_id === v.assigned?.staff_id)?.name ?? "petugas belum ditentukan"].join(", ")}</p>
+            <VisitRoomForm ctx={d.ctx} visit={v.visit.id} rooms={v.rooms} people={v.assistants.map((p) => ({ id: p.staff_id, name: p.name }))} now={v.assigned} />
+          </div>
+        )}
+        {running && <div className={`${CLINICAL_CARD} gap-1`}>
+          <p className={muted}>{`${roomName(running.execution!.room_id) ?? "Ruang belum ditentukan"} · ${running.name} · ${STAGE_LABEL[running.execution!.stage]}`}</p>
+          <StageTimer stageStartedAt={running.execution!.stage_started_at} pausedAt={running.execution!.paused_at} serverNow={v.now} />
+        </div>}
+        {d.packages === null && <p className={muted}>Sisa sesi paket belum bisa ditampilkan. Tanyakan ke kasir.</p>}
+        {d.packages && d.packages.length > 0 && <ul aria-label="Paket pasien" className={`${muted} grid list-none gap-0.5 p-0 [overflow-wrap:anywhere]`}>{d.packages.map((p) => <li key={p.id}>{packageLine(p)}</li>)}</ul>}
         {t.blocker ? <VisitTrack states={t.states} blocker={t.blocker} /> : <VisitTrack states={t.states} />}
       </header>
-      {v.visit.closed && <BlockedState reason="Kunjungan sudah ditutup" unblock="Tindakan baru dicatat pada kunjungan berikutnya" />}
-      {v.items.length === 0 && <p className={muted}>Belum ada item rencana tindakan untuk pasien ini.</p>}
+      {!v.visit.closed && <Suspense fallback={null}><CurrentMedicines visit={v.visit.id} /></Suspense>}
+      <VialNotices ctx={d.ctx} vials={d.vials} />
+      {!v.visit.closed && v.items.some((i) => i.execution?.state !== "finished") && <Suspense fallback={null}><KitNotice /></Suspense>}
+      <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4", vials && "@t3/page:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]", beside && "@t5/page:grid-cols-[minmax(0,80em)_26em]")}>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      {v.items.length === 0 && <p className={`${muted} ${CLINICAL_CARD}`}>Belum ada item rencana tindakan untuk pasien ini.</p>}
       {v.items.map((i) => {
         const e = i.execution;
+        const refused = !e && i.blockers.includes("consent_refused"); // 0248: nothing to start, and nothing else is asked for it
         return (
-          <section key={i.plan_item_id} aria-label={i.name} className={card}>
+          <section key={i.plan_item_id} aria-label={i.name} className={CLINICAL_CARD}>
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h2 className="m-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">{i.name}</h2>
-              {!e && <StatusBadge tone={i.blockers.length ? "blocked" : "neutral"}>{i.blockers.length ? "Belum siap" : "Siap dimulai"}</StatusBadge>}
+              <h2 className="m-0 text-base font-semibold leading-snug text-foreground [overflow-wrap:anywhere]">{i.name}</h2>
+              {!e && v.visit.closed && <StatusBadge tone="neutral">Tidak dilakukan</StatusBadge>}
+              {!e && !v.visit.closed && <StatusBadge tone={refused ? "neutral" : i.blockers.length ? "blocked" : "success"}>{refused ? "Ditolak pasien" : i.blockers.length ? "Belum siap" : "Siap dimulai"}</StatusBadge>}
               {e && e.state !== "finished" && <StatusBadge tone="warning">{`${STATE_LABEL[e.state]} · ${STAGE_LABEL[e.stage]}`}</StatusBadge>}
               {e?.state === "finished" && e.outcome && <StatusBadge tone={e.counted ? "success" : "locked"}>{OUTCOME_LABEL[e.outcome]}</StatusBadge>}
             </div>
-            {!e && i.blockers.length > 0 && (
+            {!e && !v.visit.closed && i.blockers.length > 0 && (
               // long words ("ditandatangani") at 200 % text must wrap inside the card (overflow-wrap is inherited)
               <div className="grid min-w-0 gap-1 [overflow-wrap:anywhere]">
-                <BlockedState reason={i.blockers.map((b) => BLOCKER_LABEL[b] ?? b).join("; ")} unblock="Dokter, kasir, atau front office menyelesaikannya lebih dulu" />
+                <BlockedState reason={refused ? BLOCKER_LABEL.consent_refused : withChoice(i.blockers, v.visit.steps).map((b) => BLOCKER_LABEL[b] ?? b).join("; ")} unblock={refused ? "Tindakan ini tidak dilakukan. Bila pasien berubah pikiran, catat di Persetujuan Tindakan" : withChoice(i.blockers, v.visit.steps).every((b) => b === "selection_missing") ? "BC mengonfirmasi pilihan pasien di Pendampingan, lalu kasir membuat tagihannya" : "Dokter, kasir, atau front office menyelesaikannya lebih dulu"} />
                 {/* The consent may be captured by the nurse too (DEC-065): the blocker links to its page. */}
                 {i.blockers.some((b) => CLINICAL_LINK[b]) && (d.role === "doctor" || d.role === "nurse") && (
-                  <Link href={`/persetujuan-tindakan/${v.visit.id}`} className="inline-flex min-h-[var(--target-clinical)] items-center justify-self-start font-semibold text-[var(--tint)]">Buka Persetujuan Tindakan</Link>
+                  <Button asChild variant="outline" className={`${CLINICAL_CONTROL} mt-2 justify-self-start`}><Link href={`/persetujuan-tindakan/${v.visit.id}?dari=/ruang/${v.visit.id}`} className="no-underline">Buka Persetujuan Tindakan</Link></Button>
                 )}
               </div>
             )}
-            {!e && !v.visit.closed && (
-              <StartForm ctx={d.ctx} visit={v.visit.id} item={{ id: i.plan_item_id, name: i.name }} performers={i.performers} supervisors={v.supervisors}
-                assistants={v.assistants} rooms={v.rooms} blockers={i.blockers} me={d.staffId}
+            {!refused && <Suspense fallback={null}><FreeCareMark ctx={d.ctx} visit={v.visit.id} item={i.plan_item_id} name={i.name} started={!!e || v.visit.closed} unpaid={i.blockers.includes("payment_unpaid")} /></Suspense>}
+            {!e && !refused && !v.visit.closed && <DeviceDue notes={notes} item={i.plan_item_id} />}
+            {!e && !refused && !v.visit.closed && <StartNotes notes={notes} item={i.plan_item_id} role={d.role} />}
+            {!e && !refused && !v.visit.closed && <IntervalNotes n={gaps} item={i.plan_item_id} />}
+            {!e && !refused && !v.visit.closed && (
+              <StartForm early={Boolean(gaps?.early[i.plan_item_id])} key={`${v.assigned?.room_id}${v.assigned?.staff_id}`} ctx={d.ctx} visit={v.visit.id} item={{ id: i.plan_item_id, name: i.name }} performers={i.performers} supervisors={v.supervisors}
+                assistants={v.assistants} rooms={v.rooms} blockers={i.blockers} me={d.staffId} assigned={v.assigned}
                 requests={startable(v, i.plan_item_id)} />
             )}
             {e && e.state !== "finished" && (
@@ -128,10 +181,10 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
                 <TimerControls ctx={d.ctx} execution={e.id} stage={e.stage} paused={e.state === "paused"} stages={STAGES} />
                 <div className="flex min-w-0 flex-wrap items-start gap-2">
                   <ExtraMaterialForm ctx={d.ctx} visit={v.visit.id} item={i.plan_item_id} depots={v.room_depots} stock={v.stock_items} />
-                  <Link href={`/permintaan/baru?visit=${v.visit.id}`} className="inline-flex min-h-[var(--target-clinical)] items-center px-5 font-semibold text-[var(--tint)]">Usul Tindakan Tambahan</Link>
+                  <Button asChild variant="outline" className={CLINICAL_CONTROL}><Link href={`/permintaan/baru?visit=${v.visit.id}`} className="no-underline">Usul Tindakan Tambahan</Link></Button>
                 </div>
                 {waiting(v, i.plan_item_id, e.material_request_id).map((r) => (
-                  <div key={r.id} className="grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--surface-2)] p-3">
+                  <div key={r.id} className="grid min-w-0 gap-2 rounded-md border border-border p-3">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <StatusBadge tone="warning">Menunggu apoteker</StatusBadge>
                       <span className="min-w-0 [overflow-wrap:anywhere]">{r.label}</span>
@@ -140,17 +193,35 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
                     {r.own && <OpenRequestForm ctx={d.ctx} request={r.id} label={r.label} />}
                   </div>
                 ))}
-                <FinishForm ctx={d.ctx} execution={e.id} lines={linesOf(v, i.plan_item_id, e.material_request_id)} />
+                {lapsedVials(v, i.plan_item_id, e.material_request_id).map((o) => (
+                  <p key={`${o.batch_id}:${o.depot_id}`} className="m-0 text-sm text-warning [overflow-wrap:anywhere]">
+                    {`Vial terbuka ${o.item_name ?? ""} sudah lewat batas pakai. Pakai vial yang masih tersegel, dan minta apoteker membuang sisanya.`}
+                  </p>
+                ))}
+                <FinishForm ctx={d.ctx} execution={e.id} lines={linesOf(v, i.plan_item_id, e.material_request_id)} signer={e.performer_staff_id === d.staffId} factor={factor} />
               </>
             )}
             {e?.state === "finished" && (
-              <p className={muted}>{`Selesai ${when(e.finished_at!)}${e.stop_reason ? ` · ${e.stop_reason}` : ""}`}</p>
+              <FinishedRecord factor={factor} controls={gaps?.controls[i.plan_item_id]} record={record} item={i.plan_item_id} ctx={d.ctx} devices={<DeviceLines notes={notes} item={i.plan_item_id} execution={e} name={i.name} ctx={d.ctx} now={v.now} />} fallback={[`Selesai ${when(e.finished_at!)}`, nameOf(i), roomName(e.room_id), e.stop_reason].filter(Boolean).join(" · ")} />
             )}
+            {e && <EarlyReason n={gaps} item={i.plan_item_id} />}
+            {e?.state === "finished" && <Confirmed notes={notes} item={i.plan_item_id} />}
+            {e && e.state !== "finished" && <DeviceLines notes={notes} item={i.plan_item_id} execution={e} name={i.name} ctx={d.ctx} now={v.now} />}
+            {/* A medical stop may be an incident; the form comes filled in and is reported only by its own button (CLINICAL-28). */}
+            {e?.state === "finished" && e.outcome === "medical_stop" && (
+              <Button asChild variant="outline" className={`${CLINICAL_CONTROL} justify-self-start`}><Link href={`/keluhan/insiden/baru?tindakan=${e.id}`} className="no-underline">Catat Insiden</Link></Button>
+            )}
+            {/* Issued and used but not settled: something is left, or a return waits for the pharmacist (0199). */}
+            {e?.state === "finished" && v.material_requests.filter((r) => r.state === "issued" && r.consumed_at && (r.id === e.material_request_id || r.plan_item_id === i.plan_item_id)).map((r) => (
+              <Button key={r.id} asChild variant="outline" className={`${CLINICAL_CONTROL} justify-self-start`}><Link href={`/ruang/sisa/${r.id}`} className="no-underline">Sisa Bahan</Link></Button>
+            ))}
           </section>
         );
       })}
-      {v.open_vials.length > 0 && (
-        <section aria-label="Vial terbuka di ruang" className={card}>
+      </div>
+      {beside && <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      {vials && (
+        <section aria-label="Vial terbuka di ruang" className={CLINICAL_CARD}>
           <h2 className="m-0 text-base font-semibold text-foreground">Sisa vial di ruang</h2>
           <ul className="m-0 grid gap-1 pl-5">
             {v.open_vials.map((o) => (
@@ -160,20 +231,28 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
             ))}
           </ul>
           {/* HYG-AUDIT-45: the room roles cannot waste stock; the pharmacist does (Buang Sisa Vial on the item page of Stok). */}
-          <p className={muted}>Sisa vial yang lewat batas pakai atau tidak dipakai lagi dibuang oleh apoteker cabang ini dengan saksi di Stok › Item › Buang Sisa Vial (langsung bila lewat batas pakai dan bernilai kecil, selain itu setelah persetujuan kedua). Beri tahu apoteker.</p>
+          <p className={muted}>Vial yang lewat batas pakai atau tidak dipakai lagi dibuang oleh apoteker dengan saksi. Beri tahu apoteker cabang ini.</p>
         </section>
       )}
-      <Link href="/ruang" className="inline-flex min-h-[var(--target-clinical)] items-center justify-self-start font-semibold text-[var(--tint)]">Kembali ke Ruang Tindakan</Link>
-    </>
+        {branch && (
+          <Section id="foto-h" title="Foto & Bandingkan" description="Foto sebelum dan sesudah tindakan.">
+            <Suspense fallback={<LoadingList rows={2} label="Memuat foto" />}>
+              <MediaPanel patientId={v.patient.id} visit={{ id: v.visit.id, branchId: branch, open: !v.visit.closed }} path={`/ruang/${v.visit.id}`} />
+            </Suspense>
+          </Section>
+        )}
+      </div>}
+      </div>
+    </div>
   );
 }
 
 export default function CeklisPage({ params }: { params: Promise<{ visitId: string }> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       {/* H-23 / NAV-7: the sidebar starts as the 48 px rail below 1440 px on the treatment checklist. */}
       <FocusMode />
-      <Suspense fallback={<LoadingList rows={4} />}>
+      <Suspense fallback={<><PageTitle title="Ceklis Tindakan" back={{ label: "Ruang Tindakan", href: "/ruang" }} /><LoadingList rows={4} /></>}>
         <Body params={params} />
       </Suspense>
     </main>

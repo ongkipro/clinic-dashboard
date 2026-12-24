@@ -36,17 +36,28 @@ async function command<T extends Json>(db: pg.ClientBase, name: string, key: str
 
 // ── Refunds ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export type RefundInput = { amount: number; destination?: "balance" | "cash"; reason: string; returnedQuantity?: number };
+export type RefundCause = "clinic" | "doctor" | "patient";
+export type RefundAccount = { bank: string; holder: string; number: string };
+// P05 (0249): cause (not given: the patient's own choice), the patient's yes to balance when the clinic or the doctor caused it, a clinical complaint for harm.
+export type RefundInput = {
+  amount: number; destination?: "balance" | "cash"; reason: string; returnedQuantity?: number;
+  cause?: RefundCause; patientAgreed?: boolean; complaintId?: string; goodsLeft?: boolean; account?: RefundAccount;
+};
 export async function requestRefund(db: pg.ClientBase, key: string, lineId: string, r: RefundInput) {
   const p: Record<string, Json> = { amount: r.amount, reason: r.reason };
   if (r.destination) p.destination = r.destination;
   if (r.returnedQuantity !== undefined) p.returned_quantity = r.returnedQuantity;
+  if (r.cause) p.cause = r.cause;
+  if (r.patientAgreed !== undefined) p.patient_agreed = r.patientAgreed;
+  if (r.complaintId) p.complaint_id = r.complaintId;
+  if (r.goodsLeft !== undefined) p.goods_left = r.goodsLeft;
+  if (r.account) p.account = r.account;
   // fee_deducted (T-079): the consultation fee re-charged from this refund (PR-12), 0 otherwise.
   const out = await command<{ refund_id: string; state: string; approval_id: string | null; fee_deducted: number }>(db, "refund_request", key, { line_id: lineId, refund: p },
     `select refund_request($1, $2, $3::jsonb) as r`, [key, lineId, JSON.stringify(p)]);
   return out.result;
 }
-export async function payRefund(db: pg.ClientBase, key: string, refundId: string, method: "cash" | "transfer", details?: { bank?: string; reference?: string }) {
+export async function payRefund(db: pg.ClientBase, key: string, refundId: string, method: "cash" | "transfer" | "split", details?: { bank?: string; reference?: string }) {
   const p: Record<string, Json> = { method };
   if (details) p.details = details;
   const out = await command<{ refund_id: string; state: string; fee_deducted: number }>(db, "refund_pay", key, { refund_id: refundId, pay: p },
@@ -85,20 +96,29 @@ export async function writeOffAsOwner(db: pg.ClientBase, key: string, receivable
 
 export type Patient = { id: string; name: string | null; mrn: string };
 export type ReceivableRow = {
-  id: string; branch_id: string; patient: Patient; visit_id: string; amount: number; collected: number; written_off: number; open: number;
-  state: "open" | "collected" | "written_off"; write_off_pending: boolean; created_at: string; age_days: number; bucket: "0-30" | "31-60" | "61-90" | ">90";
+  id: string; branch_id: string; patient: Patient; visit_id: string | null; amount: number; collected: number; written_off: number; open: number;
+  state: "open" | "collected" | "written_off" | "opening_reversed"; write_off_pending: boolean; created_at: string;
+  billed_on?: string; // the day of its oldest bill, from which the age counts (0245)
+  age_days: number; bucket: "0-30" | "31-60" | "61-90" | ">90";
   collector: string | null; created_by: string | null; lines: { name: string; amount: number }[];
 };
 export type RefundRow = {
-  id: string; kind: "line" | "deposit"; patient: Patient; invoice_id: string | null; amount: number; destination: "balance" | "cash";
+  id: string; kind: "line" | "deposit" | "payout"; patient: Patient; invoice_id: string | null; amount: number; destination: "balance" | "cash";
+  cause?: RefundCause | null; type?: string | null; // 0249: null on an older refund
   state: "requested" | "approved" | "paid" | "failed"; delivered: boolean; reason: string | null; approval_id: string | null; requested_at: string; paid_at: string | null;
 };
 export type Piutang = { role: string; receivables: ReceivableRow[]; refunds: RefundRow[]; convertible: { visit_id: string; patient: Patient; amount: number }[] };
 export const piutang = (db: pg.ClientBase, branchId: string | null) =>
   call(async () => (await db.query(`select piutang_get($1) as r`, [branchId])).rows[0].r as Piutang);
 
-export type RefundLine = { id: string; name: string; line_total: number; room: number; delivered: boolean; blocked: string | null };
-export type RefundOptions = { invoice_id: string; number: string | null; state: string; patient: Patient | null; lines: RefundLine[] };
+// kind, quantity, unit_price, substitution: 0210; unit_price is before the discount, substitution the price difference of a dearer package session
+export type RefundLine = {
+  id: string; name: string; kind: "service" | "product" | "package" | "material"; quantity: number; unit_price: number; substitution: boolean;
+  line_total: number; room: number; delivered: boolean; blocked: string | null;
+  // 0249
+  paid: number; cancelled: number; moved: number; given: number; methods: Record<string, number>; last_paid_at: string | null; fee: number; units_left: number; take_off: string | null;
+};
+export type RefundOptions = { invoice_id: string; number: string | null; state: string; patient: Patient | null; lines: RefundLine[]; complaints: { id: string; at: string }[] };
 export const refundOptions = (db: pg.ClientBase, invoiceId: string) =>
   call(async () => (await db.query(`select refund_line_options($1) as r`, [invoiceId])).rows[0].r as RefundOptions);
 export type RefundPick = { id: string; number: string; total: number; patient: Patient };

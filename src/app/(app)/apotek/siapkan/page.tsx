@@ -3,139 +3,169 @@
 // products to dispense (FEFO batch suggestion); draft prescriptions as blocked rows ("Resep belum ditandatangani").
 // Pharmacist only; blocked rows stay listed with their blocker. Open material requests (Ruang "Bahan Tambahan" included)
 // are listed first with Keluarkan (HYG-AUDIT-22).
+import { cn } from "cn";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { ListPage } from "../../../../components/templates/templates";
-import { BlockedState, LoadingList, PermissionState } from "../../../../components/ui/states";
+import { PersonCell } from "../../../../components/templates/person";
+import { ListPage, PageTitle } from "../../../../components/templates/templates";
+import { Announcement, Announcer } from "../../../../components/ui/announcer";
+import { Button } from "../../../../components/ui/button";
+import { BlockedState, LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
-import type { DispensingRow, TreatmentPrep } from "../../../../modules/pharmacy/pharmacy";
+import { WorklistRefresh } from "../../../../components/ui/worklist-refresh";
+import type { DispensingRow, PatientRef, TreatmentPrep } from "../../../../modules/pharmacy/pharmacy";
+import { PART, Section } from "../../pemeriksaan/section";
+import { NoBranch } from "../../ruang/no-branch";
+import { amount } from "../../ruang/sisa/labels";
 import { loadPrep } from "../data";
+import { emptyShelf } from "../empty";
+import { IssuedToday } from "../issued";
 import { IssueRequestForm, MapForm, PrepareForm, PrepareMaterialsForm } from "../forms";
-import { BLOCKER_LABEL, SEGMENTS } from "../labels";
+import { batchText, BLOCKER_LABEL } from "../labels";
 
 export const metadata: Metadata = { title: "Siapkan — Clinic Dashboard" };
 
-const card = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+// One thing to prepare: what it is at the left, where it comes from and its button at the right (under it on a phone).
+const PREP = `${PART} gap-x-8 gap-y-2 @min-[52em]:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]`;
 const muted = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
-const date = (iso: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(iso));
 const time = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso));
 
 const REQUEST_STATE: Record<string, string> = { open: "Menunggu dikeluarkan", issued: "Sudah dikeluarkan", reconciled: "Sudah dikeluarkan", cancelled: "Permintaan dibatalkan" };
 
-type Patient = { visit_id: string; name: string; mrn: string | null; checked_in_at: string; treatments: TreatmentPrep[]; products: DispensingRow[]; unsigned: number };
+type Patient = PatientRef & { came: boolean; treatments: TreatmentPrep[]; products: DispensingRow[]; unsigned: number };
+// What can be prepared now stands first, what waits for the cashier or the doctor under it.
+const ready = (x: DispensingRow) => x.blocker === null || x.blocker === "stock_unavailable" || x.blocker === "not_compounded";
+const work = (p: Patient) => p.products.some(ready) || p.treatments.some((t) => !t.request && (!t.blocker || t.blocker === "recipe_unmapped"));
 
 async function Body() {
   const d = await loadPrep();
   if (d.kind === "redirect") redirect(d.to);
-  if (d.kind === "forbidden") return <PermissionState object="apotek" />;
-  if (d.kind === "no-branch") return <ListPage as="section" title="Siapkan" state={{ kind: "empty", message: "Pilih cabang aktif di Saya › Ganti Cabang." }} />;
+  if (d.kind === "forbidden") return <ListPage as="section" title="Siapkan" state={{ kind: "permission", object: "apotek", page: "/apotek/siapkan", role: d.role }} />;
+  if (d.kind === "no-branch") return <NoBranch title="Siapkan" />;
   const l = d.list;
+  // One card per patient: a repeat, a rest or a counter bill of the same patient stands with the visit of today.
+  const byPatient = new Map<string, Patient>();
   const byVisit = new Map<string, Patient>();
-  const at = (p: { visit_id: string; name: string; mrn: string | null; checked_in_at: string }) => {
-    const x = byVisit.get(p.visit_id) ?? { ...p, treatments: [], products: [], unsigned: 0 };
+  const at = (p: PatientRef, came = true) => {
+    const x = byPatient.get(p.patient_id ?? p.visit_id) ?? { ...p, came: false, treatments: [], products: [], unsigned: 0 };
+    if (came && !x.came) Object.assign(x, { came, checked_in_at: p.checked_in_at });
+    byPatient.set(p.patient_id ?? p.visit_id, x);
     byVisit.set(p.visit_id, x);
     return x;
   };
-  for (const t of l.treatments) at(t.patient).treatments.push(t);
-  for (const p of l.products) at(p.patient).products.push(p);
+  // a treatment without a recipe has nothing to prepare: it is named in one line under the cards
+  const bare = l.treatments.filter((t) => t.blocker === "no_recipe" && !t.request);
+  for (const t of l.treatments) if (!bare.includes(t)) at(t.patient).treatments.push(t);
+  for (const p of [...l.products].sort((a, b) => Number(ready(b)) - Number(ready(a)))) at(p.patient, p.has_visit ?? p.source !== "counter").products.push(p);
   for (const u of l.unsigned) at(u.patient).unsigned += u.items;
-  const rows = [...byVisit.values()].sort((a, b) => a.checked_in_at.localeCompare(b.checked_in_at));
+  const rows = [...byPatient.values()].sort((a, b) => Number(work(b)) - Number(work(a)) || a.checked_in_at.localeCompare(b.checked_in_at));
   // A request made on Siapkan (Siapkan Bahan) belongs to its selection: it is issued, never cancelled (the selection could
   // not be prepared again); only a room request may be cancelled here.
   const fromSelection = new Set(l.treatments.flatMap((t) => (t.request ? [t.request.id] : [])));
   const requests = d.requests;
   return (
-    <ListPage as="section" title="Siapkan" filters={SEGMENTS("siapkan")}
-      state={rows.length === 0 && requests.length === 0 ? { kind: "empty", message: `Belum ada yang perlu disiapkan di ${l.branch_name}.` } : { kind: "rows" }}>
+    // a prepared or issued row leaves the list, so its answer is said under the title
+    <Announcer>
+    <ListPage as="section" title="Siapkan" subtitle={`Bahan tindakan dan obat yang perlu disiapkan hari ini di ${l.branch_name}.`} toolbar={<Announcement />} secondary={[{ label: "Buka Serahkan", href: "/apotek/serahkan" }]}
+      state={rows.length === 0 && bare.length === 0 && requests.length === 0 && d.issued.length === 0 ? emptyShelf(`Belum ada yang perlu disiapkan di ${l.branch_name}.`) : { kind: "rows" }}>
+      {rows.length === 0 && requests.length === 0 && <p role="status" className="m-0 text-sm text-muted-foreground">Semua sudah disiapkan.</p>}
       {requests.length > 0 && (
-        <section aria-label="Permintaan bahan" className={card}>
-          <h2 className="m-0 text-base font-semibold text-foreground">Permintaan bahan</h2>
-          <p className={muted}>Bahan diminta ruang tindakan dan belum dikeluarkan. Simpan Hasil di ruang menunggu sampai bahan dikeluarkan atau permintaan dibatalkan.</p>
-          <ul aria-label="Permintaan bahan terbuka" className="m-0 grid min-w-0 list-none gap-3 p-0">
+        <Section id="permintaan-bahan" title="Permintaan bahan" className="@container" description="Bahan diminta ruang tindakan dan belum dikeluarkan. Simpan Hasil di ruang menunggu sampai bahan dikeluarkan atau permintaan dibatalkan.">
+          <ul aria-label="Permintaan bahan terbuka" className="m-0 grid min-w-0 list-none gap-3 p-0 @t5/page:max-w-[80em]">
             {requests.map((r) => {
-              const label = r.lines.map((x) => `${x.name} ${x.requested} ${x.unit}`).join(", ");
+              const label = r.lines.map((x) => `${x.name} ${amount(Number(x.requested), x.unit)}`).join(", ");
               const who = byVisit.get(r.visit_id)?.name;
               return (
-                <li key={r.id} className="grid min-w-0 gap-2 border-t border-[var(--separator)] pt-3">
+                <li key={r.id} className={PREP}>
+                  <div className="grid min-w-0 content-start gap-1">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <h3 className="m-0 text-[1.06rem] font-semibold [overflow-wrap:anywhere]">{label}</h3>
+                    <h3 className="m-0 text-sm font-medium [overflow-wrap:anywhere]">{label}</h3>
                     <StatusBadge tone="warning">Menunggu dikeluarkan</StatusBadge>
                   </div>
                   <p className={muted}>{[who, `Ke ${r.room_depot}`, r.requested_by_name ? `diminta ${r.requested_by_name}` : null, time(r.requested_at)].filter(Boolean).join(" · ")}</p>
+                  </div>
                   <IssueRequestForm ctx={d.ctx} request={r.id} label={label} depots={l.depots} cancellable={!fromSelection.has(r.id) && r.requested_as !== "pharmacist"} />
                 </li>
               );
             })}
           </ul>
-        </section>
+        </Section>
       )}
-      <ul aria-label="Pasien" className="m-0 grid min-w-0 list-none gap-4 p-0">
+      {rows.length > 0 && <Section id="pasien-hari-ini" title="Pasien hari ini" description={`${rows.length} pasien`}>
+      {/* From t5 two patients beside each other, each in its own box; a button never stands a screen away from its item. */}
+      <ul aria-label="Pasien" className={cn("m-0 grid min-w-0 list-none divide-y divide-border rounded-[var(--radius-group)] border border-border p-0", rows.length > 1 ? "@t5/page:grid-cols-2 @t5/page:items-start @t5/page:gap-4 @t5/page:divide-y-0 @t5/page:border-0" : "@t5/page:max-w-[80em]")}>
         {rows.map((p) => (
-          <li key={p.visit_id} className={card}>
-            <h2 className="m-0 flex min-w-0 flex-wrap items-baseline gap-2 text-base font-semibold text-foreground">
-              <span className="[overflow-wrap:anywhere]">{p.name}</span>
-              <span className="text-[0.88rem] font-normal text-[var(--label-2)]">{p.mrn ? `${p.mrn} · datang ${time(p.checked_in_at)}` : `Penjualan langsung · ${time(p.checked_in_at)}`}</span>
-            </h2>
+          <li key={p.patient_id ?? p.visit_id} className={cn("@container grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 p-[16px]", rows.length > 1 && "@t5/page:rounded-[var(--radius-group)] @t5/page:border @t5/page:border-border")}>
+            <h3 className="m-0">
+              <PersonCell name={p.name} detail={p.came ? [p.mrn, `datang ${time(p.checked_in_at)}`].filter(Boolean).join(" · ") : [p.mrn, "Penjualan langsung atau ulangan resep"].filter(Boolean).join(" · ")} />
+            </h3>
             {p.unsigned > 0 && <BlockedState reason={`${BLOCKER_LABEL.prescription_unsigned} (${p.unsigned} obat)`} unblock="Dokter menandatangani resep di Pemeriksaan" />}
             {p.treatments.map((t) => (
-              <section key={t.selection_item_id} aria-label={`Bahan ${t.name}`} className="grid min-w-0 gap-2 border-t border-[var(--separator)] pt-3">
+              <section key={t.selection_item_id} aria-label={`Bahan ${t.name}`} className={PREP}>
+                <div className="grid min-w-0 content-start gap-1">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <h3 className="m-0 text-[1.06rem] font-semibold [overflow-wrap:anywhere]">{`${t.name}${Number(t.quantity) !== 1 ? ` × ${Number(t.quantity)}` : ""}`}</h3>
+                  <h4 className="m-0 text-sm font-medium [overflow-wrap:anywhere]">{`${t.name}${Number(t.quantity) !== 1 ? ` × ${Number(t.quantity)}` : ""}`}</h4>
                   {t.request ? <StatusBadge tone={t.request.state === "open" ? "warning" : "neutral"}>{REQUEST_STATE[t.request.state] ?? "Menunggu dikeluarkan"}</StatusBadge>
-                    : t.blocker === "no_recipe" ? <StatusBadge tone="neutral">Tanpa bahan</StatusBadge>
                     : t.blocker ? <StatusBadge tone="blocked">Belum dapat disiapkan</StatusBadge> : <StatusBadge tone="neutral">Siap disiapkan</StatusBadge>}
                 </div>
-                {/* Audit V-R1 P2: the reason sits under the badge; a treatment without a recipe has nothing to prepare. */}
-                {t.blocker && <p className={muted}>{t.blocker === "no_recipe"
-                  ? "Tindakan ini tanpa resep bahan, jadi tidak ada yang perlu disiapkan. Bila perlu bahan, minta Admin Pusat menambah resep di Master Layanan."
-                  : BLOCKER_LABEL[t.blocker]}</p>}
+                {/* Audit V-R1 P2: the reason sits under the badge. */}
+                {t.blocker && <p className={muted}>{BLOCKER_LABEL[t.blocker]}</p>}
                 {t.lines.length > 0 && (
-                  <ul className="m-0 grid min-w-0 gap-1 pl-5">
+                  <ul className="m-0 grid min-w-0 list-disc gap-1 pl-5 text-sm">
                     {t.lines.map((x) => (
                       <li key={x.row_index} className="[overflow-wrap:anywhere]">
-                        {x.item ? `${x.item.name}: ${Number(x.quantity)} ${x.item.unit}` : `${x.material} (${x.recipe_qty} ${x.recipe_unit}) — belum dipetakan`}
+                        {x.item ? `${x.item.name}: ${amount(Number(x.quantity), x.item.unit)}` : `${x.material} (${amount(Number(x.recipe_qty), x.recipe_unit)}), belum dipetakan`}
                       </li>
                     ))}
                   </ul>
                 )}
-                {t.room_depot && <p className={muted}>{`Ke ${t.room_depot.name}`}</p>}
+                {t.room_depot && t.lines.length > 0 && <p className={muted}>{`Ke ${t.room_depot.name}`}</p>}
+                {t.request?.state === "open" && <p className={muted}>Permintaan bahan dibuat; keluarkan di Permintaan bahan di atas.</p>}
+                </div>
+                <div className="grid min-w-0 content-start gap-2 empty:hidden">
                 {!t.request && t.blocker === "recipe_unmapped" && t.lines.filter((x) => !x.item).map((x) => (
                   <MapForm key={x.row_index} ctx={d.ctx} version={t.catalog_version_id} row={x.row_index} material={x.material} items={l.stock_items} />
                 ))}
                 {!t.request && !t.blocker && <PrepareMaterialsForm ctx={d.ctx} item={t.selection_item_id} name={t.name} depots={l.depots} />}
-                {t.request?.state === "open" && <p className={muted}>Permintaan bahan dibuat; keluarkan di Permintaan bahan di atas.</p>}
+                </div>
               </section>
             ))}
             {p.products.map((x) => (
-              <section key={x.id} aria-label={`Produk ${x.item.name}`} className="grid min-w-0 gap-2 border-t border-[var(--separator)] pt-3">
+              <section key={x.id} aria-label={`Produk ${x.item.name}`} className={PREP}>
+                <div className="grid min-w-0 content-start gap-1">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <h3 className="m-0 text-[1.06rem] font-semibold [overflow-wrap:anywhere]">{`${x.item.name} · ${Number(x.quantity)} ${x.item.unit}`}</h3>
+                  <h4 className="m-0 text-sm font-medium [overflow-wrap:anywhere]">{`${x.item.name} · ${amount(Number(x.quantity), x.item.unit)}`}</h4>
                   {x.source === "prescription" && <StatusBadge tone="neutral">Resep</StatusBadge>}
                   {x.external_use && <StatusBadge tone="warning">Obat luar</StatusBadge>}
                   {x.blocker && <StatusBadge tone="blocked">{BLOCKER_LABEL[x.blocker]}</StatusBadge>}
                 </div>
-                {x.suggestion && (
-                  <p className={muted}>{`Batch disarankan: ${x.suggestion.map((b) => `${b.batch_no} (kedaluwarsa ${date(b.expiry)}) × ${Number(b.quantity)}`).join("; ")}`}</p>
-                )}
+                {x.suggestion && <p className={muted}>{`Batch disarankan (kedaluwarsa terdekat): ${batchText(x.suggestion, x.item.unit)}`}</p>}
+                <Button asChild variant="ghost" size="sm" className="-ml-2.5 justify-self-start"><Link href={`/apotek/serahkan/${x.id}`} prefetch={false} aria-label={`Lihat rincian ${x.item.name}, ${p.name}`} className="no-underline">Lihat rincian</Link></Button>
+                </div>
+                {x.blocker === "not_compounded" && <Button asChild variant="secondary" className="justify-self-start"><Link href={`/apotek/serahkan/${x.id}/racik`} prefetch={false} className="no-underline">Buat Racikan</Link></Button>}
                 {(x.blocker === null || x.blocker === "stock_unavailable") && <PrepareForm ctx={d.ctx} dispensing={x.id} name={x.item.name} depots={l.depots} depot={x.depot?.id ?? null} />}
-                <Link href={`/apotek/serahkan/${x.id}`} className="inline-flex min-h-[var(--target)] items-center justify-self-start font-semibold text-[var(--tint)]">Lihat rincian</Link>
               </section>
             ))}
           </li>
         ))}
       </ul>
+      </Section>}
+      {bare.length > 0 && <p className={muted}>{`Tidak perlu bahan: ${bare.map((t) => `${t.name} (${t.patient.name})`).join(", ")}. Bila sebenarnya perlu, minta Admin Pusat menambah resep bahannya di Master Layanan.`}</p>}
     </ListPage>
+    <IssuedToday rows={d.issued} />
+    </Announcer>
   );
 }
 
 export default function SiapkanPage() {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <Suspense fallback={<LoadingList rows={4} />}>
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <Suspense fallback={<><PageTitle title="Siapkan" /><LoadingList rows={4} /></>}>
         <Body />
       </Suspense>
+      <WorklistRefresh />
     </main>
   );
 }

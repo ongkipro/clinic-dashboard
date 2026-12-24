@@ -34,7 +34,7 @@ export function attainment(r: Pick<TargetRow, "target" | "attainment_bps">): { t
 }
 export const utilization = (bps: number | null) => (bps === null ? "Belum ada jadwal kerja" : `${pf.format(bps / 100)}%`);
 export const plans = (r: Pick<TargetRow, "plans_actual" | "target">) =>
-  r.target?.plans_target == null ? `${r.plans_actual} rencana terpilih penuh` : `${r.plans_actual} dari ${r.target.plans_target} rencana terpilih penuh`;
+  r.target?.plans_target == null ? `${r.plans_actual} rencana terpilih penuh` : `${r.plans_actual} rencana terpilih penuh, target ${r.target.plans_target}`;
 export const minutes = (m: number) => `${new Intl.NumberFormat("id-ID").format(Math.round(m / 60))} jam`;
 
 // The figures shown for one row, in display order (shared by both pages so they never disagree).

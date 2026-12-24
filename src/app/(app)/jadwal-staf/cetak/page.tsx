@@ -1,0 +1,54 @@
+// Cetak Jadwal Dokter (GAPS N06; Permenkes 11/2025: the clinic shows its doctors' schedule): one page per branch and week with the names and the
+// hours. An absent doctor is "Tidak praktik" like a day off: no leave and no reason on the paper. The roster roles print it.
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { Suspense } from "react";
+import { PrintButton } from "../../../../components/print/print-button";
+import { PrintDocument } from "../../../../components/print/print-document";
+import { ListPage, PageTitle } from "../../../../components/templates/templates";
+import { LoadingList } from "../../../../components/ui/states";
+import { ZONE } from "../../jadwal/labels";
+import { loadJadwalDokter } from "./data";
+
+export const metadata: Metadata = { title: "Cetak Jadwal Dokter — Clinic Dashboard", robots: { index: false, follow: false } };
+type Q = { cabang?: string; minggu?: string };
+const TITLE = "Cetak Jadwal Dokter";
+const day = (d: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("id-ID", { ...o, timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
+
+async function Body({ searchParams }: { searchParams: Promise<Q> }) {
+  const p = await loadJadwalDokter(await searchParams);
+  if (p.kind === "redirect") redirect(p.to);
+  if (p.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "jadwal staf", page: "/jadwal-staf", role: p.role }} />;
+  if (p.kind === "no-branch") return <ListPage as="section" title={TITLE} state={{ kind: "blocked", reason: "Belum ada cabang aktif", unblock: "Pilih cabang di Saya › Ganti Cabang" }} />;
+  const back = { label: "Jadwal Staf", href: `/jadwal-staf?${new URLSearchParams({ cabang: p.branch.id, minggu: p.week })}` };
+  if (p.doctors.length === 0) return <ListPage as="section" title={TITLE} back={back} state={{ kind: "empty", message: "Belum ada dokter yang ditugaskan di cabang ini." }} />;
+  const zone = ZONE[p.branch.timezone] ?? "";
+  const range = `${day(p.days[0], { day: "numeric", month: "long" })} sampai ${day(p.days[6], { day: "numeric", month: "long", year: "numeric" })}`;
+  const now = `${new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: p.branch.timezone }).format(p.now)} ${zone}`.trim();
+  const none = p.doctors.every((d) => d.hours.every((h) => !/\d/.test(h)));
+  return (
+    <>
+      <PageTitle title={TITLE} back={back} subtitle={`${p.branch.name}, ${range}`} actionSlot={<PrintButton />} />
+      {none && <p role="status" className="m-0 text-sm text-warning [overflow-wrap:anywhere]">Belum ada jam praktik dokter di minggu ini. Isi dulu di Jadwal Staf.</p>}
+      <PrintDocument clinic={p.clinic} branch={p.branch.name} address={p.branch.address} title={`Jadwal Praktik Dokter, ${range}`} printedBy={p.printedBy} printedAt={now}>
+        <table>
+          <thead>
+            <tr><th scope="col">Dokter</th>{p.days.map((d) => <th key={d} scope="col">{day(d, { weekday: "long" })}<br />{day(d, { day: "numeric", month: "short" })}</th>)}</tr>
+          </thead>
+          <tbody>
+            {p.doctors.map((d) => <tr key={d.id}><th scope="row">{d.name}</th>{d.hours.map((h, i) => <td key={p.days[i]}>{h}</td>)}</tr>)}
+          </tbody>
+        </table>
+        <p>{`Jam dalam ${zone || "waktu setempat"}. Jadwal dapat berubah, tanyakan ke petugas pendaftaran.`}</p>
+      </PrintDocument>
+    </>
+  );
+}
+
+export default function CetakJadwalDokterPage({ searchParams }: { searchParams: Promise<Q> }) {
+  return (
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <Suspense fallback={<LoadingList rows={4} label="Memuat jadwal dokter" />}><Body searchParams={searchParams} /></Suspense>
+    </main>
+  );
+}

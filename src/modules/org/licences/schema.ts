@@ -8,7 +8,7 @@
 // The module folder is `licences` (DEC-062): a folder named "credentials" is treated as a secret store by
 // the device's command guard.
 import { sql } from "drizzle-orm";
-import { check, date, foreignKey, index, integer, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, customType, date, foreignKey, index, integer, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { branches, staff, tenants } from "../schema";
 
 export const CREDENTIAL_KINDS = ["str", "sip", "sipp", "sipa"] as const;
@@ -41,6 +41,8 @@ export const staffCredentials = pgTable(
     endedBy: uuid("ended_by"),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     endReason: text("end_reason"),
+    // Checked by the only Owner although they hold, recorded or invited it, because nobody else can (credential_verify_alone, 0213).
+    selfChecked: boolean("self_checked").notNull().default(false),
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -70,8 +72,9 @@ export const staffCredentials = pgTable(
       and ((${t.state} in ('suspended','revoked')) = (${t.endedAt} is not null)) and ((${t.endedAt} is null) = (${t.endedBy} is null))
       and ((${t.endedAt} is null) = (${t.endReason} is null)) and (${t.endReason} is null or length(btrim(${t.endReason})) between 3 and 500)
       and (${t.state} not in ('suspended','revoked') or ${t.decidedAt} is not null)`),
-    // IAM-4: the verifier is never the holder or the recorder (the inviter is checked by the writer).
-    check("staff_credentials_verifier_check", sql`${t.decidedBy} is null or (${t.decidedBy} <> ${t.staffId} and ${t.decidedBy} <> ${t.recordedBy})`),
+    // IAM-4: the verifier is never the holder or the recorder (the inviter is checked by the writer), except a marked check by the only Owner.
+    check("staff_credentials_verifier_check", sql`${t.decidedBy} is null or ${t.selfChecked} or (${t.decidedBy} <> ${t.staffId} and ${t.decidedBy} <> ${t.recordedBy})`),
+    check("staff_credentials_self_checked_check", sql`not ${t.selfChecked} or ${t.state} in ('verified','suspended','revoked')`),
   ],
 );
 
@@ -91,5 +94,36 @@ export const credentialAlerts = pgTable(
     unique("credential_alerts_tenant_id_id_key").on(t.tenantId, t.id),
     unique("credential_alerts_once_key").on(t.tenantId, t.credentialId, t.threshold),
     check("credential_alerts_threshold_check", sql`${t.threshold} in (60, 30, 7)`),
+  ],
+);
+
+const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
+
+// The permit file and note the only Owner adds when they check the permit of the facility head themselves (0213). One per credential, never
+// changed. lazy: bytes in the database (≤ 5 MB, as evidence_files) until the object-storage adapter holds documents (ARCH-9).
+export const credentialProofs = pgTable(
+  "credential_proofs",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    credentialId: uuid("credential_id").notNull(),
+    fileName: text("file_name").notNull(),
+    mediaType: text("media_type").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    sha256: text("sha256").notNull(),
+    content: bytea("content").notNull(),
+    note: text("note").notNull(),
+    uploadedBy: uuid("uploaded_by").notNull(),
+    uploadedAt: timestamp("uploaded_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "credential_proofs_credential_fk", columns: [t.tenantId, t.credentialId], foreignColumns: [staffCredentials.tenantId, staffCredentials.id] }).onDelete("restrict"),
+    foreignKey({ name: "credential_proofs_uploaded_by_fk", columns: [t.tenantId, t.uploadedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("credential_proofs_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("credential_proofs_once_key").on(t.tenantId, t.credentialId),
+    check("credential_proofs_file_check", sql`${t.sha256} = encode(sha256(${t.content}), 'hex') and ${t.sizeBytes} between 1 and 5242880 and ${t.sizeBytes} = octet_length(${t.content})
+      and ${t.mediaType} in ('application/pdf','image/png','image/jpeg') and length(${t.fileName}) between 1 and 200 and ${t.fileName} !~ '[/\\\\]'`),
+    check("credential_proofs_note_check", sql`length(btrim(${t.note})) between 10 and 500`),
   ],
 );

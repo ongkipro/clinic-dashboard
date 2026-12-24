@@ -1,6 +1,6 @@
 // Foto & Bandingkan pure helpers (HYG-AUDIT-43, PR-32, CLIN-015, 19:86–88): angle labels, grouping by angle, the default compare pair,
 // the next angle of a series and the compare warnings. No clinical content; no score (CLIN-013).
-import type { CompareReason, MediaRow, PhotoAngle } from "../../../../modules/clinical/media/media";
+import type { CompareReason, MediaRow, PhotoAngle, PhotoArea } from "../../../../modules/clinical/media/media";
 
 // In protocol order (PHOTO_ANGLES, schema.ts; a test pins it): client code reads the order from here, so the drizzle schema module never
 // reaches the browser bundle.
@@ -17,6 +17,13 @@ export const REASON_LABEL: Record<CompareReason, string> = {
 };
 // The refusal when the PR-4 ledger holds no active clinical_photo consent (the upload action reads consent_active first).
 export const NO_CONSENT = "Pasien belum memberi persetujuan foto klinis. Catat persetujuannya di Profil Pasien ▸ Persetujuan, lalu ambil foto.";
+// What a photo shows (0271): BC open face photos (body where the facility head opened them), an intimate one only the treating doctor and the facility head.
+export const AREA_LABEL: Record<PhotoArea, string> = { face: "Wajah", body: "Badan", intimate: "Area pribadi" };
+// Nothing is chosen beforehand for who may take more than the face: a body photo saved as "Wajah" would open to BC.
+export type AreaChoice = { area: PhotoArea | ""; agreed: boolean; noFace: boolean; companion: "" | "present" | "declined" };
+export const noArea = (areas: PhotoArea[]): AreaChoice => ({ area: areas.length === 1 ? areas[0] : "", agreed: false, noFace: false, companion: "" });
+export const areaReady = (c: AreaChoice): boolean => c.area !== "" && (c.area !== "intimate" || (c.agreed && c.noFace && c.companion !== ""));
+export const AREA_NAMERS = ["doctor", "nurse", "facility_head"];
 // How many photos a host shows before "Lihat semua (N)".
 export const SHOWN = 12;
 // The roles the database admits (0072): upload media_uploader, remove media_remove; reading is media_readable (BC: photos only).
@@ -52,5 +59,5 @@ export function nextAngle(a: PhotoAngle): PhotoAngle {
   return ANGLES[(ANGLES.indexOf(a) + 1) % ANGLES.length];
 }
 
-// The host paths an action may revalidate (the three hosts of the panel).
-export const HOST_PATH = /^\/(pemeriksaan|pendampingan|pasien)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// The host paths an action may revalidate (the four hosts of the panel).
+export const HOST_PATH = /^\/(pemeriksaan|pendampingan|pasien|ruang)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

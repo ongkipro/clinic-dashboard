@@ -9,8 +9,10 @@ import { withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
+import { attachOpeningDeposit } from "../../../../modules/cashier/deposits/deposits";
 import { issueKasirInvoice, openKasirInvoice } from "../../../../modules/cashier/kasir/kasir";
-import { cancelPackage, interruptedToBalance, releaseSession, requestSubstitution, reserveSession, setPackageContents, topUpBalance } from "../../../../modules/packages/packages";
+import { cancelPackage, interruptedToBalance, releaseSession, PackageContentsChanged, requestSubstitution, reserveSession, setPackageContents, topUpBalance } from "../../../../modules/packages/packages";
+import { contentsMark } from "../../../../modules/packages/contents";
 import { cancelInstalmentSchedule, setInstalmentSchedule } from "../../../../modules/packages/schedules/schedules";
 import { addBeneficiary, removeBeneficiary } from "../../../../modules/packages/sharing/sharing";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
@@ -19,7 +21,7 @@ import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
 import { known } from "../retry";
 import { rp } from "../labels";
 
-export type PaketState = { error?: string; ok?: string; n?: number; receipt?: string; invoice?: string };
+export type PaketState = { error?: string; ok?: string; n?: number; receipt?: string; invoice?: string; seen?: string };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MONEY = /^\d{1,13}$/;
 const COPY: Record<string, string> = {
@@ -34,11 +36,15 @@ const COPY: Record<string, string> = {
   ERR_PACKAGE_EXPIRED: "Paket sudah tidak berlaku.",
 };
 const REASON: Record<string, string> = {
+  match_details: "Isi nama, nomor HP dan jumlah DP seperti di daftar DP lama.",
+  match_manager: "Nama, nomor HP atau jumlahnya tidak sama dengan data pasien. Minta manajer cabang yang memasangkan.",
   session_in_treatment: "Sesi sedang dipakai di ruang tindakan.",
   session_not_reserved: "Sesi ini tidak lagi dipesan. Muat ulang halaman.",
   package_closed: "Paket sudah ditutup.",
-  package_sold: "Isi paket ini tidak dapat diubah: paket sudah terjual. Terbitkan versi baru di Katalog.",
+  package_sold: "Isi paket ini tidak dapat diubah: paket sudah terjual. Untuk isi yang berbeda, ubah dulu paketnya di Katalog.",
+  package_replaced: "Paket ini sudah punya versi baru, jadi isi ini tidak disimpan. Buka lagi Isi Paket dari Templat Paket.",
   no_session: "Tidak ada sesi tersedia untuk layanan ini.",
+  service_billed: "Layanan ini sudah ada di tagihan kunjungan. Batalkan atau kembalikan dulu tagihannya bila pasien ingin memakai sesi paket.",
   reason: "Tulis alasan (3–500 karakter).",
   contents: "Pilih layanan (tanpa duplikat) dan jumlah 1–50.",
   method_disabled: "Metode ini dimatikan di Pengaturan › Uang & Kasir.",
@@ -49,6 +55,11 @@ const REASON: Record<string, string> = {
   beneficiary_reserved: "Penerima ini masih punya reservasi sesi paket. Batalkan reservasinya dulu.",
   "patient not found": "Pasien tidak ditemukan. Cari ulang.",
   "beneficiary not found": "Penerima manfaat tidak ditemukan. Muat ulang halaman.",
+  // HYG-AUDIT-114 DP awal (imported deposits)
+  "opening deposit is already matched or decided": "DP ini sudah dipasangkan ke janji atau sudah diputuskan. Muat ulang halaman.",
+  "the appointment already has a deposit": "Janji ini sudah punya DP. Pilih janji lain.",
+  "appointment does not match opening deposit scope": "Janji ini tidak cocok: pilih janji pasien yang sama di cabang DP ini yang masih terjadwal.",
+  "active catalog service version required": "Layanan pada janji ini sudah tidak aktif di Katalog. Pilih janji lain.",
   // T-083 schedules (reminders only)
   schedule: "Isi tanggal dan jumlah setiap baris (1–24 baris).",
   schedule_dates: "Tanggal harus berurutan dan baris pertama paling cepat hari ini.",
@@ -141,9 +152,23 @@ export async function topUpAction(p: PaketState, f: FormData): Promise<PaketStat
   const tendered = method === "cash" ? money(str(f, "tendered")) || amount : null;
   if (tendered !== null && (!MONEY.test(tendered) || Number(tendered) < Number(amount))) return stay(p, { error: "Uang diterima kurang dari jumlah." });
   const branch = UUID.test(str(f, "branch")) ? str(f, "branch") : null;
+  const details = method === "cash" ? {} : Object.fromEntries((["bank", "reference"] as const).map((k): [string, string] => [k, str(f, k)]).filter(([, v]) => v));
+  if (Object.values(details).some((v) => v.length > 60)) return stay(p, { error: "Bank dan nomor referensi paling banyak 60 huruf." });
   return run(p, f, (db, key) => topUpBalance(db, key, patient, branch, { method: method as "cash" | "edc" | "transfer", amount: Number(amount),
-    ...(tendered !== null ? { cashTendered: Number(tendered) } : {}) }),
+    ...(tendered !== null ? { cashTendered: Number(tendered) } : {}), ...(Object.keys(details).length ? { details } : {}) }),
     (r) => ({ ok: r.change > 0 ? `Saldo diisi. Struk ${r.number}. Kembalian ${rp(r.change)}.` : `Saldo diisi. Struk ${r.number}.`, receipt: r.receipt_id }));
+}
+
+// DP awal (HYG-AUDIT-114): attach an imported deposit to an appointment of the patient; the database checks role, branch and match.
+export async function attachOpeningDepositAction(p: PaketState, f: FormData): Promise<PaketState> {
+  const deposit = str(f, "deposit");
+  const appointment = str(f, "appointment");
+  if (!UUID.test(deposit) || !UUID.test(appointment)) return stay(p, { error: "Pilih janji untuk DP ini." });
+  // Front office names what the old list says; owner and manager post none of the three (rulebook 14, 0262).
+  const amount = str(f, "match_amount").replace(/\./g, "");
+  const check = f.has("match_name") ? { name: str(f, "match_name"), phone: str(f, "match_phone"), amount: Number(amount) } : undefined;
+  if (check && (!check.name || !check.phone || !MONEY.test(amount))) return stay(p, { error: REASON.match_details });
+  return run(p, f, (db, key) => attachOpeningDeposit(db, key, deposit, appointment, check), () => ({ ok: "DP dipasangkan ke janji ini." }));
 }
 
 // ── Penerima Manfaat (T-082, PR-93): owner, manager, FO/cashier name a family member who may reserve the package's sessions. ──
@@ -185,19 +210,38 @@ export async function scheduleAction(p: PaketState, f: FormData): Promise<PaketS
   if (rcv && out.ok) revalidatePath("/piutang", "layout");
   return out;
 }
+// The form carries what the package held when the person last saw it (`seen`). If somebody else saved in between, nothing is written: the answer
+// shows the present contents, the typed lines stay, and pressing once more replaces them knowingly.
 export async function contentsAction(p: PaketState, f: FormData): Promise<PaketState> {
+  const seen = typeof f.get("seen") === "string" ? str(f, "seen") : undefined;
+  const out = await saveContents(p, f, seen);
+  return out.seen !== undefined || seen === undefined ? out : { ...out, seen };
+}
+async function saveContents(p: PaketState, f: FormData, seen: string | undefined): Promise<PaketState> {
   const version = str(f, "version");
   if (!UUID.test(version)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   const rows: { serviceItemId: string; count: number }[] = [];
   for (let i = 0; i < 20; i++) {
+    if (i > 0 && !f.has(`svc:${i}`)) break; // the form numbers its lines without gaps
     const s = str(f, `svc:${i}`);
-    if (!s) continue;
     const c = str(f, `cnt:${i}`);
-    if (!UUID.test(s) || !/^\d{1,2}$/.test(c) || Number(c) < 1 || Number(c) > 50) return stay(p, { error: REASON.contents });
+    if (!UUID.test(s)) return stay(p, { error: `Pilih layanan di baris ${i + 1}, atau hapus baris itu.` });
+    if (rows.some((r) => r.serviceItemId === s)) return stay(p, { error: `Baris ${i + 1}: layanan ini sudah ada di baris lain.` });
+    if (!/^\d{1,2}$/.test(c) || Number(c) < 1 || Number(c) > 50) return stay(p, { error: `Baris ${i + 1}: isi jumlah sesi 1 sampai 50.` });
     rows.push({ serviceItemId: s, count: Number(c) });
   }
-  if (!rows.length) return stay(p, { error: REASON.contents });
-  return run(p, f, async (db, key) => { await setPackageContents(db, key, version, rows); return null; }, () => ({ ok: "Isi paket disimpan." }));
+  let now: PackageContentsChanged | undefined;
+  const out = await run(p, f, async (db, key) => {
+    await setPackageContents(db, key, version, rows, seen).catch((e) => { if (e instanceof PackageContentsChanged) now = e; throw e; });
+    return null;
+  }, () => ({ ok: "Isi paket disimpan.", seen: contentsMark(rows.map((r) => ({ service_item_id: r.serviceItemId, count: r.count }))) }));
+  const holds = (x: PackageContentsChanged["rows"]) => x.map((r) => `${r.service ?? "Layanan"} ${r.count} sesi`).join(", ") || "kosong";
+  // only the change that waits for its review was filled by somebody: the package on sale still holds what the person saw
+  if (now?.waiting && seen?.split("|")[0] === contentsMark(now.rows)) return { ...out, seen: now.mark, error: `Belum disimpan. Versi baru paket ini, yang masih menunggu review, sudah diisi sendiri: ${holds(now.waiting)}. Isian Anda masih ada. Tekan Simpan Isi Paket sekali lagi untuk mengganti isi kedua versi dengan isian Anda.` };
+  if (now) return { ...out, seen: now.mark, error: `Belum disimpan. Orang lain baru saja mengubah isi paket ini menjadi: ${holds(now.rows)}.${now.waiting ? ` Versi barunya, yang masih menunggu review, berisi: ${holds(now.waiting)}.` : ""} Isian Anda masih ada. Tekan Simpan Isi Paket sekali lagi untuk menggantinya dengan isian Anda.` };
+  // The catalogue pages say which packages are still empty (N12); they live outside the Kasir layout.
+  if (out.ok) for (const x of ["/katalog", "/layanan"]) revalidatePath(x, "layout");
+  return out;
 }
 
 // ── Tukar Sesi (HYG-AUDIT-22; 19 §2.7, BILL-11): FO/cashier or a manager asks to swap an available or reserved session to another service

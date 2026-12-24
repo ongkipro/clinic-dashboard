@@ -1,11 +1,15 @@
-// CRM automation scenarios (PR-94, UX-55; T-097, migration 0112, DEC-109). The seven SET-19 scenarios (H-3 reminder, aftercare H+1,
+// CRM automation scenarios (PR-94, UX-55; T-097, migrations 0112 and 0243, DEC-109). The seven SET-19 scenarios (H-3 reminder, aftercare H+1,
 // satisfaction H+7, plan H+14, no next booking H+21, product refill H-5, birthday) run in an unbound worker scan: one occurrence per
 // (scenario, source, offset), queued through the T-094 outbound queue under a per-patient daily cap (SET-19 batas_harian; an excess goes
 // to the first day with room within 7 days). Marketing proposes SET-19 drafts; Admin Pusat or the owner decides (a decision writes the
-// setting as the approver). The delivery log shows ids, codes and — by role and consent — the patient's name; never a message body.
+// setting as the approver). Since 0243 (P27) care and promo have their own templates, the promo scenarios (rencana, isi_ulang, ulang_tahun and
+// the review request ulasan, 3 days after a visit) make no row while the legal gate is closed, and a refill needs a cosmetic with days of
+// supply. The delivery log shows ids, codes and — by role and consent — the patient's name; never a message body.
 import type pg from "pg";
 import { CommandError, runCommand, type ErrorCode } from "../../../lib/command";
+import { countEachTenant } from "../../../lib/each-tenant";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
+import type { OUTBOUND_SKIP_REASONS } from "../../messaging/schema";
 import type { AUTOMATION_SCENARIOS, AUTOMATION_SKIPS } from "../schema";
 
 export type AutomationScenario = (typeof AUTOMATION_SCENARIOS)[number];
@@ -31,13 +35,17 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
 
 // The scan on an unbound worker connection (the platform worker runs it every few minutes, then the outbound dispatch).
 export async function runAutomationScan(worker: pg.Pool | pg.ClientBase, now?: Date): Promise<{ considered: number }> {
-  return (await worker.query<{ r: { considered: number } }>(`select automation_scan($1::timestamptz) r`, [now?.toISOString() ?? null])).rows[0].r;
+  // one clinic per transaction (HYG-AUDIT-118)
+  return { considered: await countEachTenant(worker, "crm.automation", `select (automation_scan_tenant($1, $2::timestamptz) ->> 'considered')::integer as n`,
+    now?.toISOString() ?? null) };
 }
 
+// `failed` includes a failure Meta reported after the send; `unknown` is a send without an answer for 15 minutes (never resent; DEC-106, 0193).
+export type DeliveryState = "queued" | "sending" | "sent" | "failed" | "skipped" | "unknown";
 export type LogRow = { id: string; scenario: AutomationScenario; branch_id: string; branch_name: string; original_planned_for: string;
-  planned_for: string | null; cap_deferred_days: number; capped: boolean; state: "queued" | "sending" | "sent" | "failed" | "skipped";
-  skip_reason: AutomationSkip | null; consent_masked: boolean; patient_name: string | null; patient_mrn: string | null; created_at: string };
-export type LogFilter = "all" | "queued" | "sent" | "capped" | "skipped";
+  planned_for: string | null; cap_deferred_days: number; capped: boolean; state: DeliveryState;
+  skip_reason: AutomationSkip | (typeof OUTBOUND_SKIP_REASONS)[number] | null; consent_masked: boolean; patient_name: string | null; patient_mrn: string | null; created_at: string };
+export type LogFilter = "all" | "queued" | "sent" | "capped" | "skipped" | "failed" | "unknown";
 export const automationLog = (db: pg.ClientBase, scenario: AutomationScenario | null = null, state: LogFilter = "all") =>
   call(async () => (await db.query(`select automation_log_list($1, $2) r`, [scenario, state])).rows[0].r as { role: string; rows: LogRow[] });
 

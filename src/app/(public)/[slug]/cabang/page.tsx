@@ -2,7 +2,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { loadPublicSite, NEUTRAL_NOT_FOUND_META, PublicShell } from "../_shared";
+import { loadPublicSite, NEUTRAL_NOT_FOUND_META, PublicShell, siteButton } from "../_shared";
 
 // Blocking dynamic route so unknown/unpublished/revoked tenants return a real HTTP 404 (not streamed 200).
 export const instant = false;
@@ -72,7 +72,7 @@ export default async function BranchesListPage({
                   href={b.mapUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-[var(--target)] items-center justify-self-start rounded-full border border-[var(--separator)] px-4 text-[0.875rem] font-semibold text-[var(--label)] no-underline"
+                  className={siteButton("outline", "justify-self-start px-4")}
                 >
                   Buka Peta
                 </a>

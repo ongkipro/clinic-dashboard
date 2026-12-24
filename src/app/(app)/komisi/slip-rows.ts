@@ -1,0 +1,20 @@
+// The rows of a commission slip, in the order they add up. Pure: tests/ui/komisi-pages.test.ts holds the sums.
+import type { Slip } from "../../../modules/commission/commission";
+
+export type SlipRow = { label: string; amount: number; total?: boolean };
+export function slipRows(s: Slip, type: Record<string, string>, month: (key: string) => string): SlipRow[] {
+  const n = (v: number | null) => Number(v ?? 0);
+  const less = (v: number | null) => (n(v) === 0 ? 0 : -n(v));
+  const months = s.recovered_months.map((m) => m.month).filter((m): m is string => m !== null).map(month);
+  const rest: SlipRow[] = s.recovered === null
+    // a batch from before 0269
+    ? [{ label: "Penyesuaian", amount: n(s.adjustments) }, { label: "Bawaan bulan lalu", amount: less(s.carry_forward_in) }, { label: "Dibawa ke bulan berikutnya", amount: n(s.carry_forward_out) }]
+    : [{ label: "Penurunan karena refund atau koreksi", amount: less(s.lowered) }, { label: `Potongan utang lama${months.length > 0 ? ` (komisi yang dibayar ${months.join(", ")})` : ""}`, amount: less(s.recovered) }];
+  return [
+    ...s.types.map((t) => ({ label: `Komisi ${type[t.type] ?? "lain"} (${t.count})`, amount: n(t.amount) })),
+    ...(s.types.length === 1 ? [] : [{ label: "Jumlah komisi", amount: n(s.gross), total: true }]),
+    ...rest.filter((r) => r.amount !== 0),
+    { label: s.withheld === null ? "Dibayarkan" : "Jumlah sebelum pajak", amount: n(s.net_payable), total: true },
+    ...(s.withheld === null ? [] : [{ label: "Pajak dipotong", amount: less(s.withheld) }, { label: "Diterima", amount: n(s.net_payable) - n(s.withheld), total: true }]),
+  ];
+}

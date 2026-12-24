@@ -1,11 +1,11 @@
 // One header for every sign-in step on both surfaces (sign-in, second factor, enrolment,
 // lock, invitation): the product mark, the title and one lead line. The product name the
 // sign-in screens show lives here, in one place.
-import { Shield, Stethoscope } from "lucide-react";
+import { Flower2, Shield } from "lucide-react";
 import s from "./auth.module.css";
 
 const BRAND = {
-  app: { Icon: Stethoscope, name: "Clinic Dashboard" },
+  app: { Icon: Flower2, name: "Clinic Dashboard" },
   vendor: { Icon: Shield, name: "Konsol Vendor" },
 } as const;
 

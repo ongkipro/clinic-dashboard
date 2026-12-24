@@ -159,5 +159,14 @@ export async function leadGet(db: pg.ClientBase, leadId: string): Promise<LeadVi
   const k = r.lead.contact_name_enc ? await keys(db, false) : null;
   return { ...r, lead: strip(k, r.lead) as LeadDetail };
 }
+/** When the booked patient of a lead comes: the lead's own appointment, also after it was moved; once that one is cancelled, the next one made for the same
+ *  patient since. Null when none is open. A role that may not read appointments (row level security) sees none. */
+export const leadAppointment = async (db: pg.ClientBase, appointmentId: string) => ((await db.query(`with recursive c as (
+    select id, starts_at, state, rescheduled_to from appointments where id = $1
+    union all select a.id, a.starts_at, a.state, a.rescheduled_to from appointments a join c on a.id = c.rescheduled_to)
+  select id, starts_at from (
+    select id, starts_at, 0 as later from c where state in ('held','booked','confirmed','arrived')
+    union all select a.id, a.starts_at, 1 from appointments a join appointments o on o.tenant_id = a.tenant_id and o.patient_id = a.patient_id and a.created_at > o.created_at
+     where o.id = $1 and a.state in ('held','booked','confirmed','arrived')) x order by later, starts_at limit 1`, [appointmentId])).rows[0] as { id: string; starts_at: Date } | undefined) ?? null;
 export type CampaignList = { role: string; can_manage: boolean; campaigns: { id: string; name: string; code: string; channel: CampaignChannel; active: boolean; leads: number }[] };
 export const campaignList = (db: pg.ClientBase) => call(async () => (await db.query(`select campaigns_list() r`)).rows[0].r as CampaignList);

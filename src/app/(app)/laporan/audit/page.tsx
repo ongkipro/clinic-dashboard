@@ -1,39 +1,48 @@
 // Laporan Audit page (19 §2.13, UX-53; Auditor & Owner).
 // Reuses the exact Audit Internal core reader (zero duplication, zero patient identity).
 // HYG-AUDIT-1: the approvals list and the export have no auditor reader yet (an R3 definer), so their permanent "Belum tersedia" cards
-// are not rendered; the rows use the shared ReportTable (cards below 700 px, a focusable table region above).
+// are not rendered. One table for the period; the stock count has its own line because its reader looks back 60 days at most.
+import { History, SearchCheck } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
-import { KpiRow, ListPage, ReportTable } from "../../../../components/templates/templates";
-import { LoadingList } from "../../../../components/ui/states";
-import { todayJakarta } from "../../audit/internal/data";
-import { rp, STOCK_COUNT_WINDOW_NOTE } from "../../audit/internal/labels";
+import { ListPage, ReportTable } from "../../../../components/templates/templates";
+import { READ_LIMIT, todayJakarta, UUID } from "../../audit/internal/data";
+import { rp } from "../../audit/internal/labels";
 import { loadAuditInternalPage } from "../../audit/internal/server";
 import { day } from "../../keuangan/kewajiban/labels";
-import { FormDateRangePicker } from "../../../../components/ui/form-date";
-import { FormSelect } from "../../../../components/ui/form-select";
+import { ReportFilter } from "../_components/report-filter";
+import { BACK, REPORT_NOTE } from "../notes";
 
 export const metadata: Metadata = { title: "Laporan Audit — Clinic Dashboard" };
 const TITLE = "Laporan Audit";
-
-const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
+// The reader lists at most READ_LIMIT rows of a kind; the values are totals without that limit.
+const jumlah = <T,>(rows: readonly T[], of: (r: T) => boolean = () => true) => `${rows.filter(of).length}${rows.length === READ_LIMIT ? " atau lebih" : ""}`;
 
 async function Body({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const res = await loadAuditInternalPage(await searchParams);
+  const sp = await searchParams;
+  const res = await loadAuditInternalPage(sp);
   if (res.kind === "redirect") redirect(res.to);
+  // The picker offers a range of more than a year, which the reader refuses: the filter stays, back on this month, with the limit.
+  if (res.kind === "not-found" && res.badPeriod) {
+    const t = todayJakarta();
+    const branchId = typeof sp.cabang === "string" && UUID.test(sp.cabang) ? sp.cabang : null;
+    return (
+      <ListPage as="section" title={TITLE} back={BACK}
+        state={{ kind: "filtered-empty", message: "Periode ini tidak dapat dipakai. Pilih paling lama 366 hari, sampai hari ini.", clearHref: "/laporan/audit" }}
+        toolbar={<ReportFilter path="/laporan/audit" from={`${t.slice(0, 8)}01`} to={t} max={t} branchId={branchId} />} />
+    );
+  }
   if (res.kind === "not-found") notFound();
   if (res.kind === "forbidden") {
-    return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "laporan audit" }} />;
+    return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "laporan audit", page: "/laporan/audit" }} />;
   }
 
   const d = res.data;
-  const today = todayJakarta();
   const discountSum = d.totals.manualDiscountTotal;
   const voidSum = d.totals.voidTotal;
   const refundSum = d.totals.paidRefundTotal;
@@ -41,69 +50,45 @@ async function Body({
   const cashVarSum = d.totals.cashVarianceTotal;
 
   return (
-    <ListPage as="section" title={TITLE} state={{ kind: "rows" }}>
-      <form
-        method="get"
-        action="/laporan/audit"
-        aria-label="Filter periode laporan audit"
-        className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs @min-[44em]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] @min-[44em]:items-end"
-      >
-        <label className="grid min-w-0 content-start gap-1.5 text-sm font-medium">
-          Periode
-          <FormDateRangePicker defaultFrom={d.from} defaultTo={d.to} max={today} />
-        </label>
-        <label className="grid min-w-0 content-start gap-1.5 text-sm font-medium">
-          Cabang
-          <FormSelect name="cabang" defaultValue={d.branchId ?? ""}>
-            <option value="">Semua Cabang</option>
-            {d.branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </FormSelect>
-        </label>
-        <button
-          type="submit"
-          className="inline-flex min-h-[var(--target)] cursor-pointer items-center justify-center rounded-lg border border-border bg-secondary px-4 text-sm font-medium text-secondary-foreground shadow-xs hover:bg-secondary-pressed"
-        >
-          Terapkan
-        </button>
-      </form>
-
-      <KpiRow
-        items={[
-          { label: "Diskon manual", value: String(d.manualDiscounts.length), basis: `Nilai ${rp(discountSum)}` },
-          { label: "Tagihan dibatalkan", value: String(d.voids.length), basis: `Nilai ${rp(voidSum)}` },
-          { label: "Refund", value: String(d.refunds.length), basis: `Nilai ${rp(refundSum)}` },
-          { label: "Hapus buku piutang", value: String(d.writeOffs.length), basis: `Nilai ${rp(writeOffSum)}` },
-        ]}
-      />
-
-      {/* the four tiles above already carry those counts and values: the table holds the variances (the stock count keeps its own window) */}
-      <section aria-labelledby="h-ringkasan-audit" className={panel}>
-        <h2 id="h-ringkasan-audit" className="m-0 text-base font-semibold text-foreground">
-          {`Rekap audit · ${d.from === d.to ? day(d.from) : `${day(d.from)} – ${day(d.to)}`}`}
-        </h2>
+    <ListPage
+      as="section"
+      title={TITLE}
+      back={BACK}
+      subtitle={`${REPORT_NOTE["laporan-audit"]}.`}
+      state={{ kind: "rows" }}
+      secondary={[
+        { label: "Audit Internal", icon: <SearchCheck aria-hidden="true" />, href: `/audit/internal?${new URLSearchParams({ dari: d.from, sampai: d.to, ...(d.branchId ? { cabang: d.branchId } : {}) })}` },
+        { label: "Log Audit", icon: <History aria-hidden="true" />, href: "/audit" },
+      ]}
+      toolbar={<ReportFilter path="/laporan/audit" from={d.from} to={d.to} max={todayJakarta()} branches={d.branches} branchId={d.branchId} keep={{ dari: d.from, sampai: d.to }}
+        note={`Periode ${d.from === d.to ? day(d.from) : `${day(d.from)} – ${day(d.to)}`}`} />}
+    >
+      {/* from t4 the stock count stands beside the table */}
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t4/page:grid-cols-[minmax(0,8fr)_minmax(0,4fr)]">
+      <section aria-labelledby="h-ringkasan-audit" data-slot="list-card" className="grid min-w-0 gap-3 @t3/page:[&_th:first-child]:w-[30%] @t3/page:[&_th:nth-child(2)]:w-[26%]">
+        <h2 id="h-ringkasan-audit" className="m-0 text-base font-semibold text-foreground">Yang perlu diperiksa</h2>
         <ReportTable
-          caption="Selisih pada periode"
+          caption="Yang perlu diperiksa pada periode ini"
           columns={[{ id: "kategori", label: "Kategori" }, { id: "jumlah", label: "Jumlah", numeric: true }, { id: "nilai", label: "Nilai", numeric: true }]}
           rows={[
-            { kategori: "Selisih kas shift", jumlah: String(d.cashVariances.length), nilai: rp(cashVarSum) },
-            { kategori: `Selisih hitung stok (${STOCK_COUNT_WINDOW_NOTE.toLowerCase()})`, jumlah: String(d.stockVariances.length), nilai: "—" },
+            { kategori: "Diskon manual", jumlah: String(d.manualDiscounts.length), nilai: rp(discountSum) },
+            { kategori: "Tagihan dibatalkan", jumlah: jumlah(d.voids), nilai: rp(voidSum) },
+            { kategori: "Refund", jumlah: jumlah(d.refunds, (r) => !r.payout), nilai: rp(refundSum) },
+            ...(d.refunds.some((r) => r.payout) || d.totals.payoutTotal !== 0 ? [{ kategori: "Saldo dicairkan", jumlah: jumlah(d.refunds, (r) => r.payout), nilai: rp(d.totals.payoutTotal) }] : []),
+            { kategori: "Hapus buku piutang", jumlah: jumlah(d.writeOffs), nilai: rp(writeOffSum) },
+            { kategori: "Selisih kas shift", jumlah: jumlah(d.cashVariances), nilai: rp(cashVarSum) },
           ]}
         />
-        <ul className="m-0 grid list-none gap-1 p-0 text-sm">
-          <li>
-            <Link href={`/audit/internal?${new URLSearchParams({ dari: d.from, sampai: d.to, ...(d.branchId ? { cabang: d.branchId } : {}) })}`} className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Audit Internal</Link>
-            <span className="text-muted-foreground"> — rincian per transaksi</span>
-          </li>
-          <li>
-            <Link href="/audit" className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]">Log Audit</Link>
-            <span className="text-muted-foreground"> — riwayat perubahan data</span>
-          </li>
-        </ul>
+        <p className="m-0 text-xs leading-relaxed text-muted-foreground">Jumlah diskon dan refund termasuk yang ditolak atau belum disetujui. Nilainya hanya dari diskon pada tagihan yang berlaku dan refund yang sudah dibayar.</p>
       </section>
+      <section aria-labelledby="h-selisih-stok" className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-[var(--radius-group)] border border-border bg-card p-4">
+        <div className="grid min-w-0 flex-[1_1_16rem] gap-0.5">
+          <h2 id="h-selisih-stok" className="m-0 text-base font-semibold text-foreground">Selisih hitung stok</h2>
+          <p className="m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">Hitung stok pada periode ini, termasuk yang belum diterapkan, paling lama 60 hari terakhir.</p>
+        </div>
+        <p className="m-0 text-sm font-medium tabular-nums">{d.stockVariances.length === 0 ? "Tidak ada" : `${d.stockVariances.length} batch`}</p>
+      </section>
+      </div>
     </ListPage>
   );
 }
@@ -114,10 +99,8 @@ export default function LaporanAuditPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   return (
-    // @container: the filter and grids below size by this page's own width (their @min-[..] classes had no container ancestor, so the
-    // filter stayed a stacked three-row phone layout at 1440, V3)
-    <main className="@container mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <Suspense fallback={<LoadingList rows={5} />}>
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <Suspense fallback={<ListPage as="section" title={TITLE} back={BACK} state={{ kind: "loading" }} />}>
         <Body searchParams={searchParams} />
       </Suspense>
     </main>

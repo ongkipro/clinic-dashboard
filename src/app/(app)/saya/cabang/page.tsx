@@ -9,8 +9,8 @@ export const metadata: Metadata = { title: "Ganti Cabang — Clinic Dashboard" }
 
 export default function Page() {
   return (
-    <main className="mx-auto grid w-full max-w-[760px] min-w-0 gap-4">
-      <PageTitle title="Ganti Cabang" />
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <PageTitle title="Ganti Cabang" subtitle="Halaman menampilkan data cabang yang dipilih." back={{ label: "Saya", href: "/saya" }} />
       <Suspense fallback={<LoadingList rows={3} />}>
         <SwitchBody kind="branch" />
       </Suspense>

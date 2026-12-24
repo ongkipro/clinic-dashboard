@@ -89,14 +89,17 @@ export const decode = {
   },
   k25(raw: unknown) {
     const r = obj(raw, "k25");
-    const labels = new Map<string, string>();
+    const codes = new Map<string, { code: string; no: number }>();
     const us: PromoUsageFact[] = arr(r.usages, "usages").map((x) => {
       const o = obj(x, "usage");
       const version = str(o.version, "usage.version");
-      labels.set(version, `${str(o.code, "usage.code")} v${int(o.version_no, "usage.version_no")}`);
+      codes.set(version, { code: str(o.code, "usage.code"), no: int(o.version_no, "usage.version_no") });
       return { promo: str(o.promo, "usage.promo"), version, branch: str(o.branch_id, "usage.branch_id"), state: oneOf(o.state, ["reserved", "consumed", "released"] as const, "usage.state"),
         day: optDay(o.day, "usage.day"), discount: int(o.discount, "usage.discount"), lineValue: int(o.line_value, "usage.line_value"), refundedInPeriod: int(o.refunded_in_period, "usage.refunded_in_period") };
     });
+    // the code as the clinic wrote it; only when a period holds several versions of one code does a row say which rule it is
+    const several = (code: string) => [...codes.values()].filter((c) => c.code === code).length > 1;
+    const labels = new Map([...codes].map(([version, c]) => [version, several(c.code) ? `${c.code} (aturan ke-${c.no})` : c.code]));
     return { period: { from: day(r.from, "from"), to: day(r.to, "to") } as Period, us, labels };
   },
   k26(raw: unknown) {

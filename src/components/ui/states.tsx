@@ -1,9 +1,16 @@
 // UI-5 state patterns (10 §State Copy Patterns). Copy is passed in by the screen; these
 // components fix the shape: loading is a skeleton with no text, empty states carry one
 // action, errors carry recovery, blocked states say why and who can unblock.
-import { AlertCircle, CheckCircle2, Inbox, Lock, SearchX, ShieldAlert } from "lucide-react";
-import { Button } from "./button";
+import { cn } from "cn";
+import { AlertCircle, CheckCircle2, Lock, ShieldAlert } from "lucide-react";
+import Link from "next/link";
+import type { Role } from "../../auth/policy";
+import { landingFor, NAV, ROLE_LABEL, SAYA } from "../shell/nav";
+import { ErrorLine } from "../shell/not-open";
+import { Button, buttonVariants } from "./button";
 import { Skeleton } from "./skeleton";
+import { StateTile } from "./state-tile";
+import { Tile } from "./tile";
 
 export { Skeleton };
 
@@ -11,47 +18,31 @@ export function LoadingList({ rows = 3, label = "Memuat" }: { rows?: number; lab
   return (
     <div role="status" aria-busy="true" aria-label={label} className="grid gap-2.5">
       {Array.from({ length: rows }, (_, i) => (
-        <Skeleton key={i} className="h-12 w-full rounded-[var(--radius-group)]" />
+        <Skeleton key={i} className="h-12 w-full" />
       ))}
     </div>
   );
 }
 
-function Panel({
-  children,
-  role,
-  icon,
-  tone = "default",
-}: {
-  children: React.ReactNode;
-  role?: "status" | "alert";
-  icon?: React.ReactNode;
-  tone?: "default" | "danger" | "warning";
-}) {
-  const toneCls =
-    tone === "danger"
-      ? "border-destructive/30 bg-danger-soft/55"
-      : tone === "warning"
-        ? "border-warning/30 bg-warning-soft/55"
-        : "border-border bg-card";
+// Volum's state block: a tile in the colour of the page's subject (neutral for a closed page, red icon for an error), one line and one
+// action, centred on a white card. An error stands there from the first frame.
+function Panel({ children, role, icon }: { children: React.ReactNode; role: "status" | "alert"; icon: React.ReactNode }) {
   return (
-    <div
-      role={role}
-      className={`flex min-w-0 items-start gap-3 rounded-[var(--radius-group)] border p-4 shadow-xs ${toneCls}`}
-    >
-      {icon && <span className="mt-0.5 shrink-0">{icon}</span>}
-      <div className="grid min-w-0 flex-1 justify-items-start gap-2.5">{children}</div>
+    <div role={role} className="flex min-w-0 flex-col items-center justify-center gap-3 rounded-[var(--radius-group)] border border-border bg-card px-4 py-10 text-center">
+      {icon}
+      {children}
     </div>
   );
 }
+const LINE = "m-0 max-w-md text-sm font-medium text-foreground [overflow-wrap:anywhere]";
 
-// "Belum ada {objek}." + primary action
-export function EmptyState({ message, action, onAction }: { message: string; action?: string; onAction?: () => void }) {
+// "Belum ada {objek}." + primary action. art: a scene (src/components/art) in place of the icon.
+export function EmptyState({ message, action, onAction, art }: { message: string; action?: string; onAction?: () => void; art?: React.ReactNode }) {
   return (
-    <Panel role="status" icon={<Inbox aria-hidden="true" className="size-4 text-muted-foreground" />}>
-      <p className="m-0 text-sm text-muted-foreground">{message}</p>
+    <Panel role="status" icon={art ?? <StateTile of="empty" />}>
+      <p className={LINE}>{message}</p>
       {action && (
-        <Button size="sm" onClick={onAction}>
+        <Button size="sm" className="mt-1" onClick={onAction}>
           {action}
         </Button>
       )}
@@ -62,9 +53,9 @@ export function EmptyState({ message, action, onAction }: { message: string; act
 // "Tidak ada {objek} untuk filter ini." + "Hapus Filter"
 export function FilteredEmptyState({ message, onClear }: { message: string; onClear?: () => void }) {
   return (
-    <Panel role="status" icon={<SearchX aria-hidden="true" className="size-4 text-muted-foreground" />}>
-      <p className="m-0 text-sm text-muted-foreground">{message}</p>
-      <Button variant="outline" size="sm" onClick={onClear}>
+    <Panel role="status" icon={<StateTile of="filtered" />}>
+      <p className={LINE}>{message}</p>
+      <Button variant="outline" size="sm" className="mt-1" onClick={onClear}>
         Hapus Filter
       </Button>
     </Panel>
@@ -74,21 +65,49 @@ export function FilteredEmptyState({ message, onClear }: { message: string; onCl
 // TD-51 message + "Coba Lagi"
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <Panel role="alert" tone="danger" icon={<AlertCircle aria-hidden="true" className="size-4 text-destructive" />}>
-      <p className="m-0 text-sm font-medium text-destructive">{message}</p>
-      <Button variant="outline" size="sm" onClick={onRetry}>
+    <Panel role="alert" icon={<AlertCircle aria-hidden="true" strokeWidth={1.75} className="size-8 shrink-0 text-destructive" />}>
+      <p className={LINE}><ErrorLine message={message} /></p>
+      <Button variant="outline" size="sm" className="mt-1" onClick={onRetry}>
         Coba Lagi
       </Button>
     </Panel>
   );
 }
 
-// "Anda tidak memiliki akses ke {objek}."
-export function PermissionState({ object }: { object: string }) {
-  return (
-    <Panel role="status" icon={<Lock aria-hidden="true" className="size-4 text-muted-foreground" />}>
-      <p className="m-0 text-sm text-muted-foreground">Anda tidak memiliki akses ke {object}.</p>
+// "Anda tidak memiliki akses ke {objek}.", whom the page is for, whom to ask (the two roles that manage staff access; no name, no phone:
+// RULEBOOK ACCESS-28), and a way out. One of `page` and `roles` is always given, so every refusal says who may open it. It never renders <main>: the page does.
+// - title: the page's name as H1, for a refusal that returns before the page's own PageTitle.
+// - page: the page's address in the menu (nav.ts, "/stok/kartu"); its roles are read there, so the line cannot drift. Left out when the
+//   reader's own role is among them (then something else refused), or when the page is for every role.
+// - roles: whom the page is for, when its menu row does not name them all (or it has none).
+// - art: a scene (src/components/art) in place of the lock.
+// - role: the acting role (ctx.r); it names the button after its landing page. Without it "/" sends each role to its own.
+export type Refusal = { object: string; role?: string; art?: React.ReactNode } & ({ page: string; roles?: readonly Role[] } | { page?: undefined; roles: readonly Role[] });
+// Whom to ask for access: Owner and Admin Pusat manage it, and neither is sent to themselves.
+const ask = (role?: string) => (role === "owner" ? null : role === "admin_pusat" ? "Hubungi Owner bila Anda membutuhkannya." : "Hubungi Owner atau Admin Pusat bila Anda membutuhkannya.");
+const EITHER = new Intl.ListFormat("id", { type: "disjunction" });
+const MENU = [...NAV.flatMap((g) => g.pages), ...SAYA];
+export function PermissionState({ object, title, page, role, roles: named, art }: Refusal & { title?: string }) {
+  const roles = named ?? [...new Set(MENU.filter((p) => p.href === page).flatMap((p) => p.roles))];
+  const landing = role && Object.hasOwn(ROLE_LABEL, role) ? landingFor(role as Role) : undefined;
+  const panel = (
+    <Panel role="status" icon={art ?? <Tile icon={Lock} size="xl" />}>
+      <div className="grid justify-items-center gap-1">
+        <p className={LINE}>Anda tidak memiliki akses ke {object}.</p>
+        {roles.length > 0 && roles.length < Object.keys(ROLE_LABEL).length && !roles.some((r) => r === role) && <p className="m-0 max-w-md text-xs text-muted-foreground [overflow-wrap:anywhere]">Halaman ini untuk peran {EITHER.format(roles.map((r) => ROLE_LABEL[r]))}.</p>}
+        {ask(role) && <p className="m-0 max-w-md text-xs text-muted-foreground [overflow-wrap:anywhere]">{ask(role)}</p>}
+      </div>
+      <Link href={landing?.href ?? "/"} prefetch={false} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-1 no-underline")}>
+        {`Buka ${landing?.label ?? "halaman utama"}`}
+      </Link>
     </Panel>
+  );
+  if (!title) return panel;
+  return (
+    <div className="grid min-w-0 gap-4">
+      <h1 className="m-0 text-xl font-bold leading-7 tracking-[-0.02em] text-foreground [overflow-wrap:anywhere] min-[700px]:text-2xl min-[700px]:leading-8">{title}</h1>
+      {panel}
+    </div>
   );
 }
 
@@ -96,12 +115,13 @@ export function PermissionState({ object }: { object: string }) {
 const sentence = (s: string) => `${s.replace(/\.+$/, "")}.`;
 export function BlockedState({ reason, unblock }: { reason: string; unblock: string }) {
   return (
-    <Panel role="status" tone="warning" icon={<ShieldAlert aria-hidden="true" className="size-4 text-warning" />}>
-      <p className="m-0 text-sm">
-        <span className="font-semibold text-foreground">{sentence(reason)}</span>{" "}
+    <div role="status" className="flex min-w-0 items-start gap-3 rounded-[var(--radius-group)] border border-warning/25 bg-warning-soft/40 px-4 py-3">
+      <ShieldAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+      <p className="m-0 min-w-0 flex-1 text-sm">
+        <span className="font-medium text-foreground">{sentence(reason)}</span>{" "}
         <span className="text-[var(--label-2)]">{sentence(unblock)}</span>
       </p>
-    </Panel>
+    </div>
   );
 }
 
@@ -110,7 +130,7 @@ export function SuccessNotice({ message }: { message: string }) {
   return (
     <p
       role="status"
-      className="m-0 flex items-center gap-2 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success"
+      className="arrive m-0 flex items-center gap-2 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success"
     >
       <CheckCircle2 aria-hidden="true" className="size-4 shrink-0" />
       <span>{message}</span>

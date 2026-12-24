@@ -24,6 +24,11 @@ export type ChartConfig = Record<
 
 type ChartContextProps = {
   config: ChartConfig
+  // The series a legend entry points at (hover or focus) or keeps (press); the other series fade.
+  active: string | null
+  pinned: string | null
+  point: (key: string | null) => void
+  pin: (key: string) => void
 }
 
 const ChartContext = React.createContext<ChartContextProps | null>(null)
@@ -57,14 +62,29 @@ function ChartContainer({
 }) {
   const uniqueId = React.useId()
   const chartId = `chart-${id ?? uniqueId.replace(/:/g, "")}`
+  const [pointed, setPointed] = React.useState<string | null>(null)
+  const [pinned, setPinned] = React.useState<string | null>(null)
+  const active = pointed ?? pinned
+  const context = React.useMemo(
+    () => ({
+      config,
+      active,
+      pinned,
+      point: setPointed,
+      pin: (key: string) => setPinned((now) => (now === key ? null : key)),
+    }),
+    [config, active, pinned]
+  )
 
   return (
-    <ChartContext.Provider value={{ config }}>
+    <ChartContext.Provider value={context}>
       <div
         data-slot="chart"
         data-chart={chartId}
+        data-highlight={active ?? undefined}
         className={cn(
-          "flex aspect-video justify-center text-xs [&_.recharts-cartesian-axis-tick_text]:fill-muted-foreground [&_.recharts-cartesian-grid_line]:stroke-border/50 [&_.recharts-curve.recharts-tooltip-cursor]:stroke-border [&_.recharts-dot]:stroke-transparent [&_.recharts-layer]:outline-hidden [&_.recharts-polar-grid_]:stroke-border [&_.recharts-radial-bar-background-sector]:fill-muted [&_.recharts-rectangle.recharts-tooltip-cursor]:fill-muted [&_.recharts-reference-line_]:stroke-border [&_.recharts-sector]:outline-hidden [&_.recharts-sector]:stroke-transparent [&_.recharts-surface]:outline-hidden",
+          // Without a height of its own a chart takes it from its width, up to 24rem: on a wide page it grows wider, not taller than the window.
+          "flex aspect-video max-h-96 w-full min-w-0 justify-center text-xs [&_.recharts-cartesian-axis-tick_text]:fill-muted-foreground [&_.recharts-cartesian-grid_line]:stroke-border [&_.recharts-curve.recharts-tooltip-cursor]:stroke-input [&_.recharts-dot]:stroke-transparent [&_.recharts-layer]:outline-hidden [&_.recharts-polar-grid_]:stroke-border [&_.recharts-radial-bar-background-sector]:fill-muted [&_.recharts-rectangle.recharts-tooltip-cursor]:fill-muted [&_.recharts-reference-line_]:stroke-border [&_.recharts-sector]:outline-hidden [&_.recharts-sector]:stroke-transparent [&_.recharts-surface]:rounded-md [&_.recharts-surface]:outline-none [&_.recharts-surface:focus-visible]:outline-2 [&_.recharts-surface:focus-visible]:outline-offset-2 [&_.recharts-surface:focus-visible]:outline-ring [&_.recharts-surface:focus-visible]:outline-solid",
           className
         )}
         {...props}
@@ -78,6 +98,21 @@ function ChartContainer({
       </div>
     </ChartContext.Provider>
   )
+}
+
+// While one series is highlighted, every mark drawn in another series' colour fades. Matching the paint keeps the charts free of
+// extra props: a series may be painted with its config colour or with the --color-<key> variable.
+function highlightRules(id: string, config: ChartConfig): string[] {
+  const keys = Object.keys(config)
+  return keys.map((key) => {
+    const paints = [`var(--color-${key})`, config[key].color].filter(Boolean)
+    const marks = paints.flatMap((p) => [`[stroke="${p}"]`, `[fill="${p}"]`]).join(", ")
+    const others = keys.filter((k) => k !== key).map((k) => `[data-chart=${id}][data-highlight="${k}"]`)
+    const scope = `[data-chart=${id}] .recharts-surface :is(${marks})`
+    return `${scope} { transition: opacity var(--dur-press); }${
+      others.length ? `\n:is(${others.join(", ")}) .recharts-surface :is(${marks}) { opacity: 0.25; }` : ""
+    }`
+  })
 }
 
 const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }) => {
@@ -107,6 +142,7 @@ ${colorConfig
 }
 `
           )
+          .concat(highlightRules(id, config))
           .join("\n"),
       }}
     />
@@ -190,7 +226,7 @@ function ChartTooltipContent({
   return (
     <div
       className={cn(
-        "grid min-w-32 items-start gap-1.5 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl",
+        "grid min-w-32 items-start gap-1.5 rounded-lg border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md",
         className
       )}
     >
@@ -241,7 +277,7 @@ function ChartTooltipContent({
                     )}
                     <div
                       className={cn(
-                        "flex flex-1 justify-between leading-none",
+                        "flex flex-1 justify-between gap-4 leading-none",
                         nestLabel ? "items-end" : "items-center"
                       )}
                     >
@@ -252,9 +288,9 @@ function ChartTooltipContent({
                         </span>
                       </div>
                       {item.value != null && (
-                        <span className="font-mono font-medium text-foreground tabular-nums">
+                        <span className="font-semibold text-foreground tabular-nums">
                           {typeof item.value === "number"
-                            ? item.value.toLocaleString()
+                            ? item.value.toLocaleString("id-ID")
                             : String(item.value)}
                         </span>
                       )}
@@ -281,7 +317,7 @@ function ChartLegendContent({
   hideIcon?: boolean
   nameKey?: string
 } & RechartsPrimitive.DefaultLegendContentProps) {
-  const { config } = useChart()
+  const { config, active, pinned, point, pin } = useChart()
 
   if (!payload?.length) {
     return null
@@ -290,7 +326,7 @@ function ChartLegendContent({
   return (
     <div
       className={cn(
-        "flex items-center justify-center gap-4",
+        "flex flex-wrap items-center justify-center gap-1",
         verticalAlign === "top" ? "pb-3" : "pt-3",
         className
       )}
@@ -302,24 +338,32 @@ function ChartLegendContent({
           const itemConfig = getPayloadConfigFromPayload(config, item, key)
 
           return (
-            <div
+            <button
               key={index}
+              type="button"
+              aria-pressed={pinned === key}
+              onPointerEnter={() => point(key)}
+              onPointerLeave={() => point(null)}
+              onFocus={() => point(key)}
+              onBlur={() => point(null)}
+              onClick={() => pin(key)}
               className={cn(
-                "flex items-center gap-1.5 [&>svg]:h-3 [&>svg]:w-3 [&>svg]:text-muted-foreground"
+                "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md border border-transparent px-2 text-xs text-foreground transition-colors duration-[var(--dur-press)] hover:bg-accent active:bg-pressed active:duration-0 max-md:min-h-[44px] pointer-coarse:min-h-11 aria-pressed:bg-tint-select aria-pressed:text-tint-ink [&>svg]:h-3 [&>svg]:w-3 [&>svg]:text-muted-foreground",
+                active !== null && active !== key && "text-muted-foreground"
               )}
             >
               {itemConfig?.icon && !hideIcon ? (
                 <itemConfig.icon />
               ) : (
                 <div
-                  className="h-2 w-2 shrink-0 rounded-[2px]"
+                  className="size-2 shrink-0 rounded-full"
                   style={{
                     backgroundColor: item.color,
                   }}
                 />
               )}
               {itemConfig?.label}
-            </div>
+            </button>
           )
         })}
     </div>

@@ -21,6 +21,7 @@ export const BOARD_DOWN = "Papan Hari Ini belum bisa dibaca";
 export const CALENDAR_DOWN = "Jadwal hari ini belum bisa dibaca";
 export const TENDERS_DOWN = "Total per metode belum bisa dibaca";
 export const UNKNOWN_METHOD = "Metode pembayaran belum dikenali";
+export const BLIND = "Tampil setelah uang di laci dihitung"; // 0197: no cash figure of an open shift for whoever counts it
 export const REPEATED_METHOD = "Metode pembayaran muncul dua kali";
 const OTHERS = 5;
 
@@ -58,17 +59,18 @@ const gap = (reason: string): Count => ({ state: "unavailable", reason });
 
 // The per-tender expectation (cash_shift_expected / the frozen count lines): one row per method, balance included (shown apart, never money in). A shape the view cannot type
 // (an unknown or repeated method, a count that is not a number) makes the whole block unavailable; one unreadable amount makes only that cell unavailable.
-export function tendersOf(expected: unknown, href: string): TenderBlock {
+export function tendersOf(expected: unknown, href: string, blind = false): TenderBlock {
   if (!Array.isArray(expected)) return { state: "unavailable", reason: TENDERS_DOWN };
   const seen = new Set<string>();
   const rows: TenderRow[] = [];
+  const hide = (n: unknown): Amount => (blind && n === null ? { state: "unavailable", reason: BLIND } : amountOf(n));
   for (const e of expected as Record<string, unknown>[]) {
     const method = e?.method;
     if (typeof method !== "string" || !(TENDER_ORDER as string[]).includes(method)) return { state: "unavailable", reason: UNKNOWN_METHOD };
     if (seen.has(method)) return { state: "unavailable", reason: REPEATED_METHOD };
     seen.add(method);
     if (!nat(e.payments)) return { state: "unavailable", reason: BAD_VALUE };
-    rows.push({ method: method as TenderMethod, payments: e.payments, received: amountOf(e.received), paidOut: amountOf(e.paid_out), href });
+    rows.push({ method: method as TenderMethod, payments: e.payments, received: hide(e.received), paidOut: hide(e.paid_out), href });
   }
   return { state: "value", rows };
 }
@@ -133,7 +135,7 @@ export async function summaryIn(db: pg.ClientBase, role: string, activeBranchId:
   const others = await guarded(db, "cash_shift_list", () => openAt(wide ? branch.id : null));
 
   const base = `${SHIFT}/${s.id}`;
-  const tenders = tendersOf(d.expected, `${base}#tender`);
+  const tenders = tendersOf(d.expected, `${base}#tender`, d.blind === true);
   const to = (path: string, p: Record<string, string>) => `${path}?${new URLSearchParams(p)}`;
   const owed = (d.open_tagihan ?? {}) as { count?: unknown; total?: unknown };
   const owedOk = nat(owed.count) && nat(owed.total);
@@ -141,7 +143,7 @@ export async function summaryIn(db: pg.ClientBase, role: string, activeBranchId:
     shift: { label: "Shift kasir", cashier: s.cashier.name, state: s.state, openedAt: openedLabel(s.opened_at, tz, day), href: base },
     tenders,
     moneyIn: { ...reconcileMoneyIn(tenders, d.k23?.received), href: `${base}#tender` },
-    sales: { ...amountOf(d.k23?.sales), href: `${base}#ringkasan` },
+    sales: { ...(d.blind === true && d.k23?.sales === null ? { state: "unavailable" as const, reason: BLIND } : amountOf(d.k23?.sales)), href: `${base}#ringkasan` },
     arrivals: { count: board.ok ? val(board.value.visits.filter((v) => localDate(v.checkedInAt, tz) === board.value.today).length) : gap(BOARD_DOWN), href: to("/hari-ini", { cabang: branch.id, tampilan: "semua" }) },
     noShows: { count: cal.ok ? val(cal.value.appointments.filter((a) => a.state === "no_show").length) : gap(CALENDAR_DOWN), href: to("/jadwal", { cabang: branch.id, tampilan: "hari", tanggal: day }) },
     openVisits: { count: board.ok ? val(board.value.visits.filter((v) => v.closedAt === null).length) : gap(BOARD_DOWN), href: to("/hari-ini", { cabang: branch.id, tampilan: "menunggu" }) },

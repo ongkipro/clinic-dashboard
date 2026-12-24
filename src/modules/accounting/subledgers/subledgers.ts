@@ -28,9 +28,10 @@ export const LEDGERS = [
   "commission_payable", "vat",
 ] as const;
 export type Ledger = (typeof LEDGERS)[number];
+export type AnyLedger = Ledger | "staff_receivable"; // staff debt (0269): a ledger of its own from kpi_definition_since('k17') on
 export const TRANSACTION_SETS = ["payments", "invoice_lines", "commissions", "stock"] as const;
-export type ExportKind = Ledger | (typeof TRANSACTION_SETS)[number];
-export const EXPORT_KINDS: readonly ExportKind[] = [...LEDGERS, ...TRANSACTION_SETS];
+export type ExportKind = AnyLedger | (typeof TRANSACTION_SETS)[number];
+export const EXPORT_KINDS: readonly ExportKind[] = [...LEDGERS, "staff_receivable", ...TRANSACTION_SETS];
 
 // opening / closing are claimed only when complete (D-C1, Panel 2 R1); known_before_cutover is the sum of the dated movements otherwise.
 export type LedgerRoll = {
@@ -48,7 +49,9 @@ export type VatPeriod = { period: string; pkp: boolean; input_recorded: boolean;
 export type Rollforward = {
   role: string; from: string; to: string; branch_id: string | null; can_record_vat: boolean; can_export: boolean;
   branches: { id: string; name: string; code: string }[];
-  ledgers: Record<Ledger, LedgerRoll>; checks: Record<Ledger, Check> & { receipts: ReceiptsCheck };
+  // staff_receivable only for a period that ends on or after that day; before it a staff debt is a negative part of commission owed
+  ledgers: Record<Ledger, LedgerRoll> & { staff_receivable?: LedgerRoll };
+  checks: Record<Ledger, Check> & { staff_receivable?: Check; receipts: ReceiptsCheck };
   vat: {
     pkp_ever: boolean; cutover_at: string | null; closing_complete: boolean; opening_complete: boolean; periods: VatPeriod[];
     input_credits: { id: string; period: string; amount: number; effective_on: string; evidence_ref: string; reason: string | null; recorded_at: string }[];
@@ -73,9 +76,10 @@ export const rollforward = (db: pg.ClientBase, o: { from: string; to: string; br
   return call(async () => (await db.query(`select subledger_rollforward($1::date, $2::date, $3) as r`, [o.from, o.to, o.branchId ?? null])).rows[0].r as Rollforward);
 };
 
-// One CSV: a header row then data rows (all text). Opaque ids and document numbers only.
+// One CSV: a header row then data rows (all text). Opaque ids and document numbers only; the stock file (0273) also names the item, its batch and expiry.
 export async function exportRows(db: pg.ClientBase, o: { kind: ExportKind; from: string; to: string; branchId?: string | null; staffId?: string | null }) {
   period(o.from, o.to);
+  if (o.kind === "stock") return call(async () => (await db.query<{ r: (string | null)[] }>(`select x as r from stock_journal_export($1::date, $2::date, $3) x`, [o.from, o.to, o.branchId ?? null])).rows.map((x) => x.r));
   return call(async () => (await db.query<Record<string, string>>(`select * from subledger_export($1, $2::date, $3::date, $4, $5)`,
     [o.kind, o.from, o.to, o.branchId ?? null, o.staffId ?? null])).rows.map((r) => [r.c1, r.c2, r.c3, r.c4, r.c5, r.c6, r.c7, r.c8, r.c9]));
 }
@@ -93,13 +97,14 @@ export const toCsv = (rows: (string | null)[][]) => {
   return rows.map((r) => r.slice(0, width).map(csvCell).join(",")).join("\r\n") + "\r\n";
 };
 
-export type VatFact = { taxPeriod: string; amount: number; date: string; reference: string; reason?: string | null };
+export type VatFact = { taxPeriod: string; amount: number; date: string; reference: string; reason?: string | null; supplierInvoiceId?: string | null }; // the invoice: an input credit only (0256)
 async function record(db: pg.ClientBase, fn: "vat_input_credit_record" | "vat_payment_record", key: string, f: VatFact) {
   if (!isCalendarDate(f.date)) throw new SubledgerError("ERR_INVALID_INPUT", "date");
   await assertProductionGoLive(db);
   const input = fn === "vat_input_credit_record";
   const p: Record<string, Json> = { tax_period: f.taxPeriod, amount: f.amount, [input ? "effective_on" : "paid_on"]: f.date, [input ? "evidence_ref" : "ntpn"]: f.reference };
   if (f.reason) p.reason = f.reason;
+  if (input && f.supplierInvoiceId) p.supplier_invoice_id = f.supplierInvoiceId;
   const out = await call(() => runCommand<string>(db, { command: fn, key, body: p }, async (c) => (await c.query(`select ${fn}($1, $2::jsonb) as r`, [key, JSON.stringify(p)])).rows[0].r as string));
   if (!out.ok) throw out.error;
   return { id: out.result, replayed: out.replayed };

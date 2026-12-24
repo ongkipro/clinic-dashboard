@@ -1,59 +1,48 @@
 "use client";
 // Keluarga / Wali list (HYG-NAV-2): the filter runs in the browser over the households already rendered, so a patient's name never goes
-// into a URL or a request (as Daftar Pasien posts its query, T-041).
-import { ChevronRight } from "lucide-react";
-import Link from "next/link";
-import { useId, useState } from "react";
-import { filterHouseholds, type Household } from "./model";
-import { FIELD_INPUT } from "../../../../components/ui/form-styles";
+// into a URL or a request (as Daftar Pasien posts its query, T-041). One row per patient, the patients of one guardian together.
+import { useState } from "react";
+import { type DataColumn, DataTable } from "../../../../components/templates/data-table";
+import { PersonCell } from "../../../../components/templates/person";
+import { Button } from "../../../../components/ui/button";
+import { SECTION_H2 } from "../../../../components/ui/form-styles";
+import { FilteredEmptyState } from "../../../../components/ui/states";
+import { RELATION } from "../[id]/labels";
+import { filterHouseholds, type Household, type Link as GuardianLink } from "./model";
 
-const muted = "m-0 text-sm text-muted-foreground";
-const input = FIELD_INPUT;
-export const RELATION: Record<string, string> = { ayah: "Ayah", ibu: "Ibu", wali: "Wali", lainnya: "Lainnya" };
+const STEP = 25;
+type Row = { h: Household; c: GuardianLink };
+// the relation is the guardian's to this patient, never the patient's own role
+const relation = (c: GuardianLink) => RELATION[c.relation] ?? c.relation;
+const phone = (h: Household) => h.phone ?? "Tanpa nomor HP";
 
-export function Households({ all }: { all: Household[] }) {
+const COLUMNS: [DataColumn<Row>, ...DataColumn<Row>[]] = [
+  { id: "wali", label: "Wali", cell: ({ h }) => <PersonCell name={h.guardianName} href={h.guardianPatientId ? `/pasien/${h.guardianPatientId}` : undefined} detail={h.guardianPatientId ? "Juga pasien klinik" : undefined} /> },
+  { id: "hp", label: "Nomor HP", off: ({ h }) => !h.phone, cell: ({ h }) => <span className="tabular">{phone(h)}</span> },
+  { id: "hubungan", label: "Hubungan", cell: ({ c }) => relation(c) },
+  { id: "pasien", label: "Pasien", cell: ({ c }) => <PersonCell name={c.patientName} href={`/pasien/${c.patientId}`} detail={c.patientMrn} /> },
+];
+
+export function Households({ all, note }: { all: Household[]; note?: string }) {
   const [q, setQ] = useState("");
-  const id = useId();
-  const shown = filterHouseholds(all, q);
+  const [limit, setLimit] = useState(STEP);
+  const rows = filterHouseholds(all, q).flatMap((h) => h.children.map((c) => ({ h, c })));
+  const search = (text: string) => { setQ(text); setLimit(STEP); };
   return (
-    <>
-      <div role="search" className="grid w-full max-w-md min-w-0 gap-1">
-        <label htmlFor={id} className="text-sm font-medium text-foreground">Cari wali atau pasien</label>
-        <input id={id} value={q} onChange={(e) => setQ(e.target.value.slice(0, 60))} className={input}
-          placeholder="Nama wali, nama pasien atau No. RM" autoComplete="off" />
+    <div data-slot="list-card" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 rounded-[var(--radius-group)] border border-border bg-card p-[16px] min-[1180px]:p-[24px]">
+      <div className="grid min-w-0 gap-1">
+        <h2 className={SECTION_H2}>Wali dan pasien</h2>
+        <p role="status" className="m-0 text-xs tabular-nums text-muted-foreground">{`Menampilkan ${Math.min(limit, rows.length)} dari ${rows.length} pasien`}</p>
       </div>
-      {shown.length === 0 ? (
-        <div role="status" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-          <p className="m-0 text-[var(--label-2)]">Tidak ada wali untuk filter ini.</p>
-          <button type="button" onClick={() => setQ("")} className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Hapus Filter</button>
-        </div>
-      ) : (
-        <ul aria-label="Wali dan pasien" className="m-0 grid min-w-0 list-none gap-3 p-0 min-[1180px]:grid-cols-2">
-          {shown.map((h) => (
-            <li key={h.key} className="grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-              <div className="grid gap-0.5">
-                <span className="font-semibold [overflow-wrap:anywhere]">{h.guardianName}</span>
-                <span className={muted}>{h.phone ?? "Tanpa nomor HP"}{h.guardianPatientId ? " · juga terdaftar sebagai pasien" : ""}</span>
-                {h.guardianPatientId && <Link href={`/pasien/${h.guardianPatientId}`} className="inline-flex min-h-[var(--target)] items-center self-start text-[var(--tint)]">Profil wali</Link>}
-              </div>
-              <ul aria-label={`Pasien dengan wali ${h.guardianName}`} className="m-0 grid list-none gap-1 p-0">
-                {h.children.map((c) => (
-                  <li key={c.patientId}>
-                    <Link href={`/pasien/${c.patientId}`} className="flex min-h-[var(--target)] min-w-0 items-center gap-2 rounded-[var(--radius-field)] border-t border-border px-3 py-2 text-[var(--label)] no-underline hover:bg-[var(--accent)]">
-                      <span className="grid min-w-0 flex-1 gap-0.5">
-                        <span className="font-semibold [overflow-wrap:anywhere]">{c.patientName}</span>
-                        {/* the relation is the guardian's to this patient ("wali: Ibu"), never the patient's own role */}
-                        <span className={muted}>{`${c.patientMrn} · wali: ${RELATION[c.relation] ?? c.relation}`}</span>
-                      </span>
-                      <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ul>
+      <div role="search" className="flex min-w-0 max-[699px]:w-full min-[700px]:w-80 min-[700px]:max-w-full">
+        <input type="search" value={q} onChange={(e) => search(e.target.value.slice(0, 60))} aria-label="Cari wali atau pasien" placeholder="Nama wali, pasien, atau No. RM" autoComplete="off"
+          className="h-8 max-md:h-[44px] pointer-coarse:h-[44px] w-full min-w-0 rounded-md border border-input bg-background px-[12px] text-ellipsis text-base text-foreground shadow-xs outline-none placeholder:text-muted-foreground hover:border-input-hover focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25 md:text-sm" />
+      </div>
+      {rows.length === 0 ? <FilteredEmptyState message="Tidak ada wali untuk filter ini." onClear={() => search("")} /> : (
+        <DataTable caption="Wali dan pasien" columns={COLUMNS} rows={rows.slice(0, limit)} rowKey={({ h, c }) => `${h.key}${c.patientId}`} from="32em" />
       )}
-    </>
+      {rows.length > limit && <div className="grid justify-items-center"><Button type="button" variant="outline" onClick={() => setLimit(limit + STEP)}>Tampilkan lagi</Button></div>}
+      {note && <p className="m-0 text-sm text-muted-foreground">{note}</p>}
+    </div>
   );
 }

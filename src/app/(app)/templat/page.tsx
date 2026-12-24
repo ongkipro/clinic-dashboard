@@ -1,15 +1,25 @@
 // /templat: sends the acting role to its document page (template roles → Templat Dokumen, letter readers → Surat).
 import { redirect } from "next/navigation";
-import { PermissionState } from "../../../components/ui/states";
+import { Suspense } from "react";
+import type { Role } from "../../../auth/policy";
+import { PageTitle } from "../../../components/templates/templates";
+import { LoadingList, PermissionState } from "../../../components/ui/states";
 import { homeFor } from "./data";
+import { LETTER_READERS, TEMPLATE_WRITERS } from "./labels";
 
-export default async function TemplatIndex() {
-  const to = await homeFor();
+async function Body() {
+  const { to, role } = await homeFor();
   if (to) redirect(to);
+  return <PermissionState object="dokumen" roles={[...new Set([...TEMPLATE_WRITERS, ...LETTER_READERS])] as Role[]} role={role} />;
+}
+
+export default function TemplatIndex() {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <h1 className="m-0 text-2xl font-bold leading-8 tracking-[-0.02em] text-foreground">Dokumen</h1>
-      <PermissionState object="dokumen" />
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <PageTitle title="Dokumen" />
+      <Suspense fallback={<LoadingList />}>
+        <Body />
+      </Suspense>
     </main>
   );
 }

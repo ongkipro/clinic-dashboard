@@ -68,7 +68,7 @@ export async function applyCatalogAction(prev: SheetApplyState, f: FormData): Pr
   try {
     const r = await withTenantContext(await appPool(), x.c, (db) => applyCatalogImport(db, key, read.items, x.c.actingRole === "owner", expect));
     revalidatePath("/katalog", "layout");
-    const done = `${r.created} item baru, ${r.updated} item diperbarui (versi baru), ${r.prices} harga cabang diubah; ${r.unchanged} item tetap.`;
+    const done = `${r.created} item baru, ${r.updated} item diperbarui, ${r.prices} harga cabang diubah; ${r.unchanged} item tetap.`;
     return { ok: r.replayed ? `Impor ini sudah diterapkan sebelumnya; tidak ada perubahan baru. ${done}` : `Impor diterapkan: ${done}`, n };
   } catch (e) {
     if (e instanceof ImportRowError) return { error: applyRefusal(e.code, e.rowNo, e.reason), n };

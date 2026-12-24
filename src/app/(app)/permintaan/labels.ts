@@ -10,9 +10,9 @@ export const STATE: Record<string, { tone: "neutral" | "warning" | "success" | "
 };
 // One role vocabulary for the app (nav.ts is canonical, D-36).
 export const roleLabel = (role: string) => (ROLE_LABEL as Record<string, string>)[role] ?? role;
-// "1 Des 2026, 13.15 WIB", kept on one line (no-break spaces) so a phone never splits the date.
+// "1 Des 2026, 13.15 WIB": no-break spaces inside the date and inside the time, so a line breaks only between the two (large text on a phone).
 const fmtAt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
-export const when = (iso: string) => `${fmtAt.format(new Date(iso))} WIB`.replace(/ /g, "\u00a0");
+export const when = (iso: string) => `${fmtAt.format(new Date(iso))} WIB`.replace(/ /g, "\u00a0").replace(",\u00a0", ", ");
 export const UNIT_LABEL: Record<string, string> = { unit: "unit", ml: "ml", mg: "mg", cm2: "cm²" };
 export const PROPOSERS = new Set(["bc", "doctor", "nurse", "therapist"]);
 export const READERS = new Set(["bc", "doctor", "nurse", "therapist", "facility_head", "records_officer"]);
@@ -26,6 +26,8 @@ export function formatDose(micro: number): string {
   const frac = String(micro % 1_000_000).padStart(6, "0").replace(/0+$/, "");
   return frac ? `${int},${frac}` : String(int);
 }
+
+export const doseText = (micro?: number | null, unit?: string | null) => (micro && unit ? ` · ${formatDose(micro)} ${UNIT_LABEL[unit] ?? unit}` : "");
 
 // Who may open /persetujuan-tindakan (persetujuan-tindakan/data.ts READERS, DEC-065): the "Buka Persetujuan Tindakan" link is for them only.
 export const CONSENT_READERS = new Set(["doctor", "nurse"]);

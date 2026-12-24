@@ -9,6 +9,7 @@
 import type pg from "pg";
 import { withTenantContext, type TenantContext } from "../../../db/rls/context";
 import { CommandError, type ErrorCode } from "../../../lib/command";
+import { eachTenant } from "../../../lib/each-tenant";
 import { type AutolarisPort, type Channel, envelopeOk } from "./port";
 
 export class BillingError extends CommandError {
@@ -117,11 +118,39 @@ export const issue = (executor: pg.Pool, now = new Date(), service = "billing.is
 export const recover = (executor: pg.Pool, now = new Date(), service = "billing.recover") => one<number>(executor, `select vendor_billing_recover($1, $2)`, [now, service]);
 export const reminders = (executor: pg.Pool, now = new Date(), service = "billing.reminders") => one<number>(executor, `select vendor_billing_reminders($1, $2)`, [now, service]);
 
-// An approved server_fee_change / invoice_waiver applied by the executor (the request is consumed in the same call; a refusal rolls back).
+// Applies an approved server_fee_change / invoice_waiver on the executor login (the request is consumed in the same call; a refusal rolls back).
 export const applyFeeChange = (executor: pg.Pool, requestId: string, tenantId: string, service = "billing.fee") =>
   one<string>(executor, `select vendor_billing_apply_fee_change($1, $2, $3)`, [requestId, tenantId, service]);
 export const applyWaiver = (executor: pg.Pool, requestId: string, tenantId: string, service = "billing.waiver") =>
   one<string>(executor, `select vendor_billing_apply_waiver($1, $2, $3)`, [requestId, tenantId, service]);
+
+// The worker job (0208): applies every approved fee change and waiver that can be applied now, each in its own statement, per clinic. A fee change
+// becomes a fee version for its month; invoices already issued never change. Applying twice, or by two workers at once, has no second effect:
+// vendor_request_consume takes a request once. It sends nothing: issue, recover, Advice and reminders stay unscheduled (DEC-114).
+export type ApplyResult = { applied: number; refused: number };
+export async function applyApprovedRequests(executor: pg.Pool): Promise<ApplyResult> {
+  const r: ApplyResult = { applied: 0, refused: 0 };
+  await eachTenant(executor, "vendor.billing_apply", async (tenantId) => {
+    const due = (await executor.query<{ id: string; kind: string }>(`select id, kind from vendor_billing_apply_due($1)`, [tenantId])).rows;
+    const failed: unknown[] = [];
+    for (const q of due) {
+      try {
+        await (q.kind === "server_fee_change" ? applyFeeChange : applyWaiver)(executor, q.id, tenantId);
+        r.applied++;
+      } catch (e) {
+        // it changed since the list was read (another worker applied it, the invoice was paid, an earlier approval took the month: 23505, one
+        // fee version per month): the next list leaves it out
+        if (e instanceof BillingError || (e as { code?: string }).code === "23505") r.refused++;
+        else {
+          console.error("billing: apply failed", { request: q.id, code: (e as { code?: string }).code }); // ids and codes only (OBS-1)
+          failed.push(e);
+        }
+      }
+    }
+    if (failed.length) throw failed[0]; // the clinic's other requests were tried; the runner still learns of the failure
+  }, { all: true });
+  return r;
+}
 
 // Saya › Tagihan Server (UX-49) for the bound tenant.
 export type TenantInvoice = {

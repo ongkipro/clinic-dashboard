@@ -5,12 +5,14 @@
 // React resets uncontrolled fields after every form action (requestFormReset, success or refusal), so after a successful answer the
 // form shows what was stored; after a refusal the editor returns the typed values as its defaults (so the reset keeps them) and the
 // comparison keeps the earlier snapshot, so they stay unsaved, and the refusal is offered beside the dependent control. While any editor
-// is unsaved, reloading or leaving the page asks first (beforeunload).
-// lazy: in-app link navigation is not guarded (add a router guard when the App Router has one); another tab's save is not seen
+// is unsaved, reloading or closing the page asks first (beforeunload), and so does a link to another page of the app or to this page for
+// another query (another tab, week or branch).
+// lazy: links only, not the browser's Back and not a router.push (the page switcher); another tab's save is not seen
 // (HYG-AUDIT-90: the signing transaction checks the version the page showed).
 import { type RefObject, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
-const unsaved = new Set<string>();
+const QUESTION = "Perubahan belum disimpan. Tetap pindah halaman?";
+const unsaved = new Map<string, string>(); // editor id -> what a link asks
 const refused = new Map<string, string>();
 const listeners = new Set<() => void>();
 const notify = () => { for (const l of listeners) l(); };
@@ -18,17 +20,40 @@ const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => { listeners.delete(l); };
 };
+let agreed = false; // a link that loads the whole page asked already
 const askBeforeLeaving = (e: BeforeUnloadEvent) => {
+  if (agreed) return;
   e.preventDefault();
   e.returnValue = true; // older browsers ask only when returnValue is set
 };
 
-function mark(id: string, on: boolean) {
+type Click = Pick<MouseEvent, "button" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">;
+/** Whether a plain click on `link` takes this page of the app away. Another site is not asked about here: beforeunload does. */
+export function leavesThisPage(click: Click, link: { href: string; target: string; download?: string }, here: string): boolean {
+  if (click.button !== 0 || click.metaKey || click.ctrlKey || click.shiftKey || click.altKey || link.download || (link.target && link.target !== "_self")) return false;
+  const [to, at] = [new URL(link.href, here), new URL(here)];
+  return to.origin === at.origin && (to.pathname !== at.pathname || to.search !== at.search);
+}
+const askBeforeLink = (e: MouseEvent) => {
+  const link = e.target instanceof Element ? e.target.closest("a[href]") : null;
+  if (!(link instanceof HTMLAnchorElement) || !leavesThisPage(e, link, window.location.href)) return;
+  agreed = window.confirm([...unsaved.values()][0]);
+  if (agreed) setTimeout(() => { agreed = false; }, 1000);
+  else e.preventDefault(); // next/link leaves a click alone that was already prevented
+};
+
+function mark(id: string, on: boolean, question = QUESTION) {
   if (on === unsaved.has(id)) return;
-  if (on) unsaved.add(id);
+  if (on) unsaved.set(id, question);
   else unsaved.delete(id);
-  if (on && unsaved.size === 1) window.addEventListener("beforeunload", askBeforeLeaving);
-  if (unsaved.size === 0) window.removeEventListener("beforeunload", askBeforeLeaving);
+  if (on && unsaved.size === 1) {
+    window.addEventListener("beforeunload", askBeforeLeaving);
+    window.addEventListener("click", askBeforeLink, true);
+  }
+  if (unsaved.size === 0) {
+    window.removeEventListener("beforeunload", askBeforeLeaving);
+    window.removeEventListener("click", askBeforeLink, true);
+  }
   notify();
 }
 
@@ -83,4 +108,13 @@ export function useTrackUnsaved(id: string, ref: RefObject<HTMLFormElement | nul
     };
   }, [id, ref, answer]);
   useEffect(() => () => { mark(id, false); refuse(id, undefined); }, [id]);
+}
+
+/** For a form that counts its own edits (the week grid of Jadwal Staf): unsaved while `on`; a link asks `question`. */
+export function useUnsavedWhile(id: string, on: boolean, question: string) {
+  useEffect(() => {
+    if (!on) return;
+    mark(id, true, question);
+    return () => mark(id, false);
+  }, [id, on, question]);
 }

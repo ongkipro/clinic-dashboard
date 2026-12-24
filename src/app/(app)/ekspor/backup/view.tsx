@@ -1,8 +1,7 @@
 // Status Backup view (UX-32 ▸ Backup; DR-1; T-122 D7).
-import { cn } from "cn";
-import Link from "next/link";
-import { buttonVariants } from "../../../../components/ui/button";
-import { BlockedState } from "../../../../components/ui/states";
+import { Download } from "lucide-react";
+import { FormRow, FormSection } from "../../../../components/templates/form-page";
+import { ListPage } from "../../../../components/templates/templates";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { ROUTE as EKSPOR } from "../model";
 import { instant, TARGETS, type BackupModel, type Signal } from "./model";
@@ -11,7 +10,7 @@ const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 
 function SignalCard({ id, title, s, staleText }: { id: string; title: string; s: Signal; staleText: string }) {
   return (
-    <li className="grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs" data-signal={id} data-state={s.kind}>
+    <li className="grid min-w-0 content-start gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 @t4/page:p-6" data-signal={id} data-state={s.kind}>
       <p className={muted}>{title}</p>
       {s.kind === "not_measured" ? (
         <>
@@ -21,7 +20,7 @@ function SignalCard({ id, title, s, staleText }: { id: string; title: string; s:
         </>
       ) : (
         <>
-          <p className="m-0 text-base font-semibold [overflow-wrap:anywhere]">{`${instant(s.at)} WIB`}</p>
+          <p className="m-0 text-base font-medium [overflow-wrap:anywhere]">{`${instant(s.at)} WIB`}</p>
           {s.stale ? (
             <StatusBadge tone="warning" className="justify-self-start">{staleText}</StatusBadge>
           ) : (
@@ -37,36 +36,34 @@ function SignalCard({ id, title, s, staleText }: { id: string; title: string; s:
 // F2-06 (a): the page container lives on <main> (page.tsx) like every other page; this view fills it.
 export function BackupView({ model }: { model: BackupModel }) {
   return (
-    <>
-      <header className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-        <h1 className="m-0 min-w-0 text-2xl font-bold leading-8 tracking-[-0.02em] text-foreground [overflow-wrap:anywhere]">Status Backup</h1>
-        {model.kind === "ok" && (
-          // F2-07: the catalogue's "tombol minta ekspor" — a button, not a lone text link.
-          <Link href={EKSPOR} className={cn(buttonVariants({ variant: "secondary" }), "no-underline")}>
-            Ekspor data klinik
-          </Link>
-        )}
-      </header>
-      {model.kind === "blocked" ? (
-        <BlockedState reason={model.reason} unblock={model.unblock} />
-      ) : (
+    // F2-07: the catalogue's "tombol minta ekspor" is a button, not a lone text link.
+    <ListPage pair
+      as="section"
+      title="Status Backup"
+      subtitle="Kapan data klinik terakhir dicadangkan vendor."
+      secondary={model.kind === "ok" ? [{ label: "Ekspor data klinik", href: EKSPOR, icon: <Download /> }] : undefined}
+      state={model.kind === "blocked" ? { kind: "blocked", reason: model.reason, unblock: model.unblock } : { kind: "rows" }}
+    >
+      {model.kind === "ok" && (
         <>
-          {model.backup.kind === "not_measured" && model.drill.kind === "not_measured" && (
-            <p className={muted}>Status backup belum terhubung ke halaman ini. Tanyakan laporan backup terakhir kepada vendor.</p>
+          {model.backup.kind === "not_measured" && model.drill.kind === "not_measured" ? (
+            // nothing measured: one notice, not a card per signal with the same words
+            <section aria-label="Status backup dari vendor" data-state="not_measured" className="grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 @t4/page:p-6">
+              <StatusBadge tone="warning" className="justify-self-start">Belum terpantau</StatusBadge>
+              <p className="m-0 max-w-[70ch] text-sm text-foreground">{`${model.backup.why}, begitu juga hasil uji pemulihan. Tanyakan laporan backup terakhir kepada vendor.`}</p>
+            </section>
+          ) : (
+            <ul aria-label="Status backup dari vendor" className="m-0 grid min-w-0 list-none grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-4 p-0">
+              <SignalCard id="backup" title="Backup terakhir" s={model.backup} staleText="Lebih dari 26 jam" />
+              <SignalCard id="drill" title="Uji pemulihan terakhir" s={model.drill} staleText="Lebih dari satu kuartal" />
+            </ul>
           )}
-          <ul aria-label="Status backup dari vendor" className="m-0 grid min-w-0 list-none grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-3 p-0">
-            <SignalCard id="backup" title="Backup terakhir" s={model.backup} staleText="Lebih dari 26 jam" />
-            <SignalCard id="drill" title="Uji pemulihan terakhir" s={model.drill} staleText="Lebih dari satu kuartal" />
-          </ul>
-          <section aria-labelledby="backup-target" className="grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-            <h2 id="backup-target" className="m-0 text-base font-semibold text-foreground">Target pemulihan</h2>
-            <p className={muted}>
-              {`Target vendor: data yang hilang paling banyak ${TARGETS.rpoMinutes} menit terakhir, layanan pulih dalam ${TARGETS.rtoHours} jam.`}
-            </p>
-            <p className={muted}>Angka ini target dari vendor, belum hasil uji. Pemulihan dilakukan oleh vendor, tidak dari halaman ini.</p>
-          </section>
+          <FormSection title="Target pemulihan" description="Angka ini target dari vendor, belum hasil uji. Pemulihan dilakukan oleh vendor, tidak dari halaman ini.">
+            <FormRow label="Data yang bisa hilang"><p className="m-0 text-sm">{`Paling banyak ${TARGETS.rpoMinutes} menit terakhir`}</p></FormRow>
+            <FormRow label="Layanan pulih"><p className="m-0 text-sm">{`Dalam ${TARGETS.rtoHours} jam`}</p></FormRow>
+          </FormSection>
         </>
       )}
-    </>
+    </ListPage>
   );
 }

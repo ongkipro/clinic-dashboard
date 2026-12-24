@@ -2,7 +2,6 @@
 export type ContentRow = { seq: number; service: string | null; count: number };
 export const rupiah = (n: number) => `Rp${new Intl.NumberFormat("id-ID").format(n)}`;
 export const sessions = (rows: readonly ContentRow[]) => rows.reduce((s, r) => s + r.count, 0);
-export const validity = (days: number | null) => (days === null ? "Tanpa batas" : `${new Intl.NumberFormat("id-ID").format(days)} hari`);
 // Minimum DP of a package price at minDpPct (CD-04): rounded up to whole rupiah so the paid floor is never below the percentage.
 export function minDp(price: number, pct: number | null): number | null {
   if (pct === null) return null;

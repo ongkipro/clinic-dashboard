@@ -1,0 +1,52 @@
+/* The rows of a FormSection (form-page.tsx), as Volum's settings card: a hairline above every row; label and help at the left, the field at
+   the right once the card itself has 36rem (large text keeps them under each other). A <Field> (ui/field.tsx) that is a direct child is
+   laid out here, so a form gets the look without changing its fields. */
+.rows {
+  container-type: inline-size;
+}
+.rows > :not([type="hidden"]) {
+  border-top: 1px solid var(--border);
+  padding: 16px;
+}
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
+@container (min-width: 36rem) {
+  .rows > :not([type="hidden"]) {
+    padding: 20px 24px;
+  }
+  .row,
+  .rows > [data-slot="field"] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    column-gap: 24px;
+  }
+  .rows > [data-slot="field"] {
+    grid-template-rows: auto 1fr;
+    row-gap: 4px;
+  }
+  .rows > [data-slot="field"] > * {
+    grid-column: 2;
+  }
+  .rows > [data-slot="field"] > label {
+    grid-area: 1 / 1;
+  }
+  .rows > [data-slot="field"] > label + * {
+    grid-row: 1 / span 2;
+    align-self: start; /* a long help text never stretches the field */
+  }
+  /* the help of a Field (its id ends in -h) goes under the label; the error stays under the control */
+  .rows > [data-slot="field"] > p[id$="-h"] {
+    grid-area: 2 / 1;
+  }
+}
+/* From here a wider card leaves room at the right instead of drawing a longer field (ADAPTIVE.md 4.5): 60em is what the third and the two thirds have at
+   this width. The cards of the settings (64em) stay under it, so the buttons of their rows share one edge. */
+@container (min-width: 65em) {
+  .row,
+  .rows > [data-slot="field"] {
+    grid-template-columns: minmax(0, 20em) minmax(0, 40em);
+  }
+}

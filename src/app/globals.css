@@ -1,13 +1,178 @@
-/* Global entry: the DESIGN.md tokens, Tailwind and shadcn/ui theme (src/styles). */
+/* Global entry: the DESIGN.md tokens, Tailwind and shadcn/ui theme (src/styles), the own drawings, and the shared answers to pointer and press. */
 @import "../styles/tokens.css";
+@import "../styles/art.css";
+@import "../styles/layer.css";
+@import "../styles/figures.css";
 
-/* Native checkboxes, radios and ranges take the tint (HYG-AUDIT-1 X2, seen on /otomasi); a utility such as accent-[var(--tint)] still overrides it. */
+/* A link stays pressed until its page is there: every `active:` look also holds for a link marked data-pressed (components/shell/going.tsx). */
+@custom-variant active (&:active, &[data-pressed]);
+/* The name of a row opens it: the row answers with it. Unlayered, so the row's own hover fill does not win. */
+#konten tbody tr:has(a[href]:active, a[data-pressed]) {
+  background-color: var(--pressed);
+  transition: none;
+}
+/* Words that open something and have no box and no pressed look of their own (a name, a link in a text, a summary) stand on a plate while
+   they are pressed, and until their page is there. The plate is paint only: nothing around it moves. */
+:is(#konten, [data-slot="drawer-content"], [data-slot="dialog-content"]) :is(a[href], summary):is(:active, [data-pressed]):not([class*="active:"], [class*="after:"], .press, .chip-item, .tile, .figure-link *) {
+  background-color: var(--pressed);
+  transition: none;
+  &:not([class*="px-"]) { box-shadow: 0 0 0 3px var(--pressed); }
+  &:not([class*="px-"], [class*="rounded"]) { border-radius: 6px; } /* a corner that is there stays */
+}
+@media (hover: hover) {
+  #konten a[class~="underline"]:hover { text-decoration-thickness: 2px; }
+}
+
+/* Native ranges and progress bars take the tint, and so do checkboxes and radios where the drawing below does not apply. */
 @layer base {
   input[type="checkbox"],
   input[type="radio"],
   input[type="range"],
   progress {
     accent-color: var(--tint);
+  }
+}
+
+/* Native checkboxes and radios look like ui/checkbox.tsx: 16 px, white, the field boundary, the accent when chosen. Screen only:
+   paper drops fills, and forced colours need the system's own drawing. The mark is a clip-path, so no data: URI (vendor CSP). */
+@media screen and (forced-colors: none) {
+  @layer base {
+    input:is([type="checkbox"], [type="radio"]) {
+      appearance: none;
+      display: inline-grid;
+      flex-shrink: 0;
+      place-content: center;
+      width: 1rem;
+      height: 1rem;
+      border: 1px solid var(--control-border);
+      border-radius: 4px;
+      background: var(--surface);
+      box-shadow: var(--shadow-control);
+      cursor: pointer;
+      transition: background-color var(--dur-press) ease, border-color var(--dur-press) ease;
+    }
+    input[type="radio"] {
+      border-radius: 50%;
+    }
+    @media (hover: hover) {
+      input:is([type="checkbox"], [type="radio"]):hover:not(:disabled) {
+        border-color: var(--control-border-hover);
+      }
+    }
+    input:is([type="checkbox"], [type="radio"])[aria-invalid="true"] {
+      border-color: var(--danger);
+    }
+    input:is([type="checkbox"], [type="radio"]):disabled {
+      cursor: not-allowed;
+      border-color: var(--border);
+      background: var(--surface-2);
+      box-shadow: none;
+    }
+    input[type="checkbox"]:is(:checked, :indeterminate) {
+      border-color: var(--tint);
+      background: var(--tint);
+    }
+    input[type="radio"]:checked {
+      border-color: var(--tint);
+      background: var(--tint);
+    }
+    /* Unavailable and chosen: grey, never faded, so the mark stays readable. */
+    input:is([type="checkbox"], [type="radio"]):is(:checked, :indeterminate):disabled {
+      border-color: transparent;
+      background: var(--label-2);
+    }
+    @media (hover: hover) {
+      input:is([type="checkbox"], [type="radio"]):is(:checked, :indeterminate):hover:not(:disabled) {
+        border-color: var(--tint-pressed);
+        background: var(--tint-pressed);
+      }
+    }
+    /* The mark is always there and fades in when chosen (.tick in layer.css has the times). */
+    input[type="checkbox"]::before {
+      content: "";
+      width: 0.75rem;
+      height: 0.75rem;
+      background: var(--on-tint);
+      clip-path: polygon(12% 48%, 0 60%, 38% 96%, 100% 22%, 87% 11%, 37% 71%);
+      opacity: 0;
+    }
+    input[type="checkbox"]:indeterminate::before {
+      clip-path: inset(42% 8%);
+    }
+    input[type="radio"]::before {
+      content: "";
+      width: 0.375rem;
+      height: 0.375rem;
+      border-radius: 50%;
+      background: var(--on-tint);
+      opacity: 0;
+    }
+    input:is([type="checkbox"], [type="radio"]):is(:checked, :indeterminate)::before {
+      opacity: 1;
+    }
+  }
+  /* A mouse gets 16 px everywhere, also where a page asks for 20 px; touch keeps the larger mark. */
+  @media (pointer: fine) {
+    input:is([type="checkbox"], [type="radio"]):not(.sr-only) {
+      width: 1rem;
+      height: 1rem;
+    }
+  }
+}
+
+/* Forced colours drop fills and shadows, the only sign of a chosen segment, a highlighted menu row or a button that cannot be used. */
+@media (forced-colors: active) {
+  :is([data-slot="form-segmented"], [data-slot="toggle-group"]) > [data-state="on"],
+  [data-slot="toggle"][data-state="on"],
+  [data-slot="tabs-trigger"][data-state="active"],
+  :is([data-slot="select-item"], [role^="menuitem"])[data-highlighted],
+  [data-slot="command-item"][data-selected="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  /* A focus ring drawn as a shadow (days, months and hours of the pickers) is dropped here. */
+  [class*="focus-visible:ring-2"]:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+  /* A row may hold a link or an icon with its own colour, which disappears on the Highlight fill. */
+  :is([data-slot="select-item"], [role^="menuitem"])[data-highlighted] *,
+  [data-slot="command-item"][data-selected="true"] * {
+    color: inherit;
+  }
+  /* outline-hidden draws a box around every row here; only the highlighted one is marked. */
+  :is([data-slot="select-item"], [data-slot="command-item"], [role^="menuitem"]) {
+    outline: none;
+  }
+  [class~="group/button"]:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) {
+    border-color: GrayText;
+    color: GrayText;
+  }
+}
+
+/* One focus ring for every host. The shells set the same ring unlayered; this one also reaches what renders outside them
+   (dialogs, sheets, popovers, the public pages). A primitive that needs an inset ring still overrides it with a utility. */
+/* A quiet line of running text in the staff app ends at 65ch however wide its page is (ADAPTIVE.md section 3). Not a message in a box, a line
+   that is itself a row, or one cut on purpose. Base layer: a page's own max-w-* wins. */
+@layer base {
+  #konten main p.text-muted-foreground:not([class*="border"], [class*="text-center"], [class*="flex"], [class*="grid"], .truncate) {
+    max-width: 65ch;
+  }
+}
+
+/* Going back with Shift+Tab, a control stops under the header (56 px, sticky), not behind it. A section's own scroll-mt-* wins. */
+@layer base {
+  #konten :is(a[href], button, summary, input, select, textarea, [tabindex="0"]) {
+    scroll-margin-top: 72px;
+    @media (max-width: 699.98px) { scroll-margin-bottom: 88px; } /* the tab bar */
+  }
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
 }
 
@@ -20,6 +185,8 @@
 @media (pointer: coarse) {
   :root {
     --target: 44px;
+    /* iPad Safari zooms the page into a focused field below 16 px, so 14 px is for a mouse only. */
+    --control-text: 1rem;
   }
   @layer base {
     :is(a[href], button, summary, select, input, [role="button"], [role="tab"], [role="combobox"]):not(
@@ -32,6 +199,10 @@
     label:has(> input:is([type="checkbox"], [type="radio"])) {
       min-height: 44px;
     }
+  }
+  /* The list search sets its own 14 px from 768 px; same iPad zoom, same answer. */
+  label > input[type="search"] {
+    font-size: var(--control-text);
   }
   /* A control that already asks for 44 px on compact (`max-md:min-h-[44px]` next to a 32 px desktop min-h utility,
      in primitives and pages alike) gets it on every coarse pointer too; unlayered, so it outranks that utility. */
@@ -50,6 +221,51 @@
   :is([data-slot="popover-content"], [data-slot="select-content"], [data-slot="dropdown-menu-content"])
     :is(a[href], button, [role="option"], [role^="menuitem"]) {
     min-height: 44px;
+  }
+}
+
+/* Pickers in a toolbar row (data-slot="toolbar" on the row) are Volum's outline buttons: hairline, 32 px, 500. Their text and chevron
+   name them; a picker used as a field keeps the 3:1 boundary. */
+[data-slot="toolbar"][data-slot] :is([data-slot="select-trigger"], [data-slot="combobox-trigger"], [data-slot="date-range-trigger"], [data-slot="native-select"]) {
+  font-weight: 500; /* in every state: the words must not change width under the focus */
+  &:not(:focus-visible, [aria-invalid="true"]) { border-color: var(--border); }
+  &:is(:active, [aria-expanded="true"]):not(:disabled) { background-color: var(--pressed); transition-duration: 0s; }
+  @media (hover: hover) {
+    &:hover:not(:active, :disabled, [aria-expanded="true"]) { background-color: var(--sidebar-hover); }
+  }
+}
+@media (min-width: 768px) and (pointer: fine) {
+  [data-slot="toolbar"] :is([data-slot="select-trigger"], [data-slot="combobox-trigger"], [data-slot="date-range-trigger"], [data-slot="native-select"], input[type="search"]) {
+    min-height: 2rem;
+    padding-block: 0.25rem;
+  }
+}
+
+/* One look for every field (text, area, select and picker triggers), on every host. Unlayered on purpose: the shells'
+   `:focus-visible` outline is unlayered too and drew a second, square box around a field that already shows its own ring.
+   Hover darkens the border; focus is a tint border plus one ring that follows the field's corners. Border width, radius,
+   size and font size never change between states, so nothing jumps or zooms. tests/ui/field-states.test.ts holds this. */
+@media (hover: hover) {
+  :is(input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="file"], [type="range"]), textarea, select, [data-slot="select-trigger"], [data-slot="combobox-trigger"], [data-slot="date-range-trigger"]):hover:not(:focus-visible, :disabled, [aria-invalid="true"]) {
+    border-color: var(--control-border-hover);
+  }
+}
+:is(input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="file"], [type="range"]), textarea, select, [data-slot="select-trigger"], [data-slot="combobox-trigger"], [data-slot="date-range-trigger"]):focus-visible {
+  outline: none !important;
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 25%, transparent);
+}
+:is(input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="file"], [type="range"]), textarea, select, [data-slot="select-trigger"], [data-slot="combobox-trigger"], [data-slot="date-range-trigger"])[aria-invalid="true"]:focus-visible {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 25%, transparent);
+}
+/* A field inside a frame: the frame shows the state, the inner input stays bare. */
+:is([data-slot="date-input"], [data-slot="month-input"], [data-slot="datetime-input"], [data-slot="time-input"], [data-slot="command-input"], [data-slot="input-group-control"], label:focus-within > input[type="search"]):focus-visible {
+  box-shadow: none !important;
+}
+@media (forced-colors: active) {
+  :is(input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="file"], [type="range"]), textarea, select, [data-slot="select-trigger"], [data-slot="combobox-trigger"], [data-slot="date-range-trigger"]):focus-visible {
+    outline: 2px solid Highlight !important;
   }
 }
 

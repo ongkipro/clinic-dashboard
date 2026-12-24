@@ -3,6 +3,7 @@
 // entry points of drizzle/0185 (platform_owner and onboarding), which log every outcome and re-check the caller's authority before
 // every exit (HYG-008b; a refusal there is logged in its own transaction by `call`).
 import type pg from "pg";
+import type { Queryable } from "../../../lib/each-tenant";
 import { ipQuotaKey } from "../../../lib/turnstile";
 import { hmacHex } from "../../public-site/booking/db";
 import { call, type ConsoleCall } from "../tenants/tenants";
@@ -30,6 +31,16 @@ export function demoApplication(db: pg.Pool, c: ConsoleCall, id: string | null) 
 export function setDemoApplication(db: pg.Pool, c: ConsoleCall, id: string | null, state: string, expected: string, note: string) {
   return call<{ state: DemoState }>(db, `select vendor_console_demo_application_set($1, $2, $3, $4, $5, $6) as r`,
     [c.token, c.ip, id, state, expected, note], { object: id });
+}
+
+// ACCESS-14: the applicant asked to be removed. Name, clinic, city, contacts and notes go; the state, dates and consent stay.
+export function clearDemoApplication(db: pg.Pool, c: ConsoleCall, id: string | null, expected: string) {
+  return call(db, `select vendor_console_demo_application_clear($1, $2, $3, $4) as r`, [c.token, c.ip, id, expected], { object: id });
+}
+
+// The daily job (0264): empties applications past their period. Answers 0 while no rule is in force, which is how it ships.
+export async function clearDueDemoApplications(db: Queryable): Promise<number> {
+  return (await db.query<{ n: number }>(`select demo_application_clear_due() as n`)).rows[0].n;
 }
 
 // The site's own applications are counted by this source (DEC-219 (3): no analytics).

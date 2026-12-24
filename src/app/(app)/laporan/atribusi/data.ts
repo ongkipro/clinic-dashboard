@@ -1,9 +1,10 @@
 // Atribusi & Sumber Rujukan core reader (19 §2.10, UX-38 report, K13).
-// Uses dashboard_kpi('k13', from, to, branch) — zero migration, zero patient identity.
+// dashboard_kpi('k13') for the figures, report_lead_assignees for the staff names of the same leads; no patient identity.
 import type pg from "pg";
 import { CommandError } from "../../../../lib/command";
 import { isCalendarDate } from "../../../../modules/accounting/subledgers/subledgers";
 import { kpi, type KpiResult } from "../../../../modules/reporting/dashboards/dashboards";
+import { leadAssignees } from "../../../../modules/reporting/review/review";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -82,6 +83,7 @@ export async function loadAtribusiIn(
     detail: false,
   });
 
+  const names = await leadAssignees(db, filters);
   const totals = countsOf(res.by_dim);
   const bySource: NamedFunnel[] = Object.entries(res.by_grp1 ?? {})
     .map(([key, c]) => ({ key, label: key === "-" ? "Tanpa sumber" : key, ...countsOf(c) }))
@@ -92,7 +94,7 @@ export async function loadAtribusiIn(
   const byAssignee: NamedFunnel[] = Object.entries(res.by_grp2 ?? {})
     .map(([key, c]) => ({
       key,
-      label: key === "-" ? "Belum ditugaskan" : `Petugas ${key.slice(0, 8).toUpperCase()}`,
+      label: key === "-" ? "Belum ditugaskan" : names[key] ?? "Petugas",
       ...countsOf(c),
     }))
     .sort((a, b) => b.lead - a.lead || a.label.localeCompare(b.label));

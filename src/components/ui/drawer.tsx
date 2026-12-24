@@ -2,12 +2,26 @@
 
 import * as React from "react"
 import { cn } from "cn"
+import { usePathname } from "next/navigation"
 import { Drawer as DrawerPrimitive } from "vaul"
+import { SUBJECT_CLASS, type Subject } from "../../styles/subject"
+import { AREA_ICON } from "../art/icons"
+import { areaAt, subjectOf } from "../shell/nav"
+import { unfoldFrom } from "./layer-press"
+import { Tile } from "./tile"
+import { useIsMobile } from "./use-mobile"
 
+// A sheet from below on a phone, where it follows the finger and closes on a flick or half way; a card at the right on a wider screen,
+// which unfolds from the pressed control and is not dragged: vaul would take a mouse selection inside a field for a drag. It is one
+// vaul root for both, so what was typed stays when a tablet is turned.
 function Drawer({
+  direction,
+  handleOnly,
   ...props
 }: React.ComponentProps<typeof DrawerPrimitive.Root>) {
-  return <DrawerPrimitive.Root data-slot="drawer" {...props} />
+  const phone = useIsMobile()
+  const side = direction ?? (phone ? "bottom" : "right")
+  return <DrawerPrimitive.Root data-slot="drawer" direction={side} closeThreshold={0.5} handleOnly={handleOnly ?? side === "right"} {...props} />
 }
 
 function DrawerTrigger({
@@ -36,7 +50,7 @@ function DrawerOverlay({
     <DrawerPrimitive.Overlay
       data-slot="drawer-overlay"
       className={cn(
-        "fixed inset-0 z-50 bg-black/10",
+        "overlay-scrim fixed inset-0 z-50",
         className
       )}
       {...props}
@@ -44,39 +58,64 @@ function DrawerOverlay({
   )
 }
 
+// Opening moves the focus to the sheet's title: a screen reader reads it, Tab goes to the first control and a phone's keyboard stays
+// closed. vaul leaves the focus on the button behind the sheet, and Radix keeps Tab inside only once the focus is there.
 function DrawerContent({
   className,
   children,
+  onOpenAutoFocus,
   ...props
 }: React.ComponentProps<typeof DrawerPrimitive.Content>) {
+  const phone = useIsMobile()
   return (
     <DrawerPortal data-slot="drawer-portal">
       <DrawerOverlay />
       <DrawerPrimitive.Content
         data-slot="drawer-content"
+        ref={unfoldFrom}
+        onOpenAutoFocus={(e) => {
+          onOpenAutoFocus?.(e)
+          if (e.defaultPrevented) return
+          const sheet = e.currentTarget as HTMLElement
+          ;(sheet.querySelector<HTMLElement>('[data-slot="drawer-title"]') ?? sheet).focus({ preventScroll: true })
+        }}
         className={cn(
-          "group/drawer-content fixed z-50 flex h-auto flex-col bg-popover text-base text-popover-foreground data-[vaul-drawer-direction=bottom]:inset-x-0 data-[vaul-drawer-direction=bottom]:bottom-0 data-[vaul-drawer-direction=bottom]:mt-24 data-[vaul-drawer-direction=bottom]:max-h-[80vh] data-[vaul-drawer-direction=bottom]:rounded-t-[var(--radius-sheet)] data-[vaul-drawer-direction=bottom]:pb-[env(safe-area-inset-bottom)] data-[vaul-drawer-direction=left]:inset-y-0 data-[vaul-drawer-direction=left]:left-0 data-[vaul-drawer-direction=left]:w-3/4 data-[vaul-drawer-direction=left]:rounded-r-xl data-[vaul-drawer-direction=left]:border-r data-[vaul-drawer-direction=right]:inset-y-0 data-[vaul-drawer-direction=right]:right-0 data-[vaul-drawer-direction=right]:w-3/4 data-[vaul-drawer-direction=right]:rounded-l-xl data-[vaul-drawer-direction=right]:border-l data-[vaul-drawer-direction=top]:inset-x-0 data-[vaul-drawer-direction=top]:top-0 data-[vaul-drawer-direction=top]:mb-24 data-[vaul-drawer-direction=top]:max-h-[80vh] data-[vaul-drawer-direction=top]:rounded-b-xl data-[vaul-drawer-direction=top]:border-b data-[vaul-drawer-direction=left]:sm:max-w-sm data-[vaul-drawer-direction=right]:sm:max-w-sm",
+          !phone && "overlay-sheet",
+          "group/drawer-content fixed z-50 flex h-auto flex-col bg-popover text-base text-popover-foreground shadow-lg outline-none data-[vaul-drawer-direction=bottom]:inset-x-0 data-[vaul-drawer-direction=bottom]:bottom-0 data-[vaul-drawer-direction=bottom]:mt-24 data-[vaul-drawer-direction=bottom]:max-h-[80vh] data-[vaul-drawer-direction=bottom]:rounded-t-[var(--radius-sheet)] data-[vaul-drawer-direction=bottom]:border-t data-[vaul-drawer-direction=bottom]:border-transparent data-[vaul-drawer-direction=bottom]:pb-[env(safe-area-inset-bottom)] data-[vaul-drawer-direction=left]:inset-y-0 data-[vaul-drawer-direction=left]:left-0 data-[vaul-drawer-direction=left]:w-3/4 data-[vaul-drawer-direction=left]:rounded-r-xl data-[vaul-drawer-direction=left]:border-r data-[vaul-drawer-direction=right]:inset-y-2 data-[vaul-drawer-direction=right]:right-2 data-[vaul-drawer-direction=right]:w-[min(27.5rem,calc(100vw-1rem))] data-[vaul-drawer-direction=right]:overflow-hidden data-[vaul-drawer-direction=right]:rounded-xl data-[vaul-drawer-direction=right]:border data-[vaul-drawer-direction=right]:border-transparent data-[vaul-drawer-direction=right]:after:hidden data-[vaul-drawer-direction=right]:[&>:last-child]:max-h-none data-[vaul-drawer-direction=right]:[&>:last-child]:min-h-0 data-[vaul-drawer-direction=right]:[&>:last-child]:flex-1 data-[vaul-drawer-direction=right]:[&>:last-child]:content-start data-[vaul-drawer-direction=top]:inset-x-0 data-[vaul-drawer-direction=top]:top-0 data-[vaul-drawer-direction=top]:mb-24 data-[vaul-drawer-direction=top]:max-h-[80vh] data-[vaul-drawer-direction=top]:rounded-b-xl data-[vaul-drawer-direction=top]:border-b data-[vaul-drawer-direction=left]:sm:max-w-sm",
           className
         )}
         {...props}
       >
-        <div aria-hidden="true" className="mx-auto mt-2 hidden h-[5px] w-9 shrink-0 rounded-full bg-[var(--label-3)] group-data-[vaul-drawer-direction=bottom]/drawer-content:block" />
+        <div aria-hidden="true" className="absolute inset-x-0 top-2 z-10 mx-auto hidden h-[5px] w-9 shrink-0 rounded-full bg-[var(--label-3)] group-data-[vaul-drawer-direction=bottom]/drawer-content:block" />
         {children}
       </DrawerPrimitive.Content>
     </DrawerPortal>
   )
 }
 
-function DrawerHeader({ className, ...props }: React.ComponentProps<"div">) {
+// The head: the solid tile of the page the sheet belongs to, on its pale colour. A sheet about another thing names its own icon and
+// subject; icon={null} draws none.
+function DrawerHeader({ className, icon, subject, children, ...props }: React.ComponentProps<"div"> & {
+  icon?: React.ComponentProps<typeof Tile>["icon"] | null
+  subject?: Subject
+}) {
+  const path = usePathname() ?? ""
+  const about = subject ?? subjectOf(path)
+  const Icon = icon === undefined ? (AREA_ICON[areaAt(path) as keyof typeof AREA_ICON] ?? AREA_ICON.saya) : icon
   return (
-    <div
-      data-slot="drawer-header"
-      className={cn(
-        "flex flex-col gap-0.5 p-4 group-data-[vaul-drawer-direction=bottom]/drawer-content:text-center group-data-[vaul-drawer-direction=top]/drawer-content:text-center md:gap-0.5 md:text-left",
-        className
-      )}
-      {...props}
-    />
+    <div data-slot="drawer-head" className={cn("shrink-0 rounded-t-[inherit] bg-linear-to-b from-[var(--c-foot)] to-popover print:bg-none", SUBJECT_CLASS[about])}>
+      <div
+        data-slot="drawer-header"
+        className={cn(
+          "flex items-start gap-3 p-4 text-left group-data-[vaul-drawer-direction=bottom]/drawer-content:pt-6 group-data-[vaul-drawer-direction=right]/drawer-content:flex-col",
+          className
+        )}
+        {...props}
+      >
+        {Icon && <Tile icon={Icon} subject={about} size="lg" solid />}
+        <div className="flex min-w-0 flex-col gap-1">{children}</div>
+      </div>
+    </div>
   )
 }
 
@@ -97,8 +136,9 @@ function DrawerTitle({
   return (
     <DrawerPrimitive.Title
       data-slot="drawer-title"
+      tabIndex={-1}
       className={cn(
-        "text-base font-medium text-foreground",
+        "text-xl leading-7 font-semibold text-foreground outline-none",
         className
       )}
       {...props}

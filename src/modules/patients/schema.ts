@@ -9,11 +9,14 @@ import { branches, staff, tenants } from "../org/schema";
 
 export const IDENTITY_TYPES = ["nik", "passport", "kitas", "newborn_via_guardian", "online_pending", "opening_import"] as const;
 export const SEXES = ["female", "male"] as const;
-// Permenkes 24/2022 Pasal 14(4) social data; closed lists with "lainnya".
-export const RELIGIONS = ["islam", "kristen", "katolik", "hindu", "buddha", "konghucu", "lainnya"] as const;
-export const EDUCATIONS = ["tidak_sekolah", "sd", "smp", "sma", "diploma", "s1", "s2", "s3", "lainnya"] as const;
-export const MARITAL_STATUSES = ["belum_kawin", "kawin", "cerai_hidup", "cerai_mati"] as const;
+// Permenkes 24/2022 Pasal 14(4) social data; closed lists with "lainnya". "belum_diisi" (0226): nobody was asked (online booking, a caller,
+// the opening import); registration refuses it and patient_update never goes back to it.
+export const RELIGIONS = ["islam", "kristen", "katolik", "hindu", "buddha", "konghucu", "lainnya", "belum_diisi"] as const;
+export const EDUCATIONS = ["tidak_sekolah", "sd", "smp", "sma", "diploma", "s1", "s2", "s3", "lainnya", "belum_diisi"] as const;
+export const MARITAL_STATUSES = ["belum_kawin", "kawin", "cerai_hidup", "cerai_mati", "belum_diisi"] as const;
 export const GUARDIAN_RELATIONS = ["ayah", "ibu", "wali", "lainnya"] as const;
+// Which paper of the guardian was seen at registration (0243, rule 191); never its number or a copy.
+export const GUARDIAN_DOCUMENTS = ["ktp", "kartu_keluarga", "akta_lahir", "penetapan_wali"] as const;
 
 // Tenant data keys (DATA-8, ARCH-7): one wrapped DEK per tenant and version. Platform table: no
 // grant to the app; wrapped values are useless without the KEK, which never touches the database.
@@ -89,13 +92,14 @@ export const patients = pgTable(
       or (${t.identityType} in ('passport','kitas') and ${t.identityEnc} is not null and ${t.identityBidx} is not null and length(btrim(coalesce(${t.noIdentityReason}, ''))) between 3 and 300)
       or (${t.identityType} = 'newborn_via_guardian' and ${t.identityEnc} is null and ${t.identityBidx} is null and length(btrim(coalesce(${t.noIdentityReason}, ''))) between 3 and 300)
       or (${t.identityType} = 'online_pending' and ${t.createdAs} = 'patient_online' and ${t.createdBy} is null and ${t.identityEnc} is null and ${t.identityBidx} is null and ${t.noIdentityReason} = 'Pendaftaran awal booking online, lengkapi identitas di Front Office')
+      or (${t.identityType} = 'online_pending' and ${t.createdAs} in ('fo_cashier','central_cs') and ${t.createdBy} is not null and ${t.identityEnc} is null and ${t.identityBidx} is null and ${t.noIdentityReason} = 'Pendaftaran awal lewat telepon, lengkapi identitas saat datang')
       or (${t.identityType} = 'opening_import' and ${t.openingBatchId} is not null and ${t.createdAs} = 'owner' and ${t.createdBy} is not null and ${t.identityEnc} is null and ${t.identityBidx} is null and ${t.noIdentityReason} = 'Impor data awal klinik, lengkapi identitas saat kunjungan')`),
     check("patients_created_as_check", sql`(${t.createdAs} <> 'patient_online' and ${t.createdBy} is not null) or (${t.createdAs} = 'patient_online' and ${t.createdBy} is null)`),
     check("patients_identity_enc_check", sql`${t.identityEnc} is null or ${t.identityEnc} ~ '^v1\\.[1-9][0-9]{0,8}\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$'`),
     check("patients_identity_bidx_check", sql`${t.identityBidx} is null or ${t.identityBidx} ~ '^[A-Za-z0-9_-]{43}$'`),
-    check("patients_social_check", sql`${t.religion} in ('islam','kristen','katolik','hindu','buddha','konghucu','lainnya')
-      and ${t.education} in ('tidak_sekolah','sd','smp','sma','diploma','s1','s2','s3','lainnya')
-      and ${t.maritalStatus} in ('belum_kawin','kawin','cerai_hidup','cerai_mati')
+    check("patients_social_check", sql`${t.religion} in ('islam','kristen','katolik','hindu','buddha','konghucu','lainnya','belum_diisi')
+      and ${t.education} in ('tidak_sekolah','sd','smp','sma','diploma','s1','s2','s3','lainnya','belum_diisi')
+      and ${t.maritalStatus} in ('belum_kawin','kawin','cerai_hidup','cerai_mati','belum_diisi')
       and length(btrim(${t.occupation})) between 2 and 80`),
     check("patients_address_check", sql`${t.address} is null or length(${t.address}) <= 300`),
   ],
@@ -132,6 +136,7 @@ export const guardians = pgTable(
     relation: text("relation", { enum: GUARDIAN_RELATIONS }).notNull(),
     phone: text("phone"),
     guardianPatientId: uuid("guardian_patient_id"),
+    documentSeen: text("document_seen", { enum: GUARDIAN_DOCUMENTS }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -139,6 +144,7 @@ export const guardians = pgTable(
     foreignKey({ columns: [t.tenantId, t.patientId], foreignColumns: [patients.tenantId, patients.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.guardianPatientId], foreignColumns: [patients.tenantId, patients.id] }).onDelete("restrict"),
     unique("guardians_tenant_id_id_key").on(t.tenantId, t.id),
+    check("guardians_document_check", sql`${t.documentSeen} is null or ${t.documentSeen} in ('ktp','kartu_keluarga','akta_lahir','penetapan_wali')`),
     check("guardians_name_check", sql`length(btrim(${t.guardianName})) between 2 and 120`),
     check("guardians_relation_check", sql`${t.relation} in ('ayah','ibu','wali','lainnya')`),
     check("guardians_phone_check", sql`${t.phone} is null or ${t.phone} ~ '^\\+[1-9][0-9]{7,14}$'`),
@@ -212,7 +218,9 @@ export const consents = pgTable(
     check("consents_channel_check", sql`${t.grantChannel} in ('in_person','paper','whatsapp','phone') and (${t.withdrawChannel} is null or ${t.withdrawChannel} in ('in_person','paper','whatsapp','phone'))`),
     check("consents_role_check", sql`${t.grantedAs} in ('fo_cashier','central_cs','bc','doctor','records_officer','manager') and (${t.withdrawnAs} is null or ${t.withdrawnAs} in ('fo_cashier','central_cs','bc','doctor','records_officer','manager'))`),
     check("consents_withdrawal_check", sql`(${t.withdrawnAt} is null and ${t.withdrawnBy} is null and ${t.withdrawnAs} is null and ${t.withdrawChannel} is null and ${t.withdrawReason} is null)
-      or (${t.withdrawnAt} is not null and ${t.withdrawnBy} is not null and ${t.withdrawnAs} is not null and ${t.withdrawChannel} is not null
+      or (${t.withdrawnAt} is not null and ((${t.withdrawnBy} is not null and ${t.withdrawnAs} is not null)
+            or (${t.withdrawnBy} is null and ${t.withdrawnAs} is null and ${t.withdrawChannel} = 'whatsapp' and ${t.purpose} = 'marketing_wa'))
+          and ${t.withdrawChannel} is not null
           and ${t.withdrawReason} is not null and length(btrim(${t.withdrawReason})) between 3 and 500 and ${t.withdrawnAt} >= ${t.grantedAt})`),
   ],
 );
@@ -261,8 +269,8 @@ export const patientSegments = pgTable(
 );
 
 // Duplicate patient merges (PR-85; T-042, DEC-061): a redirect record, never a move of rows. While active,
-// readers resolve the duplicate (merged_id) to the survivor; undoing it stamps the row and leaves every
-// linked row exactly where it was. Insert-only except the undo stamp; never deleted.
+// readers resolve the duplicate (merged_id) to the survivor; undoing it stamps the row and gives the second
+// person's open money back (patientMergeMoves); every other linked row stays exactly where it was. Insert-only except the undo stamp; never deleted.
 export const patientMerges = pgTable(
   "patient_merges",
   {
@@ -292,6 +300,37 @@ export const patientMerges = pgTable(
     check("patient_merges_reason_check", sql`length(btrim(${t.reason})) between 10 and 500 and ${t.mergedAs} = 'records_officer'`),
     check("patient_merges_undo_check", sql`(${t.undoneAt} is null and ${t.undoneBy} is null and ${t.undoneAs} is null and ${t.undoReason} is null)
       or (${t.undoneAt} is not null and ${t.undoneBy} is not null and ${t.undoneAs} = 'records_officer' and length(btrim(coalesce(${t.undoReason}, ''))) between 10 and 500 and ${t.undoneAt} >= ${t.mergedAt})`),
+  ],
+);
+
+// What an undone merge gave back (P19, rulebook 33): role 'source' = the records officer said this record belongs to the second person,
+// 'moved' = an object whose patient changed with the undo, 'used' = a session one person used of the other's package. Insert-only, no app grant.
+// The shortage of an undone merge is patientMergeShortages in ../balance/schema.
+export const patientMergeMoves = pgTable(
+  "patient_merge_moves",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    mergeId: uuid("merge_id").notNull(),
+    role: text("role", { enum: ["source", "moved", "used"] }).notNull(),
+    objectKind: text("object_kind").notNull(),
+    objectId: uuid("object_id").notNull(),
+    amount: bigint("amount", { mode: "number" }), // rupiah at the undo
+    movedBy: uuid("moved_by").notNull(),
+    movedAs: text("moved_as").notNull(),
+    movedAt: timestamp("moved_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "patient_merge_moves_merge_fk", columns: [t.tenantId, t.mergeId], foreignColumns: [patientMerges.tenantId, patientMerges.id] }).onDelete("restrict"),
+    foreignKey({ name: "patient_merge_moves_by_fk", columns: [t.tenantId, t.movedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("patient_merge_moves_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("patient_merge_moves_object_key").on(t.tenantId, t.mergeId, t.role, t.objectKind, t.objectId),
+    index("patient_merge_moves_object_idx").on(t.tenantId, t.objectKind, t.objectId),
+    check("patient_merge_moves_check", sql`(${t.role} = 'source' and ${t.objectKind} in ('appointment','visit','invoice','balance_top_up','refund','receivable','package','booking_deposit') and ${t.amount} is null
+        or ${t.role} = 'moved' and ${t.objectKind} in ('package','booking_deposit','receivable','refund','instalment_schedule','invoice')
+        or ${t.role} = 'used' and ${t.objectKind} = 'package_session' and ${t.amount} is not null)
+      and (${t.amount} is null or ${t.amount} >= 0)`),
   ],
 );
 

@@ -7,7 +7,7 @@
 // moves each batch's quantity into the branch's gudang. Every quantity change is one `stock_movements` row in the
 // same transaction (checked both ways at commit); movements are never updated or deleted.
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, date, foreignKey, index, integer, numeric, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, date, foreignKey, index, integer, numeric, pgTable, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { approvals } from "../approvals/schema";
 import { catalogItems } from "../catalog/schema";
 import { planItems } from "../clinical/schema";
@@ -34,6 +34,8 @@ export const MATERIAL_CLASSES = ["bulk", "standard", "precise"] as const;
 export const MATERIAL_REQUEST_STATES = ["open", "issued", "reconciled", "cancelled"] as const;
 export const RETURN_CONDITIONS = ["unopened", "opened", "damaged"] as const;
 export const RETURN_STATES = ["pending", "usable", "waste"] as const;
+// 0217 (STOCK-07): one patient per opened vial, several patients, or a tool (syringe, needle, cartridge) never shared.
+export const PATIENT_USES = ["one", "many", "tool"] as const;
 const inList = (xs: readonly string[]) => sql.raw(xs.map((x) => `'${x}'`).join(","));
 // Bounded numeric: rejects NaN/Infinity (they pass `>= 0` in PostgreSQL), at most 4 decimals.
 const qty = (c: unknown, min: string, max = "1000000000") => sql`${c} between ${sql.raw(min)} and ${sql.raw(max)} and scale(${c}) <= 4`;
@@ -54,6 +56,11 @@ export const stockItems = pgTable(
     // (per-treatment standard quantity), precise (actual quantity and batch).
     materialClass: text("material_class", { enum: MATERIAL_CLASSES }).notNull().default("standard"),
     active: boolean("active").notNull().default(true),
+    // 0217: the unit it is bought in and the use units in one pack (N08); the toxin mark (counted daily) and who may share an opened vial.
+    purchaseUnit: text("purchase_unit"),
+    packSize: numeric("pack_size"),
+    toxin: boolean("toxin").notNull().default(false),
+    patientUse: text("patient_use", { enum: PATIENT_USES }),
     createdBy: uuid("created_by").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
     updatedBy: uuid("updated_by").notNull(),
@@ -72,6 +79,10 @@ export const stockItems = pgTable(
       and (${t.openedUseHours} is null or ${t.openedUseHours} between 1 and 8760)`),
     check("stock_items_storage_check", sql`${t.storage} in (${inList(STOCK_STORAGE_KINDS)})`),
     check("stock_items_registration_check", sql`${t.registrationNo} is null or ${t.registrationNo} ~ '^[A-Za-z0-9./ -]{3,40}$'`),
+    check("stock_items_pack_check", sql`((${t.purchaseUnit} is null) = (${t.packSize} is null))
+      and (${t.purchaseUnit} is null or ${t.purchaseUnit} ~ '^[a-zA-Z][a-zA-Z0-9.]{0,11}$')
+      and (${t.packSize} is null or ${t.packSize} between 0.0001 and 1000000 and scale(${t.packSize}) <= 4)`),
+    check("stock_items_patient_use_check", sql`${t.patientUse} is null or ${t.patientUse} in (${inList(PATIENT_USES)})`),
     check("stock_items_material_class_check", sql`${t.materialClass} in (${inList(MATERIAL_CLASSES)})`),
   ],
 );
@@ -91,6 +102,9 @@ export const stockBatches = pgTable(
     heldBy: uuid("held_by"),
     heldAt: timestamp("held_at", { withTimezone: true }),
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    // P05 (0249, rulebook 31): goods a patient brought back stand in a batch of their own; the batch they came from (FK in 0249) and whether they left the clinic
+    returnedFrom: uuid("returned_from"),
+    returnedLeft: boolean("returned_left"),
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -107,6 +121,7 @@ export const stockBatches = pgTable(
     check("stock_batches_state_check", sql`${t.state} in (${inList(BATCH_STATES)})
       and ((${t.state} = 'active') = (${t.holdReason} is null)) and num_nonnulls(${t.holdReason}, ${t.heldBy}, ${t.heldAt}) in (0, 3)
       and (${t.holdReason} is null or length(btrim(${t.holdReason})) between 3 and 300)`),
+    check("stock_batches_returned_check", sql`(${t.returnedFrom} is null) = (${t.returnedLeft} is null)`),
   ],
 );
 
@@ -180,6 +195,7 @@ export const stockCounts = pgTable(
     reason: text("reason"),
     thresholdPct: numeric("threshold_pct"),
     exceeds: boolean("exceeds"),
+    waitCodes: text("wait_codes").array(), // 0217: why it waited; null for counts from before
     approvalId: uuid("approval_id"),
     startedBy: uuid("started_by").notNull(),
     startedAs: text("started_as").notNull(),
@@ -221,6 +237,8 @@ export const stockCountLines = pgTable(
     systemQty: numeric("system_qty").notNull(),
     countedQty: numeric("counted_qty"),
     countedAt: timestamp("counted_at", { withTimezone: true }),
+    countedBy: uuid("counted_by"), // 0217: whoever counted never approves
+    counters: uuid("counters").array().notNull().default(sql`'{}'`), // 0230: everyone who counted the line, also when it was corrected later
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -228,6 +246,7 @@ export const stockCountLines = pgTable(
     foreignKey({ name: "stock_count_lines_batch_fk", columns: [t.tenantId, t.branchId, t.itemId, t.batchId], foreignColumns: [stockBatches.tenantId, stockBatches.branchId, stockBatches.itemId, stockBatches.id] }).onDelete("restrict"),
     unique("stock_count_lines_tenant_id_id_key").on(t.tenantId, t.id),
     foreignKey({ name: "stock_count_lines_depot_fk", columns: [t.tenantId, t.branchId, t.depotId], foreignColumns: [depots.tenantId, depots.branchId, depots.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_count_lines_by_fk", columns: [t.tenantId, t.countedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
     unique("stock_count_lines_batch_key").on(t.tenantId, t.countId, t.batchId, t.depotId),
     check("stock_count_lines_check", sql`${qty(t.systemQty, "0")} and (${t.countedQty} is null or ${qty(t.countedQty, "0")})
       and ((${t.countedQty} is null) = (${t.countedAt} is null))`),
@@ -266,6 +285,7 @@ export const stockMovements = pgTable(
     foreignKey({ name: "stock_movements_depot_fk", columns: [t.tenantId, t.branchId, t.depotId], foreignColumns: [depots.tenantId, depots.branchId, depots.id] }).onDelete("restrict"),
     unique("stock_movements_source_key").on(t.tenantId, t.sourceKind, t.sourceId, t.batchId, t.depotId, t.leg).nullsNotDistinct(),
     index("stock_movements_depot_idx").on(t.tenantId, t.batchId, t.depotId, t.seq),
+    index("stock_movements_created_idx").on(t.tenantId, t.createdAt), // 0187 (HYG-AUDIT-109)
     index("stock_movements_card_idx").on(t.tenantId, t.branchId, t.itemId, t.createdAt),
     index("stock_movements_batch_idx").on(t.tenantId, t.batchId, t.seq),
     check("stock_movements_check", sql`${t.kind} in (${inList(MOVEMENT_KINDS)}) and ${qty(t.quantity, "-1000000000")} and ${t.quantity} <> 0
@@ -592,6 +612,7 @@ export const materialReturns = pgTable(
     decidedBy: uuid("decided_by"),
     decidedAs: text("decided_as"),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
+    coldConfirmed: boolean("cold_confirmed"), // 0217 (STOCK-27)
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
@@ -773,5 +794,249 @@ export const stockReceiptCosts = pgTable(
     unique("stock_receipt_costs_source_key").on(t.tenantId, t.sourceKind, t.sourceId, t.itemId),
     check("stock_receipt_costs_check", sql`${t.unitCost} between 0 and 1000000000 and ${t.sourceKind} ~ '^[a-z][a-z_]{1,40}$'
       and ${t.createdAs} in ('pharmacist','purchasing')`),
+  ],
+);
+
+// Stock alerts (PR-89, RES3B-04; migration 0199): one row per item below its minimum until it recovers, per batch and warning term, and per
+// opened vial past its use-by. Written by the daily scan only; read through stock_alert_list.
+export const STOCK_ALERT_KINDS = ["low", "near_expiry", "vial_lapsed", "empty"] as const; // empty: 0217, one more message at zero
+export const stockAlerts = pgTable(
+  "stock_alerts",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    kind: text("kind", { enum: STOCK_ALERT_KINDS }).notNull(),
+    itemId: uuid("item_id").notNull(),
+    batchId: uuid("batch_id"),
+    vialId: uuid("vial_id"),
+    thresholdQty: numeric("threshold_qty"),
+    thresholdDays: integer("threshold_days"),
+    alertedAt: timestamp("alerted_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_alerts_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_alerts_item_fk", columns: [t.tenantId, t.itemId], foreignColumns: [stockItems.tenantId, stockItems.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_alerts_batch_fk", columns: [t.tenantId, t.branchId, t.itemId, t.batchId],
+                 foreignColumns: [stockBatches.tenantId, stockBatches.branchId, stockBatches.itemId, stockBatches.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_alerts_vial_fk", columns: [t.tenantId, t.vialId], foreignColumns: [openedVials.tenantId, openedVials.id] }).onDelete("restrict"),
+    unique("stock_alerts_tenant_id_id_key").on(t.tenantId, t.id),
+    uniqueIndex("stock_alerts_low_open").on(t.tenantId, t.branchId, t.itemId).where(sql`kind = 'low' and resolved_at is null`),
+    uniqueIndex("stock_alerts_empty_open").on(t.tenantId, t.branchId, t.itemId).where(sql`kind = 'empty' and resolved_at is null`),
+    uniqueIndex("stock_alerts_batch_once").on(t.tenantId, t.batchId, t.thresholdDays).where(sql`kind = 'near_expiry'`),
+    uniqueIndex("stock_alerts_vial_once").on(t.tenantId, t.vialId).where(sql`kind = 'vial_lapsed'`),
+    check("stock_alerts_kind_check", sql`case ${t.kind}
+        when 'low' then ${t.thresholdQty} is not null and num_nonnulls(${t.batchId}, ${t.vialId}, ${t.thresholdDays}) = 0
+        when 'empty' then ${t.thresholdQty} is not null and num_nonnulls(${t.batchId}, ${t.vialId}, ${t.thresholdDays}) = 0
+        when 'near_expiry' then num_nonnulls(${t.batchId}, ${t.thresholdDays}) = 2 and num_nonnulls(${t.vialId}, ${t.thresholdQty}, ${t.resolvedAt}) = 0
+        when 'vial_lapsed' then num_nonnulls(${t.batchId}, ${t.vialId}) = 2 and num_nonnulls(${t.thresholdQty}, ${t.thresholdDays}, ${t.resolvedAt}) = 0
+        else false end`),
+  ],
+);
+
+// ── 0217 (P16, N08): append-only histories, written and read by their definers only ───────────────────────────────────────────────────────────
+const written = {
+  by: uuid("by").notNull(),
+  as: text("as").notNull(),
+  at: timestamp("at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+};
+// Setting and removing the marks 'toksin' and 'nilai tinggi' (STOCK-12): a removal has a reason.
+export const stockItemMarks = pgTable(
+  "stock_item_marks",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    itemId: uuid("item_id").notNull(),
+    mark: text("mark").notNull(),
+    active: boolean("active").notNull(),
+    reason: text("reason"),
+    ...written,
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_item_marks_item_fk", columns: [t.tenantId, t.itemId], foreignColumns: [stockItems.tenantId, stockItems.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_item_marks_by_fk", columns: [t.tenantId, t.by], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("stock_item_marks_tenant_id_id_key").on(t.tenantId, t.id),
+    index("stock_item_marks_item_idx").on(t.tenantId, t.itemId, t.at),
+    check("stock_item_marks_check", sql`${t.mark} in ('toxin','high_value') and (${t.active} or ${t.reason} is not null)
+      and (${t.reason} is null or length(btrim(${t.reason})) between 3 and 300)`),
+  ],
+);
+// How many days one unit of a cosmetic lasts (0243, rule 147): append-only; the value in force on the day of handover counts, null = no reminder.
+export const stockRefillDays = pgTable(
+  "stock_refill_days",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    itemId: uuid("item_id").notNull(),
+    days: smallint("days"),
+    commandKey: text("command_key").notNull(),
+    ...written,
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_refill_days_item_fk", columns: [t.tenantId, t.itemId], foreignColumns: [stockItems.tenantId, stockItems.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_refill_days_by_fk", columns: [t.tenantId, t.by], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("stock_refill_days_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("stock_refill_days_command_key").on(t.tenantId, t.commandKey),
+    index("stock_refill_days_item_idx").on(t.tenantId, t.itemId, t.at),
+    check("stock_refill_days_check", sql`(${t.days} is null or ${t.days} between 1 and 365) and ${t.commandKey} ~ '^[A-Za-z0-9_.:-]{8,128}$'`),
+  ],
+);
+// 0253 (P17, STOCK-19, 20, 22): what a product is and what stands on its pack; append-only, the newest row counts. Set by the pharmacist.
+export const PRODUCT_GROUPS = ["prescription", "otc", "cosmetic", "device", "compounded"] as const;
+export const stockItemProfiles = pgTable(
+  "stock_item_profiles",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    itemId: uuid("item_id").notNull(),
+    productGroup: text("product_group", { enum: PRODUCT_GROUPS }).notNull(),
+    injectable: boolean("injectable").notNull(),
+    noPackNumber: boolean("no_pack_number").notNull(),
+    maker: text("maker"),
+    form: text("form"),
+    strength: text("strength"),
+    packContent: text("pack_content"),
+    commandKey: text("command_key").notNull(),
+    ...written,
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_item_profiles_item_fk", columns: [t.tenantId, t.itemId], foreignColumns: [stockItems.tenantId, stockItems.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_item_profiles_by_fk", columns: [t.tenantId, t.by], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("stock_item_profiles_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("stock_item_profiles_command_key").on(t.tenantId, t.commandKey),
+    index("stock_item_profiles_item_idx").on(t.tenantId, t.itemId, t.at),
+    check("stock_item_profiles_check", sql`${t.productGroup} in ('prescription','otc','cosmetic','device','compounded') and ${t.as} = 'pharmacist'
+      and not (${t.injectable} and ${t.productGroup} = 'cosmetic')
+      and (${t.maker} is null or length(btrim(${t.maker})) between 2 and 120)
+      and (${t.form} is null or length(btrim(${t.form})) between 2 and 60)
+      and (${t.strength} is null or length(btrim(${t.strength})) between 1 and 60)
+      and (${t.packContent} is null or length(btrim(${t.packContent})) between 1 and 60)
+      and ${t.commandKey} ~ '^[A-Za-z0-9_.:-]{8,128}$'`),
+  ],
+);
+// 0253: from which day the clinic refuses a product without a group or a number, and a medicine without its days. No row = not in force.
+export const pharmacyRuleStarts = pgTable(
+  "pharmacy_rule_starts",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    startsOn: date("starts_on").notNull(),
+    active: boolean("active").notNull(),
+    commandKey: text("command_key").notNull(),
+    ...written,
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "pharmacy_rule_starts_by_fk", columns: [t.tenantId, t.by], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("pharmacy_rule_starts_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("pharmacy_rule_starts_command_key").on(t.tenantId, t.commandKey),
+    index("pharmacy_rule_starts_at_idx").on(t.tenantId, t.at),
+    check("pharmacy_rule_starts_check", sql`${t.as} in ('owner','pharmacist') and ${t.commandKey} ~ '^[A-Za-z0-9_.:-]{8,128}$'`),
+  ],
+);
+// The reason of a count line that differs (STOCK-13); the newest one counts.
+export const stockCountLineNotes = pgTable(
+  "stock_count_line_notes",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    countId: uuid("count_id").notNull(),
+    lineId: uuid("line_id").notNull(),
+    note: text("note").notNull(),
+    ...written,
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_count_line_notes_count_fk", columns: [t.tenantId, t.branchId, t.countId], foreignColumns: [stockCounts.tenantId, stockCounts.branchId, stockCounts.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_count_line_notes_line_fk", columns: [t.tenantId, t.lineId], foreignColumns: [stockCountLines.tenantId, stockCountLines.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_count_line_notes_by_fk", columns: [t.tenantId, t.by], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("stock_count_line_notes_tenant_id_id_key").on(t.tenantId, t.id),
+    index("stock_count_line_notes_line_idx").on(t.tenantId, t.lineId, t.at),
+    check("stock_count_line_notes_check", sql`length(btrim(${t.note})) between 3 and 300`),
+  ],
+);
+// The papers of a disposal that was carried out (STOCK-18): packaging destroyed, the waste handler and its hand-over note.
+export const stockDisposalPapers = pgTable(
+  "stock_disposal_papers",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    disposalId: uuid("disposal_id").notNull(), // stock_disposals (0147) has no Drizzle table; its foreign key is in the migration
+    packagingDestroyed: boolean("packaging_destroyed").notNull(),
+    handlerName: text("handler_name"),
+    handoverNo: text("handover_no"),
+    ...written,
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_disposal_papers_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_disposal_papers_by_fk", columns: [t.tenantId, t.by], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("stock_disposal_papers_tenant_id_id_key").on(t.tenantId, t.id),
+    index("stock_disposal_papers_idx").on(t.tenantId, t.disposalId, t.at),
+    check("stock_disposal_papers_check", sql`((${t.handlerName} is null) = (${t.handoverNo} is null))
+      and (${t.handlerName} is null or length(btrim(${t.handlerName})) between 2 and 120)
+      and (${t.handoverNo} is null or length(btrim(${t.handoverNo})) between 1 and 60)`),
+  ],
+);
+// The doctor's reason to use an opened single-patient vial for a second patient (STOCK-07).
+export const materialVialReasons = pgTable(
+  "material_vial_reasons",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    requestId: uuid("request_id").notNull(),
+    vialId: uuid("vial_id").notNull(),
+    reason: text("reason").notNull(),
+    ...written,
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "material_vial_reasons_request_fk", columns: [t.tenantId, t.branchId, t.requestId], foreignColumns: [materialRequests.tenantId, materialRequests.branchId, materialRequests.id] }).onDelete("restrict"),
+    foreignKey({ name: "material_vial_reasons_vial_fk", columns: [t.tenantId, t.vialId], foreignColumns: [openedVials.tenantId, openedVials.id] }).onDelete("restrict"),
+    foreignKey({ name: "material_vial_reasons_by_fk", columns: [t.tenantId, t.by], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("material_vial_reasons_tenant_id_id_key").on(t.tenantId, t.id),
+    index("material_vial_reasons_idx").on(t.tenantId, t.requestId, t.vialId),
+    check("material_vial_reasons_check", sql`length(btrim(${t.reason})) between 3 and 500 and ${t.as} = 'doctor'`),
+  ],
+);
+
+// 0233 (P03, rulebook 26): a tester or sachet out of stock: which batch, how much, who used it. Insert-only; never a medicine.
+export const stockSamples = pgTable(
+  "stock_samples",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    itemId: uuid("item_id").notNull(),
+    batchId: uuid("batch_id").notNull(),
+    depotId: uuid("depot_id").notNull(),
+    quantity: numeric("quantity").notNull(),
+    usedBy: uuid("used_by").notNull(),
+    note: text("note"),
+    commandKey: text("command_key").notNull(),
+    recordedBy: uuid("recorded_by").notNull(),
+    recordedAs: text("recorded_as").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_samples_batch_fk", columns: [t.tenantId, t.batchId], foreignColumns: [stockBatches.tenantId, stockBatches.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_samples_item_fk", columns: [t.tenantId, t.itemId], foreignColumns: [stockItems.tenantId, stockItems.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_samples_depot_fk", columns: [t.tenantId, t.branchId, t.depotId], foreignColumns: [depots.tenantId, depots.branchId, depots.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_samples_used_by_fk", columns: [t.tenantId, t.usedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "stock_samples_by_fk", columns: [t.tenantId, t.recordedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("stock_samples_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("stock_samples_command_key").on(t.tenantId, t.commandKey),
+    index("stock_samples_branch_idx").on(t.tenantId, t.branchId, t.recordedAt),
+    check("stock_samples_check", sql`${t.commandKey} ~ '^[A-Za-z0-9_.:-]{8,128}$' and ${t.recordedAs} = 'pharmacist'
+      and ${t.quantity} > 0 and scale(${t.quantity}) <= 4 and (${t.note} is null or length(btrim(${t.note})) between 3 and 300)`),
   ],
 );

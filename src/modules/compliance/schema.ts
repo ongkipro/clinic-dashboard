@@ -16,7 +16,7 @@
 // gated action (assertFeatureGate locks the evidence it read until the action commits).
 import { sql } from "drizzle-orm";
 import { bigint, check, customType, date, foreignKey, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
-import { staff, tenants } from "../org/schema";
+import { branches, staff, tenants } from "../org/schema";
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
 
@@ -163,5 +163,66 @@ export const evidenceApprovals = pgTable(
     check("evidence_approvals_decision_check", sql`${t.decision} in ('approved','rejected','revoked')`),
     check("evidence_approvals_reason_check", sql`${t.decision} = 'approved' or length(btrim(coalesce(${t.reason}, ''))) >= 3`),
     index("evidence_approvals_item_idx").on(t.itemId, t.seq),
+  ],
+);
+
+// Dated papers per branch (owner answer Q22; 0213): the standard certificate, the accreditation, the medical waste contract and the report of a
+// change of doctor or responsible person. A reminder only: nothing reads these rows to lock a feature. Every record is a new row and the newest
+// of a branch and kind is the current one. Written and read through definer functions only (branch_paper_*, src/modules/compliance/papers.ts).
+export const PAPER_KINDS = ["sertifikat_standar", "akreditasi", "kontrak_limbah", "laporan_penanggung_jawab"] as const;
+
+export const branchPapers = pgTable(
+  "branch_papers",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    kind: text("kind", { enum: PAPER_KINDS }).notNull(),
+    number: text("number"),
+    issuer: text("issuer").notNull(), // who issued it, or the other party of the contract
+    documentDate: date("document_date", { mode: "string" }).notNull(),
+    validUntil: date("valid_until", { mode: "string" }), // as printed on the paper; the app assumes no fixed period
+    note: text("note"),
+    fileName: text("file_name").notNull(),
+    mediaType: text("media_type").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    sha256: text("sha256").notNull(),
+    content: bytea("content").notNull(), // lazy: as evidence_files.content
+    recordedBy: uuid("recorded_by").notNull(),
+    recordedAs: text("recorded_as").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "branch_papers_branch_fk", columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
+    foreignKey({ name: "branch_papers_recorded_by_fk", columns: [t.tenantId, t.recordedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("branch_papers_tenant_id_id_key").on(t.tenantId, t.id),
+    index("branch_papers_current_idx").on(t.tenantId, t.branchId, t.kind, t.recordedAt),
+    check("branch_papers_kind_check", sql`${t.kind} in ('sertifikat_standar','akreditasi','kontrak_limbah','laporan_penanggung_jawab')
+      and (${t.kind} not in ('akreditasi','kontrak_limbah') or ${t.validUntil} is not null)`),
+    check("branch_papers_text_check", sql`(${t.number} is null or length(btrim(${t.number})) between 2 and 80) and length(btrim(${t.issuer})) between 2 and 120
+      and (${t.note} is null or length(btrim(${t.note})) between 1 and 300) and (${t.validUntil} is null or ${t.validUntil} >= ${t.documentDate})`),
+    check("branch_papers_file_check", sql`${t.sha256} = encode(sha256(${t.content}), 'hex') and ${t.sizeBytes} between 1 and 5242880 and ${t.sizeBytes} = octet_length(${t.content})
+      and ${t.mediaType} in ('application/pdf','image/png','image/jpeg') and length(${t.fileName}) between 1 and 200 and ${t.fileName} !~ '[/\\\\]'`),
+  ],
+);
+
+// One row per reminder sent (60, 30, 7 days before valid_until); read by no app role.
+export const branchPaperAlerts = pgTable(
+  "branch_paper_alerts",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    paperId: uuid("paper_id").notNull(),
+    threshold: integer("threshold").notNull(),
+    alertedOn: date("alerted_on", { mode: "string" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "branch_paper_alerts_paper_fk", columns: [t.tenantId, t.paperId], foreignColumns: [branchPapers.tenantId, branchPapers.id] }).onDelete("restrict"),
+    unique("branch_paper_alerts_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("branch_paper_alerts_once_key").on(t.tenantId, t.paperId, t.threshold),
+    check("branch_paper_alerts_threshold_check", sql`${t.threshold} in (60, 30, 7)`),
   ],
 );

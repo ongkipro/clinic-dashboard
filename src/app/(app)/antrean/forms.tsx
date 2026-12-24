@@ -2,27 +2,32 @@
 // Antrean forms (UX-6 ▸ Antrean, PR-71, T-048). Every write form posts its rendered context (HYG-009 B2-1)
 // and a per-mount idempotency key (a retry replays; a remount after an answer gets a new key). The search
 // is a POST (the query never goes into a URL); the pairing link is shown once in this answer only.
+import { cn } from "cn";
+import { MonitorPlay, Search, SkipForward, UserRound } from "lucide-react";
 import Link from "next/link";
-import { createContext, useActionState, useContext, useId, useState } from "react";
+import { useActionState, useId, useRef, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
-import { Button } from "../../../components/ui/button";
+import { useAnnounce } from "../../../components/ui/announcer";
+import { PersonCell } from "../../../components/templates/person";
+import { RowMenu } from "../../../components/templates/rows";
+import { useWorked, WorkedStep } from "../../../components/templates/worked-row";
+import { Button, buttonVariants } from "../../../components/ui/button";
+import { DropdownMenuItem } from "../../../components/ui/dropdown-menu";
 import type { RenderedContext } from "../../../modules/org/context/context";
-import { callAction, type FindState, findPatientAction, pairAction, type QueueState, revokeAction, skipAction, walkInAction } from "./actions";
+import { type Booking, callAction, type FindState, findPatientAction, pairAction, type QueueState, revokeAction, skipAction, walkInAction } from "./actions";
 import { FormSelect } from "../../../components/ui/form-select";
-import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
 import { ConfirmSubmit } from "../kasir/confirm";
+import { FormNotice } from "../../../components/ui/form-notice";
+import type { Patient } from "../jadwal/forms";
+import { CallerForm, typedPatient } from "../jadwal/baru/caller-form";
+import { ArrivalBadges } from "./badges";
+import { PURPOSE, purposeNow } from "./labels";
 
 const input = FIELD_INPUT;
+const small = cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline");
 const hintCls = "m-0 text-xs text-muted-foreground";
 
-function Notice({ s }: { s: { error?: string; ok?: string } }) {
-  return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 text-[var(--success)]">{s.ok}</p>}
-    </>
-  );
-}
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
@@ -32,125 +37,159 @@ function Branch({ branch }: { branch: string | null }) {
 }
 
 // Pasien Datang tanpa janji: search an existing patient, then open a walk-in visit with the next number. `focus`: the quick action
-// (/antrean?aksi=datang) lands with the search field focused.
-export function WalkIn({ ctx, branch, focus = false, register = false }: { ctx: RenderedContext; branch: string | null; focus?: boolean; register?: boolean }) {
+// (/antrean?aksi=datang) lands with the search field focused. `register`: the branch, for the roles that register somebody new here with four
+// data (jadwal/baru/caller-form.tsx); the rest is asked while the patient waits (Lengkapi Data, from the badge under the number).
+export function WalkIn({ ctx, branch, focus = false, register = null }: { ctx: RenderedContext; branch: string | null; focus?: boolean; register?: string | null }) {
   const [f, find, finding] = useActionState<FindState, FormData>(findPatientAction, {});
   const [s, act, pending] = useActionState<QueueState, FormData>(walkInAction, {});
+  const [picked, setPicked] = useState({ value: "", at: 0 });
+  const purpose = purposeNow(picked, s.given);
+  const [fresh, setFresh] = useState<{ patient: Patient; after: FindState } | null>(null); // until the next search
+  const added = fresh && fresh.after === f ? fresh.patient : null;
+  const matches = added ? [added] : f.matches;
+  // whose number this is: the list of matches may show the next patient already
+  const arrived = matches?.find((m) => m.id === s.arrived?.patient)?.fullName ?? `Nomor ${s.number}`;
   const id = useId();
   return (
     <div className="grid min-w-0 gap-3">
       <form action={find} aria-label="Cari pasien" className="grid w-full max-w-3xl min-w-0 gap-2">
         <ContextFields ctx={ctx} />
-        <label htmlFor={id} className="font-semibold">Cari pasien (nama, No. RM atau nomor HP)</label>
+        <label htmlFor={id} className={FIELD_LABEL}>Cari pasien (nama, No. RM atau nomor HP)</label>
         <div className="flex min-w-0 flex-wrap gap-2">
           <input id={id} name="q" className={`${input} flex-1 basis-56`} defaultValue={f.q ?? ""} placeholder="Nama, No. RM, atau HP" autoComplete="off" autoFocus={focus} />
-          <Button type="submit" variant="secondary" aria-disabled={finding}>Cari</Button>
+          <Button type="submit" variant="outline" aria-disabled={finding}><Search aria-hidden="true" />Cari</Button>
         </div>
-        <Notice s={f} />
+        <FormNotice answer={f} />
       </form>
-      {f.matches && (f.matches.length === 0
-        ? (
-          <div className="grid min-w-0 content-start gap-1">
-            <p className={hintCls}>Tidak ada pasien yang cocok.</p>
-            {register && <Link className="inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--tint)]" href="/pasien/baru">Daftarkan pasien baru</Link>}
-          </div>
-        )
+      {matches && matches.length > 0 && (
+        <div className="grid w-full max-w-xs min-w-0 gap-1">
+          <label htmlFor={`${id}-p`} className={FIELD_LABEL}>Keperluan (boleh dikosongkan)</label>
+          <FormSelect id={`${id}-p`} value={purpose} onValueChange={(value) => setPicked({ value, at: s.n ?? 0 })}>
+            <option value="">Tidak diisi</option>
+            {Object.entries(PURPOSE).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+          </FormSelect>
+        </div>
+      )}
+      {matches && (matches.length === 0
+        ? <p className={hintCls}>Tidak ada pasien yang cocok.</p>
         : (
-          <ul className="m-0 grid min-w-0 list-none gap-2 p-0" aria-label="Hasil pencarian">
-            {f.matches.map((m) => (
-              <li key={m.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-[var(--radius-field)] border border-[var(--separator)] p-3">
-                <span className="min-w-0 [overflow-wrap:anywhere]"><strong>{m.fullName}</strong> <span className={hintCls}>· {m.mrn} · lahir {m.birthYear}{m.maskedPhone ? ` · ${m.maskedPhone}` : ""}</span></span>
-                <form action={act} key={`w${s.n ?? 0}-${m.id}`} aria-label={`Daftarkan kunjungan ${m.fullName}`}>
-                  <ContextFields ctx={ctx} /><Key /><Branch branch={branch} /><input type="hidden" name="patient" value={m.id} />
-                  <Button type="submit" variant="secondary" aria-disabled={pending}>Daftarkan Kunjungan</Button>
+          <ul className="m-0 grid min-w-0 list-none divide-y divide-border rounded-[var(--radius-group)] border border-border p-0" aria-label="Hasil pencarian">
+            {matches.map((m) => (
+              <li key={m.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 px-4 py-3">
+                <PersonCell name={m.fullName} detail={`${m.mrn} · lahir ${m.birthYear}${m.maskedPhone ? ` · ${m.maskedPhone}` : ""}`} />
+                {m.id === s.booking?.patient && <BookedToday b={s.booking} branch={branch} />}
+                <form action={act} key={`w${s.n ?? 0}-${m.id}`} aria-label={`Daftarkan kunjungan ${m.fullName}`} className="flex min-w-0 flex-wrap gap-2">
+                  <ContextFields ctx={ctx} /><Key /><Branch branch={branch} /><input type="hidden" name="patient" value={m.id} /><input type="hidden" name="purpose" value={purpose} />
+                  <Button type="submit" variant="outline" aria-disabled={pending}>Daftarkan Kunjungan</Button>
+                  {/* separate=1 travels with the confirmed "Ya" press only, never with Daftarkan Kunjungan. */}
+                  {m.id === s.booking?.patient && (
+                    <ConfirmSubmit label="Buka kunjungan terpisah" variant="outline" pending={pending} name="separate" value="1"
+                      ask={`Pasien ini punya janji jam ${s.booking.time}. Kunjungan terpisah tidak memakai janji atau DP itu, dan janjinya tetap terbuka. Lanjutkan?`} />
+                  )}
                 </form>
               </li>
             ))}
           </ul>
         ))}
       {s.number && <p role="status" className="m-0 text-2xl font-bold text-[var(--success)]">Nomor antrean {s.number}</p>}
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)]">{s.error}</p>}
+      {s.number && s.arrived && (
+        <div className="grid min-w-0 gap-1">
+          {s.arrived.missing.length > 0 && <p className="m-0 text-sm">{`${arrived} · Belum diisi: ${s.arrived.missing.join(", ")}. Tanyakan sekarang.`}</p>}
+          <ArrivalBadges patientId={s.arrived.patient} name={arrived} missing={s.arrived.missing} pack={s.arrived.pack} openPack={s.arrived.openPack} />
+        </div>
+      )}
+      {s.error && <FormNotice answer={s} />}
+      {register && (!added || s.arrived?.patient === added.id) && <CallerForm key={added?.id} ctx={ctx} branch={register} here preset={typedPatient(f.q)} onPick={(patient) => setFresh({ patient, after: f })} />}
     </div>
   );
 }
 
-// GAP-14: Panggil and Lewati move the ticket to another list, so the row (and its own role=status answer) remounts with the
-// refreshed board and the answer is lost. The board keeps one live region mounted above the lists (QueueAnnouncer around the
-// page, Announcement under the title); a ticket's successful call or skip is written there from the action's own answer, so
-// it outlives the row. The wrapper makes the action a client function: a submit before hydration waits for React's replay
-// instead of a native server-action POST (acceptable on a signed-in staff board).
-const Announce = createContext<(m: string) => void>(() => {});
-const AnnouncementText = createContext({ text: "", n: 0 });
-export function QueueAnnouncer({ children }: { children: React.ReactNode }) {
-  const [say, setSay] = useState({ text: "", n: 0 });
+// HYG-AUDIT-117: the refused walk-in's booking of today, in the patient's row: check it in on Hari Ini, or from when that opens.
+function BookedToday({ b, branch }: { b: Booking; branch: string | null }) {
   return (
-    <Announce.Provider value={(text) => setSay((s) => ({ text, n: s.n + 1 }))}>
-      <AnnouncementText.Provider value={say}>{children}</AnnouncementText.Provider>
-    </Announce.Provider>
+    <div className="grid w-full min-w-0 content-start justify-items-start gap-2 text-sm">
+      <p className="m-0 [overflow-wrap:anywhere]">{`Punya janji hari ini jam ${b.time} (${b.service}).`}</p>
+      {b.open
+        ? <Link className={small} href={branch ? `/hari-ini?cabang=${branch}` : "/hari-ini"}>Pasien Datang untuk janji ini</Link>
+        : <p className="m-0">{`Pasien Datang untuk janji ini baru bisa mulai jam ${b.from}.`}</p>}
+    </div>
   );
 }
-// Always mounted (a live region must exist before its text changes); empty it is sr-only, so it takes no grid row. The text is
-// keyed by a counter, so the same answer twice is read twice.
-export function Announcement() {
-  const { text, n } = useContext(AnnouncementText);
-  return <p role="status" aria-live="polite" className={text ? "m-0 font-semibold text-[var(--success)]" : "sr-only"}><span key={n}>{text}</span></p>;
-}
 
-// `room`: where the ticket was last called; Panggil Ulang starts there, not on the first room (HYG-AUDIT-88, UIA-03).
-export function TicketActions({ ctx, ticket, label, rooms, room, state }: { ctx: RenderedContext; ticket: string; label: string; rooms: { id: string; name: string }[]; room: string | null; state: string }) {
-  const announce = useContext(Announce);
+// `room`: where the ticket was last called; Panggil Ulang starts there, not on the first room (HYG-AUDIT-88, UIA-03). The step of the row is
+// Panggil; Lewati stands behind "...". The row keeps its place with the answer (templates/worked-row.tsx), so a success is only read aloud.
+export function TicketActions({ ctx, ticket, patient, label, rooms, room, state }: {
+  ctx: RenderedContext; ticket: string; patient: string; label: string; rooms: { id: string; name: string }[]; room: string | null; state: string;
+}) {
+  const announce = useAnnounce();
+  const worked = useWorked();
   const [c, call, pc] = useActionState<QueueState, FormData>(async (prev, f) => {
     const r = await callAction(prev, f);
-    if (r.ok) announce(`Nomor ${label} dipanggil ke ${rooms.find((x) => x.id === f.get("room"))?.name ?? "ruang"}.`);
+    if (r.ok) {
+      worked("Dipanggil");
+      announce(`Nomor ${label} dipanggil ke ${rooms.find((x) => x.id === f.get("room"))?.name ?? "ruang"}.`);
+    }
     return r;
   }, {});
   const [k, skip, pk] = useActionState<QueueState, FormData>(async (prev, f) => {
     const r = await skipAction(prev, f);
-    if (r.ok) announce(`Nomor ${label} dilewati.`);
+    if (r.ok) {
+      worked("Dilewati");
+      announce(`Nomor ${label} dilewati.`);
+    }
     return r;
   }, {});
+  const skipping = useRef<HTMLFormElement>(null);
   const id = useId();
   if (state === "done") return null;
+  const again = state === "called";
   return (
-    <div className="grid min-w-0 gap-2">
-      <div className="flex min-w-0 flex-wrap items-end gap-x-3 gap-y-2">
+    <div className="grid w-[27rem] max-w-full min-w-0 gap-2 @min-[58em]:w-auto">
+      {/* one row: the room, the button, "..."; with large text the room takes a line of its own */}
+      <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
         {rooms.length > 0 ? (
-          <form action={call} key={`c${c.n ?? 0}`} aria-label={`Panggil ${label}`} className="flex min-w-0 flex-wrap items-end gap-2">
+          <form action={call} key={`c${c.n ?? 0}`} aria-label={`Panggil ${label}`} className="flex min-w-0 flex-[1_1_16rem] flex-wrap items-center justify-end gap-2">
             <ContextFields ctx={ctx} /><Key /><input type="hidden" name="ticket" value={ticket} />
-            <div className="grid min-w-0 content-start gap-1">
-              <label htmlFor={id} className={hintCls}>Ruang</label>
-              <FormSelect id={id} name="room" defaultValue={room ?? undefined}>{rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</FormSelect>
+            <div className="flex min-w-0 flex-[1_1_9rem] items-center gap-2 @min-[58em]:w-[16em]">
+              <label htmlFor={id} className={`${hintCls} @max-[58em]:sr-only`}>Ruang</label>
+              <div className="grid min-w-0 flex-1"><FormSelect id={id} name="room" defaultValue={room ?? undefined}>{rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</FormSelect></div>
             </div>
-            <Button type="submit" variant="secondary" aria-disabled={pc}>{state === "called" ? "Panggil Ulang" : "Panggil"}</Button>
+            {/* one width for Panggil, its result and Panggil Ulang, so nothing beside it moves */}
+            <WorkedStep><Button type="submit" variant={again ? "outline" : "secondary"} className="min-w-[8.5rem]" aria-disabled={pc}>{pc ? "Memanggil…" : again ? "Panggil Ulang" : "Panggil"}</Button></WorkedStep>
           </form>
         ) : <p className={hintCls}>Tambahkan ruang di Pengaturan › Cabang untuk memanggil.</p>}
-        {state !== "skipped" && (
-          <form action={skip} key={`s${k.n ?? 0}`} aria-label={`Lewati ${label}`}>
-            <ContextFields ctx={ctx} /><Key /><input type="hidden" name="ticket" value={ticket} />
-            <Button type="submit" variant="plain" className="px-0" aria-disabled={pk}>Lewati</Button>
-          </form>
-        )}
+        <RowMenu label={`Tindakan lain untuk ${label}`} links={[{ label: "Buka Data Pasien", href: `/pasien/${patient}`, icon: <UserRound />, record: true }]}>
+          {state !== "skipped" && state !== "serving" && <DropdownMenuItem disabled={pk} onSelect={() => skipping.current?.requestSubmit()}><SkipForward aria-hidden="true" />Lewati</DropdownMenuItem>}
+        </RowMenu>
+        <form ref={skipping} action={skip} key={`s${k.n ?? 0}`} aria-label={`Lewati ${label}`} hidden>
+          <ContextFields ctx={ctx} /><Key /><input type="hidden" name="ticket" value={ticket} />
+        </form>
       </div>
-      {/* Refusals stay on the row; a success is said once, in the board's live region (a Panggil Ulang row does not move). */}
-      <Notice s={{ error: c.error }} /><Notice s={{ error: k.error }} />
+      {/* Refusals stay on the row; a success is said once, in the board's live region. */}
+      {c.error && <FormNotice answer={c} />}{k.error && <FormNotice answer={k} />}
     </div>
   );
 }
 
 export function PairDisplay({ ctx, branch }: { ctx: RenderedContext; branch: string | null }) {
-  const [s, act, pending] = useActionState<QueueState, FormData>(pairAction, {});
+  const [label, setLabel] = useState(""); // stays after a refusal
+  const [s, act, pending] = useActionState<QueueState, FormData>(async (prev, f) => {
+    const r = await pairAction(prev, f);
+    if (r.ok) setLabel("");
+    return r;
+  }, {});
   const id = useId();
   return (
     <div className="grid min-w-0 gap-2">
-      <form action={act} key={`p${s.n ?? 0}`} aria-label="Pasangkan layar TV" className="flex w-full max-w-3xl min-w-0 flex-wrap items-end gap-2">
-        <ContextFields ctx={ctx} /><Key /><Branch branch={branch} />
+      <form action={act} aria-label="Pasangkan layar TV" className="flex w-full max-w-3xl min-w-0 flex-wrap items-end gap-2">
+        <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><Branch branch={branch} />
         <div className="grid min-w-0 flex-1 basis-56 gap-1">
-          <label htmlFor={id} className="font-semibold">Nama layar</label>
-          <input id={id} name="label" className={input} placeholder="TV Lobi" />
+          <label htmlFor={id} className={FIELD_LABEL}>Nama layar</label>
+          <input id={id} name="label" value={label} onChange={(e) => setLabel(e.target.value)} className={input} placeholder="TV Lobi" />
         </div>
-        <Button type="submit" variant="secondary" aria-disabled={pending}>Pasangkan Layar TV</Button>
+        <Button type="submit" variant="outline" aria-disabled={pending}><MonitorPlay aria-hidden="true" />Pasangkan Layar TV</Button>
       </form>
-      <Notice s={s} />
+      <FormNotice answer={s} />
       {s.link && <p className="m-0 break-all rounded-[var(--radius-field)] bg-[var(--surface-2)] p-3 font-mono text-sm">{s.link}</p>}
     </div>
   );
@@ -167,7 +206,7 @@ export function RevokeDisplay({ ctx, display, label }: { ctx: RenderedContext; d
           ? <Button type="button" variant="destructive" disabled className="justify-self-start">Mencabut…</Button>
           : <ConfirmSubmit label="Cabut" pending={pending} ask={`Cabut ${label}? Layar langsung kosong sampai dipasangkan lagi.`} />}
       </form>
-      <Notice s={s} />
+      <FormNotice answer={s} />
     </div>
   );
 }

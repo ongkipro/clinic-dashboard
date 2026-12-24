@@ -1,85 +1,92 @@
-// Harga Cabang item (UX-25, PR-42, T-035): per branch, the price today, the next scheduled change and
-// the history; the Owner sets a price (or back to normal) from a date in the branch's timezone and
+// Harga Cabang item (UX-25, PR-42, T-035): one table of the branches with the price today and the next scheduled change, and one
+// of the history; the Owner sets a price (or back to normal) from a date in the branch's timezone and
 // cancels a scheduled change. Other roles read only. Not found for a material, another tenant's item
 // or an item without an active version.
 import type { Metadata } from "next";
-import Link from "next/link";
+import { SquareArrowOutUpRight } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
-import { DetailPage } from "../../../../../components/templates/templates";
-import { LoadingList, PermissionState } from "../../../../../components/ui/states";
-import { StatusBadge } from "../../../../../components/ui/status-badge";
+import { type DataColumn, DataTable } from "../../../../../components/templates/data-table";
+import { DetailPage, type DetailPageProps } from "../../../../../components/templates/templates";
+import { LoadingList } from "../../../../../components/ui/states";
+import { StatusBadge, type StatusTone } from "../../../../../components/ui/status-badge";
+import type { PriceBranch, PriceRow } from "../../../../../modules/catalog/prices/prices";
 import { KIND_LABEL, rupiah } from "../../labels";
+import { KIND_ICON, RefusedPage } from "../../page-parts";
 import { loadItemPrices } from "../data";
 import { CancelScheduled, PriceForm } from "../forms";
 
 export const metadata: Metadata = { title: "Harga Cabang — Clinic Dashboard" };
 const when = (d: Date, tz: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: tz }).format(d);
 const today = (tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
-const muted = "m-0 text-sm text-muted-foreground";
 
 async function Body({ params }: { params: Promise<{ item: string }> }) {
   const { item: id } = await params;
   const p = await loadItemPrices(id);
   if (p.kind === "redirect") redirect(p.to);
-  if (p.kind === "forbidden") return <PermissionState object="harga cabang" />;
+  if (p.kind === "forbidden") return <RefusedPage title="Harga Cabang" object="harga cabang" page="/katalog" />;
   if (p.kind === "not-found") notFound();
   const now = new Date();
-  const sections = p.branches.map((b) => {
-    const s = p.summary.find((x) => x.branchId === b.id)!;
-    const rows = p.rows.filter((r) => r.branchId === b.id);
-    const tz = b.timezone.replace("Asia/", "");
-    return {
-      id: `cabang-${b.code.toLowerCase()}`,
-      label: b.name,
-      content: (
-        <div className="@container grid min-w-0 gap-3">
-          <dl className="m-0 grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 @[30rem]:grid-cols-[minmax(0,10rem)_minmax(0,1fr)] @[30rem]:gap-y-2">
-            <dt className="text-[var(--label-2)]">Harga hari ini</dt>
-            <dd className="m-0 min-w-0 font-semibold tabular-nums [overflow-wrap:anywhere]">{rupiah(s.now)}{s.overridden ? " (harga khusus)" : " (harga normal)"}</dd>
-            <dt className="text-[var(--label-2)]">Berikutnya</dt>
-            <dd className="m-0 min-w-0 [overflow-wrap:anywhere]">{s.next ? `Mulai ${when(s.next.effectiveFrom, b.timezone)} ${tz}: ${s.next.price === null ? "kembali ke harga normal" : rupiah(s.next.price)}` : "Tidak ada perubahan terjadwal"}</dd>
-          </dl>
-          {rows.length > 0 && (
-            <ol className="m-0 grid list-none gap-3 p-0" aria-label={`Riwayat harga ${b.name}`}>
-              {rows.map((r) => {
-                const scheduled = r.state === "active" && r.effectiveFrom > now;
-                const label = `${r.price === null ? "harga normal" : rupiah(r.price)} mulai ${when(r.effectiveFrom, b.timezone)}`;
-                return (
-                  <li key={r.id} className="grid min-w-0 content-start gap-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold tabular-nums">{r.price === null ? "Kembali ke harga normal" : rupiah(r.price)}</span>
-                      <StatusBadge tone={r.state === "cancelled" ? "neutral" : scheduled ? "warning" : "success"}>{r.state === "cancelled" ? "Dibatalkan" : scheduled ? "Terjadwal" : "Berlaku"}</StatusBadge>
-                    </div>
-                    <p className={`${muted} [overflow-wrap:anywhere]`}>Mulai {when(r.effectiveFrom, b.timezone)} {tz} · {r.reason}{r.cancelledAt ? ` · dibatalkan ${when(r.cancelledAt, b.timezone)}` : ""}</p>
-                    {p.canEdit && scheduled && <CancelScheduled ctx={p.ctx} itemId={p.item.itemId} id={r.id} label={`${b.name}: ${label}`} />}
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-        </div>
-      ),
-    };
-  });
+  const branchOf = (id: string) => p.branches.find((b) => b.id === id)!;
+  const zone = (b: PriceBranch) => b.timezone.replace("Asia/", "");
+  const priceText = (price: number | null) => (price === null ? "kembali ke harga normal" : rupiah(price));
+  const history = p.rows.filter((r) => p.branches.some((b) => b.id === r.branchId));
+  const scheduled = (r: PriceRow) => r.state === "active" && r.effectiveFrom > now;
+  const past = (r: PriceRow) => history.some((x) => x.branchId === r.branchId && x.state === "active" && x.effectiveFrom <= now && x.effectiveFrom > r.effectiveFrom);
+  const stateOf = (r: PriceRow): { tone: StatusTone; label: string } => (r.state === "cancelled" ? { tone: "neutral", label: "Dibatalkan" }
+    : scheduled(r) ? { tone: "warning", label: "Terjadwal" } : past(r) ? { tone: "neutral", label: "Selesai" } : { tone: "success", label: "Berlaku" });
+  const sections: DetailPageProps["sections"] = [{
+    id: "cabang", label: "Harga per cabang", content: (
+      <DataTable caption="Harga per cabang" rows={p.summary} rowKey={(s) => s.branchId} columns={[
+        { id: "cabang", label: "Cabang", cell: (s) => <span className="font-medium">{branchOf(s.branchId).name}</span> },
+        { id: "harga", label: "Harga hari ini", numeric: true, cell: (s) => <span className="font-semibold">{rupiah(s.now)}</span> },
+        { id: "jenis", label: "Jenis harga", cell: (s) => (s.overridden ? "Harga khusus" : "Harga normal") },
+        { id: "berikutnya", label: "Perubahan berikutnya", fill: true, cell: (s) => {
+          const b = branchOf(s.branchId);
+          return s.next ? `Mulai ${when(s.next.effectiveFrom, b.timezone)} ${zone(b)}: ${priceText(s.next.price)}` : "Tidak ada";
+        } },
+      ]} />
+    ),
+  }];
   if (p.canEdit && p.branches.length > 0) {
-    sections.unshift({
+    sections.push({
       id: "atur",
       label: "Atur harga cabang",
       content: <PriceForm ctx={p.ctx} itemId={p.item.itemId} branches={p.branches} today={Object.fromEntries(p.branches.map((b) => [b.id, today(b.timezone)]))} />,
     });
   }
+  if (history.length > 0) {
+    const canCancel = p.canEdit && history.some(scheduled);
+    const columns: [DataColumn<PriceRow>, ...DataColumn<PriceRow>[]] = [
+      { id: "cabang", label: "Cabang", cell: (r) => <span className="font-medium">{branchOf(r.branchId).name}</span> },
+      { id: "harga", label: "Harga", numeric: true, cell: (r) => (r.price === null ? "Harga normal" : rupiah(r.price)) },
+      { id: "mulai", label: "Berlaku mulai", cell: (r) => `${when(r.effectiveFrom, branchOf(r.branchId).timezone)} ${zone(branchOf(r.branchId))}` },
+      { id: "alasan", label: "Alasan", cell: (r) => <span className="[overflow-wrap:anywhere]">{r.reason}</span> },
+      { id: "status", label: "Status", cell: (r) => (
+        <span className="inline-grid justify-items-start gap-0.5">
+          <StatusBadge tone={stateOf(r).tone}>{stateOf(r).label}</StatusBadge>
+          {r.cancelledAt && <span className="text-xs text-muted-foreground">{when(r.cancelledAt, branchOf(r.branchId).timezone)}</span>}
+        </span>
+      ) },
+    ];
+    if (canCancel) columns.push({ id: "aksi", label: "Tindakan", cell: (r) => {
+      const b = branchOf(r.branchId);
+      return scheduled(r) ? <CancelScheduled ctx={p.ctx} itemId={p.item.itemId} id={r.id} label={`${b.name}: ${r.price === null ? "harga normal" : rupiah(r.price)} mulai ${when(r.effectiveFrom, b.timezone)}`} /> : null;
+    } });
+    sections.push({ id: "riwayat", label: "Riwayat harga", content: <DataTable caption="Riwayat harga" rows={history} rowKey={(r) => r.id} columns={columns} /> });
+  }
+  const service = p.item.kind === "service" && p.opensServices;
   return (
     <DetailPage
+      back={{ label: "Harga Cabang", href: "/katalog/harga-cabang" }}
       title={p.item.name}
+      avatar={KIND_ICON[p.item.kind]}
       subtitle={`${KIND_LABEL[p.item.kind]} · ${p.item.code} · harga normal ${rupiah(p.item.normalPrice)}`}
-      sections={sections.length ? sections : [{ id: "kosong", label: "Cabang", content: <p className="m-0">Belum ada cabang.</p> }]}
+      // Review r1 (Argon, P3): Master Layanan only for the roles that open it; everyone else goes to Katalog.
+      secondary={[{ icon: <SquareArrowOutUpRight />, ...(service ? { label: "Buka di Master Layanan", href: `/layanan/${p.item.itemId}` } : { label: "Buka item di Katalog", href: `/katalog/${p.item.itemId}` }) }]}
+      sections={p.branches.length ? sections : [{ id: "kosong", label: "Cabang", content: <p className="m-0">Belum ada cabang.</p> }]}
     >
-      {!p.canEdit && <p className="m-0 text-[var(--label-2)]">Harga cabang hanya dapat diubah oleh Owner.</p>}
-      {/* Review r1 (Argon, P3): Master Layanan only for the roles that open it; everyone else goes to Katalog. */}
-      <Link href={p.item.kind === "service" && p.opensServices ? `/layanan/${p.item.itemId}` : `/katalog/${p.item.itemId}`} className="inline-flex min-h-[var(--target)] items-center justify-self-start font-semibold text-[var(--tint)]">
-        {p.item.kind === "service" && p.opensServices ? "Buka di Master Layanan" : "Buka item di Katalog"}
-      </Link>
+      {!p.canEdit && <p className="m-0 text-sm text-muted-foreground">Harga cabang hanya dapat diubah oleh Owner.</p>}
     </DetailPage>
   );
 }

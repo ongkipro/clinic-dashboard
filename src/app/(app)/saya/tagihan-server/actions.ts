@@ -13,7 +13,8 @@ import { billingPort } from "../../../../modules/vendor/billing/server-port";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 
-export type BayarState = { error?: string; n?: number };
+// channel: the method the refused form chose; the remounted form shows it again.
+export type BayarState = { error?: string; n?: number; channel?: string };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COPY: Record<string, string> = {
   fee_policy_pending: "Pembayaran belum tersedia. Vendor belum menetapkan biaya channel.",
@@ -35,13 +36,13 @@ export async function bayarAction(p: BayarState, f: FormData): Promise<BayarStat
   const key = str(f, "key");
   const invoice = str(f, "invoice");
   const channel = str(f, "channel");
-  if (!UUID.test(key) || !UUID.test(invoice) || !/^[A-Z0-9_]{2,20}$/.test(channel)) return next(p, { error: "Pilih metode bayar." });
+  if (!UUID.test(key) || !UUID.test(invoice) || !/^[A-Z0-9_]{2,20}$/.test(channel)) return next(p, { channel, error: "Pilih metode bayar." });
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return next(p, { error: CODE.ERR_FORBIDDEN });
-  if (staleContext(f, rc.active.context)) return next(p, { error: STALE_CONTEXT });
+  if (rc.kind === "blocked") return next(p, { channel, error: CODE.ERR_FORBIDDEN });
+  if (staleContext(f, rc.active.context)) return next(p, { channel, error: STALE_CONTEXT });
   const port = billingPort();
-  if (!port) return next(p, { error: "Pembayaran belum tersedia." });
+  if (!port) return next(p, { channel, error: "Pembayaran belum tersedia." });
   let state: string;
   try {
     // the provider's customer is the tenant (legal entity) — from the bound context, never from the form; no patient data
@@ -54,10 +55,10 @@ export async function bayarAction(p: BayarState, f: FormData): Promise<BayarStat
   } catch (e) {
     if (e instanceof CommandError) {
       const reason = (e as { reason?: string }).reason;
-      return next(p, { error: (reason && COPY[reason]) || CODE[e.code] || CODE.ERR_FORBIDDEN });
+      return next(p, { channel, error: (reason && COPY[reason]) || CODE[e.code] || CODE.ERR_FORBIDDEN });
     }
     console.error("tagihan-server: bayar failed", { error: e instanceof Error ? e.name : "unknown" });
-    return next(p, { error: "Pembayaran belum pasti dibuat. Muat ulang untuk melihat statusnya." });
+    return next(p, { channel, error: "Pembayaran belum pasti dibuat. Muat ulang untuk melihat statusnya." });
   }
   revalidatePath("/saya/tagihan-server");
   redirect(`/saya/tagihan-server?ok=${state === "pending" ? "dibuat" : state === "failed" ? "gagal" : "menunggu"}`);

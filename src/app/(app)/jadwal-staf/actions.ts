@@ -9,11 +9,11 @@ import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
-import { calendar } from "../../../modules/scheduling/appointments/appointments";
+import { type Conflict, conflictsOf, type Scope } from "../../../modules/scheduling/appointments/conflicts";
 import { addLeave, cancelLeave, type LeaveKind, type ShiftRow, setWeek } from "../../../modules/scheduling/rosters/rosters";
 
 // `conflicts`: on appointment_conflict, the live appointments of the staff and days in the form (UX-33 "list the affected appointments").
-export type Conflict = { id: string; day: string; time: string; patient: string; service: string; staff: string; href: string };
+export type { Conflict };
 export type JadwalState = { error?: string; ok?: string; values?: Record<string, string>; n?: number; conflicts?: Conflict[] };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -45,23 +45,6 @@ const keep = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k, v]
 const done = (prev: JadwalState, s: JadwalState): JadwalState => ({ ...s, n: (prev.n ?? 0) + 1 });
 
 type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
-// The scope of a refused save: the branch, the staff and the days it touched (to name the appointments that clash).
-type Scope = { branch: string; staff: string[]; from: string; to: string };
-const ZONE: Record<string, string> = { "Asia/Jakarta": "WIB", "Asia/Makassar": "WITA", "Asia/Jayapura": "WIT" };
-// The live appointments of those staff on those days, through the calendar reader the three roster writers may call (appointments_window).
-async function conflictsOf(db: Db, s: Scope): Promise<Conflict[]> {
-  const tz = ((await db.query(`select timezone from branches where id = $1`, [s.branch])).rows[0]?.timezone as string | undefined) ?? "Asia/Jakarta";
-  const clock = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: tz });
-  const day = new Intl.DateTimeFormat("en-CA", { timeZone: tz });
-  const label = new Intl.DateTimeFormat("id-ID", { weekday: "short", day: "numeric", month: "short", timeZone: tz });
-  return (await calendar(db, s.branch, s.from, s.to)).appointments
-    .filter((a) => s.staff.includes(a.performerId) && ["held", "booked", "confirmed", "arrived"].includes(a.state))
-    .slice(0, 20)
-    .map((a) => ({ id: a.id, day: label.format(a.startsAt), time: `${clock.format(a.startsAt)}–${clock.format(a.endsAt)} ${ZONE[tz] ?? ""}`.trim(),
-      patient: a.patientName, service: a.serviceName, staff: a.performerName,
-      href: `/jadwal?${new URLSearchParams({ cabang: s.branch, tampilan: "hari", tanggal: day.format(a.startsAt) })}` }));
-}
-
 async function run(prev: JadwalState, f: FormData, work: (db: Db) => Promise<unknown>, ok: string, scope?: Scope): Promise<JadwalState> {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);

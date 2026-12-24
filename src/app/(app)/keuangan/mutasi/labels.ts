@@ -1,9 +1,10 @@
 // Labels & formatting helpers for /keuangan/mutasi (UX-22 ▸ Mutasi, PR-33f).
 export const MUTASI_TITLE = "Mutasi Pembayaran";
+export const MUTASI_SUBTITLE = "Uang yang masuk dan keluar dari kasir, per transaksi, metode dan cabang.";
 
-// Exact unavailable copy required when gateway settlement facts do not exist (never Rp0, never "Rp").
-export const SETTLEMENT_UNAVAILABLE =
-  "Belum tersedia — data pencairan dari penyedia pembayaran belum dicatat";
+// A payout from the payment provider (Setoran QRIS/EDC, 0174) is recorded and listed here since 0273 (N10); Kewajiban keeps its form too.
+export const SETTLEMENT_NOTE =
+  "Dana QRIS, EDC, VA dan link pembayaran yang sudah masuk rekening. Catat setiap pencairan dengan Catat Setoran QRIS/EDC.";
 
 export const EMPTY_MUTASI = "Belum ada mutasi pada periode ini.";
 
@@ -31,7 +32,7 @@ export const METHOD_LABELS: Record<string, string> = {
   card: "Kartu",
   va: "Virtual Account",
   ewallet: "Dompet Digital",
-  cash_refund: "Refund Tunai",
+  cash_refund: "Refund Uang",
   dp_refund: "Refund DP Booking",
 };
 
@@ -41,7 +42,7 @@ export function methodLabel(dim: string): string {
 
 export const SOURCE_LABELS: Record<string, string> = {
   payment: "Pembayaran",
-  refund: "Refund Tunai",
+  refund: "Refund Uang",
   booking_deposit: "Refund DP Booking",
 };
 

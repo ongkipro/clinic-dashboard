@@ -18,13 +18,23 @@ async function Body({
 }) {
   const res = await loadAuditInternalPage(await searchParams);
   if (res.kind === "redirect") redirect(res.to);
+  // The picker offers a range of more than a year, which the reader refuses.
+  if (res.kind === "not-found" && res.badPeriod) {
+    return (
+      <ListPage
+        as="section"
+        title={AUDIT_INTERNAL_TITLE}
+        state={{ kind: "filtered-empty", message: "Periode ini tidak dapat dipakai. Pilih paling lama satu tahun, sampai hari ini.", clearHref: "/audit/internal" }}
+      />
+    );
+  }
   if (res.kind === "not-found") notFound();
   if (res.kind === "forbidden") {
     return (
       <ListPage
         as="section"
         title={AUDIT_INTERNAL_TITLE}
-        state={{ kind: "permission", object: "audit internal" }}
+        state={{ kind: "permission", object: "audit internal", page: "/audit/internal", role: res.role }}
       />
     );
   }
@@ -37,7 +47,7 @@ export default function AuditInternalPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={6} />}>
         <Body searchParams={searchParams} />
       </Suspense>

@@ -5,6 +5,8 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import type { Role } from "../../../../auth/policy";
+import { DashboardSkeleton, type SkeletonCell } from "../../../../components/dashboard/skeleton";
+import { ErrorLine } from "../../../../components/shell/not-open";
 import { PageTitle } from "../../../../components/templates/templates";
 import Link from "next/link";
 import { LoadingList, PermissionState } from "../../../../components/ui/states";
@@ -13,7 +15,11 @@ import { CommandError } from "../../../../lib/command";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import type { ActingContext } from "../../../../modules/org/identity";
 import { type RoleHome, roleHome } from "../../../../modules/reporting/dashboards/dashboards";
+import { loadAuditInternalIn, parseAuditFilters } from "../../audit/internal/data";
+import { AuditLists } from "./audit-lists";
+import { MARKETING_LOADING } from "./marketing-cells";
 import { RoleHomeView } from "./role-home-view";
+import { type ApotekWaiting, apotekWaiting, type KlinisWaiting, klinisWaiting, type PembelianWaiting, pembelianWaiting } from "./waiting";
 import { RuangSayaHome } from "./ruang-saya/home";
 
 // F1-20: five menu entries share this route, so the tab title names the home the acting role sees ("Ringkasan Marketing — …"). The
@@ -27,9 +33,13 @@ export async function generateMetadata(): Promise<Metadata> {
 
 // The five dashboard_home homes: one reader call in the request's context. A refusal from the database (the role check in SQL) is the
 // permission state; any other failure is the error state, logged without content.
-async function load(context: ActingContext): Promise<RoleHome | "permission" | "error"> {
+async function load(context: ActingContext): Promise<{ data: RoleHome; waiting: KlinisWaiting & ApotekWaiting & PembelianWaiting } | "permission" | "error"> {
   try {
-    return await withTenantContext(await appPool(), context, (db) => roleHome(db));
+    return await withTenantContext(await appPool(), context, async (db) => {
+      const data = await roleHome(db);
+      const wait = { klinis: klinisWaiting, apotek: apotekWaiting, pembelian: pembelianWaiting, marketing: null, audit: null }[data.home];
+      return { data, waiting: wait ? await wait(db, context) : {} };
+    });
   } catch (e) {
     if (e instanceof CommandError && (e.code === "ERR_FORBIDDEN" || e.code === "ERR_NOT_FOUND")) return "permission";
     console.error("ringkasan/peran: reader failed", { error: e instanceof Error ? e.name : "unknown" });
@@ -38,46 +48,62 @@ async function load(context: ActingContext): Promise<RoleHome | "permission" | "
 }
 async function DashboardHome({ context, title }: { context: ActingContext; title: string }) {
   const d = await load(context);
-  if (d === "permission") return <><PageTitle title={title} /><PermissionState object="ringkasan ini" /></>;
+  if (d === "permission") return <><PageTitle title={title} /><PermissionState object="ringkasan ini" page="/ringkasan/peran" /></>;
   if (d === "error") {
     return (
       <>
         <PageTitle title={title} />
-        <div role="alert" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-          <p className="m-0 text-[var(--danger)]">Ringkasan belum dapat ditampilkan. Tidak ada yang berubah.</p>
-          <Link href="/ringkasan/peran" className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Coba Lagi</Link>
+        <div role="alert" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4">
+          <p className="m-0 text-[var(--danger)]"><ErrorLine message="Ringkasan belum dapat ditampilkan. Tidak ada yang berubah." /></p>
+          <Link href="/ringkasan/peran" className="inline-flex min-h-[var(--target)] items-center self-start text-sm font-medium text-primary no-underline hover:underline">Coba Lagi</Link>
         </div>
       </>
     );
   }
-  return <RoleHomeView data={d} />;
+  return (
+    <RoleHomeView data={d.data} waiting={d.waiting}>
+      {d.data.home === "audit" && <Suspense fallback={null}><AuditRows context={context} /></Suspense>}
+    </RoleHomeView>
+  );
+}
+// The lists under the audit figures come after them: their reader opens every stock count of the month. Without them the figures still stand.
+async function AuditRows({ context }: { context: ActingContext }) {
+  const month = parseAuditFilters({});
+  if (!month.ok) return null;
+  const d = await appPool().then((pool) => withTenantContext(pool, context, (db) => loadAuditInternalIn(db, month.filters))).catch((e: unknown) => {
+    console.error("ringkasan/peran: audit lists failed", { error: e instanceof Error ? e.name : "unknown" });
+    return null;
+  });
+  return d && <AuditLists d={d} />;
 }
 
-type Home = { title: string; render: (c: ActingContext) => React.ReactNode };
-// 19 §2.1 rows (titles as in the navigation).
-const dash = (title: string): Home => ({ title, render: (c) => <DashboardHome context={c} title={title} /> });
+type Home = { title: string; kpis: 3 | 4 | 5 | 6; cells?: readonly SkeletonCell[]; short?: boolean; render: (c: ActingContext) => React.ReactNode };
+// 19 §2.1 rows (titles as in the navigation). cells: what the loading page draws under the figures ([] = figures only).
+const dash = (title: string, kpis: Home["kpis"], cells?: Home["cells"]): Home => ({ title, kpis, cells, render: (c) => <DashboardHome context={c} title={title} /> });
+const ROOMS: Home = { title: "Ruang Saya", kpis: 4, cells: [{ span: { t3: 12 }, h: "card" }], render: (c) => <RuangSayaHome context={c} /> };
 const HOMES: Partial<Record<Role, Home>> = {
-  facility_head: dash("Ringkasan Klinis"),
-  marketing: dash("Ringkasan Marketing"),
-  pharmacist: dash("Ringkasan Apotek"),
-  purchasing: dash("Ringkasan Pembelian"),
-  auditor: dash("Ringkasan Audit"),
-  nurse: { title: "Ruang Saya", render: (c) => <RuangSayaHome context={c} /> },
-  therapist: { title: "Ruang Saya", render: (c) => <RuangSayaHome context={c} /> },
+  facility_head: dash("Ringkasan Klinis", 4, []),
+  marketing: { ...dash("Ringkasan Marketing", 6, MARKETING_LOADING), short: true },
+  pharmacist: dash("Ringkasan Apotek", 3, []),
+  purchasing: dash("Ringkasan Pembelian", 3, []),
+  auditor: dash("Ringkasan Audit", 5, []),
+  nurse: ROOMS,
+  therapist: ROOMS,
 };
 async function Body() {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  if (rc.kind === "blocked") return <><PageTitle title="Ringkasan" /><PermissionState object="ringkasan ini" /></>;
+  if (rc.kind === "blocked") return <><PageTitle title="Ringkasan" /><PermissionState object="ringkasan ini" page="/ringkasan/peran" /></>;
   const c = rc.active.context;
   const home = HOMES[c.actingRole];
-  if (!home) return <><PageTitle title="Ringkasan" /><PermissionState object="ringkasan ini" /></>;
-  return home.render(c);
+  if (!home) return <><PageTitle title="Ringkasan" /><PermissionState object="ringkasan ini" page="/ringkasan/peran" /></>;
+  // The title and the shape are known from the role; only the figures wait for the readers.
+  return <Suspense fallback={<DashboardSkeleton as="div" title={home.title} kpis={home.kpis} cells={home.cells} short={home.short} />}>{home.render(c)}</Suspense>;
 }
 
 export default function RingkasanPeranPage() {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="mx-auto grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={4} />}>
         <Body />
       </Suspense>

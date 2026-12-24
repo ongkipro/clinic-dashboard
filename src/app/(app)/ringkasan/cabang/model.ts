@@ -4,6 +4,8 @@
 // the allowlisted keys below, so a reader that returned more (patient names, phones, diagnosis, notes) renders none of it
 // (PR-33, SEC-2). A value the reader cannot give stays "unavailable" and is never shown as 0 or Rp0.
 import { type Role, ROLES } from "../../../../auth/policy";
+import type { Listed } from "../part";
+import type { BranchToday } from "./today";
 
 export const ROUTE = "/ringkasan/cabang";
 export const VIEWERS: readonly Role[] = ["manager"];
@@ -29,7 +31,7 @@ export function count(v: unknown): Metric {
   if (n === undefined || n === null) return pending;
   return Number.isNaN(n) || n < 0 ? invalid : { kind: "count", value: n };
 }
-// Integer rupiah only (no float, AGENTS.md); may be negative (K17 after adjustments).
+// Integer rupiah only (no float, AGENTS.md); may be negative.
 export function money(v: unknown): Metric {
   const n = int(v);
   if (n === undefined || n === null) return pending;
@@ -73,16 +75,14 @@ export function drill(today: string) {
     unpaid: "/hari-ini?tampilan=belum-bayar",
     waiting: "/hari-ini?tampilan=menunggu",
     queue: "/antrean",
-    receivables: "/piutang",
     noShows: `/jadwal?tampilan=hari&tanggal=${today}`,
-    rooms: `/jadwal?tampilan=hari&tanggal=${today}`,
     approvals: "/persetujuan",
-    complaints: "/keluhan",
-    rosterToday: "/jadwal-staf",
+    complaints: "/keluhan?tab=layanan", // the kind a manager handles
     tomorrow: `/jadwal?tampilan=hari&tanggal=${tomorrow}`,
     leave: "/jadwal-staf",
     item: (id: string) => `/stok/item/${id}`,
     reorder: "/pembelian/po",
+    reorderLow: "/pembelian/po/baru?dari=menipis", // N09: a new PO filled from the items below their minimum
     expiring: "/stok/batch",
     variance: "/stok/opname",
     staff: "/staf/target" as string | undefined, // HYG-AUDIT-49: /staf/target exists (DEC-100; menu O M)
@@ -96,7 +96,7 @@ export type HourRow = { hour: number; booked: number; arrived: number };
 export type GapRow = { staffId: string; name: string; bookedMin: number; rosteredMin: number };
 export type StockRow = { itemId: string; name: string; onHand: number; minQty: number; unit: string };
 export type K19 = { kind: "target"; closing: number; target: number } | { kind: "unavailable"; reason: Unavailable } | null; // null: not a BC
-export type StaffRow = { staffId: string; name: string; role: Role; completions: Metric; k17: Metric; k19: K19 };
+export type StaffRow = { staffId: string; name: string; role: Role; completions: Metric; k19: K19 };
 export type BranchSummary = {
   branch: Branch;
   today: string;
@@ -126,6 +126,11 @@ function rows<T>(v: unknown, row: (r: Record<string, unknown>) => T | null): Row
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const nonNeg = (v: unknown) => { const m = count(v); return m.kind === "count" ? m.value : null; };
 
+// A BC has one target for the whole clinic, so it is held against the closing value of every branch, as on Target & Scorecard. The value of one
+// branch against that target made a BC of two branches look far behind.
+export const targetProgress = (r: { closing_value_actual: number | string; target: { closing_value_target: number | string } | null }) =>
+  r.target ? { closing_rupiah: r.closing_value_actual, target_rupiah: r.target.closing_value_target } : { closing_rupiah: 0, target_rupiah: 0 };
+
 function k19(v: unknown, role: Role): K19 {
   if (role !== "bc") return null;
   if (v === undefined || v === null) return { kind: "unavailable", reason: "reader_pending" };
@@ -138,8 +143,12 @@ function k19(v: unknown, role: Role): K19 {
 
 export type Projection = { kind: "ok"; summary: BranchSummary } | { kind: "mismatch" } | { kind: "invalid" };
 
-// Allowlist projection of the reader payload. Keys not named here are dropped; the branch must be the scoped one.
-export function projectSummary(raw: unknown, branch: Branch): Projection {
+// A count of readBranchToday with the page that lists exactly those rows. A part it leaves out (complaints while clinical data may not be read) has no tile.
+const listed = (key: string, label: string, l: Listed | undefined): Tile[] => (l ? [{ key, label, metric: count(l.n), href: l.href }] : []);
+
+// Allowlist projection of the reader payload. Keys not named here are dropped; the branch must be the scoped one. `now` is typed and
+// allow-listed by its own reader: it only adds its counts to the strip.
+export function projectSummary(raw: unknown, branch: Branch, now?: BranchToday): Projection {
   const p = obj(raw);
   if (p.branch_id !== branch.id) return { kind: "mismatch" };
   const today = typeof p.today === "string" && DATE.test(p.today) && !Number.isNaN(Date.parse(p.today)) ? p.today : null;
@@ -154,14 +163,17 @@ export function projectSummary(raw: unknown, branch: Branch): Projection {
       today,
       tomorrow: addDay(today),
       waitMinutes: wait,
-      chase: [
-        { key: "unpaid_bills", label: "Tagihan belum dibayar", metric: count(c.unpaid_bills), href: d.unpaid },
-        { key: "unpaid_additions", label: "Tindakan Tambahan belum dibayar", metric: count(c.unpaid_additions), href: d.unpaid },
-        { key: "receivables_due", label: "Piutang Pasien jatuh tempo", metric: count(c.receivables_due), href: d.receivables },
-        { key: "no_shows", label: "Tidak datang, perlu dijadwalkan ulang", metric: count(c.no_shows_to_rebook), href: d.noShows },
-        { key: "waiting_long", label: wait === null ? "Pasien menunggu terlalu lama" : `Menunggu lebih dari ${wait} menit`, metric: count(c.waiting_long), href: d.waiting },
-        { key: "approvals", label: "Menunggu persetujuan", metric: count(c.approvals), href: d.approvals },
-        { key: "complaints", label: "Keluhan terbuka", metric: count(c.complaints), href: d.complaints },
+      chase: [ // each label is read after its count in the strip: "3 tagihan belum dibayar"
+        ...listed("unpaid_bills", "tagihan belum dibayar", now?.openBills),
+        ...listed("unpaid_additions", "tindakan tambahan belum ditagih", now?.unbilledAdditions),
+        ...listed("receivables_due", "piutang pasien belum lunas", now?.openReceivables), // a receivable has no due date
+        { key: "no_shows", label: "tidak datang, perlu dijadwalkan ulang", metric: count(c.no_shows_to_rebook), href: d.noShows },
+        { key: "waiting_long", label: wait === null ? "pasien menunggu terlalu lama" : `pasien menunggu lebih dari ${wait} menit`, metric: count(c.waiting_long), href: d.waiting },
+        { key: "approvals", label: "menunggu persetujuan", metric: count(c.approvals), href: d.approvals },
+        ...listed("transfer_differences", "selisih kiriman stok belum diputuskan", now?.transferDifferences),
+        ...listed("complaints_overdue", "keluhan lewat target", now?.overdueComplaints),
+        { key: "complaints", label: "keluhan terbuka", metric: count(c.complaints), href: d.complaints },
+        ...listed("unconfirmed", "janji belum dikonfirmasi (7 hari)", now?.unconfirmed),
       ],
       todayTiles: [
         // every visit checked in today (booked AND walk-in) first; the arrival tile counts booked appointments only and says so
@@ -171,9 +183,6 @@ export function projectSummary(raw: unknown, branch: Branch): Projection {
         { key: "in_treatment", label: "Dalam tindakan", metric: count(t.in_treatment), href: d.today },
         { key: "waiting_payment", label: "Menunggu pembayaran", metric: count(t.waiting_payment), href: d.unpaid },
         { key: "no_shows", label: "Tidak datang", metric: count(t.no_shows), href: d.noShows },
-        { key: "rooms_in_use", label: "Ruang Tindakan terpakai", metric: count(t.rooms_in_use), href: d.rooms },
-        { key: "devices_in_use", label: "Alat terpakai", metric: count(t.devices_in_use), href: d.rooms },
-        { key: "staff_on_duty", label: "Staf bertugas", metric: count(t.staff_on_duty), href: d.rosterToday },
       ],
       hours: rows(p.hours, (r) => {
         const hour = nonNeg(r.hour), booked = nonNeg(r.booked), arrived = nonNeg(r.arrived);
@@ -181,7 +190,6 @@ export function projectSummary(raw: unknown, branch: Branch): Projection {
       }),
       tomorrowTiles: [
         { key: "appointments", label: "Janji besok", metric: count(tm.appointments), href: d.tomorrow },
-        { key: "leave_conflicts", label: "Bentrok dengan cuti", metric: count(tm.leave_conflicts), href: d.leave },
       ],
       gaps: rows(tm.gaps, (r) => {
         const name = text(r.name, 120), b = nonNeg(r.booked_minutes), ro = nonNeg(r.rostered_minutes);
@@ -189,7 +197,7 @@ export function projectSummary(raw: unknown, branch: Branch): Projection {
           ? { staffId: r.staff_id, name, bookedMin: b, rosteredMin: ro } : null;
       }),
       stockTiles: [
-        { key: "expiring", label: "Batch kedaluwarsa ≤ 30 hari", metric: count(s.expiring_30d), href: d.expiring },
+        { key: "expiring", label: "Batch dekat kedaluwarsa", metric: count(s.expiring_30d), href: d.expiring },
         { key: "variance", label: "Selisih hitung stok", metric: count(s.count_variance), href: d.variance },
         { key: "pending_po", label: "PO belum diterima", metric: count(s.pending_po), href: d.reorder },
       ],
@@ -201,7 +209,7 @@ export function projectSummary(raw: unknown, branch: Branch): Projection {
       staff: rows(p.staff, (r) => {
         const name = text(r.name, 120);
         if (typeof r.staff_id !== "string" || !UUID.test(r.staff_id) || !name || !isRole(r.role)) return null;
-        return { staffId: r.staff_id, name, role: r.role, completions: count(r.completions), k17: money(r.k17_rupiah), k19: k19(r.k19, r.role) };
+        return { staffId: r.staff_id, name, role: r.role, completions: count(r.completions), k19: k19(r.k19, r.role) };
       }),
     },
   };
@@ -222,7 +230,8 @@ export const filterHref = (f: Filter) => (f === "semua" ? ROUTE : `${ROUTE}?tamp
 // as "nothing to do" and filled the first screen, R4 143 P1); a value a live reader could not give (invalid) stays visible.
 export const visibleChase = (s: BranchSummary) => s.chase.filter((c) => (c.metric.kind === "count" ? c.metric.value > 0 : c.metric.kind === "money" || c.metric.reason !== "reader_pending"));
 
-function isEmpty(s: BranchSummary): boolean {
+function isEmpty(s: BranchSummary, now?: BranchToday): boolean {
+  if (now && (now.staff.present.length + now.staff.absent.length + now.cash.open.length + now.cash.waiting.n + now.cash.recount.n > 0 || now.cash.last)) return false;
   const metrics = [...s.chase, ...s.todayTiles, ...s.tomorrowTiles, ...s.stockTiles].map((x) => x.metric);
   const lists = [s.hours, s.gaps, s.below, s.staff];
   return metrics.every((m) => m.kind === "count" && m.value === 0) && lists.every((l) => l.kind === "rows" && l.rows.length === 0);
@@ -235,16 +244,17 @@ export type ViewState =
   | { kind: "error" }
   | { kind: "empty"; summary: BranchSummary }
   | { kind: "filtered-empty"; summary: BranchSummary }
-  | { kind: "ok"; summary: BranchSummary; filter: Filter };
+  | { kind: "ok"; summary: BranchSummary; filter: Filter; now?: BranchToday };
 
-export function resolveView(i: { viewer: Viewer; filter: Filter; read: { ok: true; raw: unknown } | { ok: false } }): ViewState {
+export function resolveView(i: { viewer: Viewer; filter: Filter; read: { ok: true; raw: unknown; now?: BranchToday } | { ok: false } }): ViewState {
   const scope = scopeFor(i.viewer);
   if (scope.kind !== "ok") return { kind: scope.kind };
   if (!i.read.ok) return { kind: "error" };
-  const p = projectSummary(i.read.raw, scope.branch);
+  const now = i.read.now;
+  const p = projectSummary(i.read.raw, scope.branch, now);
   if (p.kind === "mismatch") return { kind: "permission" }; // another branch's figures are never shown
   if (p.kind === "invalid") return { kind: "error" };
-  if (isEmpty(p.summary)) return { kind: "empty", summary: p.summary };
+  if (isEmpty(p.summary, now)) return { kind: "empty", summary: p.summary };
   if (i.filter === "perlu" && visibleChase(p.summary).length === 0) return { kind: "filtered-empty", summary: p.summary };
-  return { kind: "ok", summary: p.summary, filter: i.filter };
+  return { kind: "ok", summary: p.summary, filter: i.filter, now };
 }

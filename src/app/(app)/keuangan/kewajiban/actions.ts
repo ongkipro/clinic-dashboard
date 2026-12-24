@@ -10,6 +10,7 @@ import { CommandError } from "../../../../lib/command";
 import { isCalendarDate, recordGatewaySettlement, recordVatInputCredit, recordVatPayment, SETTLEMENT_METHODS, type SettlementMethod } from "../../../../modules/accounting/subledgers/subledgers";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
+import { parseWhole } from "../../../../modules/settings/spec";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
 import { nAfter } from "../../kasir/retry";
 
@@ -31,7 +32,7 @@ const REASON: Record<string, string> = {
   not_pkp: COPY.ERR_NOT_AVAILABLE,
 };
 const str = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).trim() : "");
-const money = (s: string) => Number(s.replace(/[.\s]/g, "").replace(/^Rp/i, ""));
+const money = (s: string) => { const v = parseWhole(s.replace(/^Rp\s*/i, ""), true); return typeof v === "number" ? v : NaN; }; // "12.50" is refused, never 1250
 const next = (p: VatState, s: VatState): VatState => ({ ...s, n: (p.n ?? 0) + 1 });
 // HYG-AUDIT-95: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an
 // unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
@@ -91,7 +92,7 @@ const SETTLE_COPY: Record<string, string> = {
   ERR_INVALID_INPUT: COPY.ERR_INVALID_INPUT,
 };
 const SETTLE_REASON: Record<string, string> = {
-  above_open_clearing: "Jumlah dicairkan melebihi kliring yang belum cair untuk cabang dan metode ini per tanggal tersebut.",
+  above_open_clearing: "Jumlahnya melebihi uang yang masih menunggu cair untuk cabang dan metode ini pada tanggal tersebut.",
   duplicate_reference: "Referensi ini sudah pernah dicatat.",
   received_above_gross: "Jumlah masuk rekening tidak boleh lebih besar dari jumlah dicairkan.",
   date: "Tanggal setoran tidak boleh setelah hari ini.",
@@ -128,5 +129,6 @@ export async function settlementAction(p: VatState, f: FormData): Promise<VatSta
     return { error, values: keep(f), n: nAfter(p, e) };
   }
   revalidatePath("/keuangan/kewajiban");
-  return next(p, { ok: `Setoran dicatat: Rp${new Intl.NumberFormat("id-ID").format(gross)} dicairkan dari kliring, biaya MDR Rp${new Intl.NumberFormat("id-ID").format(gross - received)}.` });
+  revalidatePath("/keuangan/mutasi");
+  return next(p, { ok: `Setoran dicatat: Rp${new Intl.NumberFormat("id-ID").format(gross)} dicairkan, biaya MDR Rp${new Intl.NumberFormat("id-ID").format(gross - received)}.` });
 }

@@ -7,6 +7,8 @@ const TRACK: Record<string, StepState> = { not_started: "belum", in_progress: "b
 export function track(v: { steps: Steps; closed: boolean; blocker: string | null }): { states: Partial<Record<VisitStep, StepState>>; blocker?: string } {
   const states: Partial<Record<VisitStep, StepState>> = { Daftar: "selesai", Selesai: v.closed ? "selesai" : "belum" };
   for (const [k, seg] of Object.entries(SEGMENT)) states[seg] = TRACK[v.steps[k as keyof typeof SEGMENT]] ?? "belum";
+  // Everything before it is done: the patient waits for the treatment, also while a prescription already waits at the pharmacy (Serahkan).
+  if (states.Tindakan === "belum" && (["Dokter", "Persetujuan", "Bayar", "Persiapan"] as const).every((s) => states[s] === "selesai" || states[s] === "tidak_perlu")) states.Tindakan = "berjalan";
   const anyBlocked = Object.values(states).includes("terblokir");
   const text = v.blocker?.trim() || (anyBlocked ? "Menunggu penyelesaian kendala" : "");
   return text ? { states, blocker: text } : { states };

@@ -4,11 +4,13 @@
 import type pg from "pg";
 import type { Role } from "../../auth/policy";
 import { type ActiveContext, activeContext, type Selection } from "../../modules/org/context/context";
+import type { MenuCounts } from "./counts";
 import { ROLE_LABEL } from "./nav";
 
 export type Branch = { id: string; name: string };
 
 export type ShellContext = {
+  tenantId: string; // the header's branch switcher posts the context it was drawn in (staleContext)
   staffId: string; // scopes device-local pinned/recent pages to this membership
   role: Role;
   roleLabel: string;
@@ -20,6 +22,9 @@ export type ShellContext = {
   canSwitchRole: boolean; // Saya › Ganti Peran only with more than one role (17)
   canSwitchClinic: boolean; // Saya › Ganti Klinik only with more than one membership (17)
   counts?: { notifications: number }; // NAV-3 header count (data.ts loadShell), when read
+  menuOpen?: boolean; // the sidebar as the user left it on this device (sidebar.ts); undefined when never chosen
+  notOpen?: boolean; // the clinic is still being set up (tenant_lifecycle_status): patient work is refused until it is live (not-open.tsx)
+  menuCounts?: Promise<MenuCounts>; // counts beside menu items, streamed after the page (counts.ts); never rejects
 };
 
 export type ShellData =
@@ -27,8 +32,12 @@ export type ShellData =
   | { kind: "redirect"; to: string }
   | { kind: "blocked" };
 
+// Before the first opening only: a suspended or closed clinic is another matter (its own notices).
+export const beforeLive = (state: string | undefined) => state === "provisioning" || state === "onboarding";
+
 export function shellFromActive(a: ActiveContext): ShellContext {
   return {
+    tenantId: a.context.tenantId,
     staffId: a.context.staffId,
     role: a.context.actingRole,
     roleLabel: ROLE_LABEL[a.context.actingRole],

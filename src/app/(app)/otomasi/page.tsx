@@ -1,147 +1,196 @@
-// Otomasi, Pengingat & Aftercare (UX-55, 17:94 / 17:183, 19:166, PR-94; T-097): four sections — Skenario Otomasi (SET-19: Admin Pusat and
+// Otomasi, Pengingat & Aftercare (UX-55, 17:94 / 17:183, 19:166, PR-94; T-097): four tabs (?bagian=) — Skenario Otomasi (SET-19: Admin Pusat and
 // the owner change it, marketing proposes a draft for them), Aturan Pengingat Cabang (SET-18 per branch), Teks Aftercare Layanan (each
-// service's aftercare state, edited in the catalog) and Log Pengiriman (the automation occurrences, by role and consent). States: loading,
+// service's aftercare state, edited in the catalog) and Log Pesan (the automation occurrences, by role and consent). States: loading,
 // empty, filtered-empty, error, success (the forms), blocked (a pending draft blocks a second; "Batas pesan per pasien tercapai").
 import type { Metadata } from "next";
-import Link from "next/link";
-import { READERS as LAYANAN_READERS } from "../layanan/data";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { PesanSepiScene } from "../../../components/art/scenes";
+import { CardRows } from "../../../components/dashboard/rows-card";
+import { SectionCard } from "../../../components/dashboard/section-card";
+import { type DataColumn, UntilTier } from "../../../components/templates/data-table";
+import { type AppliedFilter, FILTER_FORM, FilterFields } from "../../../components/templates/list-toolbar";
+import { ItemCell, PersonCell } from "../../../components/templates/person";
+import { TableOrRows, WorkRow } from "../../../components/templates/rows";
 import { ListPage } from "../../../components/templates/templates";
-import { LinkTabs } from "../../../components/ui/link-tabs";
-import { LoadingList } from "../../../components/ui/states";
+import { NotActive } from "../../../components/ui/not-active";
+import { LoadingList, SuccessNotice } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
-import { loadOtomasi } from "./data";
+import { whatsappSending } from "../../../lib/sending";
+import type { LogRow } from "../../../modules/crm/automation/automation";
+import { READERS as LAYANAN_READERS } from "../layanan/data";
+import { Choice } from "../lead/choice";
+import { loadOtomasi, type Service } from "./data";
 import { DraftDecision, ReminderForm, ScenarioForm } from "./forms";
-import { AFTERCARE_PENDING, CAPPED, day, DELIVERY, SCENARIO_LABEL, SCENARIOS, SKIP, STATE_FILTERS } from "./labels";
+import { AFTERCARE_PENDING, CAPPED, day, DELIVERY, FIELDS, LOCKED, ONE_FIELD, PARTS, SCENARIO_LABEL, SCENARIOS, SKIP, STATE_FILTERS, TEMPLATES, UNKNOWN_HELP } from "./labels";
 
 export const metadata: Metadata = { title: "Otomasi, Pengingat & Aftercare — Clinic Dashboard" };
 const TITLE = "Otomasi, Pengingat & Aftercare";
-const panel = "grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs";
-const h2 = "m-0 text-base font-semibold text-foreground";
+const ABOUT: Record<string, string> = {
+  skenario: "Pesan yang dikirim sendiri oleh sistem ke pasien, dan kapan dikirim.",
+  pengingat: "Jam pengingat janji untuk setiap cabang.",
+  aftercare: "Petunjuk perawatan di rumah yang dikirim setelah kunjungan.",
+  log: "Pesan otomatis yang sudah dan akan dikirim.",
+};
 const muted = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
-const SC = new Set(["pengingat", "aftercare", "kepuasan", "rencana", "belum_jadwal", "isi_ulang", "ulang_tahun"]);
+const SC = new Set(["pengingat", "aftercare", "kepuasan", "rencana", "belum_jadwal", "isi_ulang", "ulang_tahun", "ulasan"]);
 const ST = new Set(STATE_FILTERS.map(([k]) => k));
 type SP = Record<string, string | string[] | undefined>;
 // the draft decision's outcome after its redirect (actions.ts go): a fixed map; any other value shows nothing. Presentation only.
 const DONE: Record<string, string> = { disetujui: "Usulan disetujui.", ditolak: "Usulan ditolak.", ditarik: "Usulan ditarik." };
 
-async function Content({ sp }: { sp: SP }) {
+const receiver = (x: LogRow) => (x.consent_masked ? "Kontak tersembunyi" : x.patient_name ?? x.patient_mrn ?? "Tanpa nama");
+const planned = (x: LogRow) => `${day(x.original_planned_for)}${x.planned_for && x.planned_for !== x.original_planned_for ? ` → ${day(x.planned_for)}` : ""}`;
+const delivery = (x: LogRow) => <StatusBadge tone={DELIVERY[x.state]?.tone ?? "neutral"}>{DELIVERY[x.state]?.label ?? x.state}</StatusBadge>;
+// why it waits or was left out: the daily cap moves it to another day, any other reason skips it
+const why = (x: LogRow) => (
+  <>
+    {x.capped && <p className="m-0 text-xs font-medium text-warning">{CAPPED}</p>}
+    {x.skip_reason && x.skip_reason !== "cap_horizon_exceeded" && <p className={muted}>{SKIP[x.skip_reason]}</p>}
+  </>
+);
+const LOG_COLUMNS: [DataColumn<LogRow>, ...DataColumn<LogRow>[]] = [
+  { id: "pasien", label: "Pasien", cell: (x) => <PersonCell name={receiver(x)} detail={<UntilTier at="t3">{x.branch_name}</UntilTier>} /> },
+  { id: "skenario", label: "Skenario", cell: (x) => SCENARIO_LABEL[x.scenario] },
+  { id: "cabang", label: "Cabang", at: "t3", cell: (x) => x.branch_name },
+  { id: "rencana", label: "Rencana kirim", cell: planned },
+  { id: "status", label: "Status", fill: true, cell: (x) => <div className="grid min-w-0 justify-items-start gap-1">{delivery(x)}{why(x)}</div> },
+];
+
+// Which WhatsApp template each scenario sends: beside the form from t5, under it before. ready: null for a role that may not read the templates.
+function Templates({ ready }: { ready: string[] | null }) {
+  const missing = ready ? TEMPLATES.filter(([k]) => !ready.includes(k)).length : 0;
+  return (
+    <SectionCard id="templat-dipakai" title={missing > 0 ? `Templat WhatsApp yang dipakai (${missing} belum siap)` : "Templat WhatsApp yang dipakai"} link={ready ? { label: "Buka Templat", href: "/pesan/templat" } : undefined}
+      description="Skenario tanpa templat yang disetujui tidak mengirim pesan. Nama dan urutan isiannya harus sama persis.">
+      <CardRows label="Templat WhatsApp yang dipakai" rows={TEMPLATES.map(([k, kind, name]) => ({ key: k, href: null, title: `${SCENARIO_LABEL[k]} (${kind}): ${name}`, subtitle: `Isian: ${FIELDS[k]}`,
+        badge: ready && <StatusBadge tone={ready.includes(k) ? "success" : "neutral"}>{ready.includes(k) ? "Siap" : "Belum ada atau belum disetujui"}</StatusBadge> }))} />
+      <p className={muted}>{ONE_FIELD}</p>
+    </SectionCard>
+  );
+}
+
+async function Content({ searchParams }: { searchParams: Promise<SP> }) {
+  const sp = await searchParams;
   const scenario = typeof sp.skenario === "string" && SC.has(sp.skenario) ? sp.skenario : null;
   const state = typeof sp.status === "string" && ST.has(sp.status) ? sp.status : "all";
   const r = await loadOtomasi(scenario, state as never);
   if (r.kind === "redirect") redirect(r.to);
-  if (r.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "otomasi" }} />;
+  if (r.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "otomasi", page: "/otomasi", role: r.role }} />;
   const d = r.d;
   const done = typeof sp.ok === "string" && Object.hasOwn(DONE, sp.ok) ? DONE[sp.ok] : undefined;
   const q = (k: string, v: string | null) => {
-    const o = new URLSearchParams();
+    const o = new URLSearchParams({ bagian: "log" });
     const s2 = k === "skenario" ? v : scenario;
     const st = k === "status" ? v : state;
     if (s2) o.set("skenario", s2);
     if (st && st !== "all") o.set("status", st);
-    const t = o.toString();
-    return `/otomasi${t ? `?${t}` : ""}#log`;
+    return `/otomasi?${o.toString()}`;
   };
+  const parts = PARTS.filter(([k]) => k !== "log" || d.log);
+  const part = parts.find(([k]) => k === sp.bagian)?.[0] ?? "skenario";
+  const head = { as: "section", title: TITLE, subtitle: ABOUT[part], tabsLabel: "Bagian Otomasi",
+    tabs: parts.map(([k, label]) => ({ label, href: k === "skenario" ? "/otomasi" : `/otomasi?bagian=${k}`, active: part === k })) } as const;
+  const inactive = !whatsappSending() && <NotActive>WhatsApp belum mengirim pesan. Aturan tersimpan dan pesan masuk antrean, tetapi belum sampai ke pasien.</NotActive>;
+
+  if (part === "aftercare") {
+    // HYG-AUDIT-48: the Master Layanan link only for its readers; marketing and central CS get the name alone.
+    const opens = (LAYANAN_READERS as readonly string[]).includes(d.role);
+    const href = (s: Service) => (opens ? `/layanan/${s.item_id}` : undefined);
+    const text = (s: Service) => s.pending ? <StatusBadge tone="warning">{AFTERCARE_PENDING}</StatusBadge>
+      : s.has_text === false ? <StatusBadge tone="neutral">Belum ada teks aftercare</StatusBadge>
+      : s.has_text ? <StatusBadge tone="success">Teks aftercare aktif</StatusBadge> : undefined;
+    return (
+      <ListPage {...head} toolbar={inactive} state={d.services.length > 0 ? { kind: "rows" } : { kind: "empty", message: "Belum ada layanan. Tambahkan layanan di Katalog." }}>
+        {d.services.every((s) => !text(s)) ? ( // names only: across the card, not one per line
+          <SectionCard id="layanan" title={`Layanan (${d.services.length})`}>
+            <ul aria-label="Layanan" className="m-0 grid min-w-0 list-none grid-cols-[repeat(auto-fill,minmax(min(100%,16em),1fr))] gap-x-6 gap-y-4 p-0">
+              {d.services.map((s) => <li key={s.item_id} className="min-w-0"><ItemCell name={s.name} href={href(s)} /></li>)}
+            </ul>
+          </SectionCard>
+        ) : <TableOrRows label="Layanan" rows={d.services} rowKey={(s) => s.item_id}
+          columns={[
+            { id: "layanan", label: "Layanan", cell: (s) => <ItemCell name={s.name} href={href(s)} /> },
+            { id: "teks", label: "Teks aftercare", cell: text },
+          ]}
+          row={(s) => <WorkRow key={s.item_id} name={s.name} href={href(s)} badge={text(s)} />} />}
+        <p className={muted}>{d.services.some((s) => s.has_text !== null)
+          ? `${d.services.filter((s) => s.has_text && !s.pending).length} dari ${d.services.length} layanan punya teks aktif.`
+          : "Isi dan status teks dilihat Owner, Admin Pusat, Manajer dan Penanggung Jawab Klinik."}</p>
+      </ListPage>
+    );
+  }
+
+  if (part === "log" && d.log) {
+    const stateText = STATE_FILTERS.find(([k]) => k === state)?.[1] ?? state;
+    const applied: AppliedFilter[] = [
+      ...(scenario ? [{ label: SCENARIO_LABEL[scenario], clearHref: q("skenario", null) }] : []),
+      ...(state !== "all" ? [{ label: stateText, clearHref: q("status", null) }] : []),
+    ];
+    return (
+      <ListPage {...head}
+        toolbar={d.log.length === 0 && applied.length === 0 ? inactive : ( // nothing to filter yet
+          <form method="get" action="/otomasi" className={FILTER_FORM}>
+            {inactive && <div className="basis-full pb-2">{inactive}</div>}
+            <input type="hidden" name="bagian" value="log" />
+            <FilterFields applied={applied}>
+              <Choice name="skenario" label="Skenario" value={scenario ?? ""} options={[["", "Semua skenario"], ...[...SCENARIOS.map(([k]) => k), "ulang_tahun", "ulasan"].map((k): [string, string] => [k, SCENARIO_LABEL[k]])]} />
+              <Choice name="status" label="Status" value={state} options={STATE_FILTERS.map(([k, l]) => [k, k === "all" ? "Semua status" : l])} />
+            </FilterFields>
+          </form>
+        )}
+        state={d.log.length > 0 ? { kind: "rows" }
+          : applied.length > 0 ? { kind: "filtered-empty", message: "Tidak ada pesan untuk filter ini.", clearHref: "/otomasi?bagian=log" }
+          : { kind: "empty", art: <PesanSepiScene />, message: whatsappSending()
+            ? "Belum ada pesan otomatis. Pesan dikirim saat skenarionya aktif, ada pasien yang memenuhi syaratnya, dan nomor WhatsApp klinik dapat mengirim."
+            : "Belum ada pesan otomatis. Pesan masuk antrean saat skenarionya aktif dan ada pasien yang memenuhi syaratnya." }}>
+        <TableOrRows label="Log pesan" rows={d.log} rowKey={(x) => x.id} columns={LOG_COLUMNS} row={(x) => (
+          <WorkRow key={x.id} person name={receiver(x)} badge={delivery(x)} detail={`${SCENARIO_LABEL[x.scenario]} · ${x.branch_name} · Rencana ${planned(x)}`}>{why(x)}</WorkRow>
+        )} />
+        {d.log.some((x) => x.state === "unknown") && <p className={muted}>{UNKNOWN_HELP}</p>}
+        {d.log.length >= 200 && <p role="status" className={muted}>Menampilkan 200 pesan terbaru. Pakai filter untuk mempersempit daftar.</p>}
+      </ListPage>
+    );
+  }
+
   return (
-    <ListPage as="section" title={TITLE} state={{ kind: "rows" }}>
-      <section aria-labelledby="skenario" className={panel}>
-        <h2 id="skenario" className={h2}>Skenario Otomasi</h2>
-        <p className={muted}>Pesan perawatan netral (tanpa nama tindakan); isi ulang dan ulang tahun hanya untuk pasien dengan persetujuan pemasaran.</p>
-        {done && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">{done}</p>}
+    <ListPage {...head} end={part === "skenario" ? "form" : undefined} side={part === "skenario" ? { below: true, content: <Templates ready={d.ready} /> } : undefined} state={{ kind: "rows" }}>
+      {inactive}
+      {part === "skenario" && <>
+        {done && <SuccessNotice message={done} />}
+        {!d.promoOpen && <NotActive>{LOCKED}</NotActive>}
         {d.draft && (
-          <div role="status" className="grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--warning-soft)] p-3 text-[var(--warning)]">
-            <p className="m-0 font-semibold">Usulan dari {d.draft.proposer} menunggu keputusan Admin Pusat</p>
-            <p className="m-0 [overflow-wrap:anywhere]">Alasan: {d.draft.reason}</p>
+          <section aria-label="Usulan perubahan" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-[var(--radius-group)] border border-warning/30 bg-warning-soft/40 p-[16px] min-[700px]:px-[24px] min-[700px]:py-[20px]">
+            <div role="status" className="grid min-w-0 gap-1">
+              <p className="m-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">Usulan dari {d.draft.proposer} menunggu keputusan Admin Pusat</p>
+              <p className="m-0 text-sm [overflow-wrap:anywhere]">Alasan: {d.draft.reason}</p>
+            </div>
             {d.canChange && !d.draft.proposed_by_me && <DraftDecision ctx={d.ctx} draft={d.draft.id} mode="decide" />}
             {d.canPropose && d.draft.proposed_by_me && <DraftDecision ctx={d.ctx} draft={d.draft.id} mode="cancel" />}
-          </div>
+          </section>
         )}
         <ScenarioForm ctx={d.ctx} value={d.set19} mode={d.canChange ? "change" : d.canPropose && !d.draft ? "propose" : "read"} />
-      </section>
-
-      <section aria-labelledby="pengingat" className={panel}>
-        <h2 id="pengingat" className={h2}>Aturan Pengingat Cabang</h2>
-        <p className={muted}>Pengingat H-1 dan hari H; tidak dikirim pukul 21.00–07.00 waktu cabang.</p>
-        <div className="grid min-w-0 gap-3 min-[1180px]:grid-cols-2 items-start">
-          {d.set18.map((b) => <ReminderForm key={b.branch_id} ctx={d.ctx} branch={b.branch_id} branchName={b.branch} value={b.value} canChange={d.canChange} />)}
-        </div>
-      </section>
-
-      <section aria-labelledby="aftercare" className={`@container ${panel}`}>
-        <h2 id="aftercare" className={h2}>Teks Aftercare Layanan</h2>
-        {d.services.length > 0 && d.services.some((s) => s.has_text !== null) && (
-          <p className={muted}>{`${d.services.filter((s) => s.has_text && !s.pending).length} dari ${d.services.length} layanan punya teks aktif.`}</p>
-        )}
-        {d.services.length === 0 ? <p className="m-0 text-sm text-muted-foreground">Belum ada layanan. Tambahkan layanan di Katalog.</p> : (
-          <ul className="m-0 grid list-none gap-2 p-0" aria-label="Layanan">
-            {d.services.map((s) => (
-              <li key={s.item_id} className="grid min-w-0 gap-1 rounded-[var(--radius-field)] bg-[var(--bg-grouped)] p-3 @[30rem]:flex @[30rem]:flex-wrap @[30rem]:items-center @[30rem]:justify-between">
-                {/* HYG-AUDIT-48: the Master Layanan link only for its readers; marketing and central CS get the name alone. */}
-                {(LAYANAN_READERS as readonly string[]).includes(d.role)
-                  ? <Link href={`/layanan/${s.item_id}`} className="inline-flex min-h-[var(--target)] min-w-0 items-center font-semibold text-[var(--tint)] [overflow-wrap:anywhere]">{s.name}</Link>
-                  : <span className="inline-flex min-h-[var(--target)] min-w-0 items-center font-semibold [overflow-wrap:anywhere]">{s.name}</span>}
-                {s.pending ? <StatusBadge tone="warning">{AFTERCARE_PENDING}</StatusBadge>
-                  : s.has_text === false ? <StatusBadge tone="neutral">Belum ada teks aftercare</StatusBadge>
-                  : s.has_text ? <StatusBadge tone="success">Teks aftercare aktif</StatusBadge> : null}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      {d.log && (
-        <section id="log" aria-labelledby="log-h" className={panel}>
-          <h2 id="log-h" className={h2}>Log Pengiriman</h2>
-          <LinkTabs
-            as="nav"
-            label="Saring skenario"
-            variant="pills"
-            ariaCurrent="page"
-            items={[
-              { label: "Semua skenario", href: q("skenario", null), active: !scenario },
-              ...[...SCENARIOS.map(([k]) => k), "ulang_tahun"].map((k) => ({ label: SCENARIO_LABEL[k], href: q("skenario", k), active: scenario === k })),
-            ]}
-          />
-          <LinkTabs
-            as="nav"
-            label="Saring status"
-            variant="pills"
-            ariaCurrent="page"
-            items={STATE_FILTERS.map(([k, l]) => ({ label: l, href: q("status", k), active: state === k }))}
-          />
-          {d.log.length === 0 ? (scenario || state !== "all" ? (
-            <div className="grid gap-2 rounded-[var(--radius-field)] bg-[var(--bg-grouped)] p-3">
-              <p className="m-0 text-sm text-muted-foreground">Tidak ada pengiriman untuk filter ini.</p>
-              <Link href="/otomasi#log" className="inline-flex min-h-[var(--target)] items-center self-start font-semibold text-[var(--tint)]">Hapus Filter</Link>
-            </div>
-          ) : <p role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--bg-grouped)] p-3 text-sm text-muted-foreground">Belum ada pesan otomatis. Pesan dikirim saat skenarionya aktif, ada pasien yang memenuhi syaratnya, dan nomor WhatsApp klinik dapat mengirim (Pesan › Nomor).</p>) : (
-            <ul className="m-0 grid list-none gap-2 p-0" aria-label="Pengiriman">
-              {d.log.map((x) => (
-                <li key={x.id} className="grid min-w-0 gap-1 rounded-[var(--radius-field)] bg-[var(--bg-grouped)] p-3">
-                  <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold [overflow-wrap:anywhere]">{SCENARIO_LABEL[x.scenario]} · {x.consent_masked ? "Kontak tersembunyi" : (x.patient_name ?? x.patient_mrn ?? "—")}</span>
-                    <StatusBadge tone={DELIVERY[x.state]?.tone ?? "neutral"}>{DELIVERY[x.state]?.label ?? x.state}</StatusBadge>
-                  </div>
-                  <p className={muted}>{x.branch_name} · rencana {day(x.original_planned_for)}{x.planned_for && x.planned_for !== x.original_planned_for ? ` → ${day(x.planned_for)}` : ""}</p>
-                  {x.capped && <p className="m-0 text-[0.88rem] font-semibold text-[var(--warning)]">{CAPPED}</p>}
-                  {x.skip_reason && x.skip_reason !== "cap_horizon_exceeded" && <p className={muted}>{SKIP[x.skip_reason]}</p>}
-                </li>
-              ))}
-            </ul>
-          )}
+      </>}
+      {part === "pengingat" && (
+        <section aria-labelledby="pengingat" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+          <div className="grid min-w-0 gap-1">
+            <h2 id="pengingat" className="m-0 text-base font-semibold text-foreground">Aturan Pengingat Cabang</h2>
+            <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">Pengingat dikirim sehari sebelum janji (H-1) dan pada hari janji (hari H). Tidak dikirim pukul 21.00 sampai 07.00 waktu cabang.</p>
+          </div>
+          <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,26em),1fr))] items-start gap-4 *:max-w-[64em]">
+            {d.set18.map((b) => <ReminderForm key={b.branch_id} ctx={d.ctx} branch={b.branch_id} branchName={b.branch} value={b.value} canChange={d.canChange} />)}
+          </div>
         </section>
       )}
     </ListPage>
   );
 }
-export default async function Page({ searchParams }: { searchParams: Promise<SP> }) {
-  const sp = await searchParams;
+export default function Page({ searchParams }: { searchParams: Promise<SP> }) {
   // the page owns the one main landmark (shell.tsx:177; as lead/page.tsx): content, permission and loading all render inside it
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <Suspense fallback={<ListPage as="section" title={TITLE} state={{ kind: "loading" }}><LoadingList /></ListPage>}>
-        <Content sp={sp} />
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <Suspense fallback={<ListPage as="section" title={TITLE} subtitle={ABOUT.skenario} state={{ kind: "loading" }}><LoadingList /></ListPage>}>
+        <Content searchParams={searchParams} />
       </Suspense>
     </main>
   );

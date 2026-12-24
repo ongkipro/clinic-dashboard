@@ -1,11 +1,15 @@
 // Ringkasan Owner (UX-20, 19 §2.1, PR-33a; Hybrid shadcn/ui Admin Dashboard).
+import { Download, Send } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
+import { DashboardSkeleton } from "../../../../components/dashboard/skeleton";
 import { ListPage } from "../../../../components/templates/templates";
-import { LoadingList } from "../../../../components/ui/states";
+import { OWNER_LOADING } from "./cells";
 import { leagueHref } from "./compose";
-import { loadSetup, loadSummary } from "./data";
+import { loadGoLive, loadSetup, loadSummary } from "./data";
+import { goLiveRows } from "./go-live";
+import { periodTabs } from "./period";
 import { OwnerSummary } from "./view";
 
 export const metadata: Metadata = { title: "Ringkasan Owner — Clinic Dashboard" };
@@ -19,10 +23,12 @@ async function Body({ searchParams }: { searchParams: Promise<SP> }) {
   const r = await loadSummary(q);
   if (r.kind === "redirect") redirect(r.to);
   if (r.kind === "not-found") notFound();
-  if (r.kind !== "ok") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "ringkasan owner" }} />;
+  if (r.kind !== "ok") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "ringkasan owner", page: "/ringkasan/owner" }} />;
   // GAP-17: the clinic-wide setup card on the consolidated view only (a branch filter shows that branch's figures).
-  const setup = r.scope.filtered ? undefined : await loadSetup();
-  const bulan = r.periods.kind === "bulan";
+  const facts = r.scope.filtered ? undefined : await loadSetup();
+  // N07: before the clinic is live, the ordered go-live list takes the facts it covers; the card keeps the others.
+  const open = facts && (await loadGoLive());
+  const goLive = open && goLiveRows(open.codes, open.branches, facts, open.papers);
   const keep = r.scope.filtered && q.cabang ? `&cabang=${q.cabang}` : "";
   // F1-14 (actions part, 19:46): Setujui → Persetujuan; Kirim Ringkasan → Kirim Laporan Terjadwal; both in the owner's menu. Ekspor
   // (HYG-AUDIT-49) is the sales report's CSV (Laporan › Unduh, owner and finance, audited) for the same window and branch: a plain download
@@ -32,25 +38,24 @@ async function Body({ searchParams }: { searchParams: Promise<SP> }) {
     <OwnerSummary
       as="section"
       title={TITLE}
-      actions={[{ label: "Setujui", href: "/persetujuan" }, { label: "Ekspor", href: sales, download: true }, { label: "Kirim Ringkasan", href: "/laporan/terjadwal" }]}
+      primary={{ label: "Setujui", href: "/persetujuan" }}
+      actions={[{ label: "Ekspor", href: sales, icon: Download, download: true }, { label: "Kirim Ringkasan", href: "/laporan/terjadwal", icon: Send }]}
       scope={r.scope}
-      period={{ label: r.periods.label, basis: r.periods.basis, previousLabel: r.periods.previousLabel }}
+      period={{ label: r.periods.label, basis: r.periods.basis, previousLabel: r.periods.previousLabel, comparison: r.periods.comparison }}
       leagueHref={leagueHref(r.periods.kind)}
       league={r.league}
-      filters={[
-        { label: "Minggu ini", href: `/ringkasan/owner?periode=minggu${keep}`, active: !bulan },
-        { label: "Bulan ini", href: `/ringkasan/owner?periode=bulan${keep}`, active: bulan },
-      ]}
+      filters={periodTabs(r.periods.kind, (k) => `/ringkasan/owner?periode=${k}${keep}`)}
       state={{ kind: "ready", data: r.data }}
-      setup={setup}
+      setup={goLive ? goLive.rest : facts}
+      goLive={goLive?.rows}
     />
   );
 }
 
 export default function RingkasanOwnerPage({ searchParams }: { searchParams: Promise<SP> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <Suspense fallback={<LoadingList rows={6} label="Memuat ringkasan" />}>
+    <main className="mx-auto grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <Suspense fallback={<DashboardSkeleton title={TITLE} cells={OWNER_LOADING} strip foot />}>
         <Body searchParams={searchParams} />
       </Suspense>
     </main>

@@ -43,19 +43,21 @@ function table(t: ReportTableData): string[] {
     line([t.caption]),
     line(t.columns.map((c) => `${c.label}${unit(c.id)}`)),
     ...t.rows.map((r) => line(t.columns.map((c) => (r[c.id] === undefined ? "" : cellText(r[c.id]))))),
+    ...(t.note ? [line([t.note])] : []),
   ];
 }
 
 export function reportCsv(p: ReportProps): string {
-  const branch = p.branches?.find((b) => b.active)?.label ?? "Cabang sesuai peran";
+  const { branches, branchId } = p.filter;
+  const branch = !branches ? "Cabang sesuai peran" : branchId === null ? "Semua Cabang" : branches.find((b) => b.id === branchId)?.name ?? "Cabang";
   const rows = [
     line(["Laporan", p.title]),
-    line(["Periode", p.period.range ? `${p.period.range.from} s.d. ${p.period.range.to}` : p.period.label]),
+    line(["Periode", `${p.period.from} s.d. ${p.period.to}`]),
     line(["Cabang", branch]),
     ...(p.generatedAt ? [line(["Dibuat", p.generatedAt])] : []),
     "",
     line(["KPI", "Nama", "Nilai", "Satuan", "Dasar"]),
-    ...p.kpis.map((k) => line([k.id, k.label ?? BY_ID.get(k.id)?.label ?? k.id, value(k.metric), UNIT[k.metric.kind] ?? "", k.basis])),
+    ...p.kpis.map((k) => line([k.id, k.label ?? BY_ID.get(k.id)?.label ?? k.id, value(k.metric), (k.metric.kind === "count" && k.unit) || (UNIT[k.metric.kind] ?? ""), k.basis])),
     ...(p.table ? table(p.table) : []),
     ...(p.more ?? []).flatMap(table),
   ];
@@ -75,6 +77,6 @@ export async function exportIn(db: pg.ClientBase, report: ReportId, role: Role, 
   if (r.state.kind === "permission") return { kind: "forbidden" };
   if (r.state.kind === "error" || r.state.kind === "blocked" || r.state.kind === "loading") return { kind: "error" };
   await record(db, { action: "export", objectKind: "report", reasonCode: `report_export_${report}` });
-  const range = r.props.period.range;
-  return { kind: "csv", body: reportCsv(r.props), filename: `laporan-${report}-${range?.from ?? "periode"}-${range?.to ?? ""}.csv` };
+  const { from, to } = r.props.period;
+  return { kind: "csv", body: reportCsv(r.props), filename: `laporan-${report}-${from}-${to}.csv` };
 }

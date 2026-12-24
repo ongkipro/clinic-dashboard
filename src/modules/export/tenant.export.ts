@@ -267,6 +267,7 @@ export type TenantSnapshot = {
     kind: string;
     checked_in_at: string;
     closed_at: string | null;
+    purpose?: string | null; // 0280
   }[];
   record_versions: {
     id: string;
@@ -299,6 +300,12 @@ export type TenantSnapshot = {
     created_as: string;
     created_at: string;
   }[];
+  // 0242: finished treatments with their signed notes; optional as the addenda.
+  treatments?: (Record<"execution_id" | "branch_id" | "patient_id" | "visit_id" | "treatment" | "outcome" | "started_at" | "finished_at", string>
+    & Record<"performer" | "note_kind" | "note" | "reason" | "signed_by" | "signed_as" | "signed_at" | "content_hash", string | null> & { note_version: number | null })[];
+  // 0280: what each finished treatment used; optional as the treatments. No batch: an estimated bulk material.
+  treatment_materials?: { execution_id: string; branch_id: string; patient_id: string; visit_id: string; material: string; unit: string; amount: number;
+    batch_no: string | null; expiry: string | null; estimated: boolean }[];
   media: {
     id: string;
     patient_id: string;
@@ -403,7 +410,7 @@ export type TenantSnapshot = {
     id: string;
     branch_id: string | null;
     patient_id: string | null;
-    contact_wa_id: string;
+    contact_wa_id: string | null;
     contact_name_enc: string | null;
     state: string;
     last_inbound_at: string | null;
@@ -666,7 +673,7 @@ export function buildTenantExportFiles(
     });
   }
 
-  // 13 formula-safe CSV families (explicit inventory, zero runtime secrets/credentials/DEKs/auth hashes);
+  // The formula-safe CSV families of CSV_FAMILIES (explicit inventory, zero runtime secrets/credentials/DEKs/auth hashes);
   // preflight entry slot BEFORE building rows and check remaining byte budget cell-by-cell BEFORE allocating row buffers.
   const csvCellBytes = (val: string | null): number => {
     if (val === null) return 0;
@@ -704,7 +711,8 @@ export function buildTenantExportFiles(
   };
 
   addCsv("pasien", () => [
-    ["id", "mrn", "full_name", "birth_date", "sex", "identity_type", "identity_number", "phone", "address", "ihs_patient_id", "registered_branch_id", "created_at"],
+    ["id", "mrn", "full_name", "birth_date", "sex", "identity_type", "identity_number", "phone", "address", "ihs_patient_id", "registered_branch_id", "created_at",
+      "religion", "occupation", "education", "marital_status"], // Permenkes 24/2022 Pasal 14; "belum_diisi" = nobody was asked (0226)
     ...sortedPatients.map((p) => [
       p.id,
       p.mrn,
@@ -718,6 +726,7 @@ export function buildTenantExportFiles(
       p.ihs_patient_id,
       p.registered_branch_id,
       p.created_at,
+      p.religion, p.occupation, p.education, p.marital_status,
     ]),
   ]);
 
@@ -729,8 +738,21 @@ export function buildTenantExportFiles(
   ]);
 
   addCsv("kunjungan", () => [
-    ["id", "branch_id", "patient_id", "kind", "checked_in_at", "closed_at"],
-    ...snapshot.visits.map((v) => [v.id, v.branch_id, v.patient_id, v.kind, v.checked_in_at, v.closed_at]),
+    ["id", "branch_id", "patient_id", "kind", "checked_in_at", "closed_at", "purpose"],
+    ...snapshot.visits.map((v) => [v.id, v.branch_id, v.patient_id, v.kind, v.checked_in_at, v.closed_at, s(v.purpose)]),
+  ]);
+
+  // 0242: finished treatments; one row per signed version of the note, a treatment without a note once.
+  addCsv("tindakan", () => [
+    ["execution_id", "branch_id", "patient_id", "visit_id", "treatment", "outcome", "performer", "started_at", "finished_at", "note_version", "note_kind", "note", "reason", "signed_by",
+      "signed_as", "signed_at", "content_hash"],
+    ...(snapshot.treatments ?? []).map((t) => [t.execution_id, t.branch_id, t.patient_id, t.visit_id, t.treatment, t.outcome, t.performer, t.started_at, t.finished_at, s(t.note_version), t.note_kind,
+      t.note, t.reason, t.signed_by, t.signed_as, t.signed_at, t.content_hash]),
+  ]);
+
+  addCsv("bahan_tindakan", () => [
+    ["execution_id", "branch_id", "patient_id", "visit_id", "material", "unit", "amount", "batch_no", "expiry", "estimated"],
+    ...(snapshot.treatment_materials ?? []).map((m) => [m.execution_id, m.branch_id, m.patient_id, m.visit_id, m.material, m.unit, s(m.amount), m.batch_no, m.expiry, s(m.estimated)]),
   ]);
 
   addCsv("tagihan", () => [

@@ -9,18 +9,19 @@ import { batchWatch, disposalView, type DisposalView, stockContext, type StockCo
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { settingValue } from "../../../../modules/settings/settings";
+import { ownAsked } from "../data";
 import type { Thresholds } from "./model";
 
 export const DISPOSAL_ROLES = ["pharmacist", "owner"];
 export type PemusnahanData =
-  | { kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "no-branch" }
-  | { kind: "ok"; ctx: RenderedContext; role: string; stock: StockContext; branch: { id: string; name: string }; watch: Watch; thresholds: Thresholds | null; disposals: DisposalView };
+  | { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" }
+  | { kind: "ok"; ctx: RenderedContext; role: string; stock: StockContext; branch: { id: string; name: string }; watch: Watch; thresholds: Thresholds | null; disposals: DisposalView; own: string[] };
 
 export async function loadPemusnahan(cabang?: string): Promise<PemusnahanData> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
   const c = rc.kind === "ok" ? rc.active.context : null;
-  if (!c || !DISPOSAL_ROLES.includes(c.actingRole)) return { kind: "forbidden" };
+  if (!c || !DISPOSAL_ROLES.includes(c.actingRole)) return { kind: "forbidden", role: c?.actingRole };
   if (c.actingRole === "pharmacist" && !c.activeBranchId) return { kind: "no-branch" };
   try {
     return await withTenantContext(await appPool(), c, async (db) => {
@@ -30,9 +31,10 @@ export async function loadPemusnahan(cabang?: string): Promise<PemusnahanData> {
       const v = (await settingValue(db, "SET-43").catch(() => null)) as Record<string, unknown> | null;
       const n = (k: string) => (typeof v?.[k] === "number" ? (v[k] as number) : null);
       const t = [n("musnah_kedua_kejadian"), n("musnah_kedua_bulan"), n("musnah_owner")];
+      const disposals = await disposalView(db, branch.id);
       return {
         kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, stock, branch, watch: (await batchWatch(db, branch.id)) as Watch,
-        disposals: await disposalView(db, branch.id),
+        disposals, own: await ownAsked(db, disposals.disposals.filter((x) => x.state === "pending_approval").map((x) => x.approval_id)),
         thresholds: t.every((x) => x !== null) ? { musnah_kedua_kejadian: t[0]!, musnah_kedua_bulan: t[1]!, musnah_owner: t[2]! } : null,
       };
     });

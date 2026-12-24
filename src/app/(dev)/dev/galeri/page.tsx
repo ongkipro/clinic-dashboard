@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { ArtGallery } from "./art";
 import { Gallery } from "./gallery";
+import { PrintSample } from "./print";
 
 export const metadata: Metadata = { title: "Galeri Komponen", robots: { index: false, follow: false } };
 
@@ -12,6 +14,8 @@ export default function GaleriPage() {
       <div className="mx-auto grid max-w-[1100px] grid-cols-[minmax(0,1fr)] gap-6">
         <h1 className="m-0 text-[2rem] font-bold leading-tight [overflow-wrap:break-word] hyphens-auto">Galeri Komponen</h1>
         <Gallery />
+        <PrintSample />
+        <ArtGallery />
       </div>
     </main>
   );

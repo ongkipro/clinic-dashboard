@@ -9,16 +9,14 @@
 // Rules:
 // - rupiah keep their sign (a refund, a write-off, a negative owed) and are never summed across units;
 // - K4 is shown only when dashboard_kpi vouches it complete; otherwise every bucket is unavailable with the undated-cancellation count;
-// - K17 per branch: the reader attributes accruals and adjustments to their branch but the net actually PAID has no branch (payout lines
-//   are per staff, branch NULL), so a branch-filtered owed figure would leave payments out. No allocation is guessed: with a branch
-//   selected, K17 owed and the batch list are unavailable with the reason; consolidated shows both;
+// - K17 per branch: a batch paid since 0269 has its branches, one from before it has none. A branch's figure comes from the consolidated answer
+//   (k17ForBranch) and is unavailable while a payment has no branch; no allocation is guessed. The batch list stays clinic-wide;
 // - a figure a reader refuses for the role is unavailable ("Tidak tersedia untuk peran ini"); a branch outside scope propagates;
 // - links go only to built pages a role can open, with the summary's own ?dari=&sampai=&cabang= (F1-12, F1-05; HYG-AUDIT-1): K1 and each
 //   method → Mutasi (finance only, its page guard), K2 / K3 → Laporan Penjualan (nav O F M), every Kewajiban link keeps the period and branch;
 // - the reconciliation cue counts recon_report items (owner / finance / auditor, this page's readers) → Rekonsiliasi for the same period;
-// - slice 3: "settlement gateway tertunda" is unavailable. No settlement fact exists on main (G-SETTLE: ledger_rule_gateway_settlement is
-//   never invoked; payment_charges.settled_at is the charge being paid), so the gateway_clearing closing is every gateway receipt to date,
-//   not what awaits settlement. The clearing ledger itself stays as the roll-forward / Kewajiban show it.
+// - pending settlement is the gateway_clearing closing at the period end: finance records each payout since 0174 (Setoran QRIS/EDC,
+//   HYG-AUDIT-37, DEC-169), so what stays in clearing is what no payout covers yet. An incomplete closing is unavailable, never Rp0.
 import type pg from "pg";
 import { CommandError } from "../../../../lib/command";
 import { kpi, type K4Extra } from "../../../../modules/reporting/dashboards/dashboards";
@@ -27,15 +25,15 @@ import { listBatches } from "../../../../modules/commission/commission";
 import { payableOverview } from "../../../../modules/purchasing/payables/payables";
 import { listShifts } from "../../../../modules/cashier/shifts/shifts";
 import { readRecon } from "../../../../modules/accounting/recon/report";
+import { k17ForBranch } from "../../ringkasan/owner/consume";
 import type { Amount, BatchState, FinanceSummaryData, Method, Roll, RollLedger } from "./model";
 
 export const FORBIDDEN = "Tidak tersedia untuk peran ini";
 export const REASON = {
-  k4Incomplete: (n: number) => `${n} pembatalan tanpa tanggal — umur piutang belum dapat dihitung`,
-  k17Branch: "Komisi yang sudah dibayar tidak tercatat per cabang; lihat Semua Cabang",
+  k4Incomplete: (n: number) => `${n} pembatalan tanpa tanggal, jadi umur piutang belum bisa dihitung`,
+  k17Branch: "Komisi terutang di sini dihitung untuk seluruh klinik; lihat Semua Cabang",
   batchesBranch: "Batch komisi berlaku untuk semua cabang",
   openingIncomplete: "Riwayat sebelum cutover belum lengkap",
-  settlementUnrecorded: "Pencairan dari penyedia pembayaran belum dicatat",
 } as const;
 // built destinations only (Panel 2 slice-1 decision)
 export const HREF = {
@@ -77,6 +75,10 @@ export function rollFrom(ledger: RollLedger, rf: Rollforward, q?: string): Roll 
   };
 }
 
+// Money the payment providers still owe (pure): the clearing balance no recorded payout covers.
+export const pendingFrom = (rf: Rollforward): Amount =>
+  (rf.ledgers.gateway_clearing.closing_complete ? value(n(rf.ledgers.gateway_clearing.closing)) : off(REASON.openingIncomplete));
+
 // K1 per method (pure) from dashboard_kpi k1 by_dim: method dims are receipts; cash_refund / dp_refund are the (negative) cash-outs,
 // shown as a positive refund that k1Total subtracts — so Σ methods − refunds equals the reader's signed total.
 export function k1From(r: { by_dim: Record<string, unknown> } | "forbidden"): FinanceSummaryData["k1"] {
@@ -107,12 +109,13 @@ export type FinanceWindow = { from: string; to: string; branchId?: string | null
 // else K1 → Laporan Penjualan (its nav row O F M; it holds K1 for the same window); K2 / K3 → Laporan Penjualan; the reconciliation cue →
 // Rekonsiliasi (rekon/load.ts READERS: owner, finance, auditor).
 // lazy: a hand-typed future ?sampai= opens Mutasi's not-found (it refuses future days); the page's own filter never produces one.
-export function withLinks(d: FinanceSummaryData, w: FinanceWindow, may: { mutasi: boolean; sales: boolean; rekon: boolean }): FinanceSummaryData {
+export function withLinks(d: FinanceSummaryData, w: FinanceWindow, may: { mutasi: boolean; sales: boolean; rekon: boolean; settlement?: string }): FinanceSummaryData {
   const q = windowQuery(w);
   const sales = may.sales ? `/laporan/penjualan?${q}` : undefined;
   const mutasi = may.mutasi ? `/keuangan/mutasi?${q}` : undefined;
   return {
     ...d,
+    gatewayPending: { ...d.gatewayPending, href: may.settlement },
     k1: { ...d.k1, methods: d.k1.methods.map((m) => (mutasi && m.amount.state === "value" ? { ...m, href: mutasi } : m)), href: mutasi ?? sales },
     k2: { ...d.k2, href: sales },
     k3: { ...d.k3, href: sales },
@@ -122,7 +125,7 @@ export function withLinks(d: FinanceSummaryData, w: FinanceWindow, may: { mutasi
 
 export async function readFinanceSummary(db: pg.ClientBase, w: FinanceWindow): Promise<FinanceSummaryData> {
   const branchId = w.branchId ?? null;
-  const k = (id: "k1" | "k2" | "k3" | "k4" | "k5" | "k6" | "k17") => part(db, () => kpi(db, { kpi: id, from: w.from, to: w.to, branchId }));
+  const k = (id: "k1" | "k2" | "k3" | "k4" | "k5" | "k6" | "k17") => part(db, () => kpi(db, { kpi: id, from: w.from, to: w.to, branchId: id === "k17" ? null : branchId }));
   const rf = await part(db, () => rollforward(db, { from: w.from, to: w.to, branchId }));
   const [k1, k2, k3, k4, k5, k6, k17] = [await k("k1"), await k("k2"), await k("k3"), await k("k4"), await k("k5"), await k("k6"), await k("k17")];
   const batches = branchId ? null : await part(db, () => listBatches(db));
@@ -144,7 +147,7 @@ export async function readFinanceSummary(db: pg.ClientBase, w: FinanceWindow): P
     // K1 per method from dashboard_kpi k1 (the K1 definition itself): method dims are receipts; cash_refund / dp_refund are the negative
     // cash-outs. Σ methods − refunds = the reader's total, signed. The Mutasi / Laporan links are the page's (withLinks).
     k1: k1From(k1),
-    gatewayPending: { amount: rf === "forbidden" ? off(FORBIDDEN) : off(REASON.settlementUnrecorded), count: null },
+    gatewayPending: { amount: rf === "forbidden" ? off(FORBIDDEN) : pendingFrom(rf), count: null },
     k2: { amount: money(k2) },
     k3: { amount: money(k3) },
     k4: { aging: k4From(k4), href: HREF.piutang },
@@ -158,8 +161,10 @@ export async function readFinanceSummary(db: pg.ClientBase, w: FinanceWindow): P
       href: HREF.piutang,
     },
     commission: {
-      // decided on the scope the READER applied (k17.branch_id), not the request: dashboard_actor binds a manager to its active branch
-      owed: k17 === "forbidden" ? off(FORBIDDEN) : branchId || k17.branch_id ? off(REASON.k17Branch) : value(k17.total === null ? 0 : n(k17.total)),
+      owed: k17 === "forbidden" ? off(FORBIDDEN)
+        : k17.branch_id ? off(REASON.k17Branch) // the reader bound a manager to its branch: a payment without a branch would be missing unseen
+        : branchId ? k17ForBranch(k17, branchId) : value(k17.total === null ? 0 : n(k17.total)),
+      staffDebt: rf === "forbidden" ? 0 : n(rf.ledgers.staff_receivable?.closing), // beside it, never taken off it
       batches: batches && batches !== "forbidden" ? batchStates(batches.batches) : [],
       batchesUnavailable: branchId ? REASON.batchesBranch : batches === "forbidden" ? FORBIDDEN : undefined,
       href: HREF.komisi,
@@ -179,11 +184,12 @@ function sumPayables(xs: FinanceSummaryData["payables"][]): FinanceSummaryData["
   return { due7: add("due7"), overdue: add("overdue"), href: HREF.utang };
 }
 
-function batchStates(bs: { state: BatchState; net_payable: number }[]): FinanceSummaryData["commission"]["batches"] {
+export function batchStates(bs: { state: BatchState; net_payable: number }[]): FinanceSummaryData["commission"]["batches"] {
   const order: BatchState[] = ["draft", "pending_approval", "approved", "paid"];
   return order.map((s) => {
     const xs = bs.filter((b) => b.state === s);
-    return { state: s, count: xs.length, amount: value(xs.reduce((t, b) => t + n(b.net_payable), 0)) };
+    // a draft has no lines yet: its figure is fixed when it is sent, so it is not Rp0
+    return { state: s, count: xs.length, amount: s === "draft" ? off("Dihitung saat diajukan") : value(xs.reduce((t, b) => t + n(b.net_payable), 0)) };
   }).filter((b) => b.count > 0);
 }
 

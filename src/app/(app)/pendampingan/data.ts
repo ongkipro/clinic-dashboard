@@ -9,10 +9,11 @@ import { type RenderedContext, renderedContext } from "../../../modules/org/cont
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { CommandError } from "../../../lib/command";
 import { type GuidingPlan, guidingBcPlans } from "../../../modules/commission/commission";
+import { type VisitChoices, visitChoices } from "../../../modules/pharmacy/choices";
 
 export type QueueData =
   | { kind: "redirect"; to: string }
-  | { kind: "forbidden" }
+  | { kind: "forbidden"; role?: string }
   | { kind: "no-branch" }
   | { kind: "ok"; ctx: RenderedContext; queue: Queue; staffId: string; tz: string };
 
@@ -20,7 +21,7 @@ export async function loadQueue(): Promise<QueueData> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
   const c = rc.kind === "ok" ? rc.active.context : null;
-  if (!c || c.actingRole !== "bc") return { kind: "forbidden" };
+  if (!c || c.actingRole !== "bc") return { kind: "forbidden", role: c?.actingRole };
   if (!c.activeBranchId) return { kind: "no-branch" };
   return withTenantContext(await appPool(), c, async (db) => ({
     kind: "ok" as const, ctx: renderedContext(c), queue: await queue(db, c.activeBranchId!), staffId: c.staffId,
@@ -31,33 +32,54 @@ export async function loadQueue(): Promise<QueueData> {
 
 export type VisitData =
   | { kind: "redirect"; to: string }
-  | { kind: "forbidden" }
+  | { kind: "forbidden"; role?: string }
   | { kind: "not-found" }
-  | { kind: "ok"; ctx: RenderedContext; page: VisitIntake; staffId: string; isBc: boolean; tz: string; plans: Plan[] | null; cautions: Caution[]; guiding: GuidingPlan[] | null };
+  | { kind: "ok"; ctx: RenderedContext; page: VisitIntake; staffId: string; isBc: boolean; tz: string; plans: Plan[] | null; cautions: Caution[] | null; guiding: GuidingPlan[] | null;
+      choices: VisitChoices | null; offered: OfferedPackage[] };
+// A package item of the active plans (N01): offered while the visit is open and the doctor is done, also after the items were sent to the cashier.
+export type OfferedPackage = { id: string; name: string; plan: string; price: number | null };
 
 type Db = Parameters<Parameters<typeof withTenantContext>[2]>[0];
 // Diskusi Pilihan (C-01): the patient's active plans with live prices, once the doctor is done and nothing is chosen
 // yet on an open visit (plan_options, the BC projection: titles, items, prices; no clinical content). Under a
 // savepoint, as other optional page reads: a refusal leaves the page readable and the panel says so (null).
-async function choosable(db: Db, v: VisitIntake["visit"]): Promise<Plan[] | null> {
-  if (v.closed || v.doctor !== "done" || v.selection === "done" || v.selection === "not_needed") return [];
+const chosen = (v: VisitIntake["visit"]) => v.selection === "done" || v.selection === "not_needed";
+async function choosable(db: Db, v: VisitIntake["visit"]): Promise<{ plans: Plan[] | null; offered: OfferedPackage[] }> {
+  if (v.closed || v.doctor !== "done") return { plans: [], offered: [] };
   await db.query("savepoint bc_plans");
   try {
     const r = await planOptions(db, v.id);
     await db.query("release savepoint bc_plans");
-    return r.plans;
+    return {
+      plans: chosen(v) ? [] : r.plans,
+      offered: r.plans.flatMap((p) => p.items.filter((i) => i.kind === "package" && !i.refused).map((i) => ({ id: i.id, name: i.name, plan: p.title, price: i.unit_price }))),
+    };
   } catch (e) {
     await db.query("rollback to savepoint bc_plans");
+    if (e instanceof CommandError) return { plans: chosen(v) ? [] : null, offered: [] };
+    throw e;
+  }
+}
+
+// The reserved package sessions, the chosen packages and the no-purchase record of the visit (0215 visit_choices_get). Optional like the reads
+// around it: a refusal leaves the page readable (null).
+async function choicesFor(db: Db, visitId: string): Promise<VisitChoices | null> {
+  await db.query("savepoint bc_choices");
+  try {
+    const r = await visitChoices(db, visitId);
+    await db.query("release savepoint bc_choices");
+    return r;
+  } catch (e) {
+    await db.query("rollback to savepoint bc_choices");
     if (e instanceof CommandError) return null;
     throw e;
   }
 }
 
 // F-allergy: every un-cleared prior allergy (patient_cautions → exam_cautions, 0149), so the BC's "Sama seperti kunjungan
-// lalu" shows all of them, not only the latest allergy fact (intake_history). Only for the BC's own open draft; under a
-// savepoint like the other optional reads: a refusal leaves the form with the latest fact alone ([]).
-async function cautionsFor(db: Db, page: VisitIntake, staffId: string): Promise<Caution[]> {
-  if (page.visit.closed || page.intake?.state !== "draft" || page.intake.authorId !== staffId) return [];
+// lalu" shows all of them, not only the latest allergy fact (intake_history), and Riwayat never says "Tidak ada alergi" alone while
+// one is still recorded. Under a savepoint like the other optional reads: a refusal leaves the page readable (null).
+async function cautionsFor(db: Db, page: VisitIntake): Promise<Caution[] | null> {
   await db.query("savepoint bc_cautions");
   try {
     const r = await patientCautions(db, page.patient.id);
@@ -65,12 +87,12 @@ async function cautionsFor(db: Db, page: VisitIntake, staffId: string): Promise<
     return r;
   } catch (e) {
     await db.query("rollback to savepoint bc_cautions");
-    if (e instanceof CommandError) return [];
+    if (e instanceof CommandError) return null;
     throw e;
   }
 }
 
-// BC Pendamping (HYG-AUDIT-42; K17/K19 commission): the guiding BC of each active plan of the patient at this branch (guiding_bc_plans,
+// BC Pembimbing (HYG-AUDIT-42; K17/K19 commission): the guiding BC of each active plan of the patient at this branch (guiding_bc_plans,
 // 0163). Optional like the reads above: a refusal leaves the page readable and the card says so (null).
 async function guidingFor(db: Db, visitId: string): Promise<GuidingPlan[] | null> {
   await db.query("savepoint bc_guiding");
@@ -90,13 +112,13 @@ export async function loadVisit(visitId: string): Promise<VisitData> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
   const c = rc.kind === "ok" ? rc.active.context : null;
-  if (!c || c.actingRole !== "bc") return { kind: "forbidden" };
+  if (!c || c.actingRole !== "bc") return { kind: "forbidden", role: c?.actingRole };
   if (!UUID.test(visitId)) return { kind: "not-found" };
   try {
     return await withTenantContext(await appPool(), c, async (db) => {
       const page = await visitIntake(db, visitId);
       return { kind: "ok" as const, ctx: renderedContext(c), page, staffId: c.staffId, isBc: true, tz: (await getBranch(db, page.visit.branchId))?.timezone ?? "Asia/Jakarta",
-        plans: await choosable(db, page.visit), cautions: await cautionsFor(db, page, c.staffId),
+        ...(await choosable(db, page.visit)), choices: await choicesFor(db, page.visit.id), cautions: await cautionsFor(db, page),
         guiding: await guidingFor(db, page.visit.id) };
     });
   } catch (e) {

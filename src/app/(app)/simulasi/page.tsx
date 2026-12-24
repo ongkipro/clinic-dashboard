@@ -7,6 +7,7 @@ import { AlertTriangle } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
+import type { Role } from "../../../auth/policy";
 import { PageTitle } from "../../../components/templates/templates";
 import { LoadingList, PermissionState } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
@@ -20,7 +21,8 @@ import { rp, when } from "../kasir/labels";
 import { EnableForm, SimActions } from "./forms";
 
 export const metadata: Metadata = { title: "Simulasi Pembayaran — Clinic Dashboard" };
-const READERS = new Set(["owner", "manager", "fo_cashier", "finance"]);
+const TITLE = "Simulasi Pembayaran";
+const READERS: readonly Role[] = ["owner", "manager", "fo_cashier", "finance"];
 const CH = { qris: "QRIS", va: "VA", payment_link: "Link Bayar" } as const;
 const STATE: Record<string, { label: string; tone: "success" | "warning" | "locked" | "danger" }> = {
   pending: { label: "Menunggu", tone: "warning" }, paid: { label: "Lunas", tone: "success" }, expired: { label: "Kedaluwarsa", tone: "locked" },
@@ -34,23 +36,23 @@ async function Body() {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
   const c = rc.kind === "ok" ? rc.active.context : null;
-  if (!c || !READERS.has(c.actingRole)) return <PermissionState object="simulasi pembayaran" />;
+  if (!c || !READERS.includes(c.actingRole as Role)) return <PermissionState title={TITLE} object="simulasi pembayaran" roles={READERS} role={c?.actingRole} />;
   let d: SimulasiList;
   try {
     d = await withTenantContext(await appPool(), c, (db) => simulasiList(db));
   } catch (e) {
-    if (e instanceof CommandError) return <PermissionState object="simulasi pembayaran" />;
+    if (e instanceof CommandError) return <PermissionState title={TITLE} object="simulasi pembayaran" roles={READERS} role={c.actingRole} />;
     throw e;
   }
   const ctx = renderedContext(c);
   const empty = "m-0 rounded-[var(--radius-group)] border border-border bg-card p-4 text-sm text-muted-foreground shadow-xs";
   return (
     <section className="grid min-w-0 gap-4">
-      <PageTitle title="Simulasi Pembayaran" />
+      <PageTitle title={TITLE} />
       {/* UX-56 banner SIMULASI: under the title, with an icon and words. */}
       <p role="note" className="m-0 flex items-start gap-2 rounded-[var(--radius-field)] border border-warning/30 bg-[var(--warning-soft)] px-4 py-3 text-sm text-[var(--warning)]">
         <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-        <span><strong>SIMULASI</strong> — mode simulasi: pembayaran tiruan, tanpa uang sungguhan, tidak masuk laporan pendapatan.</span>
+        <span><strong>SIMULASI.</strong> Pembayaran di sini tiruan: tanpa uang sungguhan dan tidak masuk laporan pendapatan.</span>
       </p>
       {!d.port ? (
         <div role="status" className="grid max-w-3xl gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
@@ -70,7 +72,7 @@ async function Body() {
                   <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
                   {x.review_flag && <StatusBadge tone="danger">Perlu ditinjau</StatusBadge>}
                 </div>
-                <p className={`${muted} tabular-nums`}>{`dibuat ${when(x.created_at)} · gateway: ${x.mock_state ?? "-"}${x.balance_pending ? ` · ${rp(x.balance_pending)} menunggu saldo` : ""}`}</p>
+                <p className={`${muted} tabular-nums`}>{`dibuat ${when(x.created_at)} · status di gateway tiruan: ${STATE[x.mock_state ?? ""]?.label ?? "belum ada"}${x.balance_pending ? ` · ${rp(x.balance_pending)} menunggu saldo` : ""}`}</p>
                 <Link href={`/kasir/${x.invoice_id}`} className="inline-flex min-h-[var(--target)] items-center justify-self-start font-semibold text-[var(--tint)]">
                   {`Buka ${x.invoice_number ?? "tagihan"}`}
                 </Link>

@@ -3,16 +3,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { PintuKhususScene } from "../../../components/art/scenes";
 import { listFeatureFlags } from "../../../modules/vendor/console/console";
 import { consoleGate, vendorPool } from "../_lib/server";
-import { ConsoleShell, mayOpen, PermissionState, RefusedScreen, tenantParam } from "../_lib/shell";
+import { ConsoleShell, ListEmpty, mayOpen, PermissionState, RefusedScreen, tenantParam } from "../_lib/shell";
 import s from "../_lib/console.module.css";
 
 export const metadata: Metadata = { title: "Feature Flag Platform" };
 
 const HREF = "/vendor/flag";
 const TITLE = "Feature Flag Platform";
-const LEAD = "Fitur khusus tender per klinik. Di Rilis 1 belum ada fitur yang bisa diaktifkan.";
+const LEAD = "Fitur khusus tender per klinik.";
 
 export default async function FlagPage({ searchParams }: { searchParams: Promise<{ tenant?: string | string[] }> }) {
   const gate = await consoleGate();
@@ -20,7 +21,8 @@ export default async function FlagPage({ searchParams }: { searchParams: Promise
   if (gate.kind === "enrol-totp") redirect("/vendor/aktifkan-2fa");
   if (gate.kind === "refused") return <RefusedScreen reason={gate.reason} />;
   const shell = (body: React.ReactNode) => <ConsoleShell user={gate.user} current={HREF}>{body}</ConsoleShell>;
-  if (!mayOpen(gate.user.roles, HREF)) return shell(<PermissionState title={TITLE} href={HREF} />);
+  const denied = () => shell(<PermissionState title={TITLE} href={HREF} art={<PintuKhususScene />} />);
+  if (!mayOpen(gate.user.roles, HREF)) return denied();
   if (tenantParam((await searchParams).tenant).kind === "invalid") notFound();
 
   let res;
@@ -31,7 +33,7 @@ export default async function FlagPage({ searchParams }: { searchParams: Promise
     res = { ok: false as const, code: "ERR_INTERNAL", reason: "read_error" };
   }
   if (!res.ok) {
-    if (res.reason === "role_not_held") return shell(<PermissionState title={TITLE} href={HREF} />);
+    if (res.reason === "role_not_held") return denied();
     return shell(
       <div className={s.page}>
         <div className={s.head}>
@@ -56,34 +58,35 @@ export default async function FlagPage({ searchParams }: { searchParams: Promise
         <p className={s.lead}>{LEAD}</p>
       </div>
       {catalogue.length === 0 ? (
-        <div className={s.box} role="status" data-state="empty">
-          <p className={s.boxText}>Belum ada fitur khusus tender.</p>
-        </div>
+        <ListEmpty title="Belum ada fitur khusus yang bisa diaktifkan." />
       ) : (
-        <div className={`${s.tableWrap} ${s.tableAlways}`} role="region" aria-label="Katalog fitur tender" tabIndex={0}>
-          <table className={s.table}>
-            <caption className="sr-only">Katalog fitur tender</caption>
-            <thead>
-              <tr>
-                <th scope="col">Kunci</th>
-                <th scope="col">Label</th>
-                <th scope="col">Referensi Tender</th>
-              </tr>
-            </thead>
-            <tbody>
-              {catalogue.map((f) => (
-                <tr key={f.key}>
-                  <th scope="row">{f.key}</th>
-                  <td>
-                    {f.label}
-                    <p className={s.help}>{f.description}</p>
-                  </td>
-                  <td>{f.tenderRef}</td>
+        <section className={s.section} aria-labelledby="daftar">
+          <h2 id="daftar" className={s.sectionTitle}>Katalog fitur tender</h2>
+          <div className={`${s.tableWrap} ${s.tableAlways}`} role="region" aria-label="Katalog fitur tender" tabIndex={0}>
+            <table className={s.table}>
+              <caption className="sr-only">Katalog fitur tender</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Kunci</th>
+                  <th scope="col">Label</th>
+                  <th scope="col">Referensi Tender</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {catalogue.map((f) => (
+                  <tr key={f.key}>
+                    <th scope="row">{f.key}</th>
+                    <td>
+                      {f.label}
+                      <p className={s.help}>{f.description}</p>
+                    </td>
+                    <td>{f.tenderRef}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       )}
     </div>,
   );

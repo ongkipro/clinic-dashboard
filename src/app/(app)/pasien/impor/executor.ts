@@ -5,6 +5,7 @@ import "server-only";
 import pg from "pg";
 import { KeyError, unwrapDek } from "../../../../lib/keys/envelope";
 import { EncryptionUnavailableError, ensureTenantKeys, kekRing, tenantKeys } from "../../../../lib/keys/runtime";
+import { onePool } from "../../../../db/rls/pool";
 import { assertExecutorRole } from "../../../../modules/import";
 
 export class ExecutorUnavailableError extends Error {}
@@ -13,8 +14,9 @@ let pool: Promise<pg.Pool> | undefined;
 export function executorPool(): Promise<pg.Pool> {
   const url = process.env.EXECUTOR_DATABASE_URL;
   if (!url) return Promise.reject(new ExecutorUnavailableError("EXECUTOR_DATABASE_URL is required"));
-  pool ??= (async () => {
-    const p = new pg.Pool({ connectionString: url, max: 2 });
+  const config = { connectionString: url, max: 2 };
+  pool ??= onePool("import-executor", config, async () => {
+    const p = new pg.Pool(config);
     p.on("error", (e) => console.error("executor pool: idle client error", { code: (e as { code?: string }).code }));
     try {
       await assertExecutorRole(p);
@@ -23,7 +25,7 @@ export function executorPool(): Promise<pg.Pool> {
       await p.end();
       throw e;
     }
-  })().catch((e) => {
+  }).catch((e) => {
     pool = undefined;
     throw e;
   });

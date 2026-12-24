@@ -1,13 +1,15 @@
 // Background worker scheduler (DEL-4, OBS-3, T-122, T-126).
 // DEL-2 auto-discovered `job` surface (`src/workers/**`).
 // Runs ONLY internal database jobs on an unbound least-privilege `clinic_app` pool (TEN-2):
-// - Fast loop (default 15 s): domain-event outbox (ledger posting) + queued PR-52 tenant exports.
+// - Fast loop (default 15 s): domain-event outbox (ledger posting) + queued PR-52 tenant exports. The WhatsApp queue is wired behind
+//   whatsappSending() (src/lib/sending.ts), which is false today, so nothing is dispatched.
 // - Maintenance loop (default 5 min): PR-52 24h export expiry/purge, HYG-AUDIT-78 orphan-object GC, PR-67 abandoned booking PII purge,
-//   and internal queue-only CRM reminder / automation scans (zero live provider calls); and, on a separate
+//   internal queue-only CRM reminder / automation scans (zero live provider calls) and the expiry of sealed NIKs; and, on a separate
 //   clinic_executor pool (EXECUTOR_DATABASE_URL; skipped when unset), the PR-56 lifecycle executor that applies
-//   approved suspension / reactivation / exit requests (HYG-AUDIT-4).
+//   approved suspension / reactivation / exit requests (HYG-AUDIT-4), the 7-day purge of imported rows, approved server-fee changes and
+//   waivers, and the expiry of vendor support sessions (GAPS N14, migration 0208). Vendor invoices, Advice and reminders stay off (DEC-114).
 // - Daily loop (default 1 h; SQL scans are idempotent per business day): credential expiry alerts,
-//   safety logbook due scan, package expiry settlement, instalment reminders, and CRM follow-up scan.
+//   safety logbook due scan, stock alerts, package expiry settlement, instalment reminders, and CRM follow-up scan.
 // Never sends live Meta WhatsApp, SATUSEHAT, AutoLaris, or email requests (AGENTS.md).
 import { randomUUID } from "node:crypto";
 import { renameSync, unlinkSync, writeFileSync } from "node:fs";
@@ -16,16 +18,26 @@ import { openAppPool } from "../db/rls/pool";
 import { kekRing } from "../lib/keys/runtime";
 import { configuredObjects } from "../lib/object-store";
 import { parseObjectStoreConfig } from "../lib/object-store/config";
+import { whatsappSending } from "../lib/sending";
 import { ledgerPostingConsumer } from "../modules/accounting/ledger/posting";
 import { runAutomationScan } from "../modules/crm/automation/automation";
 import { runFollowupScan } from "../modules/crm/followups/scan";
 import { runReminderScan } from "../modules/crm/reminders/reminders";
+import { runStockAlertScan } from "../modules/inventory/alerts/alerts";
+import { runExitScan } from "../modules/commission/commission";
+import { runPaperReminders } from "../modules/compliance/papers";
 import { runCredentialAlerts } from "../modules/org/licences/licences";
 import { runPackageExpiryScan } from "../modules/packages/expiry";
+import { purgeExpiredImportBatches } from "../modules/import/db";
 import { assertExecutorRole } from "../modules/import/executor";
+import { expirePractitionerLookups } from "../modules/integrations/satusehat/satusehat";
+import { runOutboundDispatch } from "../modules/messaging/outbound/outbound";
 import { runInstalmentReminderScan } from "../modules/packages/schedules/scan";
 import { runDueScan } from "../modules/safety/safety";
+import { applyApprovedRequests } from "../modules/vendor/billing/billing";
+import { clearDueDemoApplications } from "../modules/vendor/demo/demo";
 import { runLifecycleExecutor } from "../modules/vendor/lifecycle/lifecycle";
+import { expireSessions } from "../modules/vendor/support/support";
 import { runExportExpireBatch, runExportWorkerOnce } from "./export";
 import { runObjectGc } from "./object-gc";
 import { runOutboxBatch } from "./outbox";
@@ -138,7 +150,7 @@ export async function runWorkerCycle(
     nowMs?: number;
     forceAll?: boolean;
   },
-  // The clinic_executor pool (never the clinic_app pool): only the lifecycle executor uses it; null skips that job.
+  // The clinic_executor pool (never the clinic_app pool), used by one job at a time; null skips the jobs that need it.
   executor: pg.Pool | null = null,
 ): Promise<CycleSummary> {
   const nowMs = state.nowMs ?? Date.now();
@@ -173,8 +185,14 @@ export async function runWorkerCycle(
     }
   });
 
+  // Queued WhatsApp messages. Until the real port is passed here (and SENDER_WIRED.whatsapp flipped with it) the gate is closed: the default
+  // port is the mock, which would mark messages sent that nobody received. A failing clinic reaches the heartbeat as tenant_failed.
+  await safeJob(cfg.workerId, "fast", "outbound.dispatch", errors, async () => {
+    if (whatsappSending()) await runOutboundDispatch(pool);
+  });
+
   // 2. Maintenance jobs (default every 5 min): retention purges & internal queue scans.
-  //    Timestamp advances ONLY when every maintenance job succeeds, so failures retry on the next tick.
+  //    Timestamp advances ONLY when every maintenance job succeeds (one clinic's failure aside), so failures retry on the next tick.
   const runMaintenance =
     state.forceAll === true || state.lastMaintenanceAt === 0 || nowMs - state.lastMaintenanceAt >= cfg.maintenanceIntervalMs;
   if (runMaintenance) {
@@ -186,7 +204,11 @@ export async function runWorkerCycle(
     );
     await safeJob(cfg.workerId, "maintenance", "crm.reminders", errors, () => runReminderScan(pool));
     await safeJob(cfg.workerId, "maintenance", "crm.automation", errors, () => runAutomationScan(pool));
+    await safeJob(cfg.workerId, "maintenance", "satusehat.lookup_expiry", errors, () => expirePractitionerLookups(pool));
     if (executor) {
+      await safeJob(cfg.workerId, "maintenance", "import.purge", errors, () => purgeExpiredImportBatches(executor));
+      await safeJob(cfg.workerId, "maintenance", "vendor.support_expiry", errors, () => expireSessions(executor));
+      await safeJob(cfg.workerId, "maintenance", "vendor.billing_apply", errors, () => applyApprovedRequests(executor));
       // A per-request failure is logged by the job (request id + code) and retried next maintenance cycle; it is not a phase error,
       // so one persistently failing request never makes the whole maintenance phase re-run every fast tick (review W4 F3).
       await safeJob(cfg.workerId, "maintenance", "vendor.lifecycle", errors, () => runLifecycleExecutor(executor));
@@ -194,24 +216,30 @@ export async function runWorkerCycle(
   }
 
   // 3. Daily idempotent scans (default every 1 h): credentials, safety logbooks, packages, instalments, follow-ups.
-  //    Timestamp advances ONLY when every daily scan succeeds, so failures retry on the next tick.
+  //    Timestamp advances ONLY when every daily scan succeeds (one clinic's failure aside), so failures retry on the next tick.
   const runDaily = state.forceAll === true || state.lastDailyAt === 0 || nowMs - state.lastDailyAt >= cfg.dailyIntervalMs;
   if (runDaily) {
     await safeJob(cfg.workerId, "daily", "org.credentials", errors, () => runCredentialAlerts(pool));
+    await safeJob(cfg.workerId, "daily", "compliance.papers", errors, () => runPaperReminders(pool));
     await safeJob(cfg.workerId, "daily", "safety.logbook", errors, () => runDueScan(pool));
+    await safeJob(cfg.workerId, "daily", "inventory.stock_alerts", errors, () => runStockAlertScan(pool));
     await safeJob(cfg.workerId, "daily", "packages.expiry", errors, () => runPackageExpiryScan(pool));
     await safeJob(cfg.workerId, "daily", "packages.instalments", errors, () => runInstalmentReminderScan(pool));
     await safeJob(cfg.workerId, "daily", "crm.followups", errors, () => runFollowupScan(pool));
+    await safeJob(cfg.workerId, "daily", "commission.exit", errors, () => runExitScan(pool));
+    await safeJob(cfg.workerId, "daily", "vendor.demo_clearing", errors, () => clearDueDemoApplications(pool)); // off until a rule is in force (0264)
   }
 
   const fastOk = !errors.some((e) => e.phase === "fast");
-  const maintenanceOk = !errors.some((e) => e.phase === "maintenance");
-  const dailyOk = !errors.some((e) => e.phase === "daily");
+  // HYG-AUDIT-118: the scans run per clinic; a clinic whose scan failed (tenant_failed, logged with its id) keeps the cycle not ok, but the phase
+  // is done for the others: it runs again at its normal interval, not every fast tick.
+  const maintenanceOk = !errors.some((e) => e.phase === "maintenance" && e.code !== "tenant_failed");
+  const dailyOk = !errors.some((e) => e.phase === "daily" && e.code !== "tenant_failed");
   if (runMaintenance && maintenanceOk) state.lastMaintenanceAt = nowMs;
   if (runDaily && dailyOk) state.lastDailyAt = nowMs;
 
   state.tick += 1;
-  const ok = fastOk && maintenanceOk && dailyOk;
+  const ok = errors.length === 0;
   return {
     at: new Date(nowMs).toISOString(),
     tick: state.tick,
@@ -264,6 +292,7 @@ export async function runWorkerLoop(
   clearHeartbeat(cfg.heartbeatFile);
 
   const state = { tick: 0, lastMaintenanceAt: 0, lastDailyAt: 0 };
+  let failedClinics: JobErrorRecord[] = []; // tenant_failed of each phase's last run (below)
   let lastSummary: CycleSummary | null = null;
   const sleep = (ms: number) =>
     new Promise<void>((resolve) => {
@@ -303,7 +332,13 @@ export async function runWorkerLoop(
       }
       // GAP-04: the same beat in the database, so the app's /api/health/worker and the vendor health page can see it (the file above
       // lives in this container only). A failure is logged and never stops the loop.
-      await beatDatabase(pool, cfg.workerId, summary);
+      // A clinic's failed maintenance or daily job stands until that phase runs again: else the clean cycles in between would end failing_since
+      // every time and the probe would never say worker_job_errors. The file above stays per cycle: one clinic never makes the container unhealthy
+      // for good, which would also hold up a deployment.
+      const ranNow = (e: JobErrorRecord) => (e.phase === "maintenance" ? summary.maintenanceRan : summary.dailyRan);
+      const standing = failedClinics.filter((e) => !ranNow(e));
+      failedClinics = [...standing, ...summary.errors.filter((e) => e.phase !== "fast" && e.code === "tenant_failed")];
+      await beatDatabase(pool, cfg.workerId, { ...summary, ok: summary.ok && !standing.length, errors: [...summary.errors, ...standing] });
     }
 
     opts.onCycle?.(summary);
@@ -341,9 +376,9 @@ async function main(): Promise<void> {
   // Fail fast if KEK_FILE is configured with broken custody/permissions (ARCH-7) or OBJECT_STORE_* is partial (HYG-AUDIT-53).
   assertWorkerStartup();
   const pool = await openAppPool({ connectionString: url, max: 4 });
-  // HYG-AUDIT-4: the lifecycle executor runs on a clinic_executor login (configuration, ARCH-9), checked before first use. Staging and
-  // production compose always pass it (roles.sh creates the login, HYG-AUDIT-77); without EXECUTOR_DATABASE_URL (local runs) the job
-  // is skipped (logged once); a misconfigured login is fatal, as a wrong APP_DATABASE_URL is.
+  // HYG-AUDIT-4, N14: the executor jobs run on a clinic_executor login (configuration, ARCH-9), checked before first use. Staging and
+  // production compose always pass it (roles.sh creates the login, HYG-AUDIT-77); without EXECUTOR_DATABASE_URL (local runs) the jobs
+  // are skipped (logged once); a misconfigured login is fatal, as a wrong APP_DATABASE_URL is.
   let executor: pg.Pool | null = null;
   const executorUrl = process.env.EXECUTOR_DATABASE_URL?.trim(); // whitespace-only counts as unset (final W4 review I1)
   if (executorUrl) {

@@ -1,5 +1,5 @@
 "use client";
-// Checklist rows with their edit form (UX-41) and Tandai Siap Live (PR-59). Buttons appear only for
+// Checklist cards with their edit form (UX-41), the read-only table once the checklist is locked, and Tandai Siap Live (PR-59). Buttons appear only for
 // roles that may use them; the database decides again and names a go-live blocker when it refuses.
 import { useState } from "react";
 import { NativeSelect } from "../../../../components/ui/native-select";
@@ -17,52 +17,108 @@ const STATUS: Record<ChecklistItem["status"], { label: string; badgeTone: Status
 };
 const OPTIONAL = new Set(["payment_port", "waba", "satusehat"]);
 
-export function ChecklistEditor(p: { tenantId: string; items: ChecklistItem[]; staff: { id: string; name: string }[]; editable: boolean; label: string }) {
+export function ChecklistEditor(p: { tenantId: string; items: ChecklistItem[]; staff: { id: string; name: string }[]; label: string }) {
   return (
     <ul className={`${s.cards} ${s.cardsAlways} ${s.cardsFill}`} aria-label={p.label}>
       {p.items.map((i) => (
-        <Row key={`${i.branch_id ?? "t"}:${i.item}`} tenantId={p.tenantId} item={i} staff={p.staff} editable={p.editable} />
+        <Row key={`${i.branch_id ?? "t"}:${i.item}`} tenantId={p.tenantId} item={i} staff={p.staff} />
       ))}
     </ul>
   );
 }
 
-function Row({ tenantId, item, staff, editable }: { tenantId: string; item: ChecklistItem; staff: { id: string; name: string }[]; editable: boolean }) {
+// A locked checklist (after go-live): one table for the clinic and its branches; where the page is narrow, the same rows as one list.
+// Penanggung jawab is a column only when someone was recorded.
+export function ChecklistTable({ items }: { items: ChecklistItem[] }) {
+  const owners = items.some((i) => i.owner);
+  const rows = items.map((i) => ({
+    key: `${i.branch_id ?? "t"}:${i.item}`, title: ITEM_LABEL[i.item] ?? i.item, branch: i.branch_id !== null, scope: i.branch_id ? (i.branch_name ?? i.branch_code) : "Seluruh klinik",
+    badge: <StatusBadge tone={STATUS[i.status].badgeTone}>{STATUS[i.status].label}</StatusBadge>, owner: i.owner, note: i.note,
+  }));
+  return (
+    <>
+      <div className={s.tableWrap} role="region" aria-label="Ceklis onboarding" tabIndex={0}>
+        <table className={s.table}>
+          <caption className="sr-only">Ceklis onboarding</caption>
+          <thead>
+            <tr>
+              <th scope="col">Bagian</th>
+              <th scope="col">Berlaku untuk</th>
+              <th scope="col">Status</th>
+              {owners && <th scope="col">Penanggung jawab</th>}
+              <th scope="col">Catatan</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.key}>
+                <th scope="row">{r.title}</th>
+                <td>{r.scope}</td>
+                <td className="whitespace-nowrap">{r.badge}</td>
+                {owners && <td>{r.owner ?? "Tidak dicatat"}</td>}
+                <td>{r.note}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ul className={`${s.facts} @min-[50rem]:hidden!`} aria-label="Ceklis onboarding">
+        {rows.map((r) => (
+          <li key={r.key} className={`${s.blockerRow} grid gap-1`}>
+            <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+              <p className={s.cardTitle}>{r.title}</p>
+              {r.badge}
+            </div>
+            {r.branch && <p className={s.boxMuted}>{r.scope}</p>}
+            {r.owner && <p className={s.boxMuted}>Penanggung jawab: {r.owner}</p>}
+            {r.note && <p className={s.boxMuted}>Catatan: {r.note}</p>}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function Row({ tenantId, item, staff }: { tenantId: string; item: ChecklistItem; staff: { id: string; name: string }[] }) {
   const [open, setOpen] = useState(false);
+  const [back, setBack] = useState(false); // Batal gives the focus back to Ubah
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const st = STATUS[item.status];
   const id = `${item.branch_id ?? "t"}-${item.item}`;
   const title = ITEM_LABEL[item.item] ?? item.item;
+  // "Data cabang" exists once per branch, so the button and its form name the branch too.
+  const change = `Ubah ${title}${item.branch_id ? ` ${item.branch_name ?? item.branch_code}` : ""}`;
   return (
     <li className={s.card}>
-      <div className={s.header}>
-        <p className={s.cardTitle}>{title}</p>
-        <StatusBadge tone={st.badgeTone}>{st.label}</StatusBadge>
-      </div>
-      <dl className={s.pairs}>
-        <div>
-          <dt>Penanggung jawab</dt>
-          <dd>{item.owner ?? (item.status === "open" ? "Belum ditentukan" : "Tidak dicatat")}</dd>
-        </div>
-      </dl>
+      <p className={s.cardTitle}>{title}</p>
+      <StatusBadge tone={st.badgeTone}>{st.label}</StatusBadge>
+      {(item.owner || item.status === "open") && (
+        <dl className={s.pairs}>
+          <div>
+            <dt>Penanggung jawab</dt>
+            <dd>{item.owner ?? "Belum ditentukan"}</dd>
+          </div>
+        </dl>
+      )}
       {item.note && <p className={s.boxMuted}>{item.status === "open" ? "Kendala: " : "Catatan: "}{item.note}</p>}
       {error && (
         <p className={s.alert} role="alert">
           {error}
         </p>
       )}
-      {editable && !open && (
+      {!open && (
         <div className={s.actions}>
-          <button type="button" className={s.plain} onClick={() => setOpen(true)} aria-label={`Ubah ${title}`}>
+          <button type="button" className={s.plain} autoFocus={back} onClick={() => setOpen(true)} aria-label={change}>
             Ubah
           </button>
         </div>
       )}
-      {editable && open && (
+      {open && (
         <form
           method="post"
-          className={s.form}
+          className={s.fieldset}
+          aria-label={change}
           onSubmit={async (e) => {
             e.preventDefault();
             if (busy) return;
@@ -82,7 +138,7 @@ function Row({ tenantId, item, staff, editable }: { tenantId: string; item: Chec
             <label className={s.label} htmlFor={`${id}-status`}>
               Status
             </label>
-            <NativeSelect id={`${id}-status`} name="status" defaultValue={item.status}>
+            <NativeSelect id={`${id}-status`} name="status" defaultValue={item.status} autoFocus>
               <option value="open">Belum selesai</option>
               <option value="done">Selesai</option>
               {OPTIONAL.has(item.item) && <option value="not_applicable">Tidak dipakai klinik ini</option>}
@@ -116,7 +172,7 @@ function Row({ tenantId, item, staff, editable }: { tenantId: string; item: Chec
             <button type="submit" className={s.primary} aria-disabled={busy}>
               Simpan
             </button>
-            <button type="button" className={s.plain} onClick={() => setOpen(false)}>
+            <button type="button" className={s.plain} onClick={() => { setError(undefined); setBack(true); setOpen(false); }}>
               Batal
             </button>
           </div>

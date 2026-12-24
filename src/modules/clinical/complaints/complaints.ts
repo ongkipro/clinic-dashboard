@@ -41,6 +41,7 @@ export type Outcome = (typeof COMPLAINT_OUTCOMES)[number];
 export type ComplaintEventKind = (typeof COMPLAINT_EVENT_KINDS)[number];
 
 // ── Flag (PR-43 visit note, staff flag; CLIN-024 pharmacist) ──────────────────────────────────────
+// A klinis complaint names its triage: the staff choose it, nothing is filled in (0202: ERR_INVALID_INPUT triage_required).
 export type FlagInput = {
   patientId: string; kind: ComplaintKind; source: ComplaintSource; summary: string;
   triage?: Triage; category?: ServiceCategory; visitId?: string; branchId?: string;
@@ -66,18 +67,22 @@ async function act(db: pg.ClientBase, name: string, key: string, body: Record<st
 }
 export const takeComplaint = (db: pg.ClientBase, key: string, taskId: string) =>
   act(db, "complaint_take", key, { task_id: taskId }, `select complaint_take($1)`, [taskId]);
-export const triageComplaint = (db: pg.ClientBase, key: string, taskId: string, triage: Triage) =>
-  act(db, "complaint_triage", key, { task_id: taskId, triage }, `select complaint_triage($1, $2)`, [taskId, triage]);
+// Everyone who may report raises the level; only a doctor or the responsible doctor lowers it, with a note (0257, rulebook 114).
+// `seen`: the level the page showed (0303); a page from before a change is refused (triage_changed), a caller without it is not checked.
+export const triageComplaint = (db: pg.ClientBase, key: string, taskId: string, triage: Triage, note = "", seen?: Triage) =>
+  act(db, "complaint_triage", key, { task_id: taskId, triage, ...(note ? { note } : {}), ...(seen ? { seen } : {}) },
+    `select complaint_triage($1, $2, $3${seen ? ", $4" : ""})`, [taskId, triage, note || null, ...(seen ? [seen] : [])]);
 export const noteComplaint = (db: pg.ClientBase, key: string, taskId: string, note: string) =>
   act(db, "complaint_note", key, { task_id: taskId, note }, `select complaint_note($1, $2)`, [taskId, note]);
-export const resolveComplaint = (db: pg.ClientBase, key: string, taskId: string, outcome: Outcome, note: string) =>
-  act(db, "complaint_resolve", key, { task_id: taskId, outcome, note }, `select complaint_resolve($1, $2, $3)`, [taskId, outcome, note]);
+export const resolveComplaint = (db: pg.ClientBase, key: string, taskId: string, outcome: Outcome, note: string, seen?: Triage) =>
+  act(db, "complaint_resolve", key, { task_id: taskId, outcome, note, ...(seen ? { seen } : {}) },
+    `select complaint_resolve($1, $2, $3${seen ? ", $4" : ""})`, [taskId, outcome, note, ...(seen ? [seen] : [])]);
 export const reopenComplaint = (db: pg.ClientBase, key: string, taskId: string, note: string) =>
   act(db, "complaint_reopen", key, { task_id: taskId, note }, `select complaint_reopen($1, $2)`, [taskId, note]);
 
 // ── Readers ──────────────────────────────────────────────────────────────────────────────────────
 export type ComplaintRow = {
-  id: string; branch_id: string; branch_name: string; patient_id: string; patient_name: string; patient_mrn: string;
+  id: string; branch_id: string; branch_name: string; received_branch_id: string | null; received_branch_name: string | null; was_red: boolean; patient_id: string; patient_name: string; patient_mrn: string;
   visit_id: string | null; message_id: string | null; kind: ComplaintKind; source: ComplaintSource; triage: Triage | null; category: ServiceCategory | null;
   state: ComplaintState; due_at: string; overdue: boolean; assigned_to: string | null; assigned_to_name: string | null;
   flagged_by: string; flagged_by_name: string; flagged_as: string; created_at: string; resolved_at: string | null; escalated_at: string | null;
@@ -85,7 +90,7 @@ export type ComplaintRow = {
   content: boolean; summary?: string; resolution_outcome?: Outcome | null; resolution_note?: string | null; resolved_by_name?: string | null;
 };
 export type ComplaintEvent = {
-  id: string; kind: ComplaintEventKind; actor_id: string | null; actor_role: string | null; actor_name: string | null; created_at: string; note?: string | null;
+  id: string; kind: ComplaintEventKind; actor_id: string | null; actor_role: string | null; actor_name: string | null; created_at: string; note?: string | null; triage: Triage | null;
 };
 export type ComplaintList = { role: string; tasks: ComplaintRow[] };
 export type ComplaintDetail = ComplaintRow & { handler: boolean; events: ComplaintEvent[] };
@@ -102,4 +107,9 @@ export async function getComplaint(db: pg.ClientBase, taskId: string): Promise<C
 }
 export async function flagOptions(db: pg.ClientBase, branchId: string | null): Promise<FlagOptions> {
   return (await call(() => db.query(`select complaint_flag_options($1) as r`, [branchId]))).rows[0].r as FlagOptions;
+}
+// The earlier visits of one patient at any branch, newest first: date, branch and doctor only (0257, rulebook 115).
+export type ComplaintVisit = { visit_id: string; on: string; branch_id: string; branch_name: string; doctor_name: string | null };
+export async function complaintVisits(db: pg.ClientBase, patientId: string): Promise<ComplaintVisit[]> {
+  return (await call(() => db.query(`select complaint_visits($1) as r`, [patientId]))).rows[0].r as ComplaintVisit[];
 }

@@ -19,11 +19,14 @@ export const LOOKUP_COPY: Record<LookupState, { text: string; tone: "neutral" | 
   failed: { text: "Pencarian belum berhasil. Coba lagi nanti atau isi nomor IHS dari portal.", tone: "danger" },
   expired: { text: "Pencarian kedaluwarsa sebelum diproses. Kirim ulang bila perlu.", tone: "neutral" },
 };
-const TONE = { neutral: "text-[var(--label-2)]", success: "text-[var(--success)]", warning: "text-[var(--warning)]", danger: "text-[var(--danger)]" } as const;
+const TONE = { neutral: "text-muted-foreground", success: "text-[var(--success)]", warning: "text-[var(--warning)]", danger: "text-[var(--danger)]" } as const;
 
-export function NikLookupStatus({ status }: { status: LookupStatus }) {
+// A request saved while nothing sends to SATUSEHAT (lib/sending.ts) is still waiting: no "in a few minutes" promise.
+const WAITING = { text: "Permintaan pencarian belum diproses: kirim data ke SATUSEHAT belum aktif. Isi nomor IHS dari portal.", tone: "neutral" } as const;
+
+export function NikLookupStatus({ status, sending = true }: { status: LookupStatus; sending?: boolean }) {
   if (!status) return null;
-  const c = LOOKUP_COPY[status.state];
+  const c = status.state === "pending" && !sending ? WAITING : LOOKUP_COPY[status.state];
   return <p role="status" data-lookup={status.state} className={`m-0 text-sm ${TONE[c.tone]}`}>{c.text}</p>;
 }
 
@@ -37,11 +40,11 @@ export function NikLookupForm({ action, ctx, cabang, staff, name, idempotencyKey
       <input type="hidden" name="cabang" value={cabang} />
       <input type="hidden" name="key" value={idempotencyKey} />
       <input type="hidden" name="staff" value={staff} />
-      <label className="grid gap-1 text-sm font-medium text-foreground">NIK tenaga kesehatan
+      <label className="grid gap-2 text-sm font-medium text-foreground">NIK tenaga kesehatan
         <FormInput name="nik" type="password" lock="digits" autoComplete="off" required minLength={16} maxLength={19} pattern="[0-9\s\-]{16,19}"
           placeholder="Masukkan 16 digit NIK" spellCheck={false} aria-describedby={`nik-${staff}-hint`} />
       </label>
-      <button type="submit" disabled={pending} className={buttonVariants({ variant: "secondary", size: "default" })}>Cari Nomor IHS</button>
+      <button type="submit" disabled={pending} className={buttonVariants({ variant: "outline", size: "default" })}>Cari Nomor IHS</button>
       <p id={`nik-${staff}-hint`} className="m-0 text-xs text-muted-foreground min-[700px]:col-span-2">
         NIK hanya dipakai sekali untuk mencari nomor IHS, lalu dihapus. Tidak ditampilkan lagi.
       </p>

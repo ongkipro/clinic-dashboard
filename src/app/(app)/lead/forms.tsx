@@ -1,87 +1,111 @@
 "use client";
 // Lead forms (UX-18; T-092). Every write form posts its rendered context (HYG-009 B2-1) and, where the command is keyed, a fresh idempotency
 // key (remounted after every answer: n). The database decides authority and the facts behind each step (DEC-104).
-import { useActionState, useId, useState } from "react";
+import { Check, MessageCircle, Phone, Plus, Search } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { Fragment, useActionState, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ContextFields } from "../../../components/context-fields";
+import { PersonCell } from "../../../components/templates/person";
+import { RowMenu, WorkRow } from "../../../components/templates/rows";
 import { Button } from "../../../components/ui/button";
+import { Disclosure } from "../../../components/ui/disclosure";
+import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle, DrawerTrigger } from "../../../components/ui/drawer";
+import { DropdownMenuItem } from "../../../components/ui/dropdown-menu";
+import { SubmitButton } from "../../../components/ui/submit-button";
+import { Field } from "../../../components/ui/field";
 import type { RenderedContext } from "../../../modules/org/context/context";
+import type { Contact } from "../jadwal/janji";
+import { ComplaintLink, type LowSurvey } from "./complaint-link";
 import { campaignAction, createLeadAction, followupAction, type LeadState, leadUpdateAction, type MatchFindState, matchSearchAction, stageAction, surveyAction } from "./actions";
 import { CHANNEL, DONE_OUTCOME, LOST, SOURCE } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
-import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FIELD_INPUT, FIELD_LABEL, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormSegmented } from "../../../components/ui/form-segmented";
+import { FormNotice } from "../../../components/ui/form-notice";
 
 const input = FIELD_INPUT;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 type Opt = { id: string; name: string };
-
-function Notice({ s }: { s: LeadState }) {
-  return (
-    <>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
-      {s.ok && <p role="status" className="m-0 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success [overflow-wrap:anywhere]">{s.ok}</p>}
-    </>
-  );
+// Batal of a form under a row: the form is gone, so the row's own button gets the focus back.
+export function closeRowForm(e: React.MouseEvent<HTMLElement>, close: () => void) {
+  const row = e.currentTarget.closest("li");
+  flushSync(close);
+  row?.querySelector<HTMLElement>("button:enabled")?.focus();
 }
+
 function Key() {
   const [k] = useState(() => crypto.randomUUID());
   return <input type="hidden" name="key" value={k} />;
 }
-function F({ id, label, children, help }: { id: string; label: string; children: React.ReactNode; help?: string }) {
-  return (
-    <div className="grid min-w-0 content-start gap-1">
-      <label htmlFor={id}>{label}</label>
-      {children}
-      {help && <p id={`${id}-h`} className={hint}>{help}</p>}
-    </div>
-  );
+// The key of a form that unmounts when its sheet closes: held by the form's component, a new one after every answer that moved n, so a sheet
+// opened again after a lost answer sends the same key.
+function useKey(n = 0) {
+  const [k, setK] = useState(() => ({ n, id: crypto.randomUUID() }));
+  if (k.n !== n) setK({ n, id: crypto.randomUUID() });
+  return k.id;
 }
-function Sheet({ label, open: initial, children }: { label: string; open?: boolean; children: React.ReactNode }) {
-  const [open, setOpen] = useState(!!initial);
-  if (!open) return <Button type="button" onClick={() => setOpen(true)} className="justify-self-start">{label}</Button>;
+// A page's header action whose form opens in a sheet: the fields scroll, Simpan stays in view, and a wide screen keeps a form's width.
+function HeaderSheet({ label, about, submit, formLabel, action, children }: {
+  label: string; about: string; submit?: string; formLabel: string; action: (f: FormData) => void; children: React.ReactNode;
+}) {
+  // The list stays beside the lead that was just saved (list-record.tsx), so the sheet closes when the address changes.
+  const path = usePathname();
+  const [at, setAt] = useState<string | null>(null);
   return (
-    <section aria-label={label} className="grid w-full max-w-3xl min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <h2 className="m-0 min-w-0 text-base font-semibold text-foreground">{label}</h2>
-        <Button type="button" variant="plain" onClick={() => setOpen(false)}>Tutup</Button>
-      </div>
-      {children}
-    </section>
+    <Drawer open={at === path} onOpenChange={(o) => setAt(o ? path : null)}>
+      <DrawerTrigger asChild><Button><Plus aria-hidden="true" />{label}</Button></DrawerTrigger>
+      <DrawerContent className="mx-auto max-w-xl">
+        <DrawerHeader><DrawerTitle className="font-semibold">{label}</DrawerTitle><DrawerDescription>{about}</DrawerDescription></DrawerHeader>
+        <form action={action} aria-label={formLabel} className="flex min-h-0 flex-col text-sm">
+          <div className="grid min-h-0 min-w-0 gap-3 overflow-y-auto px-4 py-1">{children}</div>
+          <DrawerFooter>
+            {submit && <SubmitButton>{submit}</SubmitButton>}
+            <DrawerClose asChild><Button type="button" variant="outline">Tutup</Button></DrawerClose>
+          </DrawerFooter>
+        </form>
+      </DrawerContent>
+    </Drawer>
   );
 }
 
 export function CreateLeadForm({ ctx, campaigns }: { ctx: RenderedContext; campaigns: Opt[] }) {
-  const [s, act, pending] = useActionState<LeadState, FormData>(createLeadAction, {});
+  const [s, act] = useActionState<LeadState, FormData>(createLeadAction, {});
+  const key = useKey(s.n);
   const v = s.values ?? {};
-  const id = useId();
   return (
-    <Sheet label="Tambah Lead" open={!!s.error}>
-      <form action={act} key={`c${s.n ?? 0}`} aria-label="Tambah lead" className="grid min-w-0 gap-3">
-        <ContextFields ctx={ctx} /><Key />
-        <F id={`${id}-n`} label="Nama kontak"><FormInput id={`${id}-n`} lock="letters" name="contact_name" required maxLength={120} defaultValue={v.contact_name ?? ""} placeholder="Masukkan nama kontak" /></F>
-        <F id={`${id}-p`} label="Telepon (opsional)" help="Diawali +62, contoh +6281234567890.">
-          <FormInput id={`${id}-p`} lock="phone" name="contact_phone" defaultValue={v.contact_phone ?? ""} placeholder="Contoh: +6281234567890" aria-describedby={`${id}-p-h`} />
-        </F>
-        <F id={`${id}-s`} label="Sumber">
-          <FormSelect id={`${id}-s`} name="source" defaultValue={v.source ?? "walk_in"}>
+    <HeaderSheet label="Tambah Lead" formLabel="Tambah lead" about="Lead dari WhatsApp dibuat dari percakapan di Pesan." submit="Simpan Lead" action={act}>
+      <Fragment key={s.n ?? 0}>
+        <ContextFields ctx={ctx} /><input type="hidden" name="key" value={key} />
+        <Field label="Nama kontak">{(c) => <FormInput {...c} lock="letters" name="contact_name" required maxLength={120} defaultValue={v.contact_name ?? ""} placeholder="Masukkan nama kontak" />}</Field>
+        <Field label="Telepon (opsional)">{(c) => (
+          <FormInput {...c} lock="phone" name="contact_phone" defaultValue={v.contact_phone ?? ""} placeholder="Contoh: 081234567890" />
+        )}</Field>
+        {v.removed && (
+          <label className="flex min-h-[var(--target)] items-start gap-2 py-1.5 text-sm">
+            <input type="checkbox" name="came_back" className="mt-0.5 size-4 shrink-0 accent-primary" />
+            <span>Orangnya sendiri yang menghubungi klinik lagi</span>
+          </label>
+        )}
+        <Field label="Sumber">{(c) => (
+          <FormSelect {...c} name="source" required defaultValue={v.source ?? ""}>
+            <option value="" disabled>Pilih sumber…</option>
             {Object.entries(SOURCE).filter(([k]) => k !== "whatsapp").map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </FormSelect>
-        </F>
+        )}</Field>
         {campaigns.length > 0 && (
-          <F id={`${id}-k`} label="Kampanye (opsional)">
-            <FormCombobox id={`${id}-k`} name="campaign" defaultValue={v.campaign ?? ""} searchPlaceholder="Cari kampanye…">
+          <Field label="Kampanye (opsional)">{(fc) => (
+            <FormCombobox {...fc} name="campaign" defaultValue={v.campaign ?? ""} searchPlaceholder="Cari kampanye…">
               <option value="">Tanpa kampanye</option>
               {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </FormCombobox>
-          </F>
+          )}</Field>
         )}
-        <p className={hint}>Lead dari WhatsApp dibuat dari percakapan di Pesan.</p>
-        <Notice s={s} />
-        <Button type="submit" aria-disabled={pending} className="justify-self-start">Simpan Lead</Button>
-      </form>
-    </Sheet>
+      </Fragment>
+      <FormNotice answer={s} />
+    </HeaderSheet>
   );
 }
 
@@ -98,8 +122,8 @@ export function StageForms({ ctx, lead, stage, next, ready, blocker, held }: {
     return (
       <form action={act} key={`r${s.n ?? 0}`} aria-label="Buka kembali lead" className="grid min-w-0 gap-2">
         <ContextFields ctx={ctx} /><Key /><input type="hidden" name="lead" value={lead} /><input type="hidden" name="to" value="new" />
-        <Notice s={s} />
-        <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">Buka Kembali</Button>
+        <FormNotice answer={s} />
+        <SubmitButton variant="outline" aria-disabled={pending} className="justify-self-start">Buka Kembali</SubmitButton>
       </form>
     );
   }
@@ -109,29 +133,29 @@ export function StageForms({ ctx, lead, stage, next, ready, blocker, held }: {
       {next && (
         <form action={act} key={`n${s.n ?? 0}`} aria-label="Tahap berikutnya" className="grid min-w-0 gap-2">
           <ContextFields ctx={ctx} /><Key /><input type="hidden" name="lead" value={lead} /><input type="hidden" name="to" value={next.to} />
-          {!ready && blocker && <p id={`${id}-blk`} role="status" className="m-0 rounded-[var(--radius-field)] bg-[var(--warning-soft)] px-3 py-2">{blocker}</p>}
-          <Notice s={s} />
+          {!ready && blocker && <p id={`${id}-blk`} role="status" className="m-0 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-sm">{blocker}</p>}
+          <FormNotice answer={s} />
           <Button type="submit" disabled={held} aria-disabled={pending || held} aria-describedby={held && blocker ? `${id}-blk` : undefined} className="justify-self-start">{next.label}</Button>
         </form>
       )}
       {/* The negative outcome stays behind its own control (one tinted action per view; the reason list opens on demand). */}
-      <details className="min-w-0 border-t border-[var(--separator)] pt-3 [border-top-width:0.5px]" open={!!ls.error}>
-        <summary className="inline-flex min-h-[var(--target)] cursor-pointer items-center font-semibold text-[var(--danger)]">Tandai Hilang…</summary>
+      <Disclosure summary="Tandai Hilang…" tone="danger" open={!!ls.error} className="border-t border-border pt-2">
         <form action={lact} key={`l${ls.n ?? 0}`} aria-label="Tandai hilang" className="grid w-full max-w-sm min-w-0 gap-2 pt-2">
           <ContextFields ctx={ctx} /><Key /><input type="hidden" name="lead" value={lead} /><input type="hidden" name="to" value="lost" />
-          <F id={`${id}-r`} label="Alasan hilang">
-            <FormSelect id={`${id}-r`} name="reason" value={reason} onChange={(e) => setReason(e.target.value)}>
+          <Field label="Alasan hilang">{(c) => (
+            <FormSelect {...c} name="reason" required requiredMessage="Pilih alasan hilang." value={reason} onChange={(e) => setReason(e.target.value)}>
               <option value="">Pilih alasan</option>
-              {Object.entries(LOST).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              {/* "Minta datanya dihapus" is set by the clearing of Permintaan Calon Pasien only (0228). */}
+              {Object.entries(LOST).filter(([k]) => k !== "minta_dihapus").map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </FormSelect>
-          </F>
+          )}</Field>
           {reason === "lainnya" && (
-            <F id={`${id}-t`} label="Catatan"><textarea id={`${id}-t`} name="note" rows={2} maxLength={500} required placeholder="Tulis alasan lainnya" className={`${input} py-2`} /></F>
+            <Field label="Catatan">{(c) => <textarea {...c} name="note" rows={2} maxLength={500} required minLength={3} defaultValue={ls.values?.note ?? ""} placeholder="Tulis alasan lainnya" className={FIELD_TEXTAREA} />}</Field>
           )}
-          <Notice s={ls} />
-          <Button type="submit" variant="destructive" aria-disabled={lpending || !reason} className="justify-self-start">Tandai Hilang</Button>
+          <FormNotice answer={ls} />
+          <Button type="submit" variant="destructive" aria-disabled={lpending} className="justify-self-start">Tandai Hilang</Button>
         </form>
-      </details>
+      </Disclosure>
     </div>
   );
 }
@@ -144,21 +168,20 @@ export function MatchSearch({ ctx, lead }: { ctx: RenderedContext; lead: string 
     <div className="grid min-w-0 gap-2">
       <form action={act} key={`q${s.n ?? 0}`} role="search" aria-label="Cari pasien untuk lead" className="grid min-w-0 gap-2">
         <ContextFields ctx={ctx} />
-        <label htmlFor={`${id}-q`}>Cari pasien</label>
+        <label htmlFor={`${id}-q`} className={FIELD_LABEL}>Cari pasien</label>
         <div className="flex min-w-0 flex-wrap gap-2">
           <input id={`${id}-q`} name="q" type="search" defaultValue={s.q ?? ""} minLength={2} maxLength={80} autoComplete="off"
-            placeholder="Nama, No. RM atau nomor HP" className={`${input} max-w-md flex-[1_1_14rem]`} />
-          <Button type="submit" variant="secondary" aria-disabled={pending}>Cari</Button>
+            placeholder="Nama, No. RM atau nomor HP" className={`${input} flex-[1_1_14rem]`} />
+          <Button type="submit" variant="outline" aria-disabled={pending}><Search aria-hidden="true" />Cari</Button>
         </div>
       </form>
-      {s.error && <p role="alert" className="m-0 text-[var(--danger)] [overflow-wrap:anywhere]">{s.error}</p>}
+      {s.error && <p role="alert" className="m-0 text-sm text-destructive [overflow-wrap:anywhere]">{s.error}</p>}
       {s.rows && s.rows.length === 0 && <p role="status" className={hint}>Tidak ada pasien yang cocok. Daftarkan pasien di Pendaftaran Pasien lebih dulu.</p>}
       {s.rows && s.rows.length > 0 && (
-        <ul aria-label="Hasil pencarian pasien" className="m-0 grid min-w-0 list-none gap-2 p-0">
+        <ul aria-label="Hasil pencarian pasien" className="m-0 grid min-w-0 list-none divide-y divide-border p-0">
           {s.rows.map((r) => (
-            <li key={r.id} className="grid min-w-0 content-start gap-1">
-              <p className="m-0 font-semibold [overflow-wrap:anywhere]">{r.fullName}</p>
-              <p className={hint}>{[r.mrn, `lahir ${r.birthYear}`, r.maskedPhone, r.branch].filter(Boolean).join(" · ")}</p>
+            <li key={r.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-3">
+              <PersonCell name={r.fullName} detail={[r.mrn, `lahir ${r.birthYear}`, r.maskedPhone, r.branch].filter(Boolean).join(" · ")} />
               <MatchForm ctx={ctx} lead={lead} patient={r.id} name={r.fullName} />
             </li>
           ))}
@@ -168,82 +191,87 @@ export function MatchSearch({ ctx, lead }: { ctx: RenderedContext; lead: string 
   );
 }
 
-// Tindak Lanjut row actions (T-093): Selesai with an outcome, Tunda to a later date, Lewati with a reason, Ambil / Lepas. One sheet open at a
-// time; each form carries its own idempotency key (remounted after every answer: n). The database decides the queue, the bounds and the dates.
-export function FollowupActions({ ctx, id, label, me, assignee, snoozeMin, snoozeMax, view, scope }: {
-  ctx: RenderedContext; id: string; label: string; me: string; assignee: string | null; snoozeMin: string; snoozeMax: string; view: string; scope: string;
+// One task of Tindak Lanjut (T-093): Selesai with an outcome is the button of the row; Tunda to a later date, Lewati with a reason and
+// Ambil / Lepas are in its "..." menu. One form open at a time, under the row; each carries its own idempotency key (remounted after every
+// answer: n). The database decides the queue, the bounds and the dates.
+export function FollowupItem({ ctx, id, name, href, badge, detail, cells, complaint, contact, me, assignee, snoozeMin, snoozeMax, view, scope, reason }: {
+  ctx: RenderedContext; id: string; name: string; href?: string; badge?: React.ReactNode; detail: React.ReactNode; cells: React.ReactNode[]; complaint?: LowSurvey; contact?: Contact;
+  me: string; assignee: string | null; snoozeMin: string; snoozeMax: string; view: string; scope: string; reason?: string;
 }) {
   const [s, act, pending] = useActionState<LeadState, FormData>(followupAction, {});
   const [open, setOpen] = useState<"" | "done" | "snooze" | "dismiss">("");
   const [outcome, setOutcome] = useState("dihubungi");
-  const fid = useId();
+  const take = useRef<HTMLFormElement>(null);
+  const mine = !assignee || assignee === me;
+  const reach = contact?.conversation ? { href: `/pesan/${contact.conversation}`, by: "WhatsApp", icon: <MessageCircle aria-hidden="true" /> }
+    : contact?.phone ? { href: `tel:${contact.phone}`, by: "telepon", icon: <Phone aria-hidden="true" /> } : null;
   // a plain function (not a nested component), so each form's Key keeps its state across renders
   const hidden = (action: string) => (
     <><ContextFields ctx={ctx} /><Key /><input type="hidden" name="followup" value={id} /><input type="hidden" name="action" value={action} />
-      <input type="hidden" name="tampilan" value={view} /><input type="hidden" name="lingkup" value={scope} /></>
+      <input type="hidden" name="tampilan" value={view} /><input type="hidden" name="lingkup" value={scope} />
+      {reason && <input type="hidden" name="alasan" value={reason} />}</>
+  );
+  const sheet = "grid w-full max-w-md min-w-0 gap-3 rounded-lg border border-border p-4";
+  const foot = (button: React.ReactNode) => (
+    <div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="outline" onClick={(e) => closeRowForm(e, () => setOpen(""))}>Batal</Button>{button}</div>
   );
   return (
-    <div className="grid min-w-0 gap-2">
-      <div className="flex min-w-0 flex-wrap gap-x-1 gap-y-1">
-        {(["done", "snooze", "dismiss"] as const).map((k) => (
-          <Button key={k} type="button" variant="plain" size="sm" className="px-2 first:pl-0" aria-expanded={open === k} onClick={() => setOpen(open === k ? "" : k)}>
-            {k === "done" ? "Selesai" : k === "snooze" ? "Tunda" : "Lewati"}<span className="sr-only">{` ${label}`}</span>
-          </Button>
-        ))}
-        {(!assignee || assignee === me) && (
-          <form action={act} key={`a${s.n ?? 0}`} aria-label={`${assignee ? "Lepas" : "Ambil"} ${label}`}>
-            {hidden(assignee ? "unassign" : "assign")}{!assignee && <input type="hidden" name="target" value={me} />}
-            <Button type="submit" variant="plain" size="sm" className="px-2" aria-disabled={pending}>{assignee ? "Lepas" : "Ambil"}<span className="sr-only">{` ${label}`}</span></Button>
-          </form>
-        )}
-      </div>
+    <WorkRow person name={name} href={href} badge={badge} detail={detail} cells={cells}
+      next={<>
+        {complaint && <ComplaintLink {...complaint} name={name} />}
+        {reach && <Button asChild variant="outline" size="icon-sm"><a href={reach.href} title={`Hubungi lewat ${reach.by}`} aria-label={`Hubungi ${name} lewat ${reach.by}`}>{reach.icon}</a></Button>}
+        <Button type="button" variant="outline" size="sm" aria-expanded={open === "done"} onClick={() => setOpen(open === "done" ? "" : "done")}><Check aria-hidden="true" />Selesai<span className="sr-only">{` ${name}`}</span></Button>
+      </>}
+      more={
+        <RowMenu label={`Aksi lain untuk ${name}`} links={href ? [{ label: "Buka Pasien", href }] : []}>
+          {mine && <DropdownMenuItem onSelect={() => take.current?.requestSubmit()}>{assignee ? "Lepas" : "Ambil"}</DropdownMenuItem>}
+          <DropdownMenuItem onSelect={() => setOpen("snooze")}>Tunda</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setOpen("dismiss")}>Lewati</DropdownMenuItem>
+        </RowMenu>
+      }>
+      {mine && (
+        <form ref={take} hidden action={act} key={`a${s.n ?? 0}`} aria-label={`${assignee ? "Lepas" : "Ambil"} ${name}`}>
+          {hidden(assignee ? "unassign" : "assign")}{!assignee && <input type="hidden" name="target" value={me} />}
+        </form>
+      )}
       {open === "done" && (
-        <form action={act} key={`d${s.n ?? 0}`} aria-label={`Selesai ${label}`} className="grid w-full max-w-md min-w-0 gap-2 rounded-[var(--radius-field)] border border-[var(--separator)] p-3">
+        <form action={act} key={`d${s.n ?? 0}`} aria-label={`Selesai ${name}`} className={sheet}>
           {hidden("done")}
-          <F id={`${fid}-o`} label="Hasil">
-            <FormSelect id={`${fid}-o`} name="outcome" value={outcome} onChange={(e) => setOutcome(e.target.value)}>
+          <Field label="Hasil">{(c) => (
+            <FormSelect {...c} name="outcome" value={outcome} onChange={(e) => setOutcome(e.target.value)}>
               {Object.entries(DONE_OUTCOME).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </FormSelect>
-          </F>
-          <F id={`${fid}-n`} label={outcome === "lainnya" ? "Catatan" : "Catatan (opsional)"}>
-            <input id={`${fid}-n`} name="note" maxLength={500} required={outcome === "lainnya"} defaultValue={s.values?.note ?? ""} placeholder="Tulis catatan singkat" className={input} />
-          </F>
-          <Notice s={s} />
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" variant="secondary" aria-disabled={pending}>Tandai Selesai</Button>
-            <Button type="button" variant="plain" onClick={() => setOpen("")}>Batal</Button>
-          </div>
+          )}</Field>
+          <Field label={outcome === "lainnya" ? "Catatan" : "Catatan (opsional)"}>{(c) => (
+            <input {...c} name="note" maxLength={500} required={outcome === "lainnya"} defaultValue={s.values?.note ?? ""} placeholder="Tulis catatan singkat" className={input} />
+          )}</Field>
+          <FormNotice answer={s} />
+          {foot(<SubmitButton aria-disabled={pending}>Tandai Selesai</SubmitButton>)}
         </form>
       )}
       {open === "snooze" && (
-        <form action={act} key={`s${s.n ?? 0}`} aria-label={`Tunda ${label}`} className="grid w-full max-w-md min-w-0 gap-2 rounded-[var(--radius-field)] border border-[var(--separator)] p-3">
+        <form action={act} key={`s${s.n ?? 0}`} aria-label={`Tunda ${name}`} className={sheet}>
           {hidden("snooze")}
-          <F id={`${fid}-t`} label="Tunda sampai">
-            <FormDatePicker id={`${fid}-t`} name="due_on" required min={snoozeMin} max={snoozeMax} defaultValue={s.values?.due_on ?? snoozeMin} />
-          </F>
-          <Notice s={s} />
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" variant="secondary" aria-disabled={pending}>Tunda</Button>
-            <Button type="button" variant="plain" onClick={() => setOpen("")}>Batal</Button>
-          </div>
+          <Field label="Tunda sampai">{(c) => (
+            <FormDatePicker {...c} name="due_on" required min={snoozeMin} max={snoozeMax} defaultValue={s.values?.due_on ?? snoozeMin} />
+          )}</Field>
+          <FormNotice answer={s} />
+          {foot(<SubmitButton aria-disabled={pending}>Tunda</SubmitButton>)}
         </form>
       )}
       {open === "dismiss" && (
-        <form action={act} key={`x${s.n ?? 0}`} aria-label={`Lewati ${label}`} className="grid w-full max-w-md min-w-0 gap-2 rounded-[var(--radius-field)] border border-[var(--separator)] p-3">
+        <form action={act} key={`x${s.n ?? 0}`} aria-label={`Lewati ${name}`} className={sheet}>
           {hidden("dismiss")}
           <p className={hint}>Lewati tindak lanjut ini? Tugas ditutup tanpa menghubungi pasien.</p>
-          <F id={`${fid}-x`} label="Alasan">
-            <input id={`${fid}-x`} name="note" required minLength={3} maxLength={500} defaultValue={s.values?.note ?? ""} placeholder="Tulis alasan dilewati" className={input} />
-          </F>
-          <Notice s={s} />
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" variant="destructive" aria-disabled={pending}>Lewati</Button>
-            <Button type="button" variant="plain" onClick={() => setOpen("")}>Batal</Button>
-          </div>
+          <Field label="Alasan">{(c) => (
+            <input {...c} name="note" required minLength={3} maxLength={500} defaultValue={s.values?.note ?? ""} placeholder="Tulis alasan dilewati" className={input} />
+          )}</Field>
+          <FormNotice answer={s} />
+          {foot(<SubmitButton variant="destructive" aria-disabled={pending}>Lewati</SubmitButton>)}
         </form>
       )}
-      {!open && <Notice s={s} />}
-    </div>
+      {!open && <FormNotice answer={s} />}
+    </WorkRow>
   );
 }
 
@@ -252,39 +280,38 @@ export function HandlingForms({ ctx, lead, me, assignee, branchId, branches, cam
   ctx: RenderedContext; lead: string; me: string; assignee: string | null; branchId: string | null; branches: Opt[]; campaigns: Opt[]; campaignId: string | null;
 }) {
   const [s, act, pending] = useActionState<LeadState, FormData>(leadUpdateAction, {});
-  const id = useId();
   return (
     <div className="grid min-w-0 gap-3">
       <form action={act} key={`a${s.n ?? 0}`} aria-label="Penanganan lead" className="grid min-w-0 gap-2">
         <ContextFields ctx={ctx} /><input type="hidden" name="lead" value={lead} />
         <input type="hidden" name="action" value={assignee ? "unassign" : "assign"} /><input type="hidden" name="target" value={me} />
-        <Notice s={s} />
+        <FormNotice answer={s} />
         {(!assignee || assignee === me) && (
-          <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">{assignee ? "Lepas" : "Ambil"}</Button>
+          <SubmitButton variant="outline" aria-disabled={pending} className="justify-self-start">{assignee ? "Lepas" : "Ambil"}</SubmitButton>
         )}
       </form>
       {!branchId && branches.length > 0 && (
         <form action={act} key={`b${s.n ?? 0}`} aria-label="Arahkan ke cabang" className="grid min-w-0 gap-2">
           <ContextFields ctx={ctx} /><input type="hidden" name="lead" value={lead} /><input type="hidden" name="action" value="route" />
-          <F id={`${id}-b`} label="Arahkan ke cabang">
-            <FormSelect id={`${id}-b`} name="target" defaultValue="">
+          <Field label="Arahkan ke cabang">{(c) => (
+            <FormSelect {...c} name="target" defaultValue="">
               <option value="">Pilih cabang</option>
               {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </FormSelect>
-          </F>
-          <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">Arahkan</Button>
+          )}</Field>
+          <SubmitButton variant="outline" aria-disabled={pending} className="justify-self-start">Arahkan</SubmitButton>
         </form>
       )}
       {campaigns.length > 0 && (
         <form action={act} key={`k${s.n ?? 0}`} aria-label="Pilih kampanye" className="grid min-w-0 gap-2">
           <ContextFields ctx={ctx} /><input type="hidden" name="lead" value={lead} /><input type="hidden" name="action" value="campaign" />
-          <F id={`${id}-k`} label="Kampanye">
-            <FormCombobox id={`${id}-k`} name="target" defaultValue={campaignId ?? ""} searchPlaceholder="Cari kampanye…">
+          <Field label="Kampanye">{(fc) => (
+            <FormCombobox {...fc} name="target" defaultValue={campaignId ?? ""} searchPlaceholder="Cari kampanye…">
               <option value="">Tanpa kampanye</option>
               {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </FormCombobox>
-          </F>
-          <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">Simpan Kampanye</Button>
+          )}</Field>
+          <SubmitButton variant="outline" aria-disabled={pending} className="justify-self-start">Simpan Kampanye</SubmitButton>
         </form>
       )}
     </div>
@@ -295,67 +322,66 @@ export function HandlingForms({ ctx, lead, me, assignee, branchId, branches, cam
 export function MatchForm({ ctx, lead, patient, name }: { ctx: RenderedContext; lead: string; patient: string; name: string }) {
   const [s, act, pending] = useActionState<LeadState, FormData>(leadUpdateAction, {});
   return (
-    <form action={act} key={`p${s.n ?? 0}`} aria-label={`Cocokkan dengan ${name}`} className="grid min-w-0 content-start gap-1">
+    <form action={act} key={`p${s.n ?? 0}`} aria-label={`Cocokkan dengan ${name}`} className="ml-auto grid min-w-0 content-start gap-1">
       <ContextFields ctx={ctx} /><input type="hidden" name="lead" value={lead} /><input type="hidden" name="action" value="match" />
       <input type="hidden" name="target" value={patient} />
-      <Notice s={s} />
-      <Button type="submit" variant="secondary" aria-disabled={pending} className="justify-self-start">Pilih</Button>
+      <FormNotice answer={s} />
+      <SubmitButton variant="outline" aria-disabled={pending} className="justify-self-start">Pilih</SubmitButton>
     </form>
   );
 }
 
+// Also the header action of Kampanye & Segmen, where the new campaign is then scheduled.
 export function CampaignForm({ ctx }: { ctx: RenderedContext }) {
-  const [s, act, pending] = useActionState<LeadState, FormData>(campaignAction, {});
+  const [s, act] = useActionState<LeadState, FormData>(campaignAction, {});
+  const key = useKey(s.n);
   const v = s.values ?? {};
-  const id = useId();
   return (
-    <Sheet label="Tambah Kampanye" open={!!s.error}>
-      <form action={act} key={`m${s.n ?? 0}`} aria-label="Tambah kampanye" className="grid min-w-0 gap-3">
-        <ContextFields ctx={ctx} /><Key />
-        <F id={`${id}-n`} label="Nama"><input id={`${id}-n`} name="name" required maxLength={120} defaultValue={v.name ?? ""} placeholder="Contoh: Promo Akhir Tahun" className={input} /></F>
-        <F id={`${id}-c`} label="Kode" help="Huruf kecil, angka, garis bawah atau tanda hubung, contoh promo-akhir-tahun.">
-          <FormInput id={`${id}-c`} lock="code" name="code" required maxLength={41} defaultValue={v.code ?? ""} placeholder="Contoh: promo-akhir-tahun" aria-describedby={`${id}-c-h`} />
-        </F>
-        <F id={`${id}-h`} label="Kanal">
-          <FormSelect id={`${id}-h`} name="channel" defaultValue={v.channel ?? "instagram"}>
+    <HeaderSheet label="Tambah Kampanye" formLabel="Tambah kampanye" about="Kampanye menandai dari mana lead datang, dan bisa dijadwalkan ke segmen pasien." submit="Simpan" action={act}>
+      <Fragment key={s.n ?? 0}>
+        <ContextFields ctx={ctx} /><input type="hidden" name="key" value={key} />
+        <Field label="Nama">{(c) => <input {...c} name="name" required maxLength={120} defaultValue={v.name ?? ""} placeholder="Contoh: Promo Akhir Tahun" className={input} />}</Field>
+        <Field label="Kode" help="Huruf kecil, angka, garis bawah atau tanda hubung, contoh promo-akhir-tahun.">{(fc) => (
+          <FormInput {...fc} lock="code" name="code" required maxLength={41} defaultValue={v.code ?? ""} placeholder="Contoh: promo-akhir-tahun" />
+        )}</Field>
+        <Field label="Kanal">{(c) => (
+          <FormSelect {...c} name="channel" defaultValue={v.channel ?? "instagram"}>
             {Object.entries(CHANNEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </FormSelect>
-        </F>
-        <Notice s={s} />
-        <Button type="submit" aria-disabled={pending} className="justify-self-start">Simpan</Button>
-      </form>
-    </Sheet>
+        )}</Field>
+      </Fragment>
+      <FormNotice answer={s} />
+    </HeaderSheet>
   );
 }
 
-// Survei Kepuasan › Catat Survei (19:170; HYG-AUDIT-22): a closed visit without a survey and its score 1–5. Keyed per mount and
-// remounted when n moves (every known answer); an unknown outcome keeps the key so the retry replays.
+// Survei Kepuasan › Catat Survei (19:170; HYG-AUDIT-22): a closed visit without a survey and its score 1–5. The key moves with n (every
+// known answer); an unknown outcome keeps it so the retry replays.
 export type SurveyVisit = { id: string; label: string };
 export function RecordSurveyForm({ ctx, visits }: { ctx: RenderedContext; visits: SurveyVisit[] }) {
-  const [s, act, pending] = useActionState<LeadState, FormData>(surveyAction, {});
+  const [s, act] = useActionState<LeadState, FormData>(surveyAction, {});
+  const key = useKey(s.n);
   const id = useId();
+  const none = visits.length === 0;
   return (
-    <Sheet label="Catat Survei">
-      {visits.length === 0 ? (
-        <p className={hint}>Tidak ada kunjungan selesai 14 hari terakhir yang belum disurvei di cabang Anda.</p>
-      ) : (
-        <form action={act} key={`v${s.n ?? 0}`} aria-label="Catat survei" className="grid min-w-0 gap-3">
-          <ContextFields ctx={ctx} /><Key />
-          <F id={`${id}-v`} label="Kunjungan" help="Kunjungan selesai 14 hari terakhir yang belum punya survei.">
-            <FormCombobox id={`${id}-v`} name="visit" defaultValue={s.values?.visit ?? ""} required placeholder="Pilih kunjungan" searchPlaceholder="Cari pasien atau No. RM…"
-              options={visits.map((v) => ({ value: v.id, label: v.label }))} />
-          </F>
+    <HeaderSheet label="Catat Survei" formLabel="Catat survei" about="Kunjungan selesai 14 hari terakhir yang belum punya survei." submit={none ? undefined : "Simpan Survei"} action={act}>
+      {none ? <p className={hint}>Tidak ada kunjungan selesai 14 hari terakhir yang belum disurvei di cabang Anda.</p> : (
+        <Fragment key={s.n ?? 0}>
+          <ContextFields ctx={ctx} /><input type="hidden" name="key" value={key} />
+          <Field label="Kunjungan">{(c) => (
+            <FormCombobox {...c} name="visit" defaultValue={s.values?.visit ?? ""} required searchPlaceholder="Cari pasien atau No. RM…"
+              // the empty option, not the placeholder prop: only that keeps the first patient's visit from being chosen unseen
+              options={[{ value: "", label: "Pilih kunjungan", disabled: true }, ...visits.map((v) => ({ value: v.id, label: v.label }))]} />
+          )}</Field>
           <div className="grid min-w-0 gap-1">
-            <span id={`${id}-s`}>Skor kepuasan</span>
-            <FormSegmented name="score" defaultValue={s.values?.score} allowEmpty required aria-labelledby={`${id}-s`} aria-describedby={`${id}-sh`}
+            <span id={`${id}-s`} className={FIELD_LABEL}>Skor kepuasan</span>
+            <FormSegmented name="score" defaultValue={s.values?.score} allowEmpty required className="grid grid-cols-5" aria-labelledby={`${id}-s`} aria-describedby={`${id}-sh`}
               options={["1", "2", "3", "4", "5"].map((v) => ({ value: v, label: v }))} />
             <p id={`${id}-sh`} className={hint}>1 sangat tidak puas, 5 sangat puas. Skor 2 atau kurang membuat tindak lanjut untuk manajer cabang.</p>
           </div>
-          <Notice s={s} />
-          <Button type="submit" aria-disabled={pending} className="justify-self-start">{pending ? "Menyimpan…" : "Catat Survei"}</Button>
-        </form>
+        </Fragment>
       )}
-      {visits.length === 0 && <Notice s={s} />}
-    </Sheet>
+      <FormNotice answer={s} />
+    </HeaderSheet>
   );
 }

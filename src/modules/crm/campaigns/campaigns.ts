@@ -71,7 +71,7 @@ export async function sendCampaign(db: pg.ClientBase, key: string, campaignId: s
 export const previewSegment = (db: pg.ClientBase, rules: SegmentRules) =>
   call(async () => (await db.query(`select campaign_segment_preview($1::jsonb) r`, [JSON.stringify(rules)])).rows[0].r as number);
 
-export type Outcomes = { queued: number; sending: number; sent: number; skipped: number; failed: number };
+export type Outcomes = { queued: number; sending: number; sent: number; skipped: number; failed: number; unknown: number };
 export type Workspace = {
   role: string; can_manage: boolean; gate: { open: boolean; missing: string[] };
   segments: { id: string; name: string; rules: SegmentRules; members: number; updated_at: string }[];

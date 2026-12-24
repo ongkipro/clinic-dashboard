@@ -12,15 +12,22 @@ import { endMembership, removeRole, revokeSession, setBranch, setDuty } from "..
 import { STALE_CONTEXT, staleContext } from "../context/context";
 import { appPool, requestContext } from "../context/store";
 import { assignRole, decideRoleRequest } from "../roles/roles";
+import { leftBehind } from "../../scheduling/appointments/conflicts";
+import { endMembershipOn, type ReleaseKind, releaseLeft, replaceStaff, withdrawEnd } from "./leaving";
 import { cancelInvite, invite, listStaff } from "./staff";
 
 export type ActionState = { error?: string; ok?: string; link?: string; n?: number };
+
+// ACCESS-01 (0214): the records officer opens signed records, so the desk roles stay apart from it.
+const ROLE_CONFLICT = "Peran Perekam Medis tidak dapat digabung dengan BC, FO/Kasir atau CS Pusat. Pilih orang lain, atau cabut dulu peran yang satunya.";
 
 const MESSAGES: Record<string, string> = {
   ERR_FORBIDDEN: "Anda tidak punya akses untuk tindakan ini.",
   ERR_NOT_FOUND: "Data tidak ditemukan.",
   ERR_VERSION_CONFLICT: "Data sudah diubah orang lain. Muat ulang lalu coba lagi.",
   ERR_IDEMPOTENCY_CONFLICT: "Undangan untuk email ini masih menunggu.",
+  ERR_ROLE_CONFLICT: ROLE_CONFLICT,
+  ERR_TENANT_SUSPENDED: "Klinik sedang tidak dapat mengubah data staf.",
 };
 
 async function inContext<T>(f: FormData, fn: (db: Parameters<Parameters<typeof withTenantContext>[2]>[0]) => Promise<T>): Promise<T | ActionState> {
@@ -60,7 +67,7 @@ export async function inviteAction(_p: ActionState, f: FormData): Promise<Action
 // known answer (success, refusal: the remounted form gets a fresh key) and stays after an unknown outcome or ERR_IDEMPOTENCY_CONFLICT.
 const KEY = /^[A-Za-z0-9_.:-]{8,128}$/;
 const KEYED_MESSAGES: Record<string, string> = { ...MESSAGES, ERR_IDEMPOTENCY_CONFLICT: "Permintaan ini sudah dikirim dengan isi lain. Muat ulang halaman." };
-async function keyed(p: ActionState, f: FormData, command: string, body: Json, work: (db: pg.ClientBase) => Promise<unknown>): Promise<ActionState | null> {
+async function keyed(p: ActionState, f: FormData, command: string, body: Json, work: (db: pg.ClientBase) => Promise<unknown>, say?: Record<string, string>): Promise<ActionState | null> {
   const next = (s: ActionState): ActionState => ({ ...s, n: (p.n ?? 0) + 1 });
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
@@ -74,6 +81,8 @@ async function keyed(p: ActionState, f: FormData, command: string, body: Json, w
     if (!out.ok) throw out.error;
     return null;
   } catch (e) {
+    const reason = (e as { reason?: string }).reason;
+    if (known(e) && reason && say?.[reason]) return next({ error: say[reason] });
     if (known(e)) return next({ error: KEYED_MESSAGES[(e as CommandError).code] ?? MESSAGES.ERR_FORBIDDEN });
     if (!(e instanceof CommandError)) console.error("staf: keyed action failed", { command, error: e instanceof Error ? e.name : "unknown" });
     return { error: e instanceof CommandError ? KEYED_MESSAGES[e.code] : "Perubahan belum pasti tersimpan. Coba lagi, atau muat ulang untuk melihat keadaannya.", n: nAfter(p, e) };
@@ -100,23 +109,81 @@ export async function revokeSessionAction(p: ActionState, f: FormData): Promise<
   return { ok: session ? "Sesi dicabut. Perangkat itu keluar pada permintaan berikutnya." : "Semua sesi dicabut.", n: (p.n ?? 0) + 1 };
 }
 
-export async function endMembershipAction(_p: ActionState, f: FormData): Promise<ActionState> {
-  const staffId = str(f, "staff");
-  if (!UUID.test(staffId)) return { error: MESSAGES.ERR_NOT_FOUND };
-  const r = await inContext(f, (db) => endMembership(db, staffId));
-  if (r && typeof r === "object" && "error" in r) return r;
-  revalidatePath("/staf");
-  return { ok: "Keanggotaan diakhiri. Semua sesinya dicabut." };
+// HYG-AUDIT-117: ending access is never held up by appointments here (IAM-16), but the answer names the ones left in that person's name.
+// Read after the commit, so a failed read cannot undo the revocation.
+async function leftBehindNote(f: FormData, staffId: string): Promise<string> {
+  const r = await inContext(f, (db) => leftBehind(db, staffId)).catch(() => null);
+  return r && "count" in r ? ` Masih ada ${r.count} janji temu mendatang atas nama staf ini, terdekat ${r.first}. Buka Pekerjaan yang Ditinggalkan di halaman staf ini untuk mengganti petugasnya.` : "";
 }
 
-export async function removeRoleAction(_p: ActionState, f: FormData): Promise<ActionState> {
+export async function endMembershipAction(p: ActionState, f: FormData): Promise<ActionState> {
+  const staffId = str(f, "staff");
+  if (!UUID.test(staffId)) return { error: MESSAGES.ERR_NOT_FOUND, n: (p.n ?? 0) + 1 };
+  const r = await keyed(p, f, "staff_end_membership", { staff: staffId }, (db) => endMembership(db, staffId));
+  if (r) return r;
+  revalidatePath("/staf");
+  return { ok: `Keanggotaan diakhiri. Semua sesinya dicabut.${await leftBehindNote(f, staffId)}`, n: (p.n ?? 0) + 1 };
+}
+
+// P28 (0241): an announced leave, taking it back, and handing over what is left in the person's name.
+export async function endMembershipOnAction(p: ActionState, f: FormData): Promise<ActionState> {
+  const staffId = str(f, "staff");
+  const day = str(f, "last_day");
+  if (!UUID.test(staffId)) return { error: MESSAGES.ERR_NOT_FOUND, n: (p.n ?? 0) + 1 };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { error: "Isi hari kerja terakhir.", n: (p.n ?? 0) + 1 };
+  const r = await keyed(p, f, "staff_end_membership_on", { staff: staffId, day }, (db) => endMembershipOn(db, staffId, day), { last_day: "Hari kerja terakhir mulai hari ini sampai satu tahun ke depan." });
+  if (r) return r;
+  revalidatePath("/staf");
+  return { ok: "Hari kerja terakhir disimpan. Staf ini masih bisa masuk sampai hari itu selesai.", n: (p.n ?? 0) + 1 };
+}
+
+export async function withdrawEndAction(p: ActionState, f: FormData): Promise<ActionState> {
+  const staffId = str(f, "staff");
+  if (!UUID.test(staffId)) return { error: MESSAGES.ERR_NOT_FOUND, n: (p.n ?? 0) + 1 };
+  const r = await keyed(p, f, "staff_end_membership_withdraw", { staff: staffId }, (db) => withdrawEnd(db, staffId));
+  if (r) return r;
+  revalidatePath("/staf");
+  return { ok: "Rencana keluar dibatalkan. Staf ini tetap bekerja seperti biasa.", n: (p.n ?? 0) + 1 };
+}
+
+export async function replaceStaffAction(p: ActionState, f: FormData): Promise<ActionState> {
+  const appointment = str(f, "appointment");
+  const to = str(f, "to");
+  if (!UUID.test(appointment)) return { error: MESSAGES.ERR_NOT_FOUND, n: (p.n ?? 0) + 1 };
+  if (!UUID.test(to)) return { error: "Pilih petugas pengganti.", n: (p.n ?? 0) + 1 };
+  const r = await keyed(p, f, "appointment_replace_staff", { appointment, to }, (db) => replaceStaff(db, appointment, to), {
+    slot_taken: "Petugas itu baru saja terisi pada jam ini. Pilih yang lain atau ubah jadwalnya.",
+    still_works_here: "Janji ini sudah punya petugas yang bekerja di cabang ini. Muat ulang halaman.",
+    not_scheduled: "Janji ini sudah berjalan atau sudah lewat. Muat ulang halaman.",
+  });
+  if (r) return r;
+  revalidatePath("/staf");
+  revalidatePath("/jadwal");
+  revalidatePath(`/jadwal/${appointment}`);
+  return { ok: "Petugas diganti. Jam dan DP pasien tetap.", n: (p.n ?? 0) + 1 };
+}
+
+export async function releaseLeftAction(p: ActionState, f: FormData): Promise<ActionState> {
+  const [staffId, branch, kind] = [str(f, "staff"), str(f, "branch"), str(f, "kind")];
+  if (!UUID.test(staffId) || !UUID.test(branch) || !["chat", "lead", "followup"].includes(kind)) return { error: MESSAGES.ERR_NOT_FOUND, n: (p.n ?? 0) + 1 };
+  const r = await keyed(p, f, "staff_left_release", { staff: staffId, branch, kind }, (db) => releaseLeft(db, staffId, branch, kind as ReleaseKind), { nothing_left: "Sudah dikembalikan. Muat ulang halaman." });
+  if (r) return r;
+  revalidatePath("/staf");
+  return { ok: "Dikembalikan ke daftar bersama. Rekan lain bisa mengambilnya.", n: (p.n ?? 0) + 1 };
+}
+
+// `branch`: only that branch of the role is taken away (staff_branch_set); empty: the role everywhere.
+export async function removeRoleAction(p: ActionState, f: FormData): Promise<ActionState> {
   const staffId = str(f, "staff");
   const role = str(f, "role");
-  if (!UUID.test(staffId) || !(ROLES as readonly string[]).includes(role)) return { error: MESSAGES.ERR_NOT_FOUND };
-  const r = await inContext(f, (db) => removeRole(db, staffId, role as Role));
-  if (r && typeof r === "object" && "error" in r) return r;
+  const branch = str(f, "branch");
+  if (!UUID.test(staffId) || !(ROLES as readonly string[]).includes(role) || (branch && !UUID.test(branch))) return { error: MESSAGES.ERR_NOT_FOUND, n: (p.n ?? 0) + 1 };
+  const r = branch
+    ? await keyed(p, f, "staff_branch_remove", { staff: staffId, role, branch }, (db) => setBranch(db, staffId, role as Role, branch, false))
+    : await keyed(p, f, "staff_role_remove", { staff: staffId, role }, (db) => removeRole(db, staffId, role as Role));
+  if (r) return r;
   revalidatePath(`/staf/${staffId}`);
-  return { ok: "Peran dicabut." };
+  return { ok: `${branch ? "Cabang dicabut dari peran ini." : "Peran dicabut."}${await leftBehindNote(f, staffId)}`, n: (p.n ?? 0) + 1 };
 }
 
 export async function dutyAction(p: ActionState, f: FormData): Promise<ActionState> {
@@ -143,6 +210,8 @@ async function roleCall<T>(fn: () => Promise<T>): Promise<T | ActionState> {
   try {
     return await fn();
   } catch (e) {
+    if (/^ERR_ROLE_CONFLICT\b/.test((e as { message?: string }).message ?? "")) return { error: ROLE_CONFLICT };
+    if (/\bleave_planned\b/.test((e as { message?: string }).message ?? "")) return { error: "Staf ini punya hari kerja terakhir yang sudah direncanakan. Batalkan dulu, baru beri peran Owner atau Admin Pusat." };
     const msg = ROLE_SQLSTATE[(e as { code?: string }).code ?? ""];
     if (msg) return { error: msg };
     throw e;

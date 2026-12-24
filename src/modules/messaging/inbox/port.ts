@@ -10,6 +10,15 @@ export type SendInput =
 
 export type RemoteTemplate = { name: string; language: string; category: TemplateCategory; status: "pending" | "approved" | "rejected"; body: string; paramCount: number };
 
+// What a failed send means for the message: `refused` (Meta, or a check before the call, said no: final), `not_sent` (it surely never left, or Meta
+// asked to wait: it may be tried again) or `unknown` (no readable answer: it may have been sent, so it is never sent again). An adapter's error
+// carries it as `outcome`; an error without one counts as refused.
+export type SendFailure = "refused" | "not_sent" | "unknown";
+export const sendFailureOf = (e: unknown): SendFailure => {
+  const o = (e as { outcome?: unknown } | null)?.outcome;
+  return o === "not_sent" || o === "unknown" ? o : "refused";
+};
+
 export interface InboxPort {
   sendMessage(i: SendInput): Promise<{ providerMessageId: string }>;
   fetchTemplates(i: { metaWabaId: string; accessToken: string }): Promise<RemoteTemplate[]>;

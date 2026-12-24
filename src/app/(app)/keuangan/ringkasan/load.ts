@@ -1,16 +1,17 @@
 // Ringkasan Keuangan (UX-22 ▸ Ringkasan, PR-33f; T-114): the page-data core. It reads the period through readFinanceSummary (existing granted
 // readers with their own authority: dashboard_kpi k1/k4/k17, subledger_rollforward, commission / payables / shift readers) and composes the
 // props of the presentational FinanceSummary. No `server-only`: data.ts gates the role first; this core is what the isolation case runs.
-// Page roles: the nav row "/keuangan/ringkasan" (F O; 19:37 Finance, 19:177 Finance + owner). Settlement gateway tertunda stays UNAVAILABLE
-// ("Settlement dari penyedia pembayaran belum dicatat", slice 3) until a settlement fact exists (G-SETTLE). Periods are local days ≤ 366 days.
+// Page roles: the nav row "/keuangan/ringkasan" (F O; 19:37 Finance, 19:177 Finance + owner). Pending settlement is the gateway clearing balance at the
+// period end (0174: a recorded payout clears it), with a link to the payout form for finance and to the clearing card for the owner. Periods are local days ≤ 366 days.
 import type pg from "pg";
 import type { Role } from "../../../../auth/policy";
 import { NAV } from "../../../../components/shell/nav";
 import { CommandError } from "../../../../lib/command";
 import { isCalendarDate } from "../../../../modules/accounting/ledger/ledger";
 import { READERS as REKON } from "../rekon/load";
+import { SETTLEMENT_FORM } from "../period";
 import type { FinanceSummaryProps } from "./model";
-import { HREF, readFinanceSummary, withLinks } from "./reader";
+import { HREF, readFinanceSummary, windowQuery, withLinks } from "./reader";
 
 export const PATH = "/keuangan/ringkasan";
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -36,8 +37,9 @@ export function filters(q: Query, now: Date = new Date()): Filters {
     && (Date.parse(q.sampai) - Date.parse(q.dari)) / 86_400_000 <= 366;
   return { ...(ok ? { from: q.dari!, to: q.sampai! } : month), branch: q.cabang && UUID.test(q.cabang) ? q.cabang : null };
 }
-const fmt = (iso: string) => new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
-export const periodLabel = (f: Pick<Filters, "from" | "to">) => (f.from === f.to ? fmt(f.from) : `${fmt(f.from)} – ${fmt(f.to)}`);
+const LONG = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+// "1–24 Desember 2026": what both dates share stands once, so the line under the title stays one line beside the period bar.
+export const periodLabel = (f: Pick<Filters, "from" | "to">) => LONG.formatRange(new Date(`${f.from}T00:00:00Z`), new Date(`${f.to}T00:00:00Z`));
 
 // `role` (the acting role, from data.ts): adds the drill-downs to Mutasi / Laporan / Rekon for the role that may open them (F1-12).
 export async function financeIn(db: pg.ClientBase, q: Query, now: Date = new Date(), role?: Role): Promise<FinancePage> {
@@ -46,12 +48,14 @@ export async function financeIn(db: pg.ClientBase, q: Query, now: Date = new Dat
   await db.query("savepoint ringkasan_keuangan_page");
   try {
     const branches = (await db.query<{ id: string; name: string }>(`select id, name from branches order by created_at, id`)).rows;
-    const scope = { branches, branch: f.branch, from: f.from, to: f.to, action: PATH, period: periodLabel(f) };
+    const scope = { branches, branch: f.branch, from: f.from, to: f.to, action: PATH, period: periodLabel(f), today: today(now) };
     const w = { from: f.from, to: f.to, branchId: f.branch };
     const read = await readFinanceSummary(db, w);
-    const data = role ? withLinks(read, w, { mutasi: role === "finance", sales: navAdmits("/laporan/penjualan", role), rekon: (REKON as readonly string[]).includes(role) }) : read;
+    const settlement = role === undefined ? undefined
+      : role === "finance" ? { href: SETTLEMENT_FORM, label: "Catat Setoran QRIS/EDC" } : { href: `${HREF.kewajiban}?${windowQuery(w)}#h-gateway_clearing`, label: "Lihat Kliring gateway" };
+    const data = role ? withLinks(read, w, { settlement: settlement?.href, mutasi: role === "finance", sales: navAdmits("/laporan/penjualan", role), rekon: (REKON as readonly string[]).includes(role) }) : read;
     await db.query("release savepoint ringkasan_keuangan_page");
-    return { kind: "ok", props: { scope, ledgerHref: HREF.ledger, lockHref: role === "finance" ? `${HREF.ledger}#kunci-periode` : undefined, state: { kind: "ready", data } } };
+    return { kind: "ok", props: { scope, settlement, ledgerHref: `${HREF.ledger}?${windowQuery(w)}`, closeHref: role && navAdmits("/keuangan/tutup-bulan", role) ? "/keuangan/tutup-bulan" : undefined, state: { kind: "ready", data } } };
   } catch (e) {
     await db.query("rollback to savepoint ringkasan_keuangan_page");
     if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") return { kind: "not-found" }; // another tenant's branch (TEN-1)

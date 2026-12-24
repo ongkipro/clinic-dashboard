@@ -1,40 +1,54 @@
 // Booking Online Masuk (19 §2.3, UX-5 ▸ Online; HYG-NAV-2): online bookings of one branch for the next 30 days still waiting — for the DP
-// (Menunggu DP) or for the desk's confirmation (Terjadwal) — soonest first. Reads appointments_window; Konfirmasi lives on the Kalender day
-// view. Bookings arrive from the clinic's public booking page (T-126).
+// (Menunggu DP) or for the desk's confirmation (Terjadwal) — soonest first. Reads appointments_window; a row is confirmed in place or
+// opens the appointment's page. Bookings arrive from the clinic's public booking page (T-126).
 import type { Metadata } from "next";
+import { CalendarDays } from "lucide-react";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { PageTitle } from "../../../../components/templates/templates";
-import { BlockedState, LoadingList, PermissionState } from "../../../../components/ui/states";
+import { JadwalKosongScene } from "../../../../components/art/scenes";
+import { BranchSelect } from "../../../../components/shell/branch-select";
+import { TableOrRows } from "../../../../components/templates/rows";
+import { ListPage } from "../../../../components/templates/templates";
+import { SuccessNotice } from "../../../../components/ui/states";
 import { PAYERS } from "../../kasir/labels";
 import { WRITERS } from "../data";
 import { loadAppointments, WAITLIST_READERS } from "../daftar/data";
 import { onlineQueue } from "../daftar/model";
-import { AppointmentRow, Chips, Empty, Main, muted, Segments } from "../daftar/view";
+import { appointmentColumns, AppointmentRow, segments } from "../daftar/view";
+import { LapsedHolds } from "./lapsed";
 
 export const metadata: Metadata = { title: "Booking Online Masuk — Clinic Dashboard" };
-type Q = { cabang?: string };
+type Q = { cabang?: string; hasil?: string };
+const HEAD = { title: "Booking Online Masuk", subtitle: "Booking 30 hari ke depan yang menunggu DP atau konfirmasi." };
 
 async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const q = await searchParams;
-  const p = await loadAppointments({ cabang: q.cabang, hari: "30" });
+  const p = await loadAppointments({ cabang: q.cabang, hari: "30", lapsed: true });
   if (p.kind === "redirect") redirect(p.to);
-  if (p.kind === "forbidden") return <Main><PageTitle title="Booking Online Masuk" /><PermissionState object="booking online" /></Main>;
-  if (p.kind === "no-branch") return <Main><PageTitle title="Booking Online Masuk" /><BlockedState reason="Belum ada cabang aktif" unblock="Pilih cabang di Saya › Ganti Cabang" /></Main>;
+  if (p.kind === "forbidden") return <ListPage {...HEAD} state={{ kind: "permission", object: "booking online", page: "/jadwal/online", role: p.role }} />;
+  if (p.kind === "no-branch") return <ListPage {...HEAD} state={{ kind: "blocked", reason: "Belum ada cabang aktif", unblock: "Pilih cabang di Saya › Ganti Cabang" }} />;
   const rows = onlineQueue(p.cal.appointments);
+  const row = { tz: p.branch.timezone, write: WRITERS.includes(p.role), pay: PAYERS.has(p.role), open: true, confirm: { ctx: p.ctx, branch: p.branch.id } };
   return (
-    <Main>
-      <PageTitle title="Booking Online Masuk" />
-      <Segments active="online" cabang={p.branch.id} waitlist={WAITLIST_READERS.includes(p.role)} />
-      {p.branches.length > 1 && <Chips label="Cabang" items={p.branches.map((b) => ({ label: b.name, href: `/jadwal/online?cabang=${b.id}`, active: b.id === p.branch.id }))} />}
-      <p className={muted}>{p.branch.name} · 30 hari ke depan · menunggu DP atau konfirmasi</p>
-      {rows.length === 0
-        ? <Empty message="Belum ada booking online yang menunggu. Booking dari halaman booking klinik muncul di sini untuk dikonfirmasi." />
-        : <ul aria-label="Booking online menunggu" className="m-0 grid min-w-0 list-none gap-2 p-0">{rows.map((a) => <AppointmentRow key={a.id} a={a} tz={p.branch.timezone} branchId={p.branch.id} write={WRITERS.includes(p.role)} pay={PAYERS.has(p.role)} />)}</ul>}
-    </Main>
+    <>
+    {q.hasil === "dikonfirmasi" && <div className="mb-4"><SuccessNotice message="Kedatangan dikonfirmasi. Janjinya ada di Kalender dan Daftar Reservasi." /></div>}
+    <ListPage
+      {...HEAD}
+      secondary={[{ label: "Buka Daftar Reservasi", href: `/jadwal/daftar?cabang=${p.branch.id}&hari=30`, icon: <CalendarDays /> }]}
+      tabs={segments({ active: "online", role: p.role, cabang: p.branch.id, waitlist: WAITLIST_READERS.includes(p.role) })}
+      tabsLabel="Bagian jadwal"
+      branch={<BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path="/jadwal/online" />}
+      state={rows.length === 0
+        ? { kind: "empty", message: "Belum ada booking online yang menunggu. Booking dari halaman booking klinik muncul di sini untuk dikonfirmasi.", art: <JadwalKosongScene /> }
+        : { kind: "rows" }}
+    >
+      <TableOrRows label="Booking online menunggu" from="40em" columns={appointmentColumns(row)} rows={rows} rowKey={(a) => a.id} row={(a) => <AppointmentRow key={a.id} a={a} {...row} />} />
+    </ListPage>
+    <LapsedHolds ctx={p.ctx} rows={p.lapsed} tz={p.branch.timezone} now={p.now} pay={PAYERS.has(p.role)} />
+    </>
   );
 }
 
 export default function BookingOnlinePage({ searchParams }: { searchParams: Promise<Q> }) {
-  return <Suspense fallback={<Main><PageTitle title="Booking Online Masuk" /><LoadingList rows={4} label="Memuat booking online" /></Main>}><Body searchParams={searchParams} /></Suspense>;
+  return <Suspense fallback={<ListPage {...HEAD} state={{ kind: "loading" }} />}><Body searchParams={searchParams} /></Suspense>;
 }

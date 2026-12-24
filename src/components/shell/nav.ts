@@ -4,6 +4,7 @@
 // are not menu entries; their entry points are. Routes are filled in by the tasks that
 // build each page; until then a menu link leads to the not-found page.
 import type { Role } from "../../auth/policy";
+import type { Subject } from "../../styles/tokens";
 
 export const ROLE_LABEL: Record<Role, string> = {
   owner: "Owner",
@@ -32,11 +33,16 @@ const ABBR: Record<string, Role> = {
 
 // `match`: other locations that are this page, for entries whose route redirects or shows a
 // segment ("/lead?segmen=tindak-lanjut": the path, plus a query pair when one is given).
-export type NavPage = { id: string; label: string; href: string; roles: readonly Role[]; match?: readonly string[] };
-export type NavGroup = { id: string; label: string; pages: readonly NavPage[] };
+// `parent`: the page this one belongs to in the sidebar (the first listed one the role can open). It is then a tab of
+// that page, or a row of a list page (LIST_PAGES). A role that cannot open the parent keeps the page as its own sidebar
+// item, so grouping never takes a page away. NAV itself stays the full list: `roles` also guards pages.
+export type NavPage = { id: string; label: string; href: string; roles: readonly Role[]; match?: readonly string[]; parent?: readonly string[] };
+// `subject`: what the area is about. Its menu row, the head of its pages and its figures wear that one colour (DESIGN.md Subjects); it is
+// look only and grants nothing.
+export type NavGroup = { id: string; label: string; subject: Subject; pages: readonly NavPage[] };
 
-type Row = [id: string, label: string, href: string, roles: string, match?: string[]];
-const page = ([id, label, href, roles, match]: Row): NavPage => ({
+type Row = [id: string, label: string, href: string, roles: string, parent?: string, match?: string[]];
+const page = ([id, label, href, roles, parent, match]: Row): NavPage => ({
   id,
   label,
   href,
@@ -46,173 +52,269 @@ const page = ([id, label, href, roles, match]: Row): NavPage => ({
     return role;
   }),
   ...(match ? { match } : {}),
+  ...(parent ? { parent: parent.split(" ") } : {}),
 });
-const group = (id: string, label: string, rows: Row[]): NavGroup => ({ id, label, pages: rows.map(page) });
+const group = (id: string, label: string, subject: Subject, rows: Row[]): NavGroup => ({ id, label, subject, pages: rows.map(page) });
 
-// 19 §2.1–§2.15 and §2.17, in menu order. Role lists follow each row's Roles column. Group and page names follow 19, which
-// carries the DEC-138 (8) glossary ("Ringkasan", "Resepsionis", "Shift Kasir").
+// 19 §2.1 to §2.15 and §2.17, in menu order: the groups and parents of 19 §2.0. Role lists follow each row's Roles column
+// and page names follow 19, which carries the DEC-138 (8) glossary ("Ringkasan", "Resepsionis", "Shift Kasir").
+// Group ids are stable: the shell keys its icons and the groups a user opened by them.
 export const NAV: readonly NavGroup[] = [
-  group("dashboard", "Ringkasan", [
+  // The top of the menu: shown without a heading (sidebarFor).
+  group("dashboard", "Ringkasan", "main", [
     ["ringkasan-owner", "Ringkasan Owner", "/ringkasan/owner", "O"],
     ["ringkasan-ap", "Ringkasan Admin Pusat", "/ringkasan/admin-pusat", "AP"],
-    ["ringkasan-cabang", "Ringkasan Cabang", "/ringkasan/cabang", "M O AP"],
+    ["ringkasan-cabang", "Ringkasan Cabang", "/ringkasan/cabang", "M O AP", "ringkasan-owner ringkasan-ap"],
     ["ringkasan-cs", "Ringkasan CS", "/ringkasan/cs", "CS"],
     ["pasienku", "Pasienku", "/pasienku", "BC"],
     ["ringkasan-klinis", "Ringkasan Klinis", "/ringkasan/peran", "FH"],
-    ["papan-klinik", "Papan Klinik", "/hari-ini/papan", "FO M"],
     ["ringkasan-marketing", "Ringkasan Marketing", "/ringkasan/peran", "MK"],
     ["ringkasan-apotek", "Ringkasan Apotek", "/ringkasan/peran", "PH"],
     ["ringkasan-pembelian", "Ringkasan Pembelian", "/ringkasan/peran", "PU"],
     ["ringkasan-audit", "Ringkasan Audit", "/ringkasan/peran", "AU"],
     ["ruang-saya", "Ruang Saya", "/ringkasan/peran", "N T"],
+    ["persetujuan", "Persetujuan", "/persetujuan", "O M FH RO PH"],
+    ["koreksi-rm", "Koreksi Rekam Medis", "/persetujuan/koreksi", "RO FH", "persetujuan", ["/persetujuan?jenis=record_late_correction"]],
   ]),
-  group("front-office", "Resepsionis", [
+  group("front-office", "Resepsionis", "care", [
     ["hari-ini", "Hari Ini", "/hari-ini", "FO M"],
-    ["pendaftaran", "Pendaftaran Pasien", "/pasien/baru", "FO CS"],
-    ["antrean", "Antrean", "/antrean", "O AP M FO"],
-    ["check-in", "Check-in / Check-out", "/hari-ini/check-in", "FO"],
-  ]),
-  group("jadwal", "Jadwal & Reservasi", [
+    ["papan-klinik", "Papan Klinik", "/hari-ini/papan", "FO M", "hari-ini"],
+    ["check-in", "Check-in / Check-out", "/hari-ini/check-in", "FO", "hari-ini"],
     ["kalender", "Kalender", "/jadwal", "O AP M FO CS BC D N T"],
-    ["daftar-reservasi", "Daftar Reservasi", "/jadwal/daftar", "FO CS O AP M"],
-    ["booking-online", "Booking Online Masuk", "/jadwal/online", "FO CS O AP M"],
-    ["daftar-tunggu", "Daftar Tunggu", "/jadwal/tunggu", "FO CS O AP M"],
-    ["jadwal-praktik", "Jadwal Praktik", "/jadwal-staf", "O AP M"],
-    ["jam-operasional", "Jam Operasional & Libur", "/pengaturan/cabang/jam", "O AP M"],
-    ["ruang-alat", "Ruang, Bed & Alat", "/pengaturan/cabang/ruang", "O AP M"],
-  ]),
-  group("pasien", "Pasien", [
+    ["daftar-reservasi", "Daftar Reservasi", "/jadwal/daftar", "FO CS O AP M", "kalender"],
+    ["booking-online", "Booking Online Masuk", "/jadwal/online", "FO CS O AP M", "kalender"],
+    ["daftar-tunggu", "Daftar Tunggu", "/jadwal/tunggu", "FO CS O AP M", "kalender"],
+    ["janji-terdampak", "Janji Terdampak", "/jadwal/terdampak", "FO CS O AP M", "kalender"],
+    ["permintaan-kontrol", "Permintaan Kontrol", "/jadwal/kontrol", "FO CS", "kalender"], // GAPS N04: asked by the treatment room
+    ["bertugas", "Bertugas Hari Ini", "/jadwal/bertugas", "FO CS", "kalender"], // the others have Jadwal Staf
+    ["antrean", "Antrean", "/antrean", "O AP M FO", "kalender"],
     ["daftar-pasien", "Daftar Pasien", "/pasien", "O AP M FH RO FO CS BC D N T PH F MK"],
-    ["gabung-data", "Gabung Data Ganda", "/pasien/gabung", "RO"],
-    ["keluarga", "Keluarga / Wali", "/pasien/keluarga", "FO"],
-    ["impor-pasien", "Impor Pasien", "/pasien/impor", "O"],
+    ["pendaftaran", "Pendaftaran Pasien", "/pasien/baru", "FO CS", "daftar-pasien"],
+    ["keluarga", "Keluarga / Wali", "/pasien/keluarga", "FO", "daftar-pasien"],
+    ["gabung-data", "Gabung Data Ganda", "/pasien/gabung", "RO", "daftar-pasien"],
+    ["impor-pasien", "Impor Pasien", "/pasien/impor", "O", "daftar-pasien"],
   ]),
-  group("klinis", "Klinis", [
-    ["antrean-dokter", "Antrean Dokter", "/pemeriksaan", "D"],
+  group("klinis", "Klinis", "care", [
+    ["antrean-dokter", "Antrean Dokter", "/pemeriksaan", "D FH"],
+    // The letters of the branch; only a doctor writes one (templat/labels.ts LETTER_READERS, DEC-067).
+    ["surat", "Surat", "/templat/surat", "D FH RO", "antrean-dokter"],
+    // CLINICAL-39: the copies patients asked for, made and checked at the branch.
+    ["salinan-rm", "Salinan Rekam Medis", "/salinan-rekam-medis", "D FH RO", "antrean-dokter surat"],
     ["pendampingan", "Pendampingan", "/pendampingan", "BC"],
-    ["persetujuan-tindakan", "Persetujuan Tindakan", "/persetujuan-tindakan", "D"],
-    ["permintaan-klinis", "Permintaan Klinis", "/permintaan", "D N T FH"],
-    // No therapist: 07 "Complaint tasks" gives the therapist "–" (DEC-066, FLAGGERS).
-    ["keluhan", "Keluhan", "/keluhan", "D N PH FH M FO CS BC"],
-    ["koreksi-rm", "Koreksi Rekam Medis", "/persetujuan/koreksi", "RO FH", ["/persetujuan?jenis=record_late_correction"]],
-    ["insiden", "Insiden Keselamatan Pasien", "/keluhan/insiden", "FH D N PH BC M"],
-  ]),
-  group("ruang", "Ruang Tindakan", [
     ["ruang", "Ruang", "/ruang", "N T D"],
-    ["logbook", "Logbook Alat, Sterilisasi & Limbah", "/logbook", "N M D T O AP AU"],
+    ["sisa-bahan", "Sisa Bahan", "/ruang/sisa", "N T D", "ruang"],
+    // The written delegation of a treatment to a nurse (CLINICAL-31, 0231); a tab of Ruang, an item of its own for the facility head.
+    ["pelimpahan", "Pelimpahan Tindakan", "/pelimpahan", "D FH N", "ruang"],
+    // From when the branch uses the new consent text, and body photos for BC (P23, 0271).
+    ["aturan-persetujuan", "Aturan Persetujuan", "/persetujuan-tindakan/aturan", "FH", "pelimpahan"],
+    // Doctor or nurse of the visit's branch (DEC-065).
+    ["persetujuan-tindakan", "Persetujuan Tindakan", "/persetujuan-tindakan", "D N"],
+    ["permintaan-klinis", "Permintaan Klinis", "/permintaan", "D N T FH"],
+    // No therapist: 07 "Complaint tasks" gives the therapist "–" (DEC-066, FLAGGERS). The owner reads the service complaints (owner question 24, 0257).
+    ["keluhan", "Keluhan", "/keluhan", "D N PH FH M FO CS BC O"],
+    // The calls after a treatment (rulebook 139, 0258): the nurse, else the front office; the doctor decides about a patient nobody reaches.
+    ["telepon-pasien", "Telepon Pasien", "/keluhan/telepon", "N D FH FO", "keluhan"],
+    // Every staff member reports incidents, within 2x24 hours (rule CLINICAL-28), and reads only its own reports; the facility head keeps the register.
+    ["insiden", "Insiden Keselamatan Pasien", "/keluhan/insiden", "FH D N T PH BC M FO CS RO O AP F MK PU", "keluhan"],
+    // The pharmacist: emergency kit and storage temperatures (CLINICAL-30, STOCK-24).
+    ["logbook", "Logbook Alat, Sterilisasi & Limbah", "/logbook", "N M FH D T PH O AP AU"],
   ]),
-  group("kasir", "Kasir", [
+  group("kasir", "Kasir", "care", [
     ["kasir", "Kasir", "/kasir", "FO M O F AU"],
-    ["jual-cepat", "Jual Cepat", "/kasir/jual-cepat", "FO M O F"],
-    ["tagihan-terbuka", "Tagihan Terbuka", "/kasir/terbuka", "FO M O F AU"],
+    ["jual-cepat", "Jual Cepat", "/kasir/jual-cepat", "FO M O F", "kasir"],
+    ["tagihan-terbuka", "Tagihan Terbuka", "/kasir/terbuka", "FO M O F AU", "kasir"],
+    // P07 (0262): what becomes of a booking DP when the ordinary road ends.
+    ["dp-pasien", "DP Perlu Diputuskan", "/kasir/dp", "FO M O F AU", "kasir"],
     ["paket-saldo", "Paket & Saldo", "/kasir/paket-saldo", "FO M O"],
     ["piutang", "Piutang & Refund", "/piutang", "FO O F M AU"],
     ["tutup-kasir", "Shift Kasir", "/kasir/tutup", "FO M O F AU"],
   ]),
-  group("paket", "Paket & Promo", [
+  group("apotek", "Layanan & Stok", "goods", [
     ["master-layanan", "Master Layanan", "/layanan", "AP O M FH PH"],
     // DEC-138 (6) / B-06: the catalogue and branch prices (UX-25); every member reads it, Owner/Admin Pusat/Manager publish.
-    ["katalog", "Katalog & Harga", "/katalog", "O AP M FH PH"],
-    ["templat-paket", "Templat Paket", "/layanan/paket", "AP O"],
-    ["kode-promo", "Kode Promo & Voucher", "/situs/promo", "MK AP"],
-  ]),
-  group("apotek", "Apotek & Inventaris", [
+    ["katalog", "Katalog & Harga", "/katalog", "O AP M FH PH", "master-layanan"],
+    ["templat-paket", "Templat Paket", "/layanan/paket", "AP O", "master-layanan"],
+    // B-06: the price list of the desk and of the chat, for the roles without the catalogue row.
+    ["daftar-harga", "Daftar Harga", "/katalog/harga", "FO CS BC"],
     ["siapkan", "Siapkan", "/apotek/siapkan", "PH"],
+    ["pengembalian-bahan", "Pengembalian Bahan", "/apotek/pengembalian", "PH", "siapkan"],
     ["serahkan", "Serahkan", "/apotek/serahkan", "PH"],
-    ["master-item", "Master Item", "/stok/item", "PH PU AP"],
+    // P17 (0253): the rest and the repeats of a prescription; the cashier bills them at Jual Cepat.
+    ["resep-berlanjut", "Resep Berlanjut", "/apotek/resep", "PH", "serahkan"],
     ["kartu-stok", "Kartu Stok", "/stok/kartu", "PH PU AU"],
-    ["batch", "Batch & Kedaluwarsa", "/stok/batch", "PH"],
-    ["opname", "Hitung Stok (Opname)", "/stok/opname", "PH M"],
-    ["depot", "Gudang & Depot", "/stok/depot", "PH PU"],
-    ["pemasok", "Pemasok", "/pembelian/pemasok", "PU"],
-    ["utang-pemasok", "Utang Pemasok", "/pembelian/utang", "PU F"],
-    ["po", "Purchase Order & Penerimaan", "/pembelian/po", "PU PH"],
-    ["transfer", "Transfer Antar Cabang", "/pembelian/transfer", "PU PH"],
-    ["retur", "Retur ke Pemasok", "/pembelian/retur", "PU"],
-    ["pemusnahan", "Pemusnahan", "/stok/pemusnahan", "PH O"],
+    ["master-item", "Master Item", "/stok/item", "PH PU AP", "kartu-stok"],
+    ["batch", "Batch & Kedaluwarsa", "/stok/batch", "PH", "kartu-stok"],
+    // GAPS N08: the facility head answers for a recall; the pharmacist holds and traces on Batch & Kedaluwarsa.
+    ["penarikan", "Penarikan Batch", "/stok/penarikan", "FH"],
+    ["peringatan-stok", "Peringatan Stok", "/stok/peringatan", "PH PU M O AP AU", "kartu-stok"],
+    ["nilai-stok", "Nilai Stok", "/stok/nilai", "O F PU M AP AU", "kartu-stok peringatan-stok"],
+    // P17 (0253): the group of each product, and the date from which an incomplete one is not sold.
+    ["golongan-produk", "Golongan Produk", "/stok/golongan", "PH O", "kartu-stok peringatan-stok"],
+    ["opname", "Hitung Stok (Opname)", "/stok/opname", "PH M", "kartu-stok"],
+    ["depot", "Gudang & Depot", "/stok/depot", "PH PU", "kartu-stok"],
+    ["pemusnahan", "Pemusnahan", "/stok/pemusnahan", "PH O", "kartu-stok"],
+    // P03 (rulebook 26): testers and sachets, who used them, per month.
+    ["sampel", "Sampel", "/stok/sampel", "PH O M AU", "kartu-stok peringatan-stok"],
+    // Penerimaan is the second half of this page (its own address, a segment inside it).
+    ["po", "Purchase Order & Penerimaan", "/pembelian/po", "PU PH M", undefined, ["/pembelian/penerimaan"]],
+    // 0247: the manager of the sending branch or the owner decides what did not arrive.
+    ["transfer", "Transfer Antar Cabang", "/pembelian/transfer", "PU PH M O", "po peringatan-stok"],
+    ["retur", "Retur ke Pemasok", "/pembelian/retur", "PU PH", "po"],
+    ["pemasok", "Pemasok", "/pembelian/pemasok", "PU PH", "po"],
+    ["utang-pemasok", "Utang Pemasok", "/pembelian/utang", "PU F", "po"],
   ]),
-  group("staf", "Staf", [
-    ["data-staf", "Data Staf", "/staf", "O AP FH M"],
-    ["undangan", "Undangan", "/staf?segmen=undangan", "O AP", ["/staf?segmen=undangan"]],
-    ["aturan-komisi", "Aturan Komisi", "/komisi/aturan", "O F M"],
-    ["rekap-komisi", "Rekap Komisi & Batch", "/komisi", "O F"],
-    ["target-staf", "Target & Scorecard Staf", "/staf/target", "O M"],
-  ]),
-  group("marketing", "Marketing & CRM", [
+  group("marketing", "Pesan & Marketing", "goods", [
     ["pesan", "Pesan", "/pesan", "CS FO BC M O"],
-    ["lead", "Lead & Pipeline", "/lead", "CS BC MK M"],
-    ["tindak-lanjut", "Tindak Lanjut", "/lead/tindak-lanjut", "CS BC M", ["/lead?segmen=tindak-lanjut"]],
+    ["lead", "Lead & Pipeline", "/lead", "CS BC MK M O"],
+    ["survei", "Survei Kepuasan & Ulasan", "/lead/survei", "M MK", "lead"],
+    ["tindak-lanjut", "Tindak Lanjut", "/lead/tindak-lanjut", "CS BC M", undefined, ["/lead?segmen=tindak-lanjut"]],
     ["otomasi", "Otomasi, Pengingat & Aftercare", "/otomasi", "AP MK FH M CS O"],
-    ["templat-wa", "Templat WhatsApp", "/pesan/templat", "AP MK"],
+    ["templat-wa", "Templat WhatsApp", "/pesan/templat", "AP MK", "otomasi"],
     ["kampanye", "Kampanye & Segmen", "/kampanye", "MK O AP"],
-    ["survei", "Survei Kepuasan & Ulasan", "/lead/survei", "M MK"],
-    ["atribusi", "Atribusi & Sumber Rujukan", "/laporan/atribusi", "MK O"],
-    ["situs", "Situs Klinik", "/situs", "MK AP O"],
+    ["kode-promo", "Kode Promo & Voucher", "/situs/promo", "MK AP O", "kampanye"],
+    // The facility head reviews the treatment copy of the site (07 "Public site & promos"), nothing else.
+    ["situs", "Situs Klinik", "/situs", "MK AP O FH"],
   ]),
-  group("keuangan", "Keuangan", [
+  group("keuangan", "Keuangan", "office", [
     ["ringkasan-keuangan", "Ringkasan Keuangan", "/keuangan/ringkasan", "F O"],
-    ["mutasi", "Mutasi Pembayaran", "/keuangan/mutasi", "F"],
+    ["mutasi", "Mutasi Pembayaran", "/keuangan/mutasi", "F", "ringkasan-keuangan"],
+    ["tagihan-server", "Tagihan Server", "/saya/tagihan-server", "O F AP AU", "ringkasan-keuangan"],
     ["kewajiban", "Piutang & Kewajiban Layanan", "/keuangan/kewajiban", "F O"],
     ["rekonsiliasi", "Rekonsiliasi", "/keuangan/rekon", "F"],
-    ["pajak", "Pajak", "/keuangan/pajak", "F"],
+    ["saldo-bank", "Saldo Bank", "/keuangan/rekon/bank", "F O AU", "rekonsiliasi kas-kecil"],
     ["biaya", "Biaya Operasional & Kas Kecil", "/keuangan/biaya", "F M"],
-    ["buku-besar", "Jurnal & Buku Besar", "/keuangan/buku-besar", "F"],
-    ["ekspor-keuangan", "Ekspor", "/keuangan/ekspor", "F"],
-    ["tagihan-server", "Tagihan Server", "/saya/tagihan-server", "O F AP AU"],
+    ["kas-kecil", "Kas Kecil", "/keuangan/kas-kecil", "F M O AU", "biaya"],
+    ["pajak", "Pajak", "/keuangan/pajak", "F"],
+    ["buku-besar", "Jurnal & Buku Besar", "/keuangan/buku-besar", "F O AU"],
+    ["tutup-bulan", "Tutup Bulan", "/keuangan/tutup-bulan", "F O", "buku-besar"],
+    ["ekspor-keuangan", "Ekspor", "/keuangan/ekspor", "F", "buku-besar"],
+    ["rekap-komisi", "Rekap Komisi & Batch", "/komisi", "O F"],
+    ["aturan-komisi", "Aturan Komisi", "/komisi/aturan", "O F M", "rekap-komisi"],
+    ["pelaksana-komisi", "Koreksi Pelaksana", "/komisi/pelaksana", "F M", "rekap-komisi aturan-komisi"],
   ]),
-  group("laporan", "Laporan", [
-    ["laporan-penjualan", "Laporan Penjualan & Uang", "/laporan/penjualan", "O F M"],
-    ["laporan-perawatan", "Laporan Perawatan", "/laporan/perawatan", "O M"],
-    ["laporan-pasien", "Laporan Pasien", "/laporan/pasien", "O MK"],
-    ["laporan-staf", "Laporan Staf", "/laporan/staf", "O M"],
-    ["laporan-operasional", "Laporan Operasional", "/laporan/operasional", "O M"],
-    ["laporan-stok", "Laporan Stok", "/laporan/stok", "O F PH PU AU"],
-    ["laporan-marketing", "Laporan Marketing", "/laporan/marketing", "O MK CS"],
-    ["laporan-audit", "Laporan Audit", "/laporan/audit", "AU O"],
-    ["laporan-terjadwal", "Kirim Laporan Terjadwal", "/laporan/terjadwal", "O"],
-    ["kamus-kpi", "Kamus KPI", "/laporan/kamus-kpi", "O F M MK CS PH PU AU"],
-  ]),
-  group("persetujuan", "Persetujuan & Audit", [
-    ["persetujuan", "Persetujuan", "/persetujuan", "O M FH RO PH"],
-    ["matriks-persetujuan", "Matriks Persetujuan", "/persetujuan/matriks", "O AP"],
-    ["log-audit", "Log Audit", "/audit", "O FH RO AU"],
+  group("laporan", "Laporan & Audit", "office", [
+    // The list page: exactly the reports below that the role has.
+    ["laporan", "Laporan", "/laporan", "O F M MK CS PH PU AU"],
+    ["laporan-penjualan", "Laporan Penjualan & Uang", "/laporan/penjualan", "O F M", "laporan"],
+    ["laporan-perawatan", "Laporan Perawatan", "/laporan/perawatan", "O M", "laporan"],
+    ["laporan-pasien", "Laporan Pasien", "/laporan/pasien", "O MK", "laporan"],
+    ["laporan-staf", "Laporan Staf", "/laporan/staf", "O M", "laporan"],
+    ["laporan-operasional", "Laporan Operasional", "/laporan/operasional", "O M", "laporan"],
+    ["laporan-stok", "Laporan Stok", "/laporan/stok", "O F PH PU AU", "laporan"],
+    ["laporan-marketing", "Laporan Marketing", "/laporan/marketing", "O MK CS", "laporan"],
+    ["laporan-audit", "Laporan Audit", "/laporan/audit", "AU O", "laporan"],
+    ["laporan-gratis", "Tindakan & Produk Gratis", "/laporan/gratis", "O AU", "laporan"], // P06
+    ["atribusi", "Atribusi & Sumber Rujukan", "/laporan/atribusi", "MK O", "laporan"],
+    ["laporan-terjadwal", "Kirim Laporan Terjadwal", "/laporan/terjadwal", "O", "laporan"],
+    ["kamus-kpi", "Kamus KPI", "/laporan/kamus-kpi", "O F M MK CS PH PU AU", "laporan"],
     ["audit-internal", "Audit Internal", "/audit/internal", "AU O"],
+    ["log-audit", "Log Audit", "/audit", "O FH RO AU", "audit-internal"],
+    // ACCESS-01: the monthly look of the facility head at who opened a record.
+    ["pemeriksaan-akses", "Pemeriksaan Akses Rekam Medis", "/audit/pemeriksaan-akses", "FH", "log-audit", ["/audit/kebijakan-akses"]],
     ["privasi", "Privasi & Persetujuan", "/privasi", "O"],
-    ["permintaan-data", "Permintaan Data Pasien", "/privasi/permintaan", "O"],
-    ["ekspor-data", "Ekspor Data Klinik", "/ekspor", "O"],
-    ["pengguna-akses", "Pengguna & Akses", "/pengguna-akses", "O AP"],
+    ["permintaan-data", "Permintaan Data Pasien", "/privasi/permintaan", "O", "privasi"],
+    ["calon-pasien", "Permintaan Calon Pasien", "/privasi/calon-pasien", "O", "privasi"],
+    ["kebijakan-data", "Kebijakan Penyimpanan Data", "/privasi/kebijakan", "O", "privasi"],
+    ["ekspor-data", "Ekspor Data Klinik", "/ekspor", "O", "privasi"],
+    ["status-backup", "Status Backup", "/ekspor/backup", "O", "privasi"],
     ["kepatuhan", "Kepatuhan & Pendapat Ahli", "/kepatuhan", "O FH F AP AU"],
-    ["status-backup", "Status Backup", "/ekspor/backup", "O"],
-  ]),
-  group("integrasi", "Integrasi", [
     ["satusehat", "SATUSEHAT", "/satusehat", "O AP M FH RO D"],
-    ["whatsapp", "WhatsApp", "/pesan/nomor", "AP"],
-    ["pembayaran", "Pembayaran", "/kasir/pengaturan-bayar", "O"],
     // 19 §2.15 "Email & Google Business" has no page yet (owner decision H vs S pending, t130): no menu row leads to a 404 (HYG-AUDIT-49).
   ]),
   // §2.17: one page per §5 group, for exactly the roles that change or draft a SET row in it:
   // the settings registry (owner on every row but SET-48; the pharmacist drafts SET-48). The
   // page gate (pengaturan/data.ts groupsFor) reads the registry; tests/ui/nav-sweep.spec.ts
   // fails when a row here differs from it. Kept as text so the shell bundle stays registry-free.
-  group("pengaturan", "Pengaturan", [
-    ["set-klinik", "Klinik & Cabang", "/pengaturan/klinik", "O AP M"],
-    ["set-layanan", "Layanan & Harga", "/pengaturan/layanan", "O AP"],
-    ["set-uang", "Uang & Kasir", "/pengaturan/uang", "O AP"],
-    ["set-pajak", "Pajak", "/pengaturan/pajak", "O"],
-    ["set-jadwal", "Jadwal & Booking", "/pengaturan/jadwal", "O AP M"],
-    ["set-antrean", "Antrean", "/pengaturan/antrean", "O M"],
-    ["set-komunikasi", "Komunikasi & Otomasi", "/pengaturan/komunikasi", "O AP"],
-    ["set-crm", "CRM", "/pengaturan/crm", "O AP"],
-    ["set-komisi", "Komisi", "/pengaturan/komisi", "O AP"],
-    ["set-stok", "Stok", "/pengaturan/stok", "O M PH PU"],
-    ["set-klinis", "Klinis", "/pengaturan/klinis", "O FH PH"],
-    ["set-dokumen", "Dokumen", "/pengaturan/dokumen", "O AP FH"],
-    ["set-akses", "Pengguna & Akses", "/pengaturan/akses", "O AP"],
-    ["set-privasi", "Privasi", "/pengaturan/privasi", "O"],
-    ["set-situs", "Situs Klinik", "/pengaturan/situs", "O AP MK"],
-    ["set-laporan", "Laporan", "/pengaturan/laporan", "O"],
+  group("staf", "Staf & Pengaturan", "office", [
+    ["data-staf", "Data Staf", "/staf", "O AP FH M"],
+    ["undangan", "Undangan", "/staf?segmen=undangan", "O AP", "data-staf", ["/staf?segmen=undangan"]],
+    // Competence letters, practice places, one head at two branches (CLINICAL-32, 33; 0231).
+    ["kompetensi", "Surat Kompetensi Dokter", "/staf/kompetensi", "O AP FH", "data-staf"],
+    ["target-staf", "Target & Scorecard Staf", "/staf/target", "O M", "data-staf"],
+    ["pengguna-akses", "Pengguna & Akses", "/pengguna-akses", "O AP", "data-staf"],
+    ["jadwal-praktik", "Jadwal Praktik", "/jadwal-staf", "O AP M"],
+    // The list page: exactly the settings pages below that the role has.
+    ["pengaturan", "Pengaturan", "/pengaturan", "O AP M FH PH MK PU"],
+    ["set-klinik", "Klinik & Cabang", "/pengaturan/klinik", "O AP M", "pengaturan"],
+    ["set-layanan", "Layanan & Harga", "/pengaturan/layanan", "O AP", "pengaturan"],
+    ["set-uang", "Uang & Kasir", "/pengaturan/uang", "O AP", "pengaturan"],
+    ["set-pajak", "Pajak", "/pengaturan/pajak", "O", "pengaturan"],
+    ["set-jadwal", "Jadwal & Booking", "/pengaturan/jadwal", "O AP M", "pengaturan"],
+    ["set-antrean", "Antrean", "/pengaturan/antrean", "O M", "pengaturan"],
+    ["set-komunikasi", "Komunikasi & Otomasi", "/pengaturan/komunikasi", "O AP", "pengaturan"],
+    ["set-crm", "CRM", "/pengaturan/crm", "O AP", "pengaturan"],
+    ["set-komisi", "Komisi", "/pengaturan/komisi", "O AP", "pengaturan"],
+    ["set-stok", "Stok", "/pengaturan/stok", "O M PH PU", "pengaturan"],
+    ["set-klinis", "Klinis", "/pengaturan/klinis", "O FH PH", "pengaturan"],
+    ["set-dokumen", "Dokumen", "/pengaturan/dokumen", "O AP FH", "pengaturan"],
+    ["set-akses", "Pengguna & Akses", "/pengaturan/akses", "O AP", "pengaturan"],
+    ["set-privasi", "Privasi", "/pengaturan/privasi", "O", "pengaturan"],
+    ["set-situs", "Situs Klinik", "/pengaturan/situs", "O AP MK", "pengaturan"],
+    ["set-laporan", "Laporan", "/pengaturan/laporan", "O", "pengaturan"],
+    ["jam-operasional", "Jam Operasional & Libur", "/pengaturan/cabang/jam", "O AP M", "pengaturan"],
+    ["ruang-alat", "Ruang, Bed & Alat", "/pengaturan/cabang/ruang", "O AP M", "pengaturan"],
+    ["whatsapp", "WhatsApp", "/pesan/nomor", "AP", "pengaturan"],
+    ["pembayaran", "Pembayaran", "/kasir/pengaturan-bayar", "O", "pengaturan"],
+    ["matriks-persetujuan", "Matriks Persetujuan", "/persetujuan/matriks", "O AP", "pengaturan"],
   ]),
 ];
+
+// The two parents that open a list of their pages instead of a tab bar.
+const LIST_PAGES: ReadonlySet<string> = new Set(["laporan", "pengaturan"]);
+
+// Entries whose address only sends the user on to the parent itself (one board, T-047 open point 4): found by name, never a tab, which
+// would lead to the page it stands on.
+const SAME_PAGE: ReadonlySet<string> = new Set(["papan-klinik", "check-in"]);
+
+// Queues that stay a sidebar item of their own for the role that works them, although their parent is in its menu.
+const OWN_ITEM: Record<string, readonly Role[]> = {
+  "booking-online": ["fo_cashier", "central_cs"],
+  antrean: ["fo_cashier", "manager"],
+};
+
+// Shorter names: `item` in the sidebar, `tab` in the tab bar of the parent. The page keeps its own name everywhere else.
+const SHORT: Record<string, { item?: string; tab?: string }> = {
+  "ringkasan-owner": { item: "Ringkasan", tab: "Ringkasan" },
+  "ringkasan-ap": { item: "Ringkasan", tab: "Ringkasan" },
+  "ringkasan-cabang": { item: "Ringkasan" },
+  "ringkasan-cs": { item: "Ringkasan" },
+  "ringkasan-klinis": { item: "Ringkasan" },
+  "ringkasan-marketing": { item: "Ringkasan" },
+  "ringkasan-apotek": { item: "Ringkasan" },
+  "ringkasan-pembelian": { item: "Ringkasan" },
+  "ringkasan-audit": { item: "Ringkasan" },
+  kalender: { item: "Jadwal" },
+  "daftar-pasien": { item: "Pasien" },
+  ruang: { item: "Ruang Tindakan" },
+  keluhan: { item: "Keluhan & Insiden" },
+  insiden: { item: "Insiden", tab: "Insiden" },
+  logbook: { item: "Logbook Alat & Limbah" },
+  pelimpahan: { tab: "Pelimpahan" },
+  kompetensi: { tab: "Surat Kompetensi" },
+  kasir: { tab: "Siap Ditagih" },
+  "master-layanan": { item: "Layanan & Harga" },
+  "kartu-stok": { item: "Stok" },
+  opname: { tab: "Hitung Stok" },
+  po: { item: "Pembelian", tab: "PO & Penerimaan" },
+  transfer: { tab: "Transfer" },
+  retur: { tab: "Retur" },
+  lead: { item: "Lead", tab: "Lead" },
+  survei: { tab: "Survei & Ulasan" },
+  otomasi: { item: "Otomasi & Templat", tab: "Otomasi" },
+  kampanye: { item: "Kampanye & Promo", tab: "Kampanye" },
+  "ringkasan-keuangan": { tab: "Ringkasan" },
+  kewajiban: { item: "Piutang & Kewajiban" },
+  biaya: { item: "Biaya & Kas Kecil" },
+  "buku-besar": { item: "Buku Besar", tab: "Buku Besar" },
+  "rekap-komisi": { item: "Komisi", tab: "Rekap & Batch" },
+  "audit-internal": { item: "Audit" },
+  "pemeriksaan-akses": { tab: "Pemeriksaan Akses" },
+  privasi: { item: "Privasi & Data", tab: "Privasi" },
+  kepatuhan: { item: "Kepatuhan" },
+  "data-staf": { item: "Staf" },
+  "target-staf": { tab: "Target & Scorecard" },
+  "jadwal-praktik": { item: "Jadwal Staf" },
+};
 
 // §2.16 Saya: every role; commission/target only for roles with "Own commission &
 // target" in 07; vendor access for Owner (Admin Pusat read). Ganti Peran, Ganti Cabang
@@ -229,9 +331,10 @@ export const SAYA: readonly NavPage[] = (
     ["komisi-saya", "Komisi Saya", "/saya/komisi", OWN],
     ["target-saya", "Target Saya", "/saya/target", OWN],
     ["jadwal-saya", "Jadwal Saya", "/saya/jadwal", ALL],
+    ["permintaan-saya", "Permintaan Saya", "/saya/permintaan", ALL],
     ["notifikasi", "Notifikasi", "/saya/notifikasi", ALL],
     ["tampilan", "Tampilan", "/saya/tampilan", ALL],
-    ["akses-vendor", "Akses Vendor", "/saya/akses-vendor", "O AP"],
+    ["akses-vendor", "Akses Vendor", "/saya/akses-vendor", "O AP AU"],
     // Tagihan Server is one route (19 §2.12 "same route as Saya › Tagihan Server"); it
     // is listed once, under Keuangan, with that row's roles.
     ["bantuan", "Bantuan", "/saya/bantuan", ALL],
@@ -304,10 +407,10 @@ export function currentPageId(path: string, pages: readonly NavPage[], query?: U
 
 // Entries whose route sends a role on to another page (ringkasan/cabang/load.ts ROUTE_FOR):
 // for that role the entry stays the current page at the target (UI-11), so the Owner's and
-// Admin Pusat's "Cabang" tab stays lit where it lands.
-const ROUTED: Partial<Record<Role, Record<string, string>>> = {
-  owner: { "ringkasan-cabang": "/ringkasan/owner/cabang" },
-  admin_pusat: { "ringkasan-cabang": "/pengaturan/cabang" },
+// Admin Pusat's "Cabang" tab stays lit where it lands. `tab` names what the role finds there.
+const ROUTED: Partial<Record<Role, Record<string, { to: string; tab: string }>>> = {
+  owner: { "ringkasan-cabang": { to: "/ringkasan/owner/cabang", tab: "Perbandingan Cabang" } },
+  admin_pusat: { "ringkasan-cabang": { to: "/pengaturan/cabang", tab: "Data Cabang" } },
 };
 
 // The role's menu: groups with at least one page the role may use, pages filtered.
@@ -317,8 +420,121 @@ export function menuFor(role: Role): NavGroup[] {
     ...g,
     pages: g.pages
       .filter((p) => p.roles.includes(role))
-      .map((p) => (routed[p.id] ? { ...p, match: [...(p.match ?? []), routed[p.id]] } : p)),
+      .map((p) => (routed[p.id] ? { ...p, match: [...(p.match ?? []), routed[p.id].to] } : p)),
   })).filter((g) => g.pages.length > 0);
+}
+
+// The parent of a page among the pages a role has (a page and its parent are always in one group).
+const parentIn = (pages: readonly NavPage[], p: NavPage) => p.parent?.find((id) => pages.some((x) => x.id === id));
+const ownItem = (role: Role, id: string) => OWN_ITEM[id]?.includes(role) ?? false;
+
+// One sidebar item: `pages` are the pages it stands for (itself first), so it is the current item on any of them.
+export type MenuItem = { id: string; label: string; href: string; pages: readonly NavPage[] };
+// `label` is null for a group without a heading: the top one, and a group with a single item for this role.
+export type MenuGroup = { id: string; label: string | null; subject: Subject; items: readonly MenuItem[] };
+
+// The sidebar of a role: every page of menuFor exactly once, as an item or under one (19 §2.0).
+export function sidebarFor(role: Role): MenuGroup[] {
+  return menuFor(role).map((g) => {
+    const under = (p: NavPage) => (ownItem(role, p.id) ? undefined : parentIn(g.pages, p));
+    const items = g.pages
+      .filter((p) => !under(p))
+      .map((p) => ({ id: p.id, label: SHORT[p.id]?.item ?? p.label, href: p.href, pages: [p, ...g.pages.filter((c) => under(c) === p.id)] }));
+    return { id: g.id, label: g.id === "dashboard" || items.length === 1 ? null : g.label, subject: g.subject, items };
+  });
+}
+
+// The label above a run of groups in the sidebar and the phone Menu: presentation only, it names no page and grants nothing. The order of NAV
+// stays; a role sees the labels it has rows under.
+const SECTION: Record<string, string> = {
+  dashboard: "Utama", "front-office": "Pelayanan", klinis: "Pelayanan", kasir: "Pelayanan", apotek: "Operasional", marketing: "Operasional",
+  keuangan: "Pengelolaan", laporan: "Pengelolaan", staf: "Pengelolaan",
+};
+export type MenuSection = { label: string; groups: MenuGroup[] };
+export function sectionsOf(groups: readonly MenuGroup[]): MenuSection[] {
+  const out: MenuSection[] = [];
+  for (const g of groups) {
+    const last = out.at(-1);
+    if (last?.label === SECTION[g.id]) last.groups.push(g);
+    else out.push({ label: SECTION[g.id], groups: [g] });
+  }
+  return out;
+}
+
+// Pages without a menu entry, each under the entry it belongs to. The breadcrumb, the lit sidebar item (placeOf) and mayOpen read this: it is
+// no menu row and grants nothing.
+export const BELOW: readonly NavPage[] = (
+  [
+    ["/ringkasan/owner/cabang", "Perbandingan Cabang", "ringkasan-cabang"],
+    ["/jadwal/baru", "Janji Baru", "kalender"],
+    ["/jadwal/kontrol/gratis", "Kontrol Gratis", "kalender"],
+    ["/pengaturan/cabang", "Data Cabang", "pengaturan"],
+    ["/stok", "Stok", "kartu-stok"],
+    ["/stok/impor", "Impor Stok Awal", "master-item"],
+    ["/pembelian", "Pembelian", "po"],
+    ["/templat", "Dokumen", "surat"],
+    ["/templat/surat/baru", "Buat Surat", "surat"],
+    ["/templat/dokumen", "Templat Dokumen", "set-dokumen"],
+    ["/simulasi", "Simulasi Pembayaran", "kasir"],
+    ["/audit/kebijakan-akses", "Kebijakan Akses Rekam Medis", "pemeriksaan-akses"],
+    ["/audit/internal/aktivitas", "Aktivitas Mencurigakan", "audit-internal"],
+    ["/saya", "Saya", "saya"],
+  ] as const
+).map(([href, label, parent]) => ({ id: href, label, href, roles: [], parent: [parent] }));
+
+// Where a location is for a role: `current` is the menu entry to mark (the page, else the one it belongs to), `crumb` names the page as it
+// is, also when the role has no menu entry for it (a refused page, a filtered Saya page). `saya` is the role's own Saya list (sayaFor).
+export type Place = { current?: string; crumb: { group: string; page: string } | null };
+export function placeOf(role: Role, path: string, saya: readonly NavPage[], query?: URLSearchParams): Place {
+  const mine = [...menuFor(role).flatMap((g) => g.pages), ...saya];
+  const every = [...BELOW, ...mine, ...NAV.flatMap((g) => g.pages), ...SAYA];
+  const page = every.find((p) => p.id === currentPageId(path, every, query));
+  const own = currentPageId(path, mine, query) ?? page?.parent?.find((id) => mine.some((p) => p.id === id));
+  // Neither the page nor its parent is in the menu (the Owner on Kartu Stok or Master Item): the entry of the pages beside it is marked,
+  // whose tabs the page shows. The breadcrumb keeps the name of the area.
+  const beside = own || !page ? undefined : mine.find((p) => p.parent?.some((id) => id === page.id || page.parent?.includes(id)))?.id;
+  const current = own ?? beside;
+  if (!page) return { current, crumb: null };
+  const item = sidebarFor(role).flatMap((g) => g.items).find((i) => i.pages.some((p) => p.id === own));
+  const home = groupOf(BELOW.includes(page) ? page.parent![0] : page.id);
+  const group = item?.label ?? NAV.find((g) => g.id === home)?.label ?? "Saya";
+  return { current, crumb: { group: page.label.startsWith(group) ? "" : group, page: page.label } };
+}
+
+// The pages a list page lists for a role, in menu order (/laporan, /pengaturan).
+export function listedUnder(role: Role, parent: string): NavPage[] {
+  return menuFor(role).flatMap((g) => g.pages.filter((p) => parentIn(g.pages, p) === parent));
+}
+
+// The tab bar of a page for a role: the parent and every page under it the role has, a queue with its own sidebar item
+// included (one tap from the calendar on a phone). None for a page alone, and none for the pages of a list page.
+export function pageTabsFor(role: Role, id: string | undefined): { id: string; label: string; href: string }[] {
+  const g = menuFor(role).find((x) => x.pages.some((p) => p.id === id));
+  const page = g?.pages.find((p) => p.id === id);
+  if (!g || !page) return [];
+  const top = parentIn(g.pages, page) ?? page.id;
+  if (LIST_PAGES.has(top)) return [];
+  const pages = g.pages.filter((p) => p.id === top || (parentIn(g.pages, p) === top && !SAME_PAGE.has(p.id)));
+  return pages.length < 2 ? [] : pages.map((p) => ({ id: p.id, label: ROUTED[role]?.[p.id]?.tab ?? SHORT[p.id]?.tab ?? p.label, href: p.href }));
+}
+
+// Whether a location is the page's own address (a tab bar belongs there, not on a record or a form below it).
+export const isAddressOf = (p: NavPage, path: string) => [p.href, ...(p.match ?? [])].some((loc) => loc.split("?")[0] === path);
+
+// A page's own segment bar next to the tab bar: without the segments that are other tabs of that bar, and empty when only
+// the current one is left. A role that reaches the page outside its menu has no tab bar and keeps every segment.
+export function besideTabs<T extends { href: string }>(role: string, id: string, segments: readonly T[]): T[] {
+  const tabs = new Set(pageTabsFor(role as Role, id).map((t) => t.id).filter((t) => t !== id));
+  const others = new Set(NAV.flatMap((g) => g.pages).filter((p) => tabs.has(p.id)).flatMap((p) => [p.href, ...(p.match ?? [])]));
+  if (others.size === 0) return [...segments];
+  const address = (href: string) => {
+    const [path, q] = href.split("?");
+    const rest = new URLSearchParams(q);
+    rest.delete("cabang");
+    return rest.size ? `${path}?${rest}` : path;
+  };
+  const left = segments.filter((s) => !others.has(address(s.href)));
+  return left.length > 1 ? left : [];
 }
 
 export type SwitchOptions = { roles: boolean; branches: boolean; clinics: boolean };
@@ -335,11 +551,41 @@ export function sayaFor(role: Role, can: SwitchOptions = ALL_SWITCHES): NavPage[
 }
 
 const groupOf = (id: string) => NAV.find((g) => g.pages.some((p) => p.id === id))?.id ?? "saya";
+// Pages whose own area icon (components/art/icons.tsx AREA_ICON) says more than their group's: on a phone tab (H-19: no icon twice in one
+// tab bar) and on a sidebar item that stands without a heading.
+const AREA: Record<string, string> = {
+  kalender: "jadwal", persetujuan: "persetujuan", ruang: "ruang", "ruang-saya": "ruang", satusehat: "integrasi",
+  "daftar-pasien": "pasien", pasienku: "pasien", pengaturan: "pengaturan",
+};
+export const areaOf = (id: string): string => AREA[id] ?? groupOf(id);
+
+// The subject of a location: of the group its page (or the entry a page without a menu row belongs to) stands in. Own pages and an unknown
+// address are "main".
+const EVERY: readonly NavPage[] = [...BELOW, ...NAV.flatMap((g) => g.pages), ...SAYA];
+// `role`: its own entry when several share one address (the homes on /ringkasan/peran).
+const entryAt = (path: string, role?: Role): string => {
+  const at = path.split(/[?#]/)[0];
+  const id = currentPageId(at, role ? [...menuFor(role).flatMap((g) => g.pages), ...EVERY] : EVERY);
+  return BELOW.find((p) => p.id === id)?.parent![0] ?? id ?? "";
+};
+export function subjectOf(path: string): Subject {
+  const home = groupOf(entryAt(path));
+  return NAV.find((g) => g.id === home)?.subject ?? "main";
+}
+/** The area icon (AREA_ICON) of a location, by the same rule. A page under another one wears the icon of that one, so the icon stays while a
+ *  person goes through the tabs. */
+export const areaAt = (path: string, role?: Role): string => {
+  const id = entryAt(path, role);
+  return AREA[id] ?? BY_ID.get(id)?.parent?.map((p) => AREA[p]).find(Boolean) ?? groupOf(id);
+};
+
+// Homes and summaries: the pages whose head stands in the light of the shell (DESIGN.md Depth).
+export const isSummary = (path: string) => /^\/(ringkasan(\/|$)|pasienku$|keuangan\/ringkasan$|hari-ini\/ringkasan$)/.test(path);
 
 export function tabsFor(role: Role): Tab[] {
   return TABS[role].map(([label, id]) => {
     const p = BY_ID.get(id)!;
-    return { id, label, href: p.href, group: groupOf(id) };
+    return { id, label, href: p.href, group: areaOf(id) };
   });
 }
 
@@ -351,7 +597,7 @@ export function landingFor(role: Role): NavPage {
 export type QuickAction = { id: string; label: string; href: string };
 const QUICK: QuickAction[] = [
   { id: "pasien-datang", label: "Pasien Datang", href: "/antrean?aksi=datang" },
-  { id: "buat-janji", label: "Buat Janji", href: "/jadwal?aksi=baru" },
+  { id: "buat-janji", label: "Buat Janji", href: "/jadwal/baru" },
   { id: "jual-cepat", label: "Jual Cepat", href: "/kasir/jual-cepat" },
   { id: "pasien-baru", label: "Pasien Baru", href: "/pasien/baru" },
 ];

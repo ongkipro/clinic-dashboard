@@ -68,7 +68,8 @@ export async function acceptWithNewAccount(
     } catch (cleanup) {
       console.error("invitation: could not remove the new account after a failed accept", { userId: id, cleanup });
     }
-    if (e instanceof CommandError) return null;
+    // An invitation from before 0214 with the records officer and a desk role: the page says what to ask for, not "no longer valid".
+    if (e instanceof CommandError && e.code !== "ERR_ROLE_CONFLICT") return null;
     throw e;
   }
 }
@@ -136,6 +137,11 @@ export async function listStaff(db: pg.ClientBase): Promise<StaffRow[]> {
     to: r.effective_to,
   }));
 }
+
+// PR-66: a doctor whose site consent the acting role may record (0138 doctor_listing_grant): active, and for the facility head holding the
+// doctor role at their active branch. Persetujuan Dokter and the staff page's link to it share this rule.
+export const consentableDoctor = (s: StaffRow, role: Role, branchId: string | undefined) =>
+  s.active && s.roles.some((r) => r.role === "doctor" && (role !== "facility_head" || (!!branchId && r.branchIds.includes(branchId))));
 
 export type InvitationRow = { id: string; email: string; name: string; roles: Role[]; state: string; expiresAt: Date };
 

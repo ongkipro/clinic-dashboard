@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import type pg from "pg";
 import { CommandError, runCommand, type ErrorCode } from "../../../lib/command";
+import { countEachTenant, type Queryable } from "../../../lib/each-tenant";
 import { decryptField, encryptField, type KekRing, type TenantKeys, type WrappedDek } from "../../../lib/keys/envelope";
 import { EncryptionUnavailableError, kekRing } from "../../../lib/keys/runtime";
 import { ensureWabaTenantKeys } from "../../messaging/waba/waba";
@@ -130,13 +131,16 @@ export async function monitor(db: pg.ClientBase, branchId: string) {
 
 // ── The UX-23 page (increment 3): the projection per role is decided in the database (satusehat_page) ─────────────────────────────────
 export type PageException = { visit_id: string; type: string; status: string; reason: string | null; attempt_id: string | null;
-  error_code: string | null; error_path: string | null; at: string; patient_id: string | null };
+  error_code: string | null; error_path: string | null; at: string;
+  visit_at: string | null; patient_id: string | null; patient_name: string | null };
+// Whose visit it is: filled for the facility head only (0203), null for every other role.
+type VisitPatient = { patient_id: string | null; patient_name: string | null };
 export type SatusehatPage = {
   role: string; branch_id: string; environment: "sandbox" | "production"; credential_active: boolean;
   counts?: { outbox: Record<string, number>; links: Record<string, number> };
-  exceptions?: PageException[]; held_items?: { visit_id: string; reason: string; since: string }[];
+  exceptions?: PageException[]; held_items?: ({ visit_id: string; reason: string; since: string; visit_at: string | null } & VisitPatient)[];
   identity_queue?: { patient_id: string; mrn: string; name: string; reason: string | null; state: string }[];
-  no_room?: { visit_id: string; signed_at: string }[]; rooms?: { id: string; name: string }[];
+  no_room?: ({ visit_id: string; signed_at: string } & VisitPatient)[]; rooms?: { id: string; name: string }[];
   practitioners?: { staff_id: string; name: string; ihs: string | null }[];
   services?: { item_id: string; code: string; name: string | null; map: { code: string; display: string; validated: boolean } | null }[];
   mine?: { visit_id: string; patient_id: string; patient_name: string; signed_at: string; state: string | null; links: { type: string; status: string; reason: string | null; error_code: string | null }[] }[];
@@ -145,9 +149,13 @@ export async function satusehatPage(db: pg.ClientBase, branchId: string) {
   await bindDeployEnv(db);
   return call(async () => (await db.query(`select satusehat_page($1) r`, [branchId])).rows[0].r as SatusehatPage);
 }
-// The provider's error body (clinical class): the facility head only; audited as a clinical read.
-export const errorBody = (db: pg.ClientBase, attemptId: string) =>
-  call(async () => (await db.query(`select satusehat_error_body($1) r`, [attemptId])).rows[0].r as Record<string, unknown>);
+// One rejected answer with its visit, data type and time (0203; clinical class): the facility head only; audited as a clinical read.
+export type ErrorDetail = VisitPatient & { body: Record<string, unknown>; branch_id: string; at: string; http_status: number | null; error_code: string | null;
+  error_path: string | null; type: string; visit_id: string; visit_at: string | null; status: string | null; reason: string | null; latest: boolean };
+export async function errorDetail(db: pg.ClientBase, attemptId: string) {
+  await bindDeployEnv(db);
+  return call(async () => (await db.query(`select satusehat_error_detail($1) r`, [attemptId])).rows[0].r as ErrorDetail);
+}
 
 // ── The worker ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -377,6 +385,11 @@ async function runPractitionerLookups(w: Q, port: SatusehatPort, clock: () => Da
   }
   return claimed.length;
 }
+
+// Clears sealed NIKs whose 15 minutes are over (worker, unbound clinic_app; 0208), per clinic. Only this sweep is scheduled: it claims no lookup,
+// opens no NIK and calls nothing. Without it a NIK typed into "Cari Nomor IHS" stayed, because only the unscheduled runSatusehatSync swept.
+export const expirePractitionerLookups = (worker: Queryable): Promise<number> =>
+  countEachTenant(worker, "satusehat.lookup_expiry", `select satusehat_practitioner_lookup_expire_tenant($1) as n`, undefined, { all: true });
 
 async function identityLookup(p: IdentityPacket, port: SatusehatPort, now: Date) {
   try {

@@ -1,6 +1,7 @@
 // Log Audit (UX-31, PR-51): read-only list, newest first, 50 entries per page with "Lebih lama" (keyset on seq).
-// Filters by period, action, acting role, actor and object keep their values after "Terapkan"; a row links to its
-// object and to its vendor support session. Rendered on the server per request; never cached (TEN-4).
+// Filters by period, action, acting role, staff member and object keep their values after "Terapkan"; a row links to its
+// object (where the reader may open it) and to its vendor support session. Rendered on the server per request; never cached (TEN-4).
+import { cn } from "cn";
 import { CheckCircle2, OctagonAlert } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -8,9 +9,13 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import type { Role } from "../../../auth/policy";
 import { ROLE_LABEL } from "../../../components/shell/nav";
-import { ListPage, RowList } from "../../../components/templates/templates";
-import { Button, buttonVariants } from "../../../components/ui/button";
-import { Card } from "../../../components/ui/card";
+import { splitName } from "../../../components/shell/sidebar";
+import { type DataColumn, Pager, UntilTier } from "../../../components/templates/data-table";
+import { type AppliedFilter, FILTER_FORM, FilterFields } from "../../../components/templates/list-toolbar";
+import { ItemCell, PersonCell } from "../../../components/templates/person";
+import { TableOrRows } from "../../../components/templates/rows";
+import { ListPage } from "../../../components/templates/templates";
+import { buttonVariants } from "../../../components/ui/button";
 import { FormDateRangePicker } from "../../../components/ui/form-date";
 import { FormCombobox, FormSelect } from "../../../components/ui/form-select";
 import { LoadingList } from "../../../components/ui/states";
@@ -18,7 +23,8 @@ import { StatusBadge } from "../../../components/ui/status-badge";
 import type { AuditAction, AuditRow } from "../../../modules/audit/audit";
 import { AUDIT_ACTIONS } from "../../../modules/audit/schema";
 import { loadLog } from "./data";
-import { ACTION_LABEL, OBJECT_HREF, OBJECT_LABEL, objectLabel, rowTitle } from "./labels";
+import { collapseReads } from "./collapse";
+import { ACTION_LABEL, actorRole, OBJECT_LABEL, objectHref, objectLabel, rowObject, rowTitle } from "./labels";
 
 export const metadata: Metadata = { title: "Log Audit — Clinic Dashboard", robots: { index: false, follow: false } };
 
@@ -32,6 +38,7 @@ const field = "grid min-w-0 content-start gap-1.5";
 const label = "text-sm font-medium text-foreground";
 const stamp = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Asia/Jakarta" });
 const when = (iso: string | Date) => `${stamp.format(new Date(iso))} WIB`;
+const dayText = (d: string) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
 const role = (r: string) => ROLE_LABEL[r as Role] ?? r;
 
 function dayStart(v?: string): Date | undefined {
@@ -71,29 +78,53 @@ function href(q: Q, patch: Partial<Q> = {}): string {
   return `/audit${s ? `?${s}` : ""}`;
 }
 
-function Entry({ r, names }: { r: AuditRow; names: Map<string, string> }) {
-  const name = r.staffId ? names.get(r.staffId) : undefined;
-  const as = r.actingRole ? role(r.actingRole) : null;
-  const actor = name ? `${name}${as ? ` · sebagai ${as}` : ""}` : as ? `Sebagai ${as}` : "Layanan sistem";
-  const target = r.objectId && OBJECT_HREF[r.objectKind] ? `${OBJECT_HREF[r.objectKind]}${r.objectId}` : null;
+type Entry = { r: AuditRow; name?: string; href: string | null; times?: number; since?: string }; // times > 1: collapse.ts
+
+// `cell`: in the table, where the reason has a column of its own on a wide page.
+function What({ r, cell, times = 1, since }: Entry & { cell?: boolean }) {
+  const reason = r.reason && <span className="text-xs font-normal text-muted-foreground [overflow-wrap:anywhere]">Alasan: {r.reason}</span>;
   return (
-    <li className="grid min-w-0 gap-1 px-4 py-3">
-      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <span className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-sm font-semibold text-foreground [overflow-wrap:anywhere]">{rowTitle(r)}</span>
-          {r.action === "break_glass" && <StatusBadge tone="danger">Darurat</StatusBadge>}
-          {r.outcome !== "success" && <StatusBadge tone="warning">{r.outcome === "denied" ? "Ditolak" : "Gagal"}</StatusBadge>}
-        </span>
-        <time dateTime={r.at} className="text-xs tabular-nums text-muted-foreground">{when(r.at)}</time>
-      </div>
-      <p className={muted}>{actor}</p>
-      <p className={muted}>
-        {objectLabel(r.objectKind)}
-        {target && <> · <Link href={target} className="font-medium text-[var(--tint)]">Buka</Link></>}
-        {r.vendorSessionId && <> · <Link href={`/audit?sesi=${r.vendorSessionId}`} className="font-medium text-[var(--tint)]">Sesi dukungan vendor</Link></>}
-        <span className="tabular-nums"> · #{r.seq}</span>
-      </p>
-      {r.reason && <p className="m-0 text-sm [overflow-wrap:anywhere]">Alasan: {r.reason}</p>}
+    <span className="grid min-w-0 gap-1">
+      <span className="flex min-w-0 flex-wrap items-center gap-2">
+        <span className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">{rowTitle(r)}</span>
+        {r.action === "break_glass" && <StatusBadge tone="danger">Darurat</StatusBadge>}
+        {r.outcome !== "success" && <StatusBadge tone="warning">{r.outcome === "denied" ? "Ditolak" : "Gagal"}</StatusBadge>}
+      </span>
+      {times > 1 && since && <span className={muted}>{`${times} kali sejak ${when(since)}`}</span>}
+      {cell && reason ? <UntilTier at="t5">{reason}</UntilTier> : reason}
+    </span>
+  );
+}
+const VendorSession = ({ r }: Entry) => r.vendorSessionId && (
+  <Link href={`/audit?sesi=${r.vendorSessionId}`} prefetch={false} className="inline-flex min-h-[var(--target)] min-w-[var(--target)] items-center text-xs text-muted-foreground underline underline-offset-2">Sesi dukungan vendor</Link>
+);
+const Time = ({ r }: Entry) => <time dateTime={r.at} className="tabular-nums">{when(r.at)}</time>;
+const who = ({ r, name }: Entry) => name ?? actorRole(r.actingRole) ?? "Layanan sistem";
+
+const COLUMNS: [DataColumn<Entry>, ...DataColumn<Entry>[]] = [
+  { id: "kejadian", label: "Kejadian", fill: true, cell: (e) => <What {...e} cell /> },
+  { id: "staf", label: "Staf", cell: (e) => {
+    const as = actorRole(e.r.actingRole) ?? undefined;
+    return e.name ? <PersonCell name={e.name} role={as} detail={as} /> : <ItemCell name={who(e)} />;
+  } },
+  { id: "objek", label: "Objek", cell: (e) => <span className="block min-w-0"><ItemCell name={rowObject(e.r)} href={e.href ?? undefined} /><VendorSession {...e} /></span> },
+  { id: "alasan", label: "Alasan", at: "t5", cell: (e) => e.r.reason && <span className="[overflow-wrap:anywhere]">{e.r.reason}</span> },
+  { id: "waktu", label: "Waktu", cell: (e) => <span className="grid min-w-0 whitespace-nowrap"><Time {...e} /><span className={`${muted} tabular-nums`}>#{e.r.seq}</span></span> },
+];
+
+// The same entry on a phone or with enlarged text: three short lines instead of a table row.
+function CompactEntry(e: Entry) {
+  return (
+    <li className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-[16px] py-3">
+      <span className="grid min-w-0 flex-[1_1_12rem] gap-1">
+        <What {...e} />
+        <span className={muted}>{[splitName(who(e), actorRole(e.r.actingRole) ?? "")[0], e.name ? actorRole(e.r.actingRole) : null, rowObject(e.r)].filter(Boolean).join(" · ")}</span>
+        <span className={muted}><Time {...e} /><span className="tabular-nums"> · #{e.r.seq}</span></span>
+      </span>
+      <span className="flex min-w-0 flex-wrap items-center gap-x-3">
+        {e.href && <Link href={e.href} prefetch={false} aria-label={`Buka ${rowObject(e.r)}`} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")}>Buka</Link>}
+        <VendorSession {...e} />
+      </span>
     </li>
   );
 }
@@ -115,114 +146,105 @@ async function Body({ searchParams }: { searchParams: Promise<SP> }) {
     beforeSeq: q.sebelum ? Number(q.sebelum) : undefined,
   });
   if (d.kind === "redirect") redirect(d.to);
-  if (d.kind === "forbidden") return <ListPage as="section" title="Log Audit" state={{ kind: "permission", object: "log audit" }} />;
+  if (d.kind === "forbidden") return <ListPage as="section" title="Log Audit" state={{ kind: "permission", object: "log audit", page: "/audit", role: d.role }} />;
   const masked = d.actingRole === "auditor";
   const names = new Map(d.staff.map((s) => [s.id, s.name]));
-  const filtered = !!(q.aksi || q.sebagai || q.staf || q.objek || (q.id && !masked) || q.sesi || q.dari || q.sampai);
+  const without = (patch: Partial<Q>) => href(q, { ...patch, sebelum: undefined });
+  const applied: AppliedFilter[] = [];
+  if (q.dari || q.sampai) applied.push({ label: `Periode: ${q.dari ? dayText(q.dari) : "awal"} – ${q.sampai ? dayText(q.sampai) : "sekarang"}`, clearHref: without({ dari: undefined, sampai: undefined }) });
+  if (q.aksi) applied.push({ label: `Aksi: ${ACTION_LABEL[q.aksi as AuditAction]}`, clearHref: without({ aksi: undefined }) });
+  if (q.sebagai) applied.push({ label: `Peran pelaku: ${role(q.sebagai)}`, clearHref: without({ sebagai: undefined }) });
+  if (q.staf) applied.push({ label: `Staf: ${names.get(q.staf) ?? "staf lain"}`, clearHref: without({ staf: undefined }) });
+  if (q.objek) applied.push({ label: `Objek: ${objectLabel(q.objek)}`, clearHref: without({ objek: undefined }) });
+  if (q.id && !masked) applied.push({ label: "Hanya satu objek", clearHref: without({ id: undefined }) });
+  if (q.sesi) applied.push({ label: "Hanya satu sesi dukungan vendor", clearHref: without({ sesi: undefined }) });
+  const filtered = applied.length > 0;
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
   const last = d.rows.at(-1);
+  const entries = collapseReads(d.rows).map(({ r, ...x }): Entry => ({ r, ...x, name: r.staffId ? names.get(r.staffId) : undefined, href: objectHref(r.objectKind, r.objectId, d.actingRole) }));
   const objects = Object.entries(OBJECT_LABEL).sort(([, a], [, b]) => a.localeCompare(b, "id"));
   return (
-    <ListPage as="section" title="Log Audit" state={{ kind: "rows" }}>
-      <p className="m-0 text-sm text-muted-foreground">Akses rekam medis, akses darurat, persetujuan, koreksi uang serta perubahan data dan pengaturan.</p>
-      <form method="get" action="/audit" aria-label="Filter log audit" className="@container grid min-w-0 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
-        {q.id && !masked && <input type="hidden" name="id" value={q.id} />}
-        {q.sesi && <input type="hidden" name="sesi" value={q.sesi} />}
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-end gap-3 @min-[40em]:grid-cols-2 @min-[64em]:grid-cols-3">
-          <div className={field}>
-            <label className={label} htmlFor="periode">Periode</label>
-            <FormDateRangePicker id="periode" defaultFrom={q.dari ?? ""} defaultTo={q.sampai ?? ""} max={today} />
-          </div>
-          <div className={field}>
-            <label className={label} htmlFor="aksi">Aksi</label>
-            <FormCombobox id="aksi" name="aksi" defaultValue={q.aksi ?? ""} searchPlaceholder="Cari aksi audit…">
-              <option value="">Semua aksi</option>
-              {AUDIT_ACTIONS.map((a) => <option key={a} value={a}>{ACTION_LABEL[a]}</option>)}
-            </FormCombobox>
-          </div>
-          <div className={field}>
-            <label className={label} htmlFor="sebagai">Peran pelaku</label>
-            <FormSelect id="sebagai" name="sebagai" defaultValue={q.sebagai ?? ""}>
-              <option value="">Semua peran</option>
-              {Object.entries(ROLE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </FormSelect>
-          </div>
-          {d.staff.length > 1 && (
+    <>
+    {d.chainBrokenAt !== null && (
+      <p role="alert" className="m-0 flex items-start gap-2 rounded-lg border border-destructive/30 bg-danger-soft px-3 py-2 text-sm font-medium text-destructive">
+        <OctagonAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        <span>Rantai log rusak mulai entri #{d.chainBrokenAt}. Hubungi penanggung jawab keamanan.</span>
+      </p>
+    )}
+    <ListPage
+      as="section"
+      title="Log Audit"
+      subtitle="Siapa membuka atau mengubah data, dan kapan."
+      toolbar={
+        <form method="get" action="/audit" aria-label="Filter log audit" className={FILTER_FORM}>
+          {q.id && !masked && <input type="hidden" name="id" value={q.id} />}
+          {q.sesi && <input type="hidden" name="sesi" value={q.sesi} />}
+          <FilterFields applied={applied} resetHref={d.rows.length > 0 || q.sebelum ? "/audit" : undefined}>
             <div className={field}>
-              <label className={label} htmlFor="staf">Aktor</label>
-              <FormCombobox id="staf" name="staf" defaultValue={q.staf ?? ""} searchPlaceholder="Cari nama staf…">
-                <option value="">Semua staf</option>
-                {d.staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              <label className={label} htmlFor="periode">Periode</label>
+              <FormDateRangePicker id="periode" defaultFrom={q.dari ?? ""} defaultTo={q.sampai ?? ""} max={today} />
+            </div>
+            <div className={field}>
+              <label className={label} htmlFor="aksi">Aksi</label>
+              <FormCombobox id="aksi" name="aksi" defaultValue={q.aksi ?? ""} searchPlaceholder="Cari aksi audit…">
+                <option value="">Semua aksi</option>
+                {AUDIT_ACTIONS.map((a) => <option key={a} value={a}>{ACTION_LABEL[a]}</option>)}
               </FormCombobox>
             </div>
-          )}
-          <div className={field}>
-            <label className={label} htmlFor="objek">Objek</label>
-            <FormCombobox id="objek" name="objek" defaultValue={q.objek ?? ""} searchPlaceholder="Cari jenis objek…">
-              <option value="">Semua objek</option>
-              {objects.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </FormCombobox>
-          </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Button type="submit" variant="secondary">Terapkan</Button>
-            {filtered && <Link href="/audit" className={buttonVariants({ variant: "plain" })}>Hapus Filter</Link>}
-          </div>
-        </div>
-      </form>
-      {(q.sesi || (q.id && !masked)) && (
-        <p className={muted}>
-          {q.sesi ? "Hanya entri dari satu sesi dukungan vendor." : `Hanya entri untuk satu objek${q.objek ? ` (${objectLabel(q.objek)})` : ""}.`}{" "}
-          <Link href={href(q, { id: undefined, sesi: undefined, sebelum: undefined })} className="font-medium text-[var(--tint)]">Tampilkan semua</Link>
-        </p>
-      )}
-      {d.chainBrokenAt === null ? (
-        <p role="status" className="m-0 flex items-start gap-2 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm font-medium text-success">
-          <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            <div className={field}>
+              <label className={label} htmlFor="sebagai">Peran pelaku</label>
+              <FormSelect id="sebagai" name="sebagai" defaultValue={q.sebagai ?? ""}>
+                <option value="">Semua peran</option>
+                {Object.entries(ROLE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </FormSelect>
+            </div>
+            {d.staff.length > 1 && (
+              <div className={field}>
+                <label className={label} htmlFor="staf">Staf</label>
+                <FormCombobox id="staf" name="staf" defaultValue={q.staf ?? ""} searchPlaceholder="Cari nama staf…">
+                  <option value="">Semua staf</option>
+                  {d.staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </FormCombobox>
+              </div>
+            )}
+            <div className={field}>
+              <label className={label} htmlFor="objek">Objek</label>
+              <FormCombobox id="objek" name="objek" defaultValue={q.objek ?? ""} searchPlaceholder="Cari jenis objek…">
+                <option value="">Semua objek</option>
+                {objects.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </FormCombobox>
+            </div>
+          </FilterFields>
+        </form>
+      }
+      state={
+        d.rows.length > 0 ? { kind: "rows" }
+        : q.sebelum ? { kind: "empty", message: "Tidak ada entri yang lebih lama untuk filter ini.", action: "Kembali ke Terbaru", actionHref: href(q, { sebelum: undefined }) }
+        : filtered ? { kind: "filtered-empty", message: "Tidak ada entri log untuk filter ini.", clearHref: "/audit" }
+        : { kind: "empty", message: "Belum ada entri log audit." }
+      }
+    >
+      {d.chainBrokenAt === null && (
+        <p role="status" className="m-0 flex items-start gap-1.5 text-xs text-muted-foreground">
+          <CheckCircle2 aria-hidden="true" className="mt-px size-3.5 shrink-0 text-success" />
           <span>Rantai log utuh. Tidak ada entri yang berubah sejak dicatat · diperiksa {when(new Date())}</span>
-        </p>
-      ) : (
-        <p role="alert" className="m-0 flex items-start gap-2 rounded-lg border border-destructive/30 bg-danger-soft px-3 py-2 text-sm font-medium text-destructive">
-          <OctagonAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          <span>Rantai log rusak mulai entri #{d.chainBrokenAt}. Hubungi penanggung jawab keamanan.</span>
         </p>
       )}
       {masked && <p className={muted}>Tampilan auditor: alasan dan rujukan objek disembunyikan.</p>}
-      {d.rows.length === 0 ? (
-        <Card role="status" className="gap-3 p-4">
-          <p className="m-0 text-sm text-muted-foreground">
-            {q.sebelum ? "Tidak ada entri yang lebih lama untuk filter ini." : filtered ? "Tidak ada entri log untuk filter ini." : "Belum ada entri log audit."}
-          </p>
-          {(q.sebelum || filtered) && (
-            <div>
-              <Link href={q.sebelum ? href(q, { sebelum: undefined }) : "/audit"} className={buttonVariants({ variant: "outline", size: "sm" })}>
-                {q.sebelum ? "Kembali ke Terbaru" : "Hapus Filter"}
-              </Link>
-            </div>
-          )}
-        </Card>
-      ) : (
-        <>
-          <RowList label="Entri log audit">
-            {d.rows.map((r) => <Entry key={r.id} r={r} names={names} />)}
-          </RowList>
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-            <p className={muted}>{q.sebelum ? `${d.rows.length} entri sebelum #${q.sebelum}` : `${d.rows.length} entri terbaru`}</p>
-            <div className="flex flex-wrap gap-2">
-              {q.sebelum && <Link href={href(q, { sebelum: undefined })} className={buttonVariants({ variant: "outline", size: "sm" })}>Terbaru</Link>}
-              {d.rows.length === PAGE && last && (
-                <Link href={href(q, { sebelum: String(last.seq) })} className={buttonVariants({ variant: "outline", size: "sm" })}>Lebih lama</Link>
-              )}
-            </div>
-          </div>
-        </>
-      )}
+      <TableOrRows label="Entri log audit" columns={COLUMNS.filter((c) => c.id !== "alasan" || d.rows.some((r) => r.reason)) as typeof COLUMNS} rows={entries} rowKey={(e) => e.r.id} row={(e) => <CompactEntry key={e.r.id} {...e} />} />
+      <Pager
+        text={q.sebelum ? `${d.rows.length} entri sebelum #${q.sebelum}` : `${d.rows.length} entri terbaru${entries.length < d.rows.length ? ` dalam ${entries.length} baris` : ""}`}
+        newestHref={q.sebelum ? href(q, { sebelum: undefined }) : undefined}
+        olderHref={d.rows.length === PAGE && last ? href(q, { sebelum: String(last.seq) }) : undefined}
+      />
     </ListPage>
+    </>
   );
 }
 
 export default function AuditPageView({ searchParams }: { searchParams: Promise<SP> }) {
   return (
-    <main className="mx-auto grid w-full max-w-[1200px] min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Suspense fallback={<LoadingList rows={6} label="Memuat log audit" />}>
         <Body searchParams={searchParams} />
       </Suspense>
