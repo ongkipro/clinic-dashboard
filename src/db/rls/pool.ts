@@ -3,10 +3,34 @@
 import pg from "pg";
 import { APP_GROUP_ROLE, assertAppRole, type GroupRole } from "./context";
 
-export async function openAppPool(
-  config: pg.PoolConfig,
-  group: GroupRole = APP_GROUP_ROLE,
-): Promise<pg.Pool> {
+type Kept = { of: string; pool: Promise<pg.Pool> };
+const HOLDER = Symbol.for("clinic-dashboard.dev-pools");
+
+/** One pool per process and `name` under `next dev`. A saved file evaluates its importers again; each evaluation opened pools of its own beside
+ *  the old ones, until the database had no connection left. The kept pool is the one that passed its role check; other settings (`of`: login,
+ *  limit, group) open a new one and close the old. Outside development this only calls `open`: a server evaluates a module once. */
+export function onePool(name: string, of: unknown, open: () => Promise<pg.Pool>): Promise<pg.Pool> {
+  if (process.env.NODE_ENV !== "development") return open();
+  const holder = globalThis as { [HOLDER]?: Map<string, Kept> };
+  const kept = (holder[HOLDER] ??= new Map<string, Kept>());
+  const was = kept.get(name);
+  const now = JSON.stringify(of);
+  if (was?.of === now) return was.pool;
+  const pool = open();
+  kept.set(name, { of: now, pool });
+  pool.catch(() => {
+    if (kept.get(name)?.pool === pool) kept.delete(name); // the next call tries again
+  });
+  if (was) void was.pool.then((p) => p.end()).catch(() => {});
+  return pool;
+}
+
+/** `name`: this pool's own name in the process (onePool). Without it every call opens a pool. */
+export function openAppPool(config: pg.PoolConfig, group: GroupRole = APP_GROUP_ROLE, name?: string): Promise<pg.Pool> {
+  return name ? onePool(name, [config, group], () => open(config, group)) : open(config, group);
+}
+
+async function open(config: pg.PoolConfig, group: GroupRole): Promise<pg.Pool> {
   const pool = new pg.Pool(config);
   // pg-pool discards an idle client whose backend died and re-emits the error on the
   // pool; without a listener that crashes the process.

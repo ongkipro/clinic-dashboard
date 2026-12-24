@@ -8,6 +8,9 @@
 // - Applied migrations are immutable: Drizzle only compares timestamps, so an edited
 //   migration would silently leave existing databases on the old SQL. The runner
 //   refuses to continue when an applied migration's hash differs from the file.
+// - Rollback (DEL-4, HYG-AUDIT-113): the previous image's migrate step runs on a database that a newer release already
+//   migrated. Applied migrations newer than every file in this image are therefore accepted, counted in the log and left
+//   alone; nothing is applied. They are expand-only (tests/db/expand-only.test.ts), so the older image runs on them.
 // - DATABASE_URL is configuration (ARCH-9). Only an explicit non-production run may fall
 //   back to the local Compose database.
 import { fileURLToPath } from "node:url";
@@ -23,9 +26,10 @@ export const LOCAL_DATABASE_URL =
 
 export class MigrationDriftError extends Error {}
 
-async function assertNoDrift(client: pg.Client, folder: string): Promise<void> {
+// Returns how many applied migrations are newer than this image (0 except on a rollback).
+async function assertNoDrift(client: pg.Client, folder: string): Promise<number> {
   const exists = await client.query(`select to_regclass('drizzle.__drizzle_migrations') as t`);
-  if (!exists.rows[0].t) return;
+  if (!exists.rows[0].t) return 0;
   const applied = await client.query<{ hash: string; created_at: string }>(
     `select hash, created_at from drizzle.__drizzle_migrations order by created_at`,
   );
@@ -50,8 +54,14 @@ async function assertNoDrift(client: pg.Client, folder: string): Promise<void> {
       );
     }
   }
+  const newestFile = Math.max(...[...files.keys()].map(Number)); // no file at all: -Infinity, refused below
+  let ahead = 0;
   for (const row of applied.rows) {
     const hash = files.get(String(row.created_at));
+    if (hash === undefined && files.size > 0 && Number(row.created_at) > newestFile) {
+      ahead++;
+      continue;
+    }
     if (hash === undefined) {
       throw new MigrationDriftError(`applied migration ${row.created_at} has no file in drizzle/`);
     }
@@ -61,6 +71,7 @@ async function assertNoDrift(client: pg.Client, folder: string): Promise<void> {
       );
     }
   }
+  return ahead;
 }
 
 // `folder`: the migrations to apply (default drizzle/). Tests pass a truncated copy to migrate a
@@ -85,7 +96,10 @@ export async function runMigrations(
     await client.query("select pg_advisory_lock($1)", [MIGRATION_LOCK_KEY]);
     await client.query("reset lock_timeout");
     await client.query("reset statement_timeout");
-    await assertNoDrift(client, folder);
+    const ahead = await assertNoDrift(client, folder);
+    if (ahead > 0) {
+      console.log(`migrate: rollback: the database is ${ahead} migration(s) ahead of this image; nothing to apply, nothing reverted`);
+    }
     await migrate(drizzle(client), { migrationsFolder: folder });
   } finally {
     await client.end(); // ends the session, releasing the advisory lock

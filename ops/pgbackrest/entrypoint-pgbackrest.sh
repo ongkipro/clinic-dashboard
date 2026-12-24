@@ -69,7 +69,7 @@ if [ "${1:-}" = "postgres" ] && [ "${PGBACKREST_ARCHIVE:-on}" = "off" ]; then
 elif [ "${1:-}" = "postgres" ]; then
   set -- "$@" \
     -c archive_mode=on \
-    -c "archive_command=pgbackrest --stanza=${PGBACKREST_STANZA} archive-push %p" \
+    -c "archive_command=pgbackrest-archive-push.sh ${PGBACKREST_STANZA} %p" \
     -c archive_timeout=60 \
     -c wal_level=replica \
     -c max_wal_senders=3

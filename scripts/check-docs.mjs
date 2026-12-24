@@ -3,7 +3,8 @@
 // 1. Always verifies the public repo's docs pointer hub, CODEMAP.md and extracted machine-readable test contracts
 //    (`codemap --check` too where codemap is installed).
 // 2. When the private companion docs repo (../clinic-dashboard-docs or DOCS_REPO_DIR) is present locally,
-//    also runs full spec <-> TASKS traceability, M9 evidence validation, and contract drift detection.
+//    also runs full spec <-> TASKS traceability, M9 evidence validation, contract drift detection, and `codemap --check` on
+//    its own CODEMAP.md when it has one.
 import { execFileSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -27,19 +28,23 @@ for (const rel of REQUIRED) {
   }
 }
 
-// CODEMAP.md is complete and current (every member of its coverage block linked, no broken link, every entry with a note).
-// `codemap` ships with the owner's dotfiles, not with this repository, so a machine without it (CI) skips the step.
-try {
-  execFileSync("codemap", ["--root", ROOT, "--check"], { stdio: "inherit" });
-} catch (error) {
-  if (error.code !== "ENOENT") process.exit(1);
-  console.log("SKIP codemap --check (codemap is not installed)");
+// A repository's CODEMAP.md is complete and current (every member of its coverage block linked, no broken link, every entry with
+// a note). `codemap` ships with the owner's dotfiles, not with this repository, so a machine without it (CI) skips the step.
+function checkCodemap(root) {
+  try {
+    execFileSync("codemap", ["--root", root, "--check"], { stdio: "inherit" });
+  } catch (error) {
+    if (error.code !== "ENOENT") process.exit(1);
+    console.log(`SKIP codemap --check ${root} (codemap is not installed)`);
+  }
 }
+checkCodemap(ROOT);
 
 const docsDir = resolve(process.env.DOCS_REPO_DIR ?? join(ROOT, "..", "clinic-dashboard-docs"));
 const specDir = join(docsDir, "spec");
 const docsTasks = join(docsDir, "TASKS.md");
 
+if (existsSync(join(docsDir, "CODEMAP.md"))) checkCodemap(docsDir);
 if (existsSync(specDir) && existsSync(docsTasks)) {
   execFileSync("python3", [join(ROOT, "scripts/check-traceability.py"), specDir, "--tasks", docsTasks], {
     stdio: "inherit",

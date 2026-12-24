@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-// Application-only rollback (RELEASE.md "Rollback procedure", owner gate 9, HYG-AUDIT-75). It never touches the database: migrations
-// are expand-only, so a previous image runs on the current schema; a database restore is a separate, owner-approved last resort.
+// Application-only rollback (RELEASE.md "Rollback procedure", owner gate 9, HYG-AUDIT-75). It never changes the schema or the data:
+// migrations are expand-only, so a previous image runs on the current schema. The redeploy does run that image's migrate step, which
+// connects to the database, applies and reverts no migration, and re-sets the login roles' passwords (src/db/migrate.ts and
+// deploy/staging/roles.sh, HYG-AUDIT-113). A database restore is a separate, owner-approved last resort.
 //
 //   node scripts/release-rollback.mjs plan
 //   node scripts/release-rollback.mjs rollback --to <commit> [--execute]   # Release 2+: Coolify redeploys a previous image

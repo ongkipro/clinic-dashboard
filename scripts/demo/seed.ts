@@ -3,6 +3,8 @@
 // go-live writers, RLS contexts, Better Auth account/TOTP flows (with production rate limiting
 // enabled), and the real ledger outbox posting consumer — zero direct INSERTs into domain
 // tables — so sub-ledgers, General Ledger, stock, commission, and KPIs reconcile cleanly.
+// The clinics' set-up is here; eight weeks of life, the desk and today are in life.ts, desk.ts and today.ts, written by the
+// same commands on an earlier clock (clock.ts, which needs a superuser as DATABASE_URL).
 // Safety invariants:
 // - Fails closed unless DEPLOY_ENV === "staging", platform_environment === "staging",
 //   residency_attestations exists with zero production rows, and database is empty.
@@ -31,33 +33,17 @@ import {
 import { openAppPool } from "../../src/db/rls/pool.ts";
 import { LEDGER_CONSUMER, ledgerPostingConsumer } from "../../src/modules/accounting/ledger/posting.ts";
 import { decideApproval } from "../../src/modules/approvals/approvals.ts";
-import { releaseAddition } from "../../src/modules/cashier/additions/additions.ts";
-import { receiveDeposit } from "../../src/modules/cashier/deposits/deposits.ts";
-import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../src/modules/cashier/kasir/kasir.ts";
-import { collectReceivable, convertToReceivable } from "../../src/modules/cashier/receivables/receivables.ts";
 import { publish } from "../../src/modules/catalog/catalog.ts";
-import { captureConsent, consentText } from "../../src/modules/clinical/consent/consent.ts";
-import { flagComplaint } from "../../src/modules/clinical/complaints/complaints.ts";
-import { addPlanItem, createPlan, openExam } from "../../src/modules/clinical/exam/exam.ts";
-import { openIntake, saveIntake, sendIntake } from "../../src/modules/clinical/intake/intake.ts";
-import { signRecord } from "../../src/modules/clinical/records/records.ts";
-import { createRequest, decideRequest } from "../../src/modules/clinical/requests/requests.ts";
 import {
-  assignGuidingBc,
-  attributeSale,
   createRule,
   decideRuleVersion,
   openBatch,
 } from "../../src/modules/commission/commission.ts";
 import { setStaffTarget } from "../../src/modules/commission/targets/targets.ts";
 import { decideEvidence, uploadEvidence } from "../../src/modules/compliance/compliance.ts";
-import { runFollowupScan } from "../../src/modules/crm/followups/scan.ts";
-import { createLead, setLeadStage } from "../../src/modules/crm/leads/leads.ts";
-import { recordSurvey } from "../../src/modules/crm/surveys/surveys.ts";
-import { recordExpense, saveExpenseCategory } from "../../src/modules/expenses/expenses.ts";
 import { receiveCosted } from "../../src/modules/inventory/costing/costing.ts";
 import { createDepot, listDepots, transferBetweenDepots } from "../../src/modules/inventory/depots/depots.ts";
-import { recordCount, saveItem, setLevel, startCount, submitCount } from "../../src/modules/inventory/stock.ts";
+import { saveItem, setLevel } from "../../src/modules/inventory/stock.ts";
 import {
   createBranch,
   setHours,
@@ -69,26 +55,17 @@ import {
 import { assignBranch, assignRole, createMembership, resolveContext, roleSource } from "../../src/modules/org/identity.ts";
 import { decideCredential, recordCredential } from "../../src/modules/org/licences/licences.ts";
 import { acceptOwnerWithNewAccount } from "../../src/modules/org/staff/staff.ts";
-import { reserveSession, setPackageContents, topUpBalance } from "../../src/modules/packages/packages.ts";
+import { setPackageContents } from "../../src/modules/packages/packages.ts";
 import { grantConsent, publishConsentText } from "../../src/modules/patients/consents/consents.ts";
 import { registerPatient, sealIdentity, type RegistrationFields } from "../../src/modules/patients/patients.ts";
-import { CHECKS, confirmSelection, handOver, prepareDispensing } from "../../src/modules/pharmacy/pharmacy.ts";
 import { createPromoCode } from "../../src/modules/promo/promo.ts";
-import { receiveGoods, recordInvoice, savePurchaseOrder, sendPurchaseOrder } from "../../src/modules/purchasing/payables/payables.ts";
 import { saveSupplier } from "../../src/modules/purchasing/suppliers/suppliers.ts";
-import { recordEntry, reportIncident } from "../../src/modules/safety/safety.ts";
-import { cancelAppointment, confirmAttendance, reschedule } from "../../src/modules/scheduling/appointments/appointments.ts";
-import { book, slots } from "../../src/modules/scheduling/booking/booking.ts";
 import { setWeek, type ShiftRow } from "../../src/modules/scheduling/rosters/rosters.ts";
-import { addToWaitlist } from "../../src/modules/scheduling/waitlist/waitlist.ts";
 import { changeSetting } from "../../src/modules/settings/settings.ts";
-import { finishTreatment, startTreatment } from "../../src/modules/treatment/treatment.ts";
 import { checklist, OPTIONAL_ITEMS, setChecklistItem } from "../../src/modules/vendor/checklist/checklist.ts";
 import { updateProfile as updateVendorProfile } from "../../src/modules/vendor/profile/profile.ts";
 import { bootstrapVendor, createVendorStaff } from "../../src/modules/vendor/staff/staff.ts";
 import { advanceTenant, approveOwnerInvite, createTenant } from "../../src/modules/vendor/tenants/tenants.ts";
-import { walkIn } from "../../src/modules/visits/queue/queue.ts";
-import { closeVisit } from "../../src/modules/visits/visits.ts";
 import { runOutboxBatch } from "../../src/workers/outbox.ts";
 import {
   assertNotSeeded,
@@ -105,8 +82,13 @@ import {
   writeCredentialsFile,
   type DemoEnv,
 } from "./guard.ts";
+import { installDemoClock, type DemoClock } from "./clock.ts";
+import { pastWeeks, type World } from "./life.ts";
+import { SITE } from "./today.ts";
+import { approvePublicWebReview, getPublicWebReviewSource, publishPublicSite, savePublicWebField, saveSiteSettings } from "../../src/modules/public-site/db.ts";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+const LIFE_DAYS = 56; // the weeks behind the clinic on the day of seeding
 
 const LEVEL2_ROLES = new Set<Role>([
   "owner",
@@ -118,23 +100,24 @@ const LEVEL2_ROLES = new Set<Role>([
   "auditor",
 ]);
 
+// The name only: a page that needs the role prints it beside the name.
 const ROLE_DISPLAY_NAMES: Record<Role, string> = {
-  owner: "Rania Prameswari (Owner)",
-  admin_pusat: "Dimas Mahendra (Admin Pusat)",
-  manager: "Nadia Kartika (Manajer Kemang)",
-  facility_head: "dr. Hendra Wijaya (Penanggung Jawab)",
-  records_officer: "Siti Rahmawati (Perekam Medis)",
-  fo_cashier: "Rina Oktaviani (FO/Kasir Kemang)",
-  central_cs: "Ayu Lestari (CS Pusat)",
-  bc: "Tiara Anindya (Beauty Consultant)",
-  doctor: "dr. Larasati Kusuma (Dokter)",
-  nurse: "Putri Handayani (Perawat)",
-  therapist: "Wulan Sari (Terapis)",
-  pharmacist: "apt. Bagas Pratama (Apoteker)",
-  finance: "Fajar Nugroho (Keuangan)",
-  marketing: "Kirana Dewi (Marketing)",
-  purchasing: "Reza Kurniawan (Pembelian)",
-  auditor: "Budi Santoso (Auditor Internal)",
+  owner: "Rania Prameswari",
+  admin_pusat: "Dimas Mahendra",
+  manager: "Nadia Kartika",
+  facility_head: "dr. Hendra Wijaya",
+  records_officer: "Siti Rahmawati",
+  fo_cashier: "Rina Oktaviani",
+  central_cs: "Ayu Lestari",
+  bc: "Tiara Anindya",
+  doctor: "dr. Larasati Kusuma",
+  nurse: "Putri Handayani",
+  therapist: "Wulan Sari",
+  pharmacist: "apt. Bagas Pratama",
+  finance: "Fajar Nugroho",
+  marketing: "Kirana Dewi",
+  purchasing: "Reza Kurniawan",
+  auditor: "Budi Santoso",
 };
 
 const ROLE_EMAIL_SLUG: Record<Role, string> = {
@@ -167,7 +150,7 @@ const CLINICAL_GO_LIVE_OBLIGATIONS = [
 
 const OWNER_OPERATIONS_OBLIGATIONS = new Set<string>(["sop_downtime", "sop_incident"]);
 
-// 30 synthetic Indonesian patient names (MIG-2: purely fictitious, synthetic NIK 9999..., synthetic phone +628110000...)
+// 60 synthetic Indonesian patient names (MIG-2: purely fictitious, synthetic NIK 9999..., synthetic phone +628110000...)
 const SYNTHETIC_PATIENTS: readonly {
   name: string;
   birthDate: string;
@@ -182,18 +165,18 @@ const SYNTHETIC_PATIENTS: readonly {
   { name: "Dewi Permatasari", birthDate: "1985-11-17", sex: "female", occupation: "Pengusaha", marital: "kawin" },
   { name: "Eka Wulandari", birthDate: "1991-06-30", sex: "female", occupation: "Akuntan", marital: "kawin" },
   { name: "Farah Nabila", birthDate: "1998-01-14", sex: "female", occupation: "Konsultan", marital: "belum_kawin" },
-  { name: "Gita Savitri", birthDate: "1992-09-03", sex: "female", occupation: "Dokter Gigi", marital: "kawin" },
+  { name: "Gita Larasanti", birthDate: "1992-09-03", sex: "female", occupation: "Dokter Gigi", marital: "kawin" },
   { name: "Hana Kusumawati", birthDate: "1987-03-25", sex: "female", occupation: "Notaris", marital: "kawin" },
   { name: "Intan Cahyani", birthDate: "1995-07-09", sex: "female", occupation: "Analis Data", marital: "belum_kawin" },
   { name: "Jasmine Putri", birthDate: "1999-12-19", sex: "female", occupation: "Mahasiswa", marital: "belum_kawin" },
-  { name: "Kartika Sari", birthDate: "1988-05-11", sex: "female", occupation: "Dosen", marital: "kawin" },
+  { name: "Kartika Widuri", birthDate: "1988-05-11", sex: "female", occupation: "Dosen", marital: "kawin" },
   { name: "Laras Widyasari", birthDate: "1994-10-28", sex: "female", occupation: "Penulis", marital: "belum_kawin" },
   { name: "Maya Oktavia", birthDate: "1990-02-14", sex: "female", occupation: "HRD", marital: "kawin" },
   { name: "Nadia Syifa", birthDate: "1997-08-06", sex: "female", occupation: "Apoteker", marital: "belum_kawin" },
   { name: "Olivia Tanuwijaya", birthDate: "1986-04-02", sex: "female", occupation: "Direktur", marital: "kawin" },
   { name: "Priska Ramadhani", birthDate: "1993-11-23", sex: "female", occupation: "Bankir", marital: "kawin" },
   { name: "Qory Amalia", birthDate: "1995-01-18", sex: "female", occupation: "Product Manager", marital: "belum_kawin" },
-  { name: "Raisa Fadillah", birthDate: "1991-07-29", sex: "female", occupation: "Pengacara", marital: "kawin" },
+  { name: "Rania Fadillah", birthDate: "1991-07-29", sex: "female", occupation: "Pengacara", marital: "kawin" },
   { name: "Salsa Khairunnisa", birthDate: "2000-03-10", sex: "female", occupation: "Kreator Konten", marital: "belum_kawin" },
   { name: "Tania Setiawan", birthDate: "1989-06-15", sex: "female", occupation: "Karyawan Swasta", marital: "kawin" },
   { name: "Utami Rahayu", birthDate: "1984-09-22", sex: "female", occupation: "Wiraswasta", marital: "kawin" },
@@ -201,11 +184,65 @@ const SYNTHETIC_PATIENTS: readonly {
   { name: "Widya Ningsih", birthDate: "1992-05-08", sex: "female", occupation: "Guru", marital: "kawin" },
   { name: "Yulia Pratiwi", birthDate: "1988-10-12", sex: "female", occupation: "Manajer Operasional", marital: "kawin" },
   { name: "Zahra Aulia", birthDate: "1997-04-27", sex: "female", occupation: "Perencana Keuangan", marital: "belum_kawin" },
-  { name: "Arif Budiman", birthDate: "1990-07-16", sex: "male", occupation: "Konsultan IT", marital: "kawin" },
+  { name: "Arif Budiyanto", birthDate: "1990-07-16", sex: "male", occupation: "Konsultan IT", marital: "kawin" },
   { name: "Bayu Pratama", birthDate: "1993-02-20", sex: "male", occupation: "Pengusaha", marital: "belum_kawin" },
-  { name: "Chandra Wijaya", birthDate: "1986-11-04", sex: "male", occupation: "Eksekutif", marital: "kawin" },
+  { name: "Chandra Kusnadi", birthDate: "1986-11-04", sex: "male", occupation: "Eksekutif", marital: "kawin" },
   { name: "Kayla Azzahra", birthDate: "2011-05-14", sex: "female", occupation: "Pelajar", marital: "belum_kawin", minor: true },
   { name: "Nayla Salsabila", birthDate: "2012-09-09", sex: "female", occupation: "Pelajar", marital: "belum_kawin", minor: true },
+  { name: "Amelia Hartanti", birthDate: "1990-03-08", sex: "female", occupation: "Pramugari", marital: "belum_kawin" },
+  { name: "Bella Kusumaningrum", birthDate: "1994-06-21", sex: "female", occupation: "Fotografer", marital: "kawin" },
+  { name: "Clarissa Wibawani", birthDate: "1987-12-02", sex: "female", occupation: "Pemilik Butik", marital: "kawin" },
+  { name: "Dinda Paramesti", birthDate: "2001-05-17", sex: "female", occupation: "Mahasiswa", marital: "belum_kawin" },
+  { name: "Elvira Nugraheni", birthDate: "1979-09-11", sex: "female", occupation: "Kepala Sekolah", marital: "kawin" },
+  { name: "Fitri Ayuningtyas", birthDate: "1992-01-30", sex: "female", occupation: "Perawat", marital: "kawin" },
+  { name: "Galuh Prameswati", birthDate: "1996-10-05", sex: "female", occupation: "Barista", marital: "belum_kawin" },
+  { name: "Helena Situmeang", birthDate: "1983-07-24", sex: "female", occupation: "Konsultan Pajak", marital: "kawin" },
+  { name: "Indira Maheswari", birthDate: "1998-02-28", sex: "female", occupation: "Penyiar Radio", marital: "belum_kawin" },
+  { name: "Joko Santosa", birthDate: "1988-08-13", sex: "male", occupation: "Pelatih Kebugaran", marital: "kawin" },
+  { name: "Karina Lestari", birthDate: "1993-12-26", sex: "female", occupation: "Agen Properti", marital: "kawin" },
+  { name: "Lidya Hutapea", birthDate: "1985-04-19", sex: "female", occupation: "Koki", marital: "kawin" },
+  { name: "Mega Puspasari", birthDate: "1997-11-07", sex: "female", occupation: "Staf Administrasi", marital: "belum_kawin" },
+  { name: "Novi Andriani", birthDate: "1991-09-14", sex: "female", occupation: "Wartawan", marital: "kawin" },
+  { name: "Ovi Marlina", birthDate: "1995-05-03", sex: "female", occupation: "Penata Rias", marital: "belum_kawin" },
+  { name: "Putu Laksmi", birthDate: "1989-01-22", sex: "female", occupation: "Pemandu Wisata", marital: "kawin" },
+  { name: "Ratih Purwaningsih", birthDate: "1976-06-09", sex: "female", occupation: "Pensiunan", marital: "kawin" },
+  { name: "Sekar Wulansari", birthDate: "1999-08-31", sex: "female", occupation: "Analis Kebijakan", marital: "belum_kawin" },
+  { name: "Tasya Rahmadani", birthDate: "2002-02-11", sex: "female", occupation: "Mahasiswa", marital: "belum_kawin" },
+  { name: "Umar Hidayat", birthDate: "1984-10-27", sex: "male", occupation: "Pedagang", marital: "kawin" },
+  { name: "Vera Simbolon", birthDate: "1990-12-15", sex: "female", occupation: "Teknisi Laboratorium", marital: "kawin" },
+  { name: "Winda Astuti", birthDate: "1994-03-04", sex: "female", occupation: "Pustakawan", marital: "belum_kawin" },
+  { name: "Yasmin Alatas", birthDate: "1996-07-18", sex: "female", occupation: "Dokter Hewan", marital: "belum_kawin" },
+  { name: "Zulfa Rahmania", birthDate: "1993-05-25", sex: "female", occupation: "Penerjemah", marital: "kawin" },
+  { name: "Anisa Febriyanti", birthDate: "1992-02-17", sex: "female", occupation: "Bidan", marital: "kawin" },
+  { name: "Bagus Wicaksono", birthDate: "1991-11-29", sex: "male", occupation: "Pilot", marital: "belum_kawin" },
+  { name: "Cindy Halimah", birthDate: "1986-09-06", sex: "female", occupation: "Manajer Toko", marital: "kawin" },
+  { name: "Diah Kurniasih", birthDate: "1981-03-13", sex: "female", occupation: "Pegawai Negeri", marital: "kawin" },
+  { name: "Erna Setyowati", birthDate: "1974-12-20", sex: "female", occupation: "Ibu Rumah Tangga", marital: "kawin" },
+  { name: "Fiona Gunawan", birthDate: "2000-10-08", sex: "female", occupation: "Kreator Konten", marital: "belum_kawin" },
+  { name: "Gendis Purnamasari", birthDate: "1995-08-19", sex: "female", occupation: "Perancang Busana", marital: "belum_kawin" },
+  { name: "Hesti Wardhani", birthDate: "1983-02-26", sex: "female", occupation: "Pemilik Katering", marital: "kawin" },
+  { name: "Ilma Nurfadila", birthDate: "1998-06-12", sex: "female", occupation: "Staf Keuangan", marital: "belum_kawin" },
+  { name: "Jihan Kamilah", birthDate: "1994-01-07", sex: "female", occupation: "Guru Yoga", marital: "belum_kawin" },
+  { name: "Kirana Dwiastuti", birthDate: "1990-10-16", sex: "female", occupation: "Psikolog", marital: "kawin" },
+  { name: "Luluk Mardiana", birthDate: "1987-05-28", sex: "female", occupation: "Pedagang Kain", marital: "kawin" },
+  { name: "Mirna Sulastri", birthDate: "1982-12-09", sex: "female", occupation: "Pegawai Bank", marital: "kawin" },
+  { name: "Niken Hapsari", birthDate: "1996-03-23", sex: "female", occupation: "Editor Video", marital: "belum_kawin" },
+  { name: "Okta Rosalina", birthDate: "1991-10-02", sex: "female", occupation: "Perawat Gigi", marital: "kawin" },
+  { name: "Puspa Handini", birthDate: "1999-04-15", sex: "female", occupation: "Resepsionis Hotel", marital: "belum_kawin" },
+  { name: "Rosita Damayanti", birthDate: "1985-07-31", sex: "female", occupation: "Kontraktor Interior", marital: "kawin" },
+  { name: "Septi Lestariningrum", birthDate: "1993-09-18", sex: "female", occupation: "Staf Logistik", marital: "kawin" },
+  { name: "Titik Suhartini", birthDate: "1978-11-05", sex: "female", occupation: "Ibu Rumah Tangga", marital: "kawin" },
+  { name: "Ulfa Mufidah", birthDate: "1997-02-02", sex: "female", occupation: "Guru TK", marital: "belum_kawin" },
+  { name: "Vivi Anjarwati", birthDate: "1992-08-24", sex: "female", occupation: "Agen Perjalanan", marital: "kawin" },
+  { name: "Wening Prabandari", birthDate: "2000-06-06", sex: "female", occupation: "Penari", marital: "belum_kawin" },
+  { name: "Yunita Sasmita", birthDate: "1989-03-19", sex: "female", occupation: "Staf Hukum", marital: "kawin" },
+  { name: "Zakiyah Hanum", birthDate: "1986-01-11", sex: "female", occupation: "Pemilik Toko Roti", marital: "kawin" },
+  { name: "Ahmad Firdausi", birthDate: "1992-04-30", sex: "male", occupation: "Teknisi Jaringan", marital: "belum_kawin" },
+  { name: "Dimas Prayogo", birthDate: "1995-12-14", sex: "male", occupation: "Pelatih Renang", marital: "belum_kawin" },
+  { name: "Esti Rahmawulan", birthDate: "1994-07-03", sex: "female", occupation: "Ahli Gizi", marital: "kawin" },
+  { name: "Fani Oktarini", birthDate: "1998-11-21", sex: "female", occupation: "Desainer Interior", marital: "belum_kawin" },
+  { name: "Gina Marsudi", birthDate: "1984-05-06", sex: "female", occupation: "Pemilik Laundri", marital: "kawin" },
+  { name: "Heni Suryaningsih", birthDate: "1980-09-27", sex: "female", occupation: "Bendahara Sekolah", marital: "kawin" },
 ];
 
 // RFC 6238 TOTP (SHA-1, 6 digits, 30 s) — standard node:crypto implementation, zero extra deps.
@@ -475,6 +512,7 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
   let expectedFenceClose = false;
   let inFenceTx = false;
   const runProbeKey = randomAdvisoryLockKey();
+  let clock: DemoClock | undefined;
 
   const assertFenceAlive = () => {
     if (fenceLost) {
@@ -525,7 +563,10 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
 
     // Fresh post-lock checks inside READ COMMITTED fence transaction.
     await assertStagingOnly(seedLockClient, env);
+    // In a savepoint: its read locks would otherwise stay until the fence ends and stop clock.ts (ALTER TABLE ... SET DEFAULT).
+    await seedLockClient.query(`savepoint not_seeded`);
     await assertNotSeeded(seedLockClient);
+    await seedLockClient.query(`rollback to savepoint not_seeded`);
     const ownerIdentity = await readDbIdentity(seedLockClient);
     const fencePid = (await seedLockClient.query<{ pid: number }>(`select pg_backend_pid() as pid`)).rows[0].pid;
 
@@ -644,6 +685,12 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
         `select to_char(clock_timestamp() at time zone 'Asia/Jakarta', 'YYYY-MM-DD') as d`,
       )
     ).rows[0].d;
+
+    // The clinic starts eight weeks and two days before today (clock.ts: the real commands run on an earlier clock).
+    const setupDay = addDays(dbToday, -LIFE_DAYS - 2);
+    clock = await installDemoClock(ownerPool, setupDay);
+    const atTime = (day: string, hhmm: string) => clock!.to(Date.parse(`${day}T${hhmm}:00+07:00`));
+    await atTime(setupDay, "07:30");
 
     // 3. Bootstrap Platform Owner + Onboarding/Finance Vendor Staff (maker-checker) + complete
     //    synthetic Indonesian vendor_profile via real vendor writers.
@@ -790,7 +837,9 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
       branches: string[];
       totpEnrolled: boolean;
       sessionClient?: AuthSessionClient;
+      password?: string;
       totpSecret?: string;
+      canSign?: boolean;
     };
 
     const actors = {} as Record<Role, Actor>;
@@ -844,7 +893,7 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
             fileName: `${obligationKey}-demo.pdf`,
             content: demoPdf(`Kepatuhan Sintetis: ${obligationKey} (${tenantId.slice(0, 8)})`),
             expertName: "Konsultan Kepatuhan Sintetis",
-            documentDate: dbToday,
+            documentDate: setupDay,
           }),
         { branchId },
       );
@@ -874,10 +923,12 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
       createBranch(db, { code: "MNT", name: "Klinik Estetika Menteng", timezone: "Asia/Jakarta" }),
     );
 
-    const createActor = async (role: Role, branchIds: string[]): Promise<Actor> => {
+    // `extra`: a second person in a role. The credentials file keeps one account per role, so an extra account is not listed in it:
+    // nobody signs in with it, its password is written nowhere, and the owner of the demo can set a new one in the app.
+    const createActor = async (role: Role, branchIds: string[], extra?: { slug: string; name: string }): Promise<Actor> => {
       assertFenceAlive();
-      const email = `${ROLE_EMAIL_SLUG[role]}.demo@klinik-estetika.test`;
-      const displayName = ROLE_DISPLAY_NAMES[role];
+      const email = `${extra?.slug ?? ROLE_EMAIL_SLUG[role]}.demo@klinik-estetika.test`;
+      const displayName = extra?.name ?? ROLE_DISPLAY_NAMES[role];
       const password = generateDemoPassword(email);
       const user = await appAuth.createStaffAccount({ email, name: displayName, password });
       const { staffId } = await createMembership(ownerPool, {
@@ -899,13 +950,13 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
       let totpSecret: string | null = null;
       let totpUri: string | null = null;
       let sessionClient: AuthSessionClient | undefined;
-      if (TOTP_ROLES.has(role)) {
+      if (TOTP_ROLES.has(role) || extra?.slug.startsWith("perawat") || extra?.slug.startsWith("terapis")) {
         const enrolled = await enrollTotp(appAuth, opts.appUrl, "/api/auth", email, password, nextSyntheticIp());
         totpSecret = enrolled.totpSecret;
         totpUri = enrolled.totpUri;
         sessionClient = enrolled.client;
       }
-      credentialRecords.push({
+      if (!extra) credentialRecords.push({
         role,
         email,
         displayName,
@@ -924,9 +975,11 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
         branches: LEVEL2_ROLES.has(role) ? [] : branchIds,
         totpEnrolled: totpSecret !== null,
         sessionClient,
+        password,
         totpSecret: totpSecret ?? undefined,
+        canSign: totpSecret !== null,
       };
-      actors[role] = actor;
+      if (!extra) actors[role] = actor;
       return actor;
     };
 
@@ -946,6 +999,13 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
     const MKT = await createActor("marketing", []);
     const PUR = await createActor("purchasing", []);
     const AU = await createActor("auditor", []);
+    // The second team and the front office of Menteng.
+    const FO2 = await createActor("fo_cashier", [b2], { slug: "fo-menteng", name: "Dwi Astari" });
+    const BC2 = await createActor("bc", [b1, b2], { slug: "bc-2", name: "Nabila Safitri" });
+    const DOC2 = await createActor("doctor", [b1, b2], { slug: "dokter-2", name: "dr. Maya Paramitha" });
+    const NUR2 = await createActor("nurse", [b1, b2], { slug: "perawat-2", name: "Lina Marpaung" });
+    const THR2 = await createActor("therapist", [b1, b2], { slug: "terapis-2", name: "Desi Ratnaningrum" });
+    const extraStaff = [FO2, BC2, DOC2, NUR2, THR2];
 
     // Complete PR-59 onboarding checklist + clinical go-live compliance evidence, then
     // advance tenant from onboarding -> live through advanceTenant().
@@ -986,29 +1046,37 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
       );
     }
 
-    // Mint a fresh doctor SessionBinding + StepUp proof for each clinical record signing.
-    const mintFreshDoctorStepUp = async (): Promise<{ binding: SessionBinding; stepUp: StepUp }> => {
-      const check = await appAuth.checkSession(DOC.sessionClient!.headers(), { activity: false });
+    // A fresh SessionBinding + StepUp proof for a signature. Between two signatures hours may have passed on the clinic's clock:
+    // then the session ended as it does in the clinic, and the person signs in again.
+    const mintStepUp = async (who: Actor): Promise<{ binding: SessionBinding; stepUp: StepUp }> => {
+      const client = who.sessionClient!;
+      let check = await appAuth.checkSession(client.headers(), { activity: true });
       if (check.gate !== "ok") {
-        throw new Error(`doctor demo session gate unexpected: ${check.gate}`);
+        client.cookies.clear();
+        const signedIn = await client.post("/sign-in/email", { email: who.email, password: who.password! });
+        const second = await client.post("/two-factor/verify-totp", { code: totp(who.totpSecret!) });
+        check = await appAuth.checkSession(client.headers(), { activity: true });
+        if (check.gate !== "ok") throw new Error(`demo session of ${who.role}: ${check.gate} (${signedIn.status}, ${second.status})`);
       }
-      const stepUp = await appAuth.stepUp(DOC.sessionClient!.headers(), totp(DOC.totpSecret!));
-      if (!stepUp) throw new Error("failed to mint fresh Better Auth StepUp proof for demo doctor");
+      const stepUp = await appAuth.stepUp(client.headers(), totp(who.totpSecret!));
+      if (!stepUp) throw new Error(`failed to mint a fresh StepUp proof for the demo ${who.role}`);
       return { binding: check.binding, stepUp };
     };
 
     // 5. Branch profiles, weekly hours, rooms, devices, clinical credentials (STR/SIP), and rosters.
     await as(OWN, (db) =>
       updateBranchProfile(db, b1, {
-        address: "Jl. Kemang Raya No. 88, Jakarta Selatan",
+        address: "Jl. Contoh Kemang No. 88, Jakarta Selatan",
         whatsapp_number: "+6281100001001",
+        publish_from: `${setupDay}T00:00:00+07:00`,
         responsible_staff_id: FH.staffId,
       }),
     );
     await as(OWN, (db) =>
       updateBranchProfile(db, b2, {
-        address: "Jl. HOS Cokroaminoto No. 42, Jakarta Pusat",
+        address: "Jl. Contoh Menteng No. 42, Jakarta Pusat",
         whatsapp_number: "+6281100001002",
+        publish_from: `${setupDay}T00:00:00+07:00`,
         responsible_staff_id: FH.staffId,
       }),
     );
@@ -1020,7 +1088,9 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
     const r1Consult = await as(OWN, (db) => upsertRoom(db, b1, { name: "Ruang Konsultasi Kemang 1", kind: "consultation" }));
     const r1TreatA = await as(OWN, (db) => upsertRoom(db, b1, { name: "Ruang Tindakan Kemang A", kind: "treatment" }));
     const r1TreatB = await as(OWN, (db) => upsertRoom(db, b1, { name: "Ruang Tindakan Kemang B", kind: "treatment" }));
+    const r2Consult = await as(OWN, (db) => upsertRoom(db, b2, { name: "Ruang Konsultasi Menteng 1", kind: "consultation" }));
     const r2TreatA = await as(OWN, (db) => upsertRoom(db, b2, { name: "Ruang Tindakan Menteng A", kind: "treatment" }));
+    const r2TreatB = await as(OWN, (db) => upsertRoom(db, b2, { name: "Ruang Tindakan Menteng B", kind: "treatment" }));
     const devLaser1 = await as(OWN, (db) => upsertDevice(db, b1, { type: "laser", label: "Pico Laser Kemang 01" }));
     await as(OWN, (db) => upsertDevice(db, b2, { type: "laser", label: "Pico Laser Menteng 01" }));
 
@@ -1031,6 +1101,7 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
       permitKind: "sip" | "sipp" | "sipa",
       prefix: string,
       branches: string[],
+      endsIn = 365,
     ) => {
       const str = await as(OWN, (db) =>
         recordCredential(db, key(), staffId, {
@@ -1052,7 +1123,7 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
             profession,
             branchId: branches[i],
             validFrom: "2024-01-01",
-            expiresOn: addDays(dbToday, 365),
+            expiresOn: addDays(dbToday, endsIn),
           }),
         );
         await as(FH, (db) => decideCredential(db, key(), permit.credentialId, true, null), {
@@ -1064,28 +1135,28 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
     await verifyCred(NUR.staffId, "perawat", "sipp", "NUR", [b1, b2]);
     await verifyCred(THR.staffId, "tenaga_kesehatan_lain", "sip", "THR", [b1, b2]);
     await verifyCred(PH.staffId, "apoteker", "sipa", "PH", [b1, b2]);
+    await verifyCred(DOC2.staffId, "dokter", "sip", "DOC2", [b1, b2]);
+    await verifyCred(NUR2.staffId, "perawat", "sipp", "NUR2", [b1, b2], 24); // ends in 24 days: the reminder of an ending licence
+    await verifyCred(THR2.staffId, "tenaga_kesehatan_lain", "sip", "THR2", [b1, b2]);
 
-    // Weekly rosters (current week + next 2 weeks), split non-overlapping between KMG (08:00-14:30) and MNT (15:00-20:30).
+    // Weekly rosters from the first day to two weeks ahead: two teams that change branch at 15.00, a front office per branch.
     const baseMon = mondayOfWeek(dbToday);
-    for (const [branchId, starts, ends] of [
-      [b1, "08:00", "14:30"],
-      [b2, "15:00", "20:30"],
-    ] as const) {
-      for (const weekOffset of [0, 7, 14]) {
-        const weekStart = addDays(baseMon, weekOffset);
+    const teamA = [DOC, NUR, THR, BC].map((x) => x.staffId);
+    const teamB = [DOC2, NUR2, THR2, BC2].map((x) => x.staffId);
+    for (let weekStart = mondayOfWeek(setupDay); weekStart <= addDays(baseMon, 14); weekStart = addDays(weekStart, 7)) {
+      for (const [branchId, early, late, office] of [
+        [b1, teamA, teamB, FO.staffId],
+        [b2, teamB, teamA, FO2.staffId],
+      ] as const) {
         const rows: ShiftRow[] = [];
         for (let d = 0; d < 7; d++) {
           const date = addDays(weekStart, d);
-          if (date < dbToday) continue;
-          for (const staffId of [DOC.staffId, NUR.staffId, THR.staffId]) {
-            rows.push({ staffId, date, starts, ends, kind: "work" });
-          }
+          if (date < setupDay) continue;
+          for (const staffId of early) rows.push({ staffId, date, starts: "08:00", ends: "14:30", kind: "work" });
+          for (const staffId of late) rows.push({ staffId, date, starts: "15:00", ends: "20:30", kind: "work" });
+          rows.push({ staffId: office, date, starts: "08:00", ends: "20:30", kind: "work" });
         }
-        if (rows.length > 0) {
-          await as(MGR, (db) => setWeek(db, branchId, weekStart, [DOC.staffId, NUR.staffId, THR.staffId], rows), {
-            branchId,
-          });
-        }
+        await as(MGR, (db) => setWeek(db, branchId, weekStart, [...early, ...late, office], rows), { branchId });
       }
     }
 
@@ -1115,31 +1186,33 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
       { code: "SVC-LASER-TONE", name: "Laser Toning Pigment", price: 1_500_000, cat: "laser_non_ablative", prep: 15, tx: 30, buf: 15, elig: [{ role: "doctor", mode: "performs" }] },
       { code: "SVC-INJ-BOOSTER", name: "Skin Booster Hyaluronic", price: 2_400_000, cat: "injection", prep: 15, tx: 30, buf: 15, elig: [{ role: "doctor", mode: "performs" }] },
       { code: "SVC-INJ-FILLER", name: "Dermal Filler 1ml", price: 3_500_000, cat: "filler", prep: 15, tx: 35, buf: 15, elig: [{ role: "doctor", mode: "performs" }] },
-      { code: "SVC-INJ-BOTOX", name: "Anti-Wrinkle Injection", price: 2_200_000, cat: "toxin", prep: 15, tx: 25, buf: 15, elig: [{ role: "doctor", mode: "performs" }] },
+      { code: "SVC-INJ-TOXIN", name: "Anti-Wrinkle Injection", price: 2_200_000, cat: "toxin", prep: 15, tx: 25, buf: 15, elig: [{ role: "doctor", mode: "performs" }] },
       { code: "SVC-RF-LIFT", name: "Radiofrequency Face Lift", price: 1_200_000, cat: "facial", prep: 10, tx: 40, buf: 10, elig: [{ role: "doctor", mode: "performs" }, { role: "nurse", mode: "performs" }, { role: "therapist", mode: "performs" }] },
       { code: "SVC-KONSUL", name: "Konsultasi Dokter Estetika", price: 250_000, cat: "consultation", prep: 5, tx: 20, buf: 5, elig: [{ role: "doctor", mode: "performs" }] },
     ];
 
+    const serviceFields = (s: (typeof serviceSpecs)[number]): Parameters<typeof publish>[2] => ({
+      name: s.name,
+      tax_category: "exempt_medical",
+      tax_basis: "Jasa medis estetika",
+      normal_price: s.price,
+      category: s.cat,
+      prep_min: s.prep,
+      treatment_min: s.tx,
+      buffer_min: s.buf,
+      booking_dp_enabled: Boolean(s.dp),
+        online_bookable: s.code === "SVC-FAC-GLOW" || s.code === "SVC-FAC-HYDRA",
+      booking_dp_amount: s.dp ?? null,
+      commission_scope: ["closing_bc", "guiding_bc", "performer"],
+      indications: `Indikasi klinis sintetis untuk ${s.name}.`,
+      consent_template: `Templat persetujuan tindakan ${s.name}.`,
+      delegation: s.elig.every((e) => e.role === "doctor") ? "Dokter" : "Dokter / Perawat / Terapis terlatih",
+      aftercare_text: "Gunakan tabir surya SPF 30+ dan hindari paparan matahari langsung 48 jam.",
+      eligibility: s.elig,
+    });
     const services = new Map<string, { itemId: string; versionId: string; price: number }>();
     for (const s of serviceSpecs) {
-      const pub = await publishApproved("service", s.code, {
-        name: s.name,
-        tax_category: "exempt_medical",
-        tax_basis: "Jasa medis estetika",
-        normal_price: s.price,
-        category: s.cat,
-        prep_min: s.prep,
-        treatment_min: s.tx,
-        buffer_min: s.buf,
-        booking_dp_enabled: Boolean(s.dp),
-        booking_dp_amount: s.dp ?? null,
-        commission_scope: ["closing_bc", "guiding_bc", "performer"],
-        indications: `Indikasi klinis sintetis untuk ${s.name}.`,
-        consent_template: `Templat persetujuan tindakan ${s.name}.`,
-        delegation: s.elig.every((e) => e.role === "doctor") ? "Dokter" : "Dokter / Perawat / Terapis terlatih",
-        aftercare_text: "Gunakan tabir surya SPF 30+ dan hindari paparan matahari langsung 48 jam.",
-        eligibility: s.elig,
-      });
+      const pub = await publishApproved("service", s.code, serviceFields(s));
       services.set(s.code, { itemId: pub.itemId, versionId: pub.versionId, price: s.price });
     }
 
@@ -1175,7 +1248,6 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
     const svcFacial = services.get("SVC-FAC-GLOW")!;
     const svcPeel = services.get("SVC-PEEL-BRIGHT")!;
     const svcLaser = services.get("SVC-LASER-PICO")!;
-    const svcFiller = services.get("SVC-INJ-FILLER")!;
     const svcHydra = services.get("SVC-FAC-HYDRA")!;
     const prdSun = products.get("PRD-SUN-50")!;
     const prdSerum = products.get("PRD-SERUM-C")!;
@@ -1207,14 +1279,14 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
       tax_basis: "Paket layanan peeling",
       normal_price: 2_000_000,
       installments_allowed: true,
-      validity_days: 120,
+      validity_days: 60,
     });
     await as(OWN, (db) => setPackageContents(db, key(), pkgPeel.versionId, [{ serviceItemId: svcPeel.itemId, count: 4 }]));
 
     // 7. Inventory, Depots, Suppliers, POs, Goods Receipts, Supplier Payable, Depot Transfer & Stock Count.
-    const depotKmgMain = (await as(PH, (db) => createDepot(db, key(), { branchId: b1, name: "Gudang Apotek Kemang", kind: "apotek" }))).depotId;
+    // Each branch has its default depot (the pharmacy); the material of the treatment rooms goes through a depot of the room.
     const depotKmgRoom = (await as(PH, (db) => createDepot(db, key(), { branchId: b1, name: "Depot Ruang Tindakan Kemang", kind: "ruang", roomId: r1TreatA }))).depotId;
-    await as(PH, (db) => createDepot(db, key(), { branchId: b2, name: "Gudang Apotek Menteng", kind: "apotek" }), { branchId: b2 });
+    const depotMntRoom = (await as(PH, (db) => createDepot(db, key(), { branchId: b2, name: "Depot Ruang Tindakan Menteng", kind: "ruang", roomId: r2TreatA }), { branchId: b2 })).depotId;
 
     const stockItemIds = new Map<string, string>();
     for (const [code, prd] of products.entries()) {
@@ -1292,7 +1364,7 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
         itemId: stMask,
         batchNo: "MSK-2026-01",
         expiry: expFuture,
-        quantity: "6",
+        quantity: "16",
         reason: "stok_awal",
         unitCost: 40_000,
       }),
@@ -1311,7 +1383,28 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
       { branchId: b2 },
     );
 
-    const defaultDepotKmg = (await as(PH, (db) => listDepots(db, b1))).find((d) => d.is_default)?.id ?? depotKmgMain;
+    // The rest of the shelf in both branches, so that eight weeks of sales have their stock.
+    for (const branchId of [b1, b2])
+      for (const [code, prd] of products.entries()) {
+        const has = branchId === b1 ? ["PRD-SUN-50", "PRD-SERUM-C", "PRD-WASH-G", "PRD-MASK-HYD"] : ["PRD-SUN-50"];
+        if (has.includes(code)) continue;
+        await as(
+          PH,
+          (db) =>
+            receiveCosted(db, key(), branchId, {
+              itemId: stockItemIds.get(code)!,
+              batchNo: `${code.slice(4, 7)}-${branchId === b1 ? "KMG" : "MNT"}-01`,
+              expiry: expFuture,
+              quantity: branchId === b1 ? "22" : "16",
+              reason: "stok_awal",
+              unitCost: prd.cost,
+            }),
+          { branchId },
+        );
+      }
+
+    const defaultDepotKmg = (await as(PH, (db) => listDepots(db, b1))).find((d) => d.is_default)!.id;
+    const defaultDepotMnt = (await as(PH, (db) => listDepots(db, b2), { branchId: b2 })).find((d) => d.is_default)!.id;
     await as(PH, (db) =>
       transferBetweenDepots(db, key(), {
         fromDepotId: defaultDepotKmg,
@@ -1320,64 +1413,7 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
       }),
     );
 
-    const poReceived = await as(PUR, (db) =>
-      savePurchaseOrder(db, key(), null, {
-        supplierId: supDerm,
-        branchId: b1,
-        expectedDate: dbToday,
-        note: "Restock rutin Kemang",
-        lines: [{ itemId: stSun, quantity: "10", unitPrice: prdSun.cost }],
-      }),
-    );
-    await as(PUR, (db) => sendPurchaseOrder(db, key(), poReceived.poId));
-    const gr = await as(PH, (db) =>
-      receiveGoods(db, key(), b1, {
-        supplierId: supDerm,
-        poId: poReceived.poId,
-        deliveryNote: "SJ-DEMO-001",
-        lines: [{ itemId: stSun, batchNo: "SUN-2026-02", expiry: expFuture, quantity: "10", unitCost: prdSun.cost }],
-      }),
-    );
-    const grSupplierReceiptId = await as(PUR, async (db) => {
-      const r = await db.query<{ id: string }>(
-        `select id from supplier_receipts where source_kind = 'goods_receipt' and source_id = $1 limit 1`,
-        [gr.receiptId],
-      );
-      return r.rows[0].id;
-    });
-    await as(PUR, (db) =>
-      recordInvoice(db, key(), b1, {
-        supplierId: supDerm,
-        number: "INV-SUP-DEMO-001",
-        invoiceDate: dbToday,
-        dueDate: addDays(dbToday, 7),
-        lines: [{ receiptId: grSupplierReceiptId, amount: 10 * prdSun.cost }],
-      }),
-    );
-
-    const poOpen = await as(PUR, (db) =>
-      savePurchaseOrder(db, key(), null, {
-        supplierId: supDerm,
-        branchId: b1,
-        expectedDate: addDays(dbToday, 5),
-        note: "Pengadaan masker pasca-laser",
-        lines: [{ itemId: stMask, quantity: "40", unitPrice: 40_000 }],
-      }),
-    );
-    await as(PUR, (db) => sendPurchaseOrder(db, key(), poOpen.poId));
-
-    const cnt = await as(PH, (db) => startCount(db, key(), false, [stWash]));
-    const countLineId = await as(PH, async (db) => {
-      const r = await db.query<{ id: string }>(
-        `select id from stock_count_lines where count_id = $1 limit 1`,
-        [cnt.countId],
-      );
-      return r.rows[0].id;
-    });
-    await as(PH, (db) => recordCount(db, key(), cnt.countId, countLineId, "19"));
-    await as(PH, (db) => submitCount(db, key(), cnt.countId, "Selisih 1 botol uji sampel demo"));
-
-    // 8. Register 30 synthetic patients through registerPatient() + sealIdentity(), plus marketing consent.
+    // 8. The invented patients, registered through registerPatient() + sealIdentity(), plus marketing consent.
     const marketingConsentText = await as(OWN, (db) =>
       publishConsentText(db, {
         purpose: "marketing_wa",
@@ -1385,10 +1421,13 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
       }),
     );
 
+    // A patient is registered on the day the clinic first meets the person: `patient(i)` registers number i once.
     const patientIds: string[] = [];
-    for (let i = 0; i < SYNTHETIC_PATIENTS.length; i++) {
+    const patient = async (i: number): Promise<string> => {
+      if (patientIds[i]) return patientIds[i];
       const sp = SYNTHETIC_PATIENTS[i];
-      const branchId = i < 20 ? b1 : b2;
+      const branchId = homeOf(i);
+      const who = branchId === b1 ? FO : FO2;
       const syntheticNik = `999901${String(1000000001 + i).padStart(10, "0")}`;
       const syntheticPhone = `+628110000${String(2001 + i).padStart(4, "0")}`;
       const fields: RegistrationFields = {
@@ -1401,14 +1440,14 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
         occupation: sp.occupation,
         education: sp.minor ? "smp" : "s1",
         marital_status: sp.marital,
-        address: branchId === b1 ? `Jl. Kemang Timur No. ${10 + i}, Jakarta Selatan` : `Jl. Menteng Dalam No. ${10 + i}, Jakarta Pusat`,
+        address: branchId === b1 ? `Jl. Contoh Melati No. ${10 + i}, Jakarta Selatan` : `Jl. Contoh Kenanga No. ${10 + i}, Jakarta Pusat`,
         branch_id: branchId,
         guardian: sp.minor
           ? { name: `Ibu ${sp.name.split(" ")[0]}`, relation: "ibu", phone: `+628110000${String(8001 + i).padStart(4, "0")}` }
           : null,
       };
-      const pid = await as(
-        FO,
+      patientIds[i] = await as(
+        who,
         async (db) => {
           const sealed = await sealIdentity(db, tenantId, "nik", syntheticNik);
           const reg = await registerPatient(db, fields, { enc: sealed.enc, bidx: sealed.bidx }, "new");
@@ -1417,13 +1456,12 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
         },
         { branchId },
       );
-      patientIds.push(pid);
       if (i % 2 === 0) {
         await as(
-          FO,
+          who,
           (db) =>
             grantConsent(db, key(), {
-              patientId: pid,
+              patientId: patientIds[i],
               purpose: "marketing_wa",
               textId: marketingConsentText.id,
               channel: "in_person",
@@ -1431,7 +1469,9 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
           { branchId },
         );
       }
-    }
+      return patientIds[i];
+    };
+    const homeOf = (i: number) => (i < 20 || (i >= 30 && i < 45) || (i >= 60 && i % 2 === 0) ? b1 : b2);
 
     // 9. Commission rules (activated by Owner) & staff targets for current month.
     const ruleClosing = await as(FIN, (db) =>
@@ -1455,442 +1495,8 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
     await as(OWN, (db) => decideRuleVersion(db, randomUUID(), rulePerformer.versionId, "activate"));
 
     const currentMonth = dbToday.slice(0, 7);
-    await as(OWN, (db) => setStaffTarget(db, key(), BC.staffId, currentMonth, { closingValueTarget: 25_000_000, plansTarget: 15 }));
-
-    // Helper: full clinical flow through real writers (walkIn -> intake -> exam -> plan -> fresh StepUp sign -> consent).
-    const runClinicalVisit = async (optsV: {
-      patientId: string;
-      branchId: string;
-      versions: string[];
-      complaint: string;
-      sign?: boolean;
-      consent?: boolean;
-      assignBc?: boolean;
-    }) => {
-      const { visitId } = await as(FO, (db) => walkIn(db, key(), optsV.patientId, optsV.branchId), { branchId: optsV.branchId });
-      const { intakeId } = await as(BC, (db) => openIntake(db, key(), visitId), { branchId: optsV.branchId });
-      await as(
-        BC,
-        (db) =>
-          saveIntake(db, key(), intakeId, {
-            complaint: optsV.complaint,
-            facts: [{ kind: "allergy", value: "Tidak ada riwayat alergi obat" }],
-            observation: { chips: ["kombinasi"], note: "Kondisi kulit stabil, sintetis demo" },
-          }),
-        { branchId: optsV.branchId },
-      );
-      await as(BC, (db) => sendIntake(db, key(), intakeId), { branchId: optsV.branchId });
-
-      if (optsV.versions.length === 0) {
-        return { visitId, examId: null as string | null, planId: null as string | null, planItemIds: [] as string[] };
-      }
-
-      const { examId } = await as(DOC, (db) => openExam(db, key(), visitId), { branchId: optsV.branchId });
-      const { planId } = await as(DOC, (db) => createPlan(db, key(), examId, "Rencana Perawatan Demo", "Evaluasi kulit sintetis"), {
-        branchId: optsV.branchId,
-      });
-      const planItemIds: string[] = [];
-      for (const ver of optsV.versions) {
-        const pi = await as(DOC, (db) => addPlanItem(db, key(), examId, planId, { stage: 1, catalog_version_id: ver, qty: 1 }), {
-          branchId: optsV.branchId,
-        });
-        planItemIds.push(pi.itemId);
-      }
-      if (optsV.assignBc) {
-        await as(BC, (db) => assignGuidingBc(db, key(), planId, BC.staffId, "BC pendamping utama"), { branchId: optsV.branchId });
-      }
-      if (optsV.sign !== false) {
-        const fresh = await mintFreshDoctorStepUp();
-        await as(DOC, (db) => signRecord(db, key(), examId, fresh.stepUp), {
-          branchId: optsV.branchId,
-          session: fresh.binding,
-        });
-      }
-      if (optsV.consent !== false) {
-        const ct = await as(DOC, (db) => consentText(db, visitId, planId), { branchId: optsV.branchId });
-        await as(
-          DOC,
-          (db) =>
-            captureConsent(db, key(), {
-              visitId,
-              planId,
-              signer: "patient",
-              expectedHash: ct.content_hash,
-              signature: demoPng(),
-            }),
-          { branchId: optsV.branchId },
-        );
-      }
-      return { visitId, examId, planId, planItemIds };
-    };
-
-    // 10. Operational Visits, Payments, Packages, Balance, Receivables, Dispensing, Surveys, Expenses.
-    let visitsCount = 0;
-
-    await as(MKT, (db) =>
-      createPromoCode(db, key(), "GLOWDEMO10", 50, {
-        validFrom: addDays(dbToday, -7),
-        validTo: addDays(dbToday, 30),
-        discountKind: "percent",
-        discountValue: 10,
-        maxDiscount: 100_000,
-        itemIds: [svcFacial.itemId, svcHydra.itemId],
-      }),
-    );
-
-    // Visit 1 (EDC payment + promo code + product linked via selectionItemId + treatment + dispensing + close + survey).
-    const v1 = await runClinicalVisit({
-      patientId: patientIds[0],
-      branchId: b1,
-      versions: [svcFacial.versionId],
-      complaint: "Kulit kusam dan butuh hidrasi ringan",
-      assignBc: true,
-    });
-    visitsCount++;
-    const sel1 = await as(BC, (db) =>
-      confirmSelection(db, key(), v1.visitId, {
-        items: [
-          { planItemId: v1.planItemIds[0] },
-          { catalogVersionId: prdSun.versionId, quantity: "1" },
-        ],
-        guidingBcId: BC.staffId,
-        closingBcId: BC.staffId,
-      }),
-    );
-    const v1SelProdId = await as(PH, async (db) => {
-      const r = await db.query<{ id: string }>(
-        `select id from selection_items where selection_id = $1 and catalog_version_id = $2 limit 1`,
-        [sel1.selectionId, prdSun.versionId],
-      );
-      return r.rows[0].id;
-    });
-    const inv1 = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: patientIds[0], visitId: v1.visitId }));
-    const iss1 = await as(FO, (db) =>
-      issueKasirInvoice(db, key(), inv1.invoiceId, [
-        { itemId: svcFacial.itemId, quantity: 1, promoCode: "GLOWDEMO10" },
-        { itemId: prdSun.itemId, quantity: 1, selectionItemId: v1SelProdId },
-      ]),
-    );
-    await as(FO, (db) =>
-      receivePayment(db, key(), inv1.invoiceId, [
-        { method: "edc", amount: iss1.total, details: { card_type: "debit", bank: "BCA", trace: "100101", approval_code: "DM01A1" } },
-      ]),
-    );
-    await as(BC, (db) => attributeSale(db, key(), inv1.invoiceId, { closingBcId: BC.staffId, guidingBcId: BC.staffId }));
-    const ex1 = await as(NUR, (db) =>
-      startTreatment(db, key(), v1.visitId, {
-        planItemId: v1.planItemIds[0],
-        performerId: NUR.staffId,
-        roomId: r1TreatA,
-        identityConfirmed: true,
-      }),
-    );
-    await as(NUR, (db) => finishTreatment(db, key(), ex1.executionId, { outcome: "completed" }));
-    const v1DispId = await as(PH, async (db) => {
-      const r = await db.query<{ id: string }>(`select id from dispensings where visit_id = $1 limit 1`, [v1.visitId]);
-      return r.rows[0].id;
-    });
-    await as(PH, (db) => prepareDispensing(db, key(), v1DispId, defaultDepotKmg));
-    const allChecks = Object.fromEntries(CHECKS.map((c) => [c, true])) as Record<(typeof CHECKS)[number], boolean>;
-    await as(PH, (db) => handOver(db, key(), v1DispId, { checks: allChecks }));
-    await as(FO, (db) => closeVisit(db, key(), v1.visitId));
-    await as(CS, (db) => recordSurvey(db, key(), { visitId: v1.visitId, score: 5 }));
-
-    // Visit 2 (Cash payment + Laser by Doctor + close + survey).
-    const v2 = await runClinicalVisit({
-      patientId: patientIds[1],
-      branchId: b1,
-      versions: [svcLaser.versionId],
-      complaint: "Flek hitam pipi kanan dan kiri",
-      assignBc: true,
-    });
-    visitsCount++;
-    await as(BC, (db) =>
-      confirmSelection(db, key(), v2.visitId, {
-        items: [{ planItemId: v2.planItemIds[0] }],
-        guidingBcId: BC.staffId,
-        closingBcId: BC.staffId,
-      }),
-    );
-    const inv2 = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: patientIds[1], visitId: v2.visitId }));
-    const iss2 = await as(FO, (db) => issueKasirInvoice(db, key(), inv2.invoiceId, [{ itemId: svcLaser.itemId, quantity: 1 }]));
-    await as(FO, (db) => receivePayment(db, key(), inv2.invoiceId, [{ method: "cash", amount: iss2.total, cashTendered: iss2.total }]));
-    await as(BC, (db) => attributeSale(db, key(), inv2.invoiceId, { closingBcId: BC.staffId, guidingBcId: BC.staffId }));
-    const ex2 = await as(DOC, (db) =>
-      startTreatment(db, key(), v2.visitId, {
-        planItemId: v2.planItemIds[0],
-        performerId: DOC.staffId,
-        roomId: r1TreatB,
-        identityConfirmed: true,
-      }),
-    );
-    await as(DOC, (db) => finishTreatment(db, key(), ex2.executionId, { outcome: "completed" }));
-    await as(FO, (db) => closeVisit(db, key(), v2.visitId));
-    await as(CS, (db) => recordSurvey(db, key(), { visitId: v2.visitId, score: 5 }));
-
-    // Visit 3 (Transfer payment + Hydra Facial performed by Therapist + close + survey).
-    const v3 = await runClinicalVisit({
-      patientId: patientIds[2],
-      branchId: b1,
-      versions: [svcHydra.versionId],
-      complaint: "Bekas jerawat ringan di area dagu",
-      assignBc: true,
-    });
-    visitsCount++;
-    await as(BC, (db) =>
-      confirmSelection(db, key(), v3.visitId, {
-        items: [{ planItemId: v3.planItemIds[0] }],
-        guidingBcId: BC.staffId,
-        closingBcId: BC.staffId,
-      }),
-    );
-    const inv3 = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: patientIds[2], visitId: v3.visitId }));
-    const iss3 = await as(FO, (db) => issueKasirInvoice(db, key(), inv3.invoiceId, [{ itemId: svcHydra.itemId, quantity: 1 }]));
-    await as(FO, (db) =>
-      receivePayment(db, key(), inv3.invoiceId, [
-        { method: "transfer", amount: iss3.total, details: { bank: "Mandiri", reference: "TRF-DEMO-003" } },
-      ]),
-    );
-    const ex3 = await as(THR, (db) =>
-      startTreatment(db, key(), v3.visitId, {
-        planItemId: v3.planItemIds[0],
-        performerId: THR.staffId,
-        roomId: r1TreatA,
-        identityConfirmed: true,
-      }),
-    );
-    await as(THR, (db) => finishTreatment(db, key(), ex3.executionId, { outcome: "completed" }));
-    await as(FO, (db) => closeVisit(db, key(), v3.visitId));
-    await as(CS, (db) => recordSurvey(db, key(), { visitId: v3.visitId, score: 4 }));
-
-    // Visit 4 (Addition performed before billing -> Receivable -> Collected in cash).
-    const v4 = await runClinicalVisit({
-      patientId: patientIds[3],
-      branchId: b1,
-      versions: [svcFacial.versionId],
-      complaint: "Perawatan rutin bulanan + evaluasi garis senyum",
-    });
-    visitsCount++;
-    await as(BC, (db) => confirmSelection(db, key(), v4.visitId, { items: [{ planItemId: v4.planItemIds[0] }] }));
-    const inv4 = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: patientIds[3], visitId: v4.visitId }));
-    await as(FO, (db) => issueKasirInvoice(db, key(), inv4.invoiceId, [{ itemId: svcFacial.itemId, quantity: 1 }]));
-    await as(FO, (db) => receivePayment(db, key(), inv4.invoiceId, [{ method: "cash", amount: svcFacial.price, cashTendered: svcFacial.price }]));
-    const ex4a = await as(NUR, (db) =>
-      startTreatment(db, key(), v4.visitId, { planItemId: v4.planItemIds[0], performerId: NUR.staffId, roomId: r1TreatA, identityConfirmed: true }),
-    );
-    await as(NUR, (db) => finishTreatment(db, key(), ex4a.executionId, { outcome: "completed" }));
-    const addReq4 = await as(NUR, (db) =>
-      createRequest(db, key(), v4.visitId, {
-        kind: "addition",
-        planId: v4.planId!,
-        catalogVersionId: svcFiller.versionId,
-        stage: 1,
-        qty: 1,
-        reason: "Tambahan filler garis senyum atas persetujuan pasien",
-      }),
-    );
-    const addItem4 = ((await as(DOC, (db) => decideRequest(db, key(), addReq4.requestId, true, null))) as { item_id: string }).item_id;
-    const ct4 = await as(DOC, (db) => consentText(db, v4.visitId, v4.planId!));
-    await as(DOC, (db) =>
-      captureConsent(db, key(), { visitId: v4.visitId, planId: v4.planId!, signer: "patient", expectedHash: ct4.content_hash, signature: demoPng() }),
-    );
-    await as(FO, (db) => releaseAddition(db, key(), addItem4, FO.staffId));
-    const ex4b = await as(DOC, (db) =>
-      startTreatment(db, key(), v4.visitId, { planItemId: addItem4, performerId: DOC.staffId, roomId: r1TreatB, identityConfirmed: true }),
-    );
-    await as(DOC, (db) => finishTreatment(db, key(), ex4b.executionId, { outcome: "completed" }));
-    const inv4Add = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: patientIds[3], visitId: v4.visitId }));
-    await as(FO, (db) => issueKasirInvoice(db, key(), inv4Add.invoiceId, [{ itemId: svcFiller.itemId, quantity: 1, planItemId: addItem4 }]));
-    const rec4 = await as(FO, (db) => convertToReceivable(db, key(), v4.visitId));
-    await as(FO, (db) => collectReceivable(db, key(), rec4.receivable_id, { method: "cash", amount: svcFiller.price, cashTendered: svcFiller.price }));
-    await as(FO, (db) => closeVisit(db, key(), v4.visitId));
-
-    // Visit 5 (Open Receivable — converted and left open so Piutang / Kewajiban has active balance).
-    const v5 = await runClinicalVisit({
-      patientId: patientIds[4],
-      branchId: b1,
-      versions: [svcHydra.versionId],
-      complaint: "Pori-pori besar dan kulit berminyak",
-    });
-    visitsCount++;
-    await as(BC, (db) => confirmSelection(db, key(), v5.visitId, { items: [{ planItemId: v5.planItemIds[0] }] }));
-    const inv5 = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: patientIds[4], visitId: v5.visitId }));
-    await as(FO, (db) => issueKasirInvoice(db, key(), inv5.invoiceId, [{ itemId: svcHydra.itemId, quantity: 1 }]));
-    await as(FO, (db) => receivePayment(db, key(), inv5.invoiceId, [{ method: "cash", amount: svcHydra.price, cashTendered: svcHydra.price }]));
-    const ex5a = await as(THR, (db) =>
-      startTreatment(db, key(), v5.visitId, { planItemId: v5.planItemIds[0], performerId: THR.staffId, roomId: r1TreatA, identityConfirmed: true }),
-    );
-    await as(THR, (db) => finishTreatment(db, key(), ex5a.executionId, { outcome: "completed" }));
-    const addReq5 = await as(NUR, (db) =>
-      createRequest(db, key(), v5.visitId, {
-        kind: "addition",
-        planId: v5.planId!,
-        catalogVersionId: svcPeel.versionId,
-        stage: 1,
-        qty: 1,
-        reason: "Tambahan peeling ringan pasca hydra",
-      }),
-    );
-    const addItem5 = ((await as(DOC, (db) => decideRequest(db, key(), addReq5.requestId, true, null))) as { item_id: string }).item_id;
-    const ct5 = await as(DOC, (db) => consentText(db, v5.visitId, v5.planId!));
-    await as(DOC, (db) =>
-      captureConsent(db, key(), { visitId: v5.visitId, planId: v5.planId!, signer: "patient", expectedHash: ct5.content_hash, signature: demoPng() }),
-    );
-    await as(FO, (db) => releaseAddition(db, key(), addItem5, FO.staffId));
-    const ex5b = await as(DOC, (db) =>
-      startTreatment(db, key(), v5.visitId, { planItemId: addItem5, performerId: DOC.staffId, roomId: r1TreatB, identityConfirmed: true }),
-    );
-    await as(DOC, (db) => finishTreatment(db, key(), ex5b.executionId, { outcome: "completed" }));
-    const inv5Add = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: patientIds[4], visitId: v5.visitId }));
-    await as(FO, (db) => issueKasirInvoice(db, key(), inv5Add.invoiceId, [{ itemId: svcPeel.itemId, quantity: 1, planItemId: addItem5 }]));
-    await as(FO, (db) => convertToReceivable(db, key(), v5.visitId));
-    await as(FO, (db) => closeVisit(db, key(), v5.visitId));
-
-    // Visit 6 & 7 (Cross-Branch Package sale at b1 -> 1 session redeemed at b1, 1 session redeemed at b2).
-    const invPkg = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: patientIds[5] }));
-    await as(FO, (db) => issueKasirInvoice(db, key(), invPkg.invoiceId, [{ itemId: pkgGlow.itemId, quantity: 1 }]));
-    await as(FO, (db) => receivePayment(db, key(), invPkg.invoiceId, [{ method: "cash", amount: 2_750_000, cashTendered: 2_750_000 }]));
-    const pkgId = await as(FO, async (db) => {
-      const r = await db.query<{ id: string }>(`select id from packages where invoice_id = $1`, [invPkg.invoiceId]);
-      return r.rows[0].id;
-    });
-    for (const branchId of [b1, b2]) {
-      const vp = await runClinicalVisit({
-        patientId: patientIds[5],
-        branchId,
-        versions: [svcFacial.versionId],
-        complaint: `Redeem paket Facial Glow di cabang ${branchId === b1 ? "Kemang" : "Menteng"}`,
-      });
-      visitsCount++;
-      await as(FO, (db) => reserveSession(db, key(), pkgId, vp.visitId), { branchId });
-      const exp = await as(
-        DOC,
-        (db) =>
-          startTreatment(db, key(), vp.visitId, {
-            planItemId: vp.planItemIds[0],
-            performerId: DOC.staffId,
-            roomId: branchId === b1 ? r1TreatA : r2TreatA,
-            identityConfirmed: true,
-          }),
-        { branchId },
-      );
-      await as(DOC, (db) => finishTreatment(db, key(), exp.executionId, { outcome: "completed" }), { branchId });
-      await as(FO, (db) => closeVisit(db, key(), vp.visitId), { branchId });
-    }
-
-    // Patient balance top-up via transfer.
-    await as(FO, (db) =>
-      topUpBalance(db, key(), patientIds[6], null, {
-        method: "transfer",
-        amount: 1_000_000,
-        details: { bank: "BCA", reference: "TRF-TOPUP-DEMO-01" },
-      }),
-    );
-
-    // Open Visit 8 (Today, Intake SENT -> ready in Doctor's Antrean Dokter `/pemeriksaan`).
-    await runClinicalVisit({
-      patientId: patientIds[7],
-      branchId: b1,
-      versions: [],
-      complaint: "Konsultasi kemerahan ringan dan rencana laser",
-    });
-    visitsCount++;
-
-    // Open Visit 9 (Today, Paid + Consented + Product selected -> ready in Nurse/Therapist Ruang Saya AND Pharmacist Siapkan).
-    const v9 = await runClinicalVisit({
-      patientId: patientIds[8],
-      branchId: b1,
-      versions: [svcFacial.versionId],
-      complaint: "Facial Glow hari ini + serum pencerah",
-      assignBc: true,
-    });
-    visitsCount++;
-    const sel9 = await as(BC, (db) =>
-      confirmSelection(db, key(), v9.visitId, {
-        items: [
-          { planItemId: v9.planItemIds[0] },
-          { catalogVersionId: prdSerum.versionId, quantity: "1" },
-        ],
-        guidingBcId: BC.staffId,
-        closingBcId: BC.staffId,
-      }),
-    );
-    const v9SelProdId = await as(PH, async (db) => {
-      const r = await db.query<{ id: string }>(
-        `select id from selection_items where selection_id = $1 and catalog_version_id = $2 limit 1`,
-        [sel9.selectionId, prdSerum.versionId],
-      );
-      return r.rows[0].id;
-    });
-    const inv9 = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: patientIds[8], visitId: v9.visitId }));
-    const iss9 = await as(FO, (db) =>
-      issueKasirInvoice(db, key(), inv9.invoiceId, [
-        { itemId: svcFacial.itemId, quantity: 1 },
-        { itemId: prdSerum.itemId, quantity: 1, selectionItemId: v9SelProdId },
-      ]),
-    );
-    await as(FO, (db) => receivePayment(db, key(), inv9.invoiceId, [{ method: "cash", amount: iss9.total, cashTendered: iss9.total }]));
-
-    // 11. Appointments over today + next 14 days.
-    let appointmentsCount = 0;
-    const bookNextAvailable = async (
-      branchId: string,
-      patientId: string,
-      versionId: string,
-      date: string,
-      optsB: { staffId?: string; hold?: boolean; channel?: "whatsapp" | "phone" | "staff" } = {},
-    ) => {
-      const avail = await as(FO, (db) => slots(db, { branchId, versionId, date, staffId: optsB.staffId ?? null }), { branchId });
-      if (avail.length === 0) return null;
-      const chosen = avail[Math.min(avail.length - 1, appointmentsCount % avail.length)];
-      const booked = await as(
-        FO,
-        (db) =>
-          book(db, key(), {
-            branchId,
-            patientId,
-            versionId,
-            startsAt: chosen.startsAt,
-            staffId: chosen.staffId,
-            channel: optsB.channel ?? "whatsapp",
-            hold: optsB.hold ?? false,
-          }),
-        { branchId },
-      );
-      appointmentsCount++;
-      return booked;
-    };
-
-    const todaySlots = await as(FO, (db) => slots(db, { branchId: b1, versionId: svcFacial.versionId, date: dbToday }));
-    if (todaySlots.length > 0) {
-      const lastSlot = todaySlots[todaySlots.length - 1];
-      const apToday = await as(FO, (db) =>
-        book(db, key(), {
-          branchId: b1,
-          patientId: patientIds[9],
-          versionId: svcFacial.versionId,
-          startsAt: lastSlot.startsAt,
-          staffId: lastSlot.staffId,
-          channel: "whatsapp",
-        }),
-      );
-      appointmentsCount++;
-      await as(FO, (db) => confirmAttendance(db, key(), apToday.appointmentId));
-    }
-
-    const ap1 = await bookNextAvailable(b1, patientIds[10], svcFacial.versionId, addDays(dbToday, 1));
-    if (ap1) await as(FO, (db) => confirmAttendance(db, key(), ap1.appointmentId));
-
-    const ap2 = await bookNextAvailable(b1, patientIds[11], svcPeel.versionId, addDays(dbToday, 2));
-    if (ap2) {
-      const resSlots = await as(FO, (db) => slots(db, { branchId: b1, versionId: svcPeel.versionId, date: addDays(dbToday, 3) }));
-      if (resSlots.length > 0) {
-        await as(FO, (db) => reschedule(db, key(), ap2.appointmentId, resSlots[0].startsAt, resSlots[0].staffId));
-      }
-    }
-
-    const ap3 = await bookNextAvailable(b1, patientIds[12], svcHydra.versionId, addDays(dbToday, 4));
-    if (ap3) await as(FO, (db) => cancelAppointment(db, key(), ap3.appointmentId, "Pasien meminta penjadwalan ulang pekan depan"));
+    for (const [who, closingValueTarget, plansTarget] of [[BC, 110_000_000, 90], [BC2, 90_000_000, 70]] as const)
+      await as(OWN, (db) => setStaffTarget(db, key(), who.staffId, currentMonth, { closingValueTarget, plansTarget }));
 
     await as(OWN, (db) =>
       changeSetting(db, {
@@ -1900,118 +1506,82 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
         reason: "Aktifkan DP booking untuk skenario staging demo",
       }),
     );
-    const apDp = await bookNextAvailable(b1, patientIds[13], svcLaser.versionId, addDays(dbToday, 5), {
-      staffId: DOC.staffId,
-      hold: true,
-    });
-    if (apDp) {
-      await as(FO, (db) => receiveDeposit(db, key(), apDp.appointmentId, { method: "cash", cashTendered: 300_000 }));
-    }
 
-    await bookNextAvailable(b1, patientIds[14], svcFacial.versionId, addDays(dbToday, 6), { channel: "phone" });
-    await bookNextAvailable(b2, patientIds[20], svcFacial.versionId, addDays(dbToday, 1), { channel: "whatsapp" });
-    await bookNextAvailable(b2, patientIds[21], svcLaser.versionId, addDays(dbToday, 3), { staffId: DOC.staffId, channel: "staff" });
-
-    await as(CS, (db) =>
-      addToWaitlist(db, key(), {
-        branchId: b1,
-        patientId: patientIds[15],
-        itemId: svcLaser.itemId,
+    await as(MKT, (db) =>
+      createPromoCode(db, key(), "GLOWDEMO10", 50, {
+        validFrom: setupDay,
+        validTo: addDays(dbToday, 30),
+        discountKind: "percent",
+        discountValue: 10,
+        maxDiscount: 100_000,
+        itemIds: [svcFacial.itemId, svcHydra.itemId],
       }),
     );
 
-    // 12. Expenses (bank-funded at b1 & b2) + Commission Draft Batch.
-    const expCatOps = (await as(FIN, (db) => saveExpenseCategory(db, key(), null, { name: "Operasional Cabang" }))).categoryId;
-    const expCatUtil = (await as(FIN, (db) => saveExpenseCategory(db, key(), null, { name: "Listrik & Utilitas" }))).categoryId;
-    await as(FIN, (db) =>
-      recordExpense(db, key(), b1, {
-        categoryId: expCatOps,
-        businessDate: dbToday,
-        amount: 350_000,
-        funding: "bank",
-        description: "Pengiriman perlengkapan steril Kemang",
-      }),
-    );
-    await as(FIN, (db) =>
-      recordExpense(db, key(), b2, {
-        categoryId: expCatUtil,
-        businessDate: dbToday,
-        amount: 425_000,
-        funding: "bank",
-        description: "Tagihan internet dan utilitas Menteng",
-      }),
-    );
-    const expensesCount = 2;
-
-    await as(FIN, (db) => openBatch(db, key(), currentMonth));
-
-    // 13. CRM Leads, Open Clinical Complaint, Safety Incident & Logbook, Follow-up scan.
-    const leadSpecs = [
-      { source: "instagram" as const, name: "Calon Pasien Sinta", phone: "+6281100007001", stage: "contacted" as const },
-      { source: "whatsapp" as const, name: "Calon Pasien Melati", phone: "+6281100007002", stage: "contacted" as const },
-      { source: "tiktok" as const, name: "Calon Pasien Ririn", phone: "+6281100007003", stage: "new" as const },
-      { source: "website" as const, name: "Calon Pasien Ratna", phone: "+6281100007004", stage: "new" as const },
-      { source: "referral" as const, name: "Calon Pasien Dian", phone: "+6281100007005", stage: "contacted" as const },
-    ];
-    for (const ls of leadSpecs) {
-      const ld = await as(CS, (db) =>
-        createLead(db, key(), {
-          source: ls.source,
-          branchId: b1,
-          contactName: ls.name,
-          contactPhone: ls.phone,
-        }),
-      );
-      if (ls.stage !== "new") {
-        await as(CS, (db) => setLeadStage(db, key(), ld.leadId, { to: ls.stage }));
+    // The clinic's public page, for the bookings that come from it. The page needs a legal opinion on file: a document marked synthetic,
+    // like the other compliance papers above. The same paper also unlocks campaign sending, so it is revoked again after the last
+    // online booking (end of step 10) and both gates are closed when the seed ends.
+    await uploadAndApproveCompliance(OWN, "public_site_counsel");
+    await as(OWN, async (db) => {
+      await saveSiteSettings(db, { slug: SITE, brandName: "Klinik Estetika Demo", accentHex: "#007AFF", oneLine: "Perawatan berdasarkan pemeriksaan dokter.", showTreatments: true, showBranches: true, showDoctors: false, tariffListAllowed: false });
+      for (const [svc, slug] of [[svcFacial, "facial-glow"], [svcHydra, "hydra-facial"]] as const) {
+        await savePublicWebField(db, { itemId: svc.itemId, publicSlug: slug, published: true, publishPrice: false, purpose: "Membantu membersihkan pori dan menjaga kelembapan kulit.", performedBy: "Terapis terlatih di bawah pengawasan dokter" });
+        const src = await getPublicWebReviewSource(db, svc.itemId);
+        await approvePublicWebReview(db, svc.itemId, { version: src.activeVersion, artifactSha256: src.artifactSha256 });
       }
-    }
+      const pub = await publishPublicSite(db);
+      if (!pub.ok) throw new Error(`demo seed public page refused: ${pub.reason}`);
+    });
 
-    await as(NUR, (db) =>
-      flagComplaint(db, key(), {
-        patientId: patientIds[1],
-        kind: "klinis",
-        source: "visit_note",
-        visitId: v2.visitId,
-        triage: "kuning",
-        summary: "Kemerahan ringan 6 jam pasca laser; dijadwalkan evaluasi dokter",
-      }),
-    );
-
-    await as(NUR, (db) =>
-      reportIncident(db, key(), b1, {
-        classification: "knc",
-        occurredAt: new Date().toISOString(),
-        summary: "Label botol toner hampir tertukar sebelum verifikasi ganda",
-        immediateResponse: "Verifikasi ulang dilakukan sebelum tindakan, tidak mengenai pasien",
-        patientId: patientIds[0],
-        visitId: v1.visitId,
-      }),
-    );
-
-    await as(NUR, (db) =>
-      recordEntry(db, key(), b1, {
-        kind: "sterilization",
-        performedOn: dbToday,
-        method: "autoclave",
-        items: "Set ekstraktor komedo & pinset steril (12 set)",
-        passed: true,
-        cycleNo: "AUT-DEMO-01",
-        roomId: r1TreatA,
-      }),
-    );
-    await as(MGR, (db) =>
-      recordEntry(db, key(), b1, {
-        kind: "calibration",
-        performedOn: dbToday,
-        deviceId: devLaser1,
-        result: "ok",
-        performerName: "Teknisi Kalibrasi Sintetis",
-        certificateNo: "KAL-DEMO-2026",
-      }),
-    );
-
-    await runFollowupScan(appPool, dbToday);
+    // 10. The eight weeks before today, today, and the coming two weeks (life.ts, desk.ts, today.ts).
+    const world: World = {
+      as: (actor, fn, o) => as(actor as Actor, fn, o),
+      stepUp: (actor) => mintStepUp(actor as Actor),
+      signature: demoPng(),
+      to: (at) => clock!.to(at),
+      day: (n) => addDays(dbToday, n),
+      b1,
+      b2,
+      staff: { OWN, MGR, FH, FIN, CS, MKT, PUR, PH, RO, AP },
+      teams: [
+        { doc: DOC, nurse: NUR, therapist: THR, bc: BC },
+        { doc: DOC2, nurse: NUR2, therapist: THR2, bc: BC2 },
+      ],
+      fo: { [b1]: FO, [b2]: FO2 },
+      rooms: { [b1]: { consult: r1Consult, treat: [r1TreatA, r1TreatB] }, [b2]: { consult: r2Consult, treat: [r2TreatA, r2TreatB] } },
+      services,
+      products,
+      packages: {
+        glow: { itemId: pkgGlow.itemId, versionId: pkgGlow.versionId, price: 2_750_000 },
+        laser: { itemId: pkgLaser.itemId, versionId: pkgLaser.versionId, price: 4_800_000 },
+        peel: { itemId: pkgPeel.itemId, versionId: pkgPeel.versionId, price: 2_000_000 },
+      },
+      mainDepot: { [b1]: defaultDepotKmg, [b2]: defaultDepotMnt },
+      roomDepot: { [b1]: depotKmgRoom, [b2]: depotMntRoom },
+      stock: stockItemIds,
+      supplier: supDerm,
+      costs: new Map([...products].map(([code, p]) => [code, p.cost])),
+      laser: devLaser1,
+      pdf: demoPdf,
+      realNow: () => performance.timeOrigin + performance.now(),
+      newPrice: async () => {
+        const rf = serviceSpecs.find((x) => x.code === "SVC-RF-LIFT")!;
+        await as(OWN, (db) => publish(db, { itemId: services.get(rf.code)!.itemId }, { ...serviceFields(rf), normal_price: 1_350_000, contraindications: "Hamil, memakai alat pacu jantung, atau implan logam di area tindakan" }, "Harga baru dan kontraindikasi dilengkapi"));
+      },
+      letter: "",
+      guests: [],
+      patients: SYNTHETIC_PATIENTS.map((p, i) => ({ home: homeOf(i), guardian: p.minor ? `Ibu ${p.name.split(" ")[0]}` : null })),
+      patient,
+      pool: appPool,
+      owner: ownerPool,
+      days: LIFE_DAYS,
+    };
+    const life = await pastWeeks(world);
+    await as(OWN, async (db) => {
+      const f = (await db.query<{ id: string; item_id: string }>(`select f.id, f.item_id from evidence_files f join evidence_items i on i.id = f.item_id where i.obligation_key = 'public_site_counsel'`)).rows[0];
+      await decideEvidence(db, f.item_id, f.id, "revoked", "Dokumen sintetis untuk demo; pendapat hukum yang asli belum ada");
+    });
+    await as(FIN, (db) => openBatch(db, key(), currentMonth));
 
     // 14. Drain the real outbox posting consumer and verify event-driven completeness from
     //     eligible `domain_events` LEFT JOIN `event_receipts` + non-empty `journal_entries`
@@ -2033,6 +1603,8 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
       throw new Error(`demo seed outbox ledger posting had ${outboxFailed} failed event(s)`);
     }
 
+    await clock.remove();
+    await ownerPool.query("analyze (skip_locked)"); // the demo opens with good plans, not after the first automatic one
     assertFenceAlive();
     const completeness = (
       await seedLockClient.query<{
@@ -2144,17 +1716,17 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
       accounts: accountSummaries,
       credentialsFile: writtenPath,
       counts: {
-        staff: ROLES.length,
+        staff: ROLES.length + extraStaff.length,
         services: services.size,
         products: products.size,
         packages: 3,
         patients: patientIds.length,
-        appointments: appointmentsCount,
-        visits: visitsCount,
-        expenses: expensesCount,
-        leads: leadSpecs.length,
-        complaints: 1,
-        incidents: 1,
+        appointments: life.appointments + life.upcoming, // without today's: how many hours are free today depends on the time of seeding
+        visits: life.visits + life.today + life.open,
+        expenses: life.expenses,
+        leads: life.leads,
+        complaints: life.complaints,
+        incidents: life.incidents,
         stockItems: stockItemIds.size,
       },
       outboxDrained: {
@@ -2170,6 +1742,7 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
       },
     };
   } finally {
+    await clock?.remove().catch(() => {}); // after an error only: the good way out removed it before the credentials
     expectedFenceClose = true;
     if (seedLockClient) {
       if (inFenceTx) {

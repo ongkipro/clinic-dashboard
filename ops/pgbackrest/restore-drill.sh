@@ -4,7 +4,8 @@
 # configured the production way (a conf.d file, deploy/production/README.md), write more
 # rows, take a diff backup, write more, then restore into a scratch PostgreSQL instance
 # (archiving off) and compare row counts and content checksums per table, which proves
-# base backup plus WAL replay; the job must have recorded both backups (ops_record_backup). Uses throwaway containers, a throwaway volume and a
+# base backup plus WAL replay; the job must have recorded both backups (ops_record_backup). Then the two last-resort commands of
+# RELEASE.md (to a backup, and to a time with a UTC offset, both promoting) run against rows written after the target. Uses throwaway containers, a throwaway volume and a
 # random cipher passphrase; nothing is kept. Local use and CI only: never point it at
 # a real repository.
 set -euo pipefail
@@ -32,8 +33,8 @@ mounts=(-v "$repo:/var/lib/pgbackrest" -v "$repo2:/var/lib/pgbackrest2" -v "$con
 restore_mounts=(-v "$repo2:/var/lib/pgbackrest2" -v "$conf:/etc/pgbackrest/conf.d:ro")
 
 cleanup() {
-  docker rm -f -v "$src" "$dst" >/dev/null 2>&1 || true # -v: their anonymous data volumes
-  docker volume rm "$repo" "$repo2" "$dst_data" >/dev/null 2>&1 || true
+  docker rm -f -v "$src" "$src-drop" "$dst" "$dst-immediate" "$dst-time" >/dev/null 2>&1 || true # -v: their anonymous data volumes
+  docker volume rm "$repo" "$repo2" "$dst_data" "$dst_data-immediate" "$dst_data-time" >/dev/null 2>&1 || true
   rm -rf "$conf"
   docker image rm "$image" >/dev/null 2>&1 || true
   docker network rm "$net" >/dev/null 2>&1 || true
@@ -126,6 +127,12 @@ if [ "$repo1_backups" != 1 ]; then
   exit 1
 fi
 seed 5
+# The last-resort targets: the newest repo2 backup (30 tenants), and this moment (35) in WIB with its offset, as RELEASE.md writes it.
+label="$(docker exec -u postgres "$src" pgbackrest --stanza=clinic --repo=2 --output=json info | grep -o '"label":"[^"]*"' | tail -1 | cut -d'"' -f4)"
+sleep 2
+target="$(TZ=Asia/Jakarta date '+%Y-%m-%d %H:%M:%S')+07"
+sleep 2
+seed 5 # "after the release"
 psql_in "$src" -c "select pg_switch_wal()" >/dev/null
 docker exec -u postgres "$src" "${pgbr[@]}" check >/dev/null # waits for the WAL push
 
@@ -142,20 +149,25 @@ docker stop "$src" >/dev/null
 
 echo "== restore into a scratch instance"
 rto_start="$(date +%s)"
-docker volume create "$dst_data" >/dev/null
-docker run --rm --init --network "$net" "${env[@]}" \
-  "${restore_mounts[@]}" -v "$dst_data:/var/lib/postgresql/data" \
-  --entrypoint bash "$image" -c '
-    set -e
-    /usr/local/bin/entrypoint-pgbackrest.sh true
-    install -d -o postgres -g postgres -m 0700 "$PGDATA"
-    su postgres -c "pgbackrest --stanza=clinic --repo=2 --type=default restore" # the off-server copy
-  ' >/dev/null
-docker run -d --init --name "$dst" --network "$net" "${env[@]}" -e PGBACKREST_ARCHIVE=off \
-  "${restore_mounts[@]}" -v "$dst_data:/var/lib/postgresql/data" \
-  "$image" >/dev/null
-wait_ready "$dst"
-wait_recovered "$dst"
+restore_into() { # container volume pgbackrest-restore-options... (from repo2, the off-server copy)
+  local name="$1" vol="$2"
+  shift 2
+  docker volume create "$vol" >/dev/null
+  docker run --rm --init --network "$net" "${env[@]}" \
+    "${restore_mounts[@]}" -v "$vol:/var/lib/postgresql/data" \
+    --entrypoint bash "$image" -c '
+      set -e
+      /usr/local/bin/entrypoint-pgbackrest.sh true
+      install -d -o postgres -g postgres -m 0700 "$PGDATA"
+      exec gosu postgres pgbackrest --stanza=clinic --repo=2 "$@" restore
+    ' restore "$@" >/dev/null
+  docker run -d --init --name "$name" --network "$net" "${env[@]}" -e PGBACKREST_ARCHIVE=off \
+    "${restore_mounts[@]}" -v "$vol:/var/lib/postgresql/data" \
+    "$image" >/dev/null
+  wait_ready "$name"
+  wait_recovered "$name"
+}
+restore_into "$dst" "$dst_data" --type=default
 rto_elapsed="$(( $(date +%s) - rto_start ))"
 actual="$(psql_in "$dst" -c "$counts_sql")"
 
@@ -166,7 +178,7 @@ if [ "$expected" != "$actual" ]; then
   echo "RESTORE DRILL FAILED: row counts or contents differ" >&2
   exit 1
 fi
-if ! grep -q '^tenants|35|' <<<"$actual"; then
+if ! grep -q '^tenants|40|' <<<"$actual"; then
   echo "RESTORE DRILL FAILED: rows written after the backup were not replayed" >&2
   exit 1
 fi
@@ -174,4 +186,35 @@ if [ "$rto_elapsed" -gt 14400 ]; then
   echo "RESTORE DRILL FAILED: RTO ${rto_elapsed}s exceeded NFR-3 4h target" >&2
   exit 1
 fi
+docker rm -f -v "$dst" >/dev/null
+
+# RELEASE.md, last resort: each stops at its target (none of the later rows), leaves recovery by itself and accepts writes.
+last_resort() { # name expected-tenants pgbackrest-restore-options...
+  local name="$1" want="$2" got
+  shift 2
+  echo "== last resort ($name): pgbackrest $* restore"
+  restore_into "$dst-$name" "$dst_data-$name" "$@"
+  got="$(psql_in "$dst-$name" -c "select count(*) from tenants")"
+  if [ "$got" != "$want" ]; then echo "RESTORE DRILL FAILED: $name restored $got tenants, expected $want" >&2; exit 1; fi
+  psql_in "$dst-$name" -c "insert into tenants_registry (lifecycle_state) values ('provisioning')"
+  docker rm -f -v "$dst-$name" >/dev/null
+}
+last_resort immediate 30 "--set=$label" --type=immediate --target-action=promote
+last_resort time 35 --type=time --target-action=promote "--target=$target"
+
+# WAL dropped with a healthy repository (written faster than archive-push-queue-max allows): the archive command fails once per dropped file, so
+# pg_stat_archiver, and with it the backup probe, sees the gap; then PostgreSQL goes on and pg_wal does not grow. Also with a quiet log level.
+echo "== a write burst past archive-push-queue-max"
+docker run -d --name "$src-drop" --network "$net" "${env[@]}" -e POSTGRES_DB=clinic_dashboard -e PGBACKREST_ARCHIVE_PUSH_QUEUE_MAX=16MiB -e PGBACKREST_LOG_LEVEL_CONSOLE=error "$image" >/dev/null
+wait_ready "$src-drop"
+for i in 1 2 3; do psql_in "$src-drop" -c "create table burst$i as select generate_series(1, 200000) x" -c "select pg_switch_wal()" >/dev/null; done
+seen=""
+for _ in $(seq 1 120); do
+  seen="$(psql_in "$src-drop" -c "select last_failed_time is not null and last_archived_time > last_failed_time from pg_stat_archiver")"
+  if [ "$seen" = t ] && docker logs "$src-drop" 2>&1 | grep -q "was dropped, not archived: failing once" &&
+     [ -z "$(docker exec "$src-drop" find /var/lib/postgresql/data/pg_wal/archive_status -name '*.ready')" ]; then break; fi
+  seen=""
+  sleep 0.5
+done
+if [ -z "$seen" ]; then echo "RESTORE DRILL FAILED: dropped WAL left no failure in pg_stat_archiver, or WAL is held back" >&2; docker logs "$src-drop" 2>&1 | tail -20 >&2; exit 1; fi
 echo "RESTORE DRILL PASSED (RTO ${rto_elapsed}s)"

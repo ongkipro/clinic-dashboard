@@ -10,7 +10,7 @@
 # sweep's four shards). UI_NIGHTLY_PLAN=1 prints the runs (spec and arguments, one per line) and stops: no build or browser needed
 # (tests/platform/ui-nightly-plan.test.ts).
 # Specs without a seed (gallery, templates, tokens: `next dev` pages) are skipped. Needs what ui-run.sh needs
-# (TEST_DATABASE_URL, PLAYWRIGHT_CORE). Evidence: $UI_RUN_OUT (default coverage/ui-runs)/<spec>-<epoch>/ per run and
+# (TEST_DATABASE_URL, PLAYWRIGHT_CORE). Evidence: $UI_RUN_OUT (default coverage/ui-runs)/<spec>-<epoch>-<random>/ per run and
 # $UI_RUN_OUT/nightly-summary.tsv (spec, args, exit, seconds, evidence). Exit 1 when any run failed. Each run is capped at
 # UI_SPEC_TIMEOUT seconds (default 1200; exit 124 = timed out). Spec paths are given as tests/ui/<name>.spec.ts (a leading ./ is
 # stripped so the header lookup matches).

@@ -19,7 +19,7 @@
 # brings its own); the server starts from an allow-list (env -i). An explicit VAR=value argument still passes (a deliberate run,
 # e.g. the booking spec's G-07 test site key).
 # Needs: TEST_DATABASE_URL (a loopback superuser URL, as for `pnpm test`), PLAYWRIGHT_CORE (a playwright-core
-# package directory with a Chromium for it). Evidence: $UI_RUN_OUT (default coverage/ui-runs)/<name>-<epoch>/.
+# package directory with a Chromium for it). Evidence: $UI_RUN_OUT (default coverage/ui-runs)/<name>-<epoch>-<random>/.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
@@ -46,7 +46,8 @@ unset DATABASE_URL APP_DATABASE_URL AUTH_DATABASE_URL VENDOR_DATABASE_URL EXECUT
 : "${TEST_DATABASE_URL:?set TEST_DATABASE_URL to the loopback test PostgreSQL admin URL (as for pnpm test)}"
 ADMIN_URL=$TEST_DATABASE_URL
 NAME=$(basename "$SPEC"); NAME=${NAME%%.*}
-OUT=${UI_RUN_OUT:-$ROOT/coverage/ui-runs}/$NAME-$(date +%s); mkdir -p "$OUT"
+RUNS=${UI_RUN_OUT:-$ROOT/coverage/ui-runs}; mkdir -p "$RUNS"
+OUT=$(mktemp -d "$RUNS/$NAME-$(date +%s)-XXXXXX") # its own folder: two runs of one spec can start in the same second
 
 if [ -n "$BUILD" ] || [ ! -f .next/standalone/server.js ]; then
   pnpm run build > "$OUT/build.log" 2>&1 || { echo "BUILD FAILED ($OUT/build.log)"; tail -20 "$OUT/build.log"; exit 1; }
@@ -75,7 +76,8 @@ cleanup() {
   stop "$SEEDPID"; stop "$SRV"; stop "$HOLD"
   # Drop the run's database and its harness roles under its lifetime lock and the shared DDL lock (tests/rls/harness.ts
   # DDL_LOCK_KEY, HYG-006: a drop never overlaps a CREATE DATABASE). A run interrupted before the seed named its database
-  # (SWEEP=1) drops, like sweepStaleDatabases, only rls_<hex> databases whose lifetime lock is free: never one in use.
+  # (SWEEP=1) drops, like sweepStaleDatabases, only rls_<hex> databases whose lifetime lock no session of the server has
+  # (pg_locks: a run with another admin URL takes its lock in another database): never one in use.
   if [ -n "$DB" ] || [ -n "$SWEEP" ]; then
     ADMIN_URL=$ADMIN_URL node --input-type=module -e 'import pg from "pg"; const only = process.argv[1] ?? "";
       const c = new pg.Client({ connectionString: process.env.ADMIN_URL }); await c.connect();
@@ -92,7 +94,10 @@ cleanup() {
           let busy = 0;
           for (const { d } of (await c.query("select datname d from pg_database where datname ~ $1", ["^rls_[0-9a-f]{12}$"])).rows) {
             if (!(await c.query("select pg_try_advisory_lock(hashtext($1)) ok", [d])).rows[0].ok) { busy++; continue; }
-            try { await drop(d); } finally { await c.query("select pg_advisory_unlock(hashtext($1))", [d]); }
+            try {
+              if ((await c.query("select 1 from pg_locks where locktype = $2 and objsubid = 1 and pid <> pg_backend_pid() and ((classid::bigint << 32) | objid::bigint) = hashtext($1)::bigint", [d, "advisory"])).rowCount) { busy++; continue; }
+              await drop(d);
+            } finally { await c.query("select pg_advisory_unlock(hashtext($1))", [d]); }
           }
           if (busy === 0) break; // the rest belong to live runs (or to this seed, still stopping): retry a few times, never force
           await new Promise((r) => setTimeout(r, 1000));
